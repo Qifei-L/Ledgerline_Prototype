@@ -99,6 +99,7 @@ public static class DependencyInjection
         services.AddSingleton<IBookPreWriteHook, ApprovalPreWriteHook>();
         services.AddSingleton<GovernanceApp>();
         services.AddSingleton<InfraGovernanceApp>();
+        services.AddSingleton<InfraIoApp>();
         services.AddSingleton<Ledgerline.Application.Reporting.PrintApp>();
         services.AddSingleton<DomainEventsApp>();
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<InfraRuntimeApp>(

@@ -1,9 +1,9 @@
 @* The related lists of a customer / vendor card: 收货地址 / 订单地址, 银行账户, 联系人, 默认维度. *@
-@inject GlBook Gl
+@inject UiBook Book
 
 @{
     var cust = Side == CvSide.Customer; var s = cust ? C.Cust : C.Vend;
-    var dims = Gl.ContactDims.GetValueOrDefault(C.Id);
+    var dims = Book.Read(Ui.ReadPerm(Side), gl => gl.ContactDims.GetValueOrDefault(C.Id));
     var dimRows = new[] { ("部门", dims.Dept), ("项目", dims.Project) }
         .Select(d => new DimRow(d.Item1, d.Item2 ?? "", C.DimRules.FirstOrDefault(r => r.Dimension == d.Item1)?.ValuePosting.Text() ?? ""))
         .Where(d => d.Value != "" || d.Rule != "").ToList();

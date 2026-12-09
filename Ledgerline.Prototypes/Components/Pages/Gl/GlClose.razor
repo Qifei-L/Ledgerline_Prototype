@@ -1,19 +1,22 @@
 @page "/gl/close"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>结转损益</PageTitle>
 <ActionBar />
-@{ var regs = Gl.Registers.Where(r => r.What.StartsWith("结转损益")).ToList(); }
+@{
+    var regs = Book.Read(Permissions.GlRead, gl => gl.Registers.Where(r => r.What.StartsWith("结转损益"))
+        .Select(r => (R: r, Entries: gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList())).ToList());
+}
 @if (regs.Count == 0)
 {
     <MudText>还没有结转过。</MudText>
 }
-@foreach (var r in regs)
+@foreach (var (r, entries) in regs)
 {
     <MudText Typo="Typo.subtitle1" Class="mt-2">
         <MudLink Href="@($"/gl/entries?register={r.No}")">过账记录 #@r.No</MudLink>　@r.What　分录 @r.From – @r.To
     </MudText>
     <MudPaper Elevation="1" Class="mb-4">
-        <GlEntryTable Entries="Gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList()" Wide="false" />
+        <GlEntryTable Entries="entries" Wide="false" />
     </MudPaper>
 }

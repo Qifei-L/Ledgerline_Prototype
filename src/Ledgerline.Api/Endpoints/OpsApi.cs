@@ -21,6 +21,25 @@ public static class OpsApi
         api.MapDelete("/phys-counts/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeletePhysCount(c, no)));
         api.MapPost("/phys-counts/{no}/post", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PostPhysCount(c, no)));
 
+        // 库存收货单、库存发货单（kind = receipt / shipment）
+        api.MapGet("/inv-docs", (HttpContext http, string? kind, InventoryApp inv) => ApiExecutor.App(http, c => inv.InvDocs(c, kind)));
+        api.MapGet("/inv-docs/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.InvDoc(c, no)));
+        api.MapPost("/inv-docs", (HttpContext http, InvDocReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SaveInvDoc(c, null, r)));
+        api.MapPut("/inv-docs/{no}", (HttpContext http, string no, InvDocReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SaveInvDoc(c, no, r)));
+        api.MapDelete("/inv-docs/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeleteInvDoc(c, no)));
+        api.MapPost("/inv-docs/{no}/post", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PostInvDoc(c, no)));
+
+        // 调拨单：一步用 post，两步用 ship 再 receive
+        api.MapGet("/transfers", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.Transfers(c)));
+        api.MapGet("/transfers/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.Transfer(c, no)));
+        api.MapPost("/transfers", (HttpContext http, TransferReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SaveTransfer(c, null, r)));
+        api.MapPut("/transfers/{no}", (HttpContext http, string no, TransferReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SaveTransfer(c, no, r)));
+        api.MapDelete("/transfers/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeleteTransfer(c, no)));
+        api.MapPost("/transfers/{no}/post", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PostTransfer(c, no)));
+        api.MapPost("/transfers/{no}/ship", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.ShipTransfer(c, no)));
+        api.MapPost("/transfers/{no}/receive", (HttpContext http, string no, DateTime? date, InventoryApp inv) =>
+            ApiExecutor.App(http, c => inv.ReceiveTransfer(c, no, date ?? DateTime.Today)));
+
         // 组装
         api.MapGet("/boms", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.Boms(c)));
         api.MapPut("/boms", (HttpContext http, BomReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.PutBom(c, r)));

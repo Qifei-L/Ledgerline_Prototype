@@ -215,7 +215,7 @@ public sealed class AuthAuditEntry
     public int? UserId { get; set; }
     public string Actor { get; set; } = "";
     public int? BookId { get; set; }
-    public string Action { get; set; } = "";
+    public AuditAction Action { get; set; }
     public string Target { get; set; } = "";
     public string Detail { get; set; } = "";
     public bool Success { get; set; } = true;

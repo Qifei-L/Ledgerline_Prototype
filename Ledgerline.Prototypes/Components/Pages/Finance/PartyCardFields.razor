@@ -1,22 +1,14 @@
 @* The field FastTabs of a customer / vendor card, as on BC's Customer Card / Vendor Card:
    常规, 地址和联系方式, 开票, 付款, 发货 (customer) / 收货 (vendor). Less-used fields are Additional (显示更多). *@
-@inject GlBook Gl
+@inject UiBook Book
 
 @{
-    var c = C; var cust = Side == CvSide.Customer; var s = cust ? c.Cust : c.Vend; var m = Gl.M;
+    var c = C; var cust = Side == CvSide.Customer; var s = cust ? c.Cust : c.Vend;
     var groupCode = cust ? c.CustomerGroup : c.VendorGroup;
-    var group = (cust ? m.CustomerGroups : m.VendorGroups).FirstOrDefault(g => g.Code == groupCode);
-    var terms = m.PaymentTermsList.FirstOrDefault(t => t.Code == c.PaymentTerms);
+    var k = Book.Read(Ui.ReadPerm(Side), gl => Load(gl, c, cust));
+    var group = k.Group; var terms = k.Terms; var person = k.Person; var billTo = k.BillTo; var method = k.Method;
+    var agent = k.Agent; var service = k.Service; var reminder = k.Reminder; var finCharge = k.FinCharge; var shipment = k.Shipment; var fp = k.Fp;
     var primary = c.People.FirstOrDefault(p => p.No == c.PrimaryContactNo);
-    var person = m.Salespeople.FirstOrDefault(p => p.Code == s.PersonCode);
-    var billTo = s.BillPayToNo == "" ? null : m.Contacts.FirstOrDefault(x => (cust ? x.Cust.No : x.Vend.No) == s.BillPayToNo);
-    var method = m.PaymentMethods.FirstOrDefault(p => p.Code == s.PaymentMethod);
-    var agent = m.ShippingAgents.FirstOrDefault(a => a.Code == s.ShippingAgent);
-    var service = agent?.Services.FirstOrDefault(x => x.Code == s.ShippingAgentService);
-    var reminder = m.ReminderTermsList.FirstOrDefault(t => t.Code == c.ReminderTerms);
-    var finCharge = m.FinChargeTermsList.FirstOrDefault(t => t.Code == c.FinChargeTerms);
-    var shipment = m.ShipmentMethods.FirstOrDefault(g => g.Code == s.ShipmentMethod);
-    var fp = m.FiscalPositionById(c.FiscalPositionId);
     const string NotUsed = "目前只记录和显示，过账时不使用";
 }
 <FastTab Title="常规">
@@ -35,11 +27,11 @@
     <Field Label="冻结" Value="@s.Blocked.Text()" Tip="@($"{(cust ? "发货 / 开票 / 全部" : "付款 / 全部")}；{NotUsed}")" />
     <Field Label="隐私冻结" Value="@YesNo(c.PrivacyBlocked)" Importance="Importance.Additional" />
     <Field Label="@(cust ? "销售员代码" : "采购员代码")" Value="@(person == null ? s.PersonCode : $"{person.Code} {person.Name}")" />
-    <Field Label="责任中心" Value="@Lk(m.ResponsibilityCenters, s.ResponsibilityCenter)" Importance="Importance.Additional" />
+    <Field Label="责任中心" Value="@k.ResponsibilityCenter" Importance="Importance.Additional" />
     @if (cust)
     {
-        <Field Label="服务区域代码" Value="@Lk(m.ServiceZones, s.ServiceZone)" Importance="Importance.Additional" />
-        <Field Label="单据发送方式" Value="@Lk(m.DocSendingProfiles, s.DocSendingProfile)" Importance="Importance.Additional" />
+        <Field Label="服务区域代码" Value="@k.ServiceZone" Importance="Importance.Additional" />
+        <Field Label="单据发送方式" Value="@k.DocSendingProfile" Importance="Importance.Additional" />
     }
     <Field Label="上次修改日期" Value="@Ui.D(c.LastModified)" Importance="Importance.Additional" />
 </FastTab>
@@ -47,7 +39,7 @@
 <FastTab Title="地址和联系方式" Expanded="false">
     <Field Label="地址" Value="@c.Address" />
     <Field Label="地址 2" Value="@c.Address2" Importance="Importance.Additional" />
-    <Field Label="国家/地区" Value="@Lk(m.Countries, c.Country)" />
+    <Field Label="国家/地区" Value="@k.Country" />
     <Field Label="城市" Value="@c.City" Importance="Importance.Promoted" />
     <Field Label="邮政编码" Value="@c.PostCode" />
     <Field Label="省/州" Value="@c.County" Importance="Importance.Additional" />
@@ -58,7 +50,7 @@
     </Field>
     <Field Label="传真" Value="@c.Fax" Importance="Importance.Additional" />
     <Field Label="主页" Value="@c.HomePage" Importance="Importance.Additional" />
-    <Field Label="语言代码" Value="@Lk(m.Languages, c.Language)" Importance="Importance.Additional" Tip="打印单据用的语言" />
+    <Field Label="语言代码" Value="@k.Language" Importance="Importance.Additional" Tip="打印单据用的语言" />
     <Field Label="格式区域" Value="@c.FormatRegion" Importance="Importance.Additional" Tip="打印单据上的日期和数字格式" />
     <Field Label="主要联系人编号" Value="@c.PrimaryContactNo" Importance="Importance.Additional" />
     <Field Label="联系人" Value="@(primary?.Name ?? "")" Importance="Importance.Promoted" />
@@ -83,11 +75,11 @@
     <Field Label="@(cust ? "客户过账组" : "供应商过账组")" Importance="Importance.Promoted" Summary="@groupCode">
         <MudLink Href="@(cust ? "/setup/customer-groups" : "/setup/vendor-groups")" Typo="Typo.inherit">@groupCode</MudLink>
     </Field>
-    <Field Label="@(cust ? "应收账款科目" : "应付账款科目")" Value="@(group == null ? "" : m.AccLabel(group.AccountId))" />
+    <Field Label="@(cust ? "应收账款科目" : "应付账款科目")" Value="@k.GroupAccount" />
     @if (cust)
     {
-        <Field Label="客户价格组" Value="@Lk(m.CustomerPriceGroups, s.PriceGroup)" />
-        <Field Label="客户折扣组" Value="@Lk(m.CustomerDiscGroups, s.DiscGroup)" />
+        <Field Label="客户价格组" Value="@k.PriceGroup" />
+        <Field Label="客户折扣组" Value="@k.DiscGroup" />
         <Field Label="允许行折扣" Value="@YesNo(s.AllowLineDisc)" Importance="Importance.Additional" />
     }
     <Field Label="发票折扣代码" Value="@s.InvoiceDiscCode" Importance="Importance.Additional" />
@@ -100,7 +92,7 @@
 </FastTab>
 
 <FastTab Title="付款" Tip="币种、付款条件、核销方法；客户还有催款条件和财务费用条件。">
-    <Field Label="币种" Value="@(c.Currency == "" ? $"本位币（{Gl.Company.Currency}）" : c.Currency)" Importance="Importance.Promoted" />
+    <Field Label="币种" Value="@(c.Currency == "" ? $"本位币（{k.CompanyCurrency}）" : c.Currency)" Importance="Importance.Promoted" />
     <Field Label="核销方法" Value="@(c.ApplyToOldest ? "核销到最早" : "手动")" />
     <Field Label="合作伙伴类型" Value="@s.PartnerType.Text()" Importance="Importance.Additional" />
     <Field Label="付款条件" Importance="Importance.Promoted" Summary="@c.PaymentTerms"
@@ -126,11 +118,11 @@
     }
     @if (group != null)
     {
-        <Field Label="付款折扣科目" Value="@($"借 {m.Code(group.PmtDiscDebitAccId) ?? "（未设）"} / 贷 {m.Code(group.PmtDiscCreditAccId) ?? "（未设）"}")" Importance="Importance.Additional" />
-        <Field Label="付款容差科目" Value="@($"借 {m.Code(group.PmtTolDebitAccId) ?? "（未设）"} / 贷 {m.Code(group.PmtTolCreditAccId) ?? "（未设）"}")" Importance="Importance.Additional" />
+        <Field Label="付款折扣科目" Value="@k.PmtDiscAccounts" Importance="Importance.Additional" />
+        <Field Label="付款容差科目" Value="@k.PmtTolAccounts" Importance="Importance.Additional" />
         @if (cust)
         {
-            <Field Label="利息 / 附加费科目" Value="@($"{m.Code(group.InterestAccId) ?? "（未设）"} / {m.Code(group.AddFeeAccId) ?? "（未设）"}")" Importance="Importance.Additional" />
+            <Field Label="利息 / 附加费科目" Value="@k.InterestFeeAccounts" Importance="Importance.Additional" />
         }
     }
 </FastTab>
@@ -158,7 +150,7 @@
     {
         <Field Label="提前期计算" Value="@s.LeadTime" />
     }
-    <Field Label="基础日历代码" Value="@Lk(m.BaseCalendars, s.BaseCalendar)" Importance="Importance.Additional" />
+    <Field Label="基础日历代码" Value="@k.BaseCalendar" Importance="Importance.Additional" />
 </FastTab>
 
 @code {
@@ -167,6 +159,40 @@
     [Parameter, EditorRequired] public GlBook.CvStats S { get; set; } = null!;
 
     static string YesNo(bool b) => b ? "是" : "否";
+
+    /// 卡片上要从账本查的：在账套锁里一次查完。
+    sealed record Look(PartyGroup? Group, PaymentTerms? Terms, Salesperson? Person, Contact? BillTo, PaymentMethod? Method,
+        ShippingAgent? Agent, AgentService? Service, ReminderTerms? Reminder, FinChargeTerms? FinCharge, GroupCode? Shipment, FiscalPosition? Fp,
+        string CompanyCurrency, string GroupAccount, string PmtDiscAccounts, string PmtTolAccounts, string InterestFeeAccounts,
+        string ResponsibilityCenter, string ServiceZone, string DocSendingProfile, string Country, string Language,
+        string PriceGroup, string DiscGroup, string BaseCalendar);
+
+    static Look Load(GlBook gl, Contact c, bool cust)
+    {
+        var m = gl.M; var s = cust ? c.Cust : c.Vend;
+        var groupCode = cust ? c.CustomerGroup : c.VendorGroup;
+        var group = (cust ? m.CustomerGroups : m.VendorGroups).FirstOrDefault(g => g.Code == groupCode);
+        var agent = m.ShippingAgents.FirstOrDefault(a => a.Code == s.ShippingAgent);
+        string Cd(int id) => m.Code(id) ?? "（未设）";
+        return new Look(group,
+            m.PaymentTermsList.FirstOrDefault(t => t.Code == c.PaymentTerms),
+            m.Salespeople.FirstOrDefault(p => p.Code == s.PersonCode),
+            s.BillPayToNo == "" ? null : m.Contacts.FirstOrDefault(x => (cust ? x.Cust.No : x.Vend.No) == s.BillPayToNo),
+            m.PaymentMethods.FirstOrDefault(p => p.Code == s.PaymentMethod),
+            agent, agent?.Services.FirstOrDefault(x => x.Code == s.ShippingAgentService),
+            m.ReminderTermsList.FirstOrDefault(t => t.Code == c.ReminderTerms),
+            m.FinChargeTermsList.FirstOrDefault(t => t.Code == c.FinChargeTerms),
+            m.ShipmentMethods.FirstOrDefault(g => g.Code == s.ShipmentMethod),
+            m.FiscalPositionById(c.FiscalPositionId),
+            gl.Company.Currency,
+            group == null ? "" : m.AccLabel(group.AccountId),
+            group == null ? "" : $"借 {Cd(group.PmtDiscDebitAccId)} / 贷 {Cd(group.PmtDiscCreditAccId)}",
+            group == null ? "" : $"借 {Cd(group.PmtTolDebitAccId)} / 贷 {Cd(group.PmtTolCreditAccId)}",
+            group == null ? "" : $"{Cd(group.InterestAccId)} / {Cd(group.AddFeeAccId)}",
+            Lk(m.ResponsibilityCenters, s.ResponsibilityCenter), Lk(m.ServiceZones, s.ServiceZone), Lk(m.DocSendingProfiles, s.DocSendingProfile),
+            Lk(m.Countries, c.Country), Lk(m.Languages, c.Language),
+            Lk(m.CustomerPriceGroups, s.PriceGroup), Lk(m.CustomerDiscGroups, s.DiscGroup), Lk(m.BaseCalendars, s.BaseCalendar));
+    }
 
     // The card shows the code; the full terms go in the value's tooltip.
     static string TermsTip(PaymentTerms? t) => t == null ? "没有付款条件：到期日 = 单据日期" :

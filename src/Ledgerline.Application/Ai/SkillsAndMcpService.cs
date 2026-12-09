@@ -523,7 +523,7 @@ public sealed class McpDispatcherService(
         return exec.Read(c, Permissions.TaxRead, gl =>
         {
             var category = GetString(args, "category");
-            TaxCategory? filter = string.IsNullOrWhiteSpace(category) ? null : TaxText.ParseCategory(category);
+            TaxCategory? filter = string.IsNullOrWhiteSpace(category) ? null : CodeEnum.Parse<TaxCategory>(category);
             var list = gl.M.Taxes
                 .Where(t => filter == null || t.Category == filter)
                 .Select(t => FormatTax(gl, t))
@@ -551,8 +551,8 @@ public sealed class McpDispatcherService(
         if (taxCodes.Count == 0)
             throw new ArgumentException("请提供至少一个税种代码（taxes 或 tax）");
 
-        var use = TaxText.ParseUse(GetString(args, "use") ?? "sale");
-        var doc = TaxText.ParseDoc(GetString(args, "doc"));
+        var use = CodeEnum.Parse<TaxUse>(GetString(args, "use") ?? "sale");
+        var doc = CodeEnum.Parse<TaxDoc>(GetString(args, "doc"));
         var amount = GetDecimal(args, "amount") ?? throw new ArgumentException("金额 (amount) 必填");
         var qty = GetDecimal(args, "qty") ?? 1m;
         var amountIncludesTax = GetBool(args, "amountIncludesTax") ?? false;
@@ -737,7 +737,7 @@ public sealed class McpDispatcherService(
             ValidateTaxReqWithoutMutation(gl.M, req);
             var existing = gl.M.Taxes.FirstOrDefault(t => t.Code.Equals(req.Code, StringComparison.OrdinalIgnoreCase));
             var verb = existing == null ? "Create" : "Update";
-            var cat = req.Category ?? "vat";
+            var cat = (req.Category ?? TaxCategory.Vat).Code();
             var summary = $"{verb} tax '{req.Code}' ({req.Name ?? req.Code}, category={cat}, rate={req.Percent:0.####}%, salesAcc={req.SalesAccount ?? "-"}, purchAcc={req.PurchaseAccount ?? "-"})";
             var ticket = IssueTicket(userId, bookId, "create_tax", args, summary);
 
@@ -754,7 +754,7 @@ public sealed class McpDispatcherService(
                     name = req.Name ?? req.Code,
                     percent = req.Percent,
                     category = cat,
-                    scope = req.Scope ?? "both",
+                    scope = (req.Scope ?? TaxScope.Both).Code(),
                     salesAccount = req.SalesAccount,
                     purchaseAccount = req.PurchaseAccount,
                     reverseChargeAccount = req.ReverseChargeAccount
@@ -771,7 +771,7 @@ public sealed class McpDispatcherService(
     object ExecutePostVoucher(Caller c, JsonElement args) =>
         exec.Write(c, Permissions.GlPost,
             ApprovalRequirement.Check(gl => LedgerApp.DocApproval(gl, ParseVoucherReq(gl, args))),
-            "mcp.post_voucher", gl =>
+            AuditAction.McpPostVoucher, gl =>
         {
             var req = ParseVoucherReq(gl, args);
             var doc = GlOps.Post(gl, req);
@@ -802,7 +802,7 @@ public sealed class McpDispatcherService(
         var side = NormalizePaymentSide(GetString(args, "side"));
         return exec.Write(c, DirectPaymentPermission(side),
             ApprovalRequirement.Check(gl => FinanceApp.DirectPaymentApproval(gl, ParseDirectPaymentReq(gl, args))),
-            "mcp.post_direct_payment", gl =>
+            AuditAction.McpPostDirectPayment, gl =>
         {
             var req = ParseDirectPaymentReq(gl, args);
             var doc = gl.PostDirectPayment(req);
@@ -823,7 +823,7 @@ public sealed class McpDispatcherService(
     }
 
     object ExecuteCreateTax(Caller c, JsonElement args) =>
-        exec.Write(c, Permissions.TaxManage, TaxSetup, "mcp.create_tax", gl =>
+        exec.Write(c, Permissions.TaxManage, TaxSetup, AuditAction.McpCreateTax, gl =>
         {
             var tax = GlOps.PutTax(gl.M, ParseTaxReq(args));
             return (tax.Code, View: FormatTax(gl, tax));
@@ -1032,13 +1032,13 @@ public sealed class McpDispatcherService(
             Code: code.Trim(),
             Name: GetString(args, "name"),
             Percent: percent,
-            Category: GetString(args, "category"),
-            Scope: GetString(args, "scope"),
-            AmountType: GetString(args, "amountType"),
+            Category: CodeEnum.ParseOptional<TaxCategory>(GetString(args, "category")),
+            Scope: CodeEnum.ParseOptional<TaxScope>(GetString(args, "scope")),
+            AmountType: CodeEnum.ParseOptional<TaxAmountType>(GetString(args, "amountType")),
             PriceIncluded: GetBool(args, "priceIncluded"),
             IncludeBaseAmount: GetBool(args, "includeBaseAmount"),
             Sequence: GetInt(args, "sequence"),
-            Trigger: GetString(args, "trigger"),
+            Trigger: CodeEnum.ParseOptional<TaxTrigger>(GetString(args, "trigger")),
             UnrealizedSalesAccount: GetString(args, "unrealizedSalesAccount"),
             UnrealizedPurchaseAccount: GetString(args, "unrealizedPurchaseAccount"),
             TaxPaymentForm: GetString(args, "taxPaymentForm"),
@@ -1055,10 +1055,7 @@ public sealed class McpDispatcherService(
     static void ValidateTaxReqWithoutMutation(BcMaster m, TaxReq r)
     {
         if (string.IsNullOrWhiteSpace(r.Code)) throw new ArgumentException("税种代码必填");
-        if (r.Category != null) _ = TaxText.ParseCategory(r.Category);
-        if (r.Scope != null) _ = TaxText.ParseScope(r.Scope);
-        if (r.AmountType != null) _ = TaxText.ParseAmountType(r.AmountType);
-        var trigger = r.Trigger != null ? TaxText.ParseTrigger(r.Trigger) : TaxTrigger.Invoice;
+        var trigger = r.Trigger ?? TaxTrigger.Invoice;
         if (trigger == TaxTrigger.TaxPayment && string.IsNullOrWhiteSpace(r.TaxPaymentForm))
             throw new ArgumentException($"税种 {r.Code}：缴税时实现要填缴税单据（taxPaymentForm）");
 

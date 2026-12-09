@@ -6,13 +6,13 @@ using Ledgerline.Prototypes.GeneralLedger;
 
 namespace Ledgerline.Application.Ledger;
 
-public sealed record TaxView(int Id, string Code, string Name, string Category, string Scope, string AmountType, decimal Rate, bool PriceIncluded,
-    bool IncludeBaseAmount, int Sequence, string Trigger, string? UnrealizedSalesAccount, string? UnrealizedPurchaseAccount, string? TaxPaymentForm,
+public sealed record TaxView(int Id, string Code, string Name, TaxCategory Category, TaxScope Scope, TaxAmountType AmountType, decimal Rate, bool PriceIncluded,
+    bool IncludeBaseAmount, int Sequence, TaxTrigger Trigger, string? UnrealizedSalesAccount, string? UnrealizedPurchaseAccount, string? TaxPaymentForm,
     string? ReturnForm, string? RevenueType, string? SalesAccount, string? PurchaseAccount, string? ReverseChargeAccount, decimal NonDeductiblePercent,
     IReadOnlyList<TaxRepView> Repartition, string Clause, bool Blocked);
-public sealed record TaxRepView(string Use, string Doc, decimal Percent, string Account, bool NonDeductible, bool Unrealized, IReadOnlyList<string> Tags);
+public sealed record TaxRepView(TaxUse Use, TaxDoc Doc, decimal Percent, string Account, bool NonDeductible, bool Unrealized, IReadOnlyList<string> Tags);
 public sealed record FiscalPositionView(int Id, string Code, string Name, string Description, IReadOnlyList<TaxMapView> TaxMaps);
-public sealed record TaxMapView(int? SourceTaxId, string? SourceTax, string? SourceCategory, int? DestTaxId, string? DestTax);
+public sealed record TaxMapView(int? SourceTaxId, string? SourceTax, TaxCategory? SourceCategory, int? DestTaxId, string? DestTax);
 
 public sealed record WhtEntryView(int No, string Date, string Type, string Doc, string Invoice, string? Contact, string VatRegistrationNo, int TaxId,
     string TaxCode, string ReturnForm, string RevenueType, decimal Base, decimal Percent, decimal Amount, string Account, string? CertificateNo,
@@ -23,8 +23,8 @@ public sealed record WhtTotalView(string ReturnForm, int Count, decimal Base, de
 public sealed record VatSettingsView(string VatRounding, decimal MaxVatDifference, bool UseVatDate, string VatSettlementAccount);
 public sealed record VatSetupView(VatSettingsView Settings, IReadOnlyList<TaxView> Taxes, IReadOnlyList<FiscalPositionView> FiscalPositions);
 public sealed record TaxCalcView(decimal NetAmount, decimal Charged, decimal IntoLine, decimal Total, IReadOnlyList<TaxCalcLineView> Taxes);
-public sealed record TaxCalcLineView(int TaxId, string Code, string Name, string AmountType, string Use, string Doc, decimal Base, decimal Tax,
-    decimal Charged, decimal IntoLine, string Trigger, IReadOnlyList<TaxCalcPartView> Parts);
+public sealed record TaxCalcLineView(int TaxId, string Code, string Name, TaxAmountType AmountType, TaxUse Use, TaxDoc Doc, decimal Base, decimal Tax,
+    decimal Charged, decimal IntoLine, TaxTrigger Trigger, IReadOnlyList<TaxCalcPartView> Parts);
 public sealed record TaxCalcPartView(int Line, decimal Percent, string EntryType, decimal Base, decimal Amount, string Account, bool NonDeductible,
     string? WaitsOn, IReadOnlyList<string> Tags);
 public sealed record ReturnCurrencyView(CompanyView Company, IReadOnlyList<ReturnRateView> Rates);
@@ -73,27 +73,27 @@ public sealed class TaxApp(BookCommandExecutor exec)
 
     // ---------- 税种、税务映射规则 ----------
 
-    public IReadOnlyList<TaxView> Taxes(Caller c, string? category) =>
+    public IReadOnlyList<TaxView> Taxes(Caller c, TaxCategory? category) =>
         exec.Read(c, Permissions.TaxRead, gl =>
-            gl.M.Taxes.Where(t => category == null || t.Category == TaxText.ParseCategory(category)).Select(t => Tax(gl, t)).ToList());
+            gl.M.Taxes.Where(t => category == null || t.Category == category).Select(t => Tax(gl, t)).ToList());
 
     public TaxView PutTax(Caller c, TaxReq r) =>
-        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("税种配置"), "tax.tax.saved",
+        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("税种配置"), AuditAction.TaxTaxSaved,
             gl => Tax(gl, GlOps.PutTax(gl.M, r)), v => v.Code);
 
     public TaxView RenameTaxCode(Caller c, int id, RenameCodeReq r) =>
-        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("主数据维护"), "tax.tax.code_changed",
+        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.TaxTaxCodeChanged,
             gl => Tax(gl, GlOps.RenameTaxCode(gl.M, id, r.Code)), v => $"#{v.Id} {v.Code}");
 
     public IReadOnlyList<FiscalPositionView> FiscalPositions(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => gl.M.FiscalPositions.Select(fp => FiscalPosition(gl, fp)).ToList());
 
     public FiscalPositionView PutFiscalPosition(Caller c, FiscalPositionReq r) =>
-        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("税种配置"), "tax.fiscal_position.saved",
+        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("税种配置"), AuditAction.TaxFiscalPositionSaved,
             gl => FiscalPosition(gl, GlOps.PutFiscalPosition(gl.M, r)), v => v.Code);
 
     public FiscalPositionView RenameFiscalPositionCode(Caller c, int id, RenameCodeReq r) =>
-        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("主数据维护"), "tax.fiscal_position.code_changed",
+        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.TaxFiscalPositionCodeChanged,
             gl => FiscalPosition(gl, GlOps.RenameFiscalPositionCode(gl.M, id, r.Code)), v => $"#{v.Id} {v.Code}");
 
     // ---------- 预扣税 ----------
@@ -103,7 +103,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
 
     /// 收付款（可带预扣税）。
     public PostedView Payment(Caller c, WhtPaymentReq r) =>
-        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Check(gl => WhtPaymentApproval(gl, r)), "tax.payment.posted",
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Check(gl => WhtPaymentApproval(gl, r)), AuditAction.TaxPaymentPosted,
             gl => LedgerViews.Timed(gl, () => gl.PostWhtPayment(r)), v => $"{r.Invoice} → {v.Document.No}");
 
     public IReadOnlyList<WhtEntryView> WhtEntries(Caller c, string? form, DateTime? from, DateTime? to) =>
@@ -121,7 +121,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
             gl.M.FiscalPositions.Select(fp => FiscalPosition(gl, fp)).ToList()));
 
     public VatSettingsView SetVatSettings(Caller c, VatSettingsReq r) =>
-        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("设置变更"), "tax.vat_settings.changed", gl =>
+        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.TaxVatSettingsChanged, gl =>
         {
             GlOps.SetVatSettings(gl.M, r);
             return VatSettings(gl);
@@ -131,11 +131,12 @@ public sealed class TaxApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TaxRead, gl =>
         {
             var taxes = r.Taxes.Select(gl.M.TaxByCode).ToList();
-            return Calc(gl, TaxEngine.ComputeAll(taxes, TaxText.ParseUse(r.Use), TaxText.ParseDoc(r.Doc), r.Amount, r.Qty, r.AmountIncludesTax, r.FullTaxBase));
+            var use = r.Use ?? throw new ArgumentException("要给用途：sale / purchase");
+            return Calc(gl, TaxEngine.ComputeAll(taxes, use, r.Doc, r.Amount, r.Qty, r.AmountIncludesTax, r.FullTaxBase));
         });
 
     public DocView TaxPayment(Caller c, TaxPaymentReq r) =>
-        exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("税务申报"), "tax.tax_payment.posted",
+        exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("税务申报"), AuditAction.TaxTaxPaymentPosted,
             gl => LedgerViews.Doc(gl, gl.PostTaxPayment(r)), v => v.No);
 
     public ReturnCurrencyView ReturnCurrency(Caller c) =>
@@ -143,7 +144,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
             gl.M.ReturnRates.Select(x => new ReturnRateView(x.Currency, D(x.Date), x.Rate, x.Source)).ToList()));
 
     public CompanyView SetReturnCurrency(Caller c, ReturnCurrencyReq r) =>
-        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("设置变更"), "tax.return_currency.changed",
+        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.TaxReturnCurrencyChanged,
             gl => LedgerViews.Company(GlOps.SetReturnCurrency(gl.M, r)), v => v.ReturnCurrency);
 
     // ---------- 增值税明细、申报表 ----------
@@ -161,7 +162,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
             gl.StatementLines(n.Template, n.Name).Select(l => StmtLine(l)).ToList())).ToList());
 
     public IReadOnlyList<StmtLineView> PutStatement(Caller c, string template, string name, VatStatementReq r) =>
-        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("税种配置"), "tax.vat_statement.saved",
+        exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt("税种配置"), AuditAction.TaxVatStatementSaved,
             gl => GlOps.PutVatStatement(gl.M, template, name, r).Select(l => StmtLine(l)).ToList(), _ => $"{template} / {name}");
 
     public StatementPreviewView StatementPreview(Caller c, string template, string name, DateTime from, DateTime to, string? selection, bool? returnCurrency) =>
@@ -199,7 +200,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TaxRead, gl => gl.VatPeriods.Select(Period).ToList());
 
     public IReadOnlyList<VatPeriodView> CreatePeriods(Caller c, VatPeriodsReq r) =>
-        exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("期间管理"), "tax.vat_periods.created",
+        exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("期间管理"), AuditAction.TaxVatPeriodsCreated,
             gl => gl.CreateVatPeriods(r.Year).Select(Period).ToList(), _ => $"{r.Year}");
 
     public IReadOnlyList<VatReturnView> Returns(Caller c) =>
@@ -209,16 +210,22 @@ public sealed class TaxApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TaxRead, gl => Return(gl.Return(no)));
 
     public VatReturnView CreateReturn(Caller c, VatReturnReq r) =>
-        exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("税务申报"), "tax.vat_return.created",
+        exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("税务申报"), AuditAction.TaxVatReturnCreated,
             gl => Return(gl.CreateVatReturn(r.Period, r.Template, r.Statement)), v => v.No);
 
     /// 申报动作：suggest（建议行）/ release（下达）/ reopen（重开）/ submit（提交）。
-    public VatReturnView ReturnAction(Caller c, string no, string action) =>
-        exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("税务申报"), "tax.vat_return." + action, gl => Return(action switch
+    public VatReturnView ReturnAction(Caller c, string no, string action)
+    {
+        var (audit, run) = action switch
         {
-            "suggest" => gl.SuggestReturnLines(no), "release" => gl.ReleaseReturn(no), "reopen" => gl.ReopenReturn(no), "submit" => gl.SubmitReturn(no),
+            "suggest" => (AuditAction.TaxVatReturnSuggest, (Func<GlBook, VatReturn>)(gl => gl.SuggestReturnLines(no))),
+            "release" => (AuditAction.TaxVatReturnRelease, gl => gl.ReleaseReturn(no)),
+            "reopen" => (AuditAction.TaxVatReturnReopen, gl => gl.ReopenReturn(no)),
+            "submit" => (AuditAction.TaxVatReturnSubmit, gl => gl.SubmitReturn(no)),
             _ => throw new ArgumentException($"动作看不懂：{action}（suggest / release / reopen / submit）")
-        }), v => v.No);
+        };
+        return exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("税务申报"), audit, gl => Return(run(gl)), v => v.No);
+    }
 
     public IReadOnlyList<VatEntryView> BoxEntries(Caller c, string no, string box) =>
         exec.Read(c, Permissions.TaxRead, gl =>
@@ -231,7 +238,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
     /// 增值税结转：Post = false 只算不过账（读权限），Post = true 过账（申报权限）。
     public SettleView Settle(Caller c, VatSettleReq r) =>
         r.Post
-            ? exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("税务申报"), "tax.vat.settled",
+            ? exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("税务申报"), AuditAction.TaxVatSettled,
                 gl => Settle(gl, gl.SettleVat(r.From, r.To, r.PostingDate ?? r.To, r.DocNo, true)), v => v.DocNo)
             : exec.Read(c, Permissions.TaxRead, gl => Settle(gl, gl.SettleVat(r.From, r.To, r.PostingDate ?? r.To, r.DocNo, false)));
 
@@ -323,12 +330,12 @@ public sealed class TaxApp(BookCommandExecutor exec)
 
     // ---------- 抄出只读数据 ----------
 
-    internal static TaxRepView Rep(GlBook gl, TaxRep r) => new(r.Use.Text(), r.Doc.Text(), r.Percent,
+    internal static TaxRepView Rep(GlBook gl, TaxRep r) => new(r.Use, r.Doc, r.Percent,
         r.AccountId == 0 ? "（本行科目）" : gl.M.AccLabel(r.AccountId), r.IsNonDeductible, r.Unrealized, r.Tags.ToList());
 
     internal static TaxView Tax(GlBook gl, Tax t) => new(
-        t.Id, t.Code, t.Name, t.Category.Text(), t.Scope.Text(), t.AmountType.Text(), t.AmountType == TaxAmountType.Fixed ? t.Rate : t.Rate * 100,
-        t.PriceIncluded, t.IncludeBaseAmount, t.Sequence, t.Trigger.Text(), gl.M.Code(t.UnrealizedSalesAccountId), gl.M.Code(t.UnrealizedPurchAccountId),
+        t.Id, t.Code, t.Name, t.Category, t.Scope, t.AmountType, t.AmountType == TaxAmountType.Fixed ? t.Rate : t.Rate * 100,
+        t.PriceIncluded, t.IncludeBaseAmount, t.Sequence, t.Trigger, gl.M.Code(t.UnrealizedSalesAccountId), gl.M.Code(t.UnrealizedPurchAccountId),
         t.TaxPaymentForm == "" ? null : t.TaxPaymentForm, t.ReturnForm == "" ? null : t.ReturnForm, t.RevenueType == "" ? null : t.RevenueType,
         gl.M.Code(t.SalesAccountId), gl.M.Code(t.PurchaseAccountId), gl.M.Code(t.ReverseChargeAccountId), t.NonDeductiblePercent,
         t.Repartition.Select(r => Rep(gl, r)).ToList(), t.Clause, t.Blocked);
@@ -337,7 +344,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
         fp.TaxMaps.Select(m => new TaxMapView(
             m.SourceTaxId == 0 ? null : m.SourceTaxId,
             m.SourceTaxId == 0 ? "*" : gl.M.Tax(m.SourceTaxId)?.Code,
-            m.SourceCategory?.Text(),
+            m.SourceCategory,
             m.DestTaxId,
             m.DestTaxId is int d ? gl.M.Tax(d)?.Code : null)).ToList());
 
@@ -350,8 +357,8 @@ public sealed class TaxApp(BookCommandExecutor exec)
         new(gl.M.Vat.Rounding, gl.M.Vat.MaxVatDifference, gl.M.Vat.UseVatDate, gl.M.AccLabel(gl.M.Vat.SettlementAccountId));
 
     static TaxCalcView Calc(GlBook gl, LineTaxResult res) => new(res.NetAmount, res.Charged, res.IntoLine, res.NetAmount + res.Charged,
-        res.Calcs.Select(c => new TaxCalcLineView(c.Tax.Id, c.Tax.Code, c.Tax.Name, c.Tax.AmountType.Text(), c.Use.Text(), c.Doc.Text(),
-            c.Base, c.TaxAmount, c.Charged, c.IntoLine, c.Tax.Trigger.Text(),
+        res.Calcs.Select(c => new TaxCalcLineView(c.Tax.Id, c.Tax.Code, c.Tax.Name, c.Tax.AmountType, c.Use, c.Doc,
+            c.Base, c.TaxAmount, c.Charged, c.IntoLine, c.Tax.Trigger,
             c.Parts.Select(p => new TaxCalcPartView(p.Index + 1, p.Rep.Percent, p.EntryType.Text(), p.Base, p.Amount,
                 p.Rep.AccountId == 0 ? "（本行科目）" : gl.M.AccLabel(p.Rep.AccountId), p.Rep.IsNonDeductible,
                 c.Tax.Trigger != TaxTrigger.Invoice && p.Rep.Unrealized

@@ -73,7 +73,7 @@ public sealed class BookCommandExecutor(
         string requiredPermission,
         PreWriteContext context,
         Func<GlBook, T> command,
-        string? auditAction = null,
+        AuditAction? auditAction = null,
         string? auditTarget = null,
         string? ip = null)
     {
@@ -111,8 +111,8 @@ public sealed class BookCommandExecutor(
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(auditAction))
-            access.Log(actor, bookId, auditAction, auditTarget ?? "", $"{auditAction} {auditTarget}".Trim(), true, ip);
+        if (auditAction is { } action && action != AuditAction.None)
+            access.Log(actor, bookId, action, auditTarget ?? "", $"{action.Code()} {auditTarget}".Trim(), true, ip);
 
         return result;
     }
@@ -122,14 +122,14 @@ public sealed class BookCommandExecutor(
         Read(c.UserId, c.BookId, requiredPermission, query);
 
     /// 应用层的写：带着调用方授权，并且一定记审计——动作名固定，对象（单号、商品编号等）在写完后由 target 从结果里取。
-    public T Write<T>(Caller c, string requiredPermission, PreWriteContext context, string auditAction,
+    public T Write<T>(Caller c, string requiredPermission, PreWriteContext context, AuditAction auditAction,
         Func<GlBook, T> command, Func<T, string>? target = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(auditAction);
+        if (auditAction == AuditAction.None) throw new ArgumentException("写操作要给审计动作", nameof(auditAction));
         var result = Write(c.UserId, c.BookId, requiredPermission, context, command, null, null, c.Ip);
         var actor = access.RequireActiveUser(c.UserId);
         var what = target?.Invoke(result) ?? "";
-        access.Log(actor, c.BookId, auditAction, what, $"{auditAction} {what}".Trim(), true, c.Ip);
+        access.Log(actor, c.BookId, auditAction, what, $"{auditAction.Code()} {what}".Trim(), true, c.Ip);
         return result;
     }
 }

@@ -1,0 +1,44 @@
+@* The 筛选 button at the left of a table toolbar (as on 商品): its box opens under the button and applies at once,
+   closes on a click outside or Esc; each filter that is set shows as a chip after the button. *@
+
+<div class="ll-filter-anchor">
+    <MudButton Size="Size.Small" Variant="@(Active.Count > 0 ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" DropShadow="false"
+               StartIcon="@Icons.Material.Outlined.FilterList" OnClick="@(() => _open = !_open)">筛选@(Active.Count > 0 ? $" {Active.Count}" : "")</MudButton>
+    <MudPopover Open="_open" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Elevation="3" Class="ll-filter-pop">
+        <div class="ll-filter-box" tabindex="-1" @onkeydown="@(e => { if (e.Key == "Escape") _open = false; })">
+            <div class="ll-filter-grid">@ChildContent</div>
+            <div class="ll-filter-foot">
+                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(Active.Count == 0)" OnClick="ClearAll">清除</MudButton>
+            </div>
+        </div>
+    </MudPopover>
+</div>
+@if (_open) { <div class="ll-filter-backdrop" @onclick="@(() => _open = false)"></div> }
+@foreach (var (text, clear) in Active)
+{
+    var c = clear;
+    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClose="@(() => Clear(c))">@text</MudChip>
+}
+
+@code {
+    /// The filters that are set: chip text and how to clear it.
+    [Parameter] public List<(string Text, Action Clear)> Active { get; set; } = [];
+    /// After a chip or 清除 cleared filters.
+    [Parameter] public EventCallback OnChange { get; set; }
+    /// The fields of the box (two columns; a date range takes a whole row).
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    bool _open;
+
+    Task Clear(Action clear)
+    {
+        clear();
+        return OnChange.InvokeAsync();
+    }
+
+    Task ClearAll()
+    {
+        foreach (var (_, clear) in Active.ToList()) clear();
+        return OnChange.InvokeAsync();
+    }
+}

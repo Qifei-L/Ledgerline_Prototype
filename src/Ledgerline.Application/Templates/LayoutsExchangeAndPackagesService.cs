@@ -7,15 +7,12 @@ namespace Ledgerline.Application.Templates;
 
 /// RapidStart Configuration Package service: exports a book's master configuration
 /// (Accounts, Taxes, FiscalPositions, PaymentTerms, Locations) and idempotently applies it to any target book with dry-run support.
+/// 只做技术活：权限和审计在应用层 InfraIoApp 里。
 public sealed class RapidStartConfigPackageService(
-    MultiBookManager books,
-    AccessControlService access) : IConfigPackageService
+    MultiBookManager books) : IConfigPackageService
 {
-    public ConfigPackageSnapshot ExportBookPackage(int actorUserId, int bookId, string packageCode, string name)
+    public ConfigPackageSnapshot ExportBookPackage(int bookId, string packageCode, string name)
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
-
         var rec = books.FindRecord(bookId)
             ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
 
@@ -113,18 +110,11 @@ public sealed class RapidStartConfigPackageService(
                 Locations: locations);
         }
 
-        access.Log(actor, bookId, "config_package.exported", code,
-            $"导出配置包 {code}（科目 {snapshot.Accounts.Count}、税种 {snapshot.Taxes.Count}、税务映射 {snapshot.FiscalPositions.Count}、付款条件 {snapshot.PaymentTerms.Count}、仓库 {snapshot.Locations.Count}）",
-            true, null);
-
         return snapshot;
     }
 
-    public ConfigPackageApplyResult ApplyPackage(int actorUserId, int bookId, ConfigPackageSnapshot pkg, bool dryRun = false)
+    public ConfigPackageApplyResult ApplyPackage(int bookId, ConfigPackageSnapshot pkg, bool dryRun = false)
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-
         var rec = books.FindRecord(bookId)
             ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
 
@@ -385,13 +375,6 @@ public sealed class RapidStartConfigPackageService(
                 gl.M.EnsureIds();
                 gl.Save();
             }
-        }
-
-        if (!dryRun)
-        {
-            access.Log(actor, bookId, "config_package.applied", pkgCode,
-                $"应用配置包 {pkgCode} 至账套 {rec.Code}：科目 +{accAdded}，税种 +{taxAdded}，税务映射 +{fpAdded}，付款条件 +{ptAdded}，仓库 +{locAdded}",
-                true, null);
         }
 
         return new ConfigPackageApplyResult(

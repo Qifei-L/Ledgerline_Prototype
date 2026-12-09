@@ -1,18 +1,29 @@
 @page "/setup/customer-groups"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>客户过账组</PageTitle>
 <ActionBar />
-<DataTable T="PartyGroup" Items="Gl.M.CustomerGroups" Columns="Cols" PageKey="customer-groups" Style="max-width:700px" />
+<DataTable T="PartyGroup" Items="Book.Read(Permissions.SettingsRead, Load)" Columns="Cols" PageKey="customer-groups" Style="max-width:700px" />
 
 @code {
-    string Members(string code) => string.Join("、", Gl.M.Contacts.Where(c => c.CustomerGroup == code).Select(c => c.Name));
+    /// 科目名称和组里的客户，在账套锁里和组一起取出。
+    sealed record Extra(string Account, string Members);
+    Dictionary<PartyGroup, Extra> _x = new(ReferenceEqualityComparer.Instance);
+
+    List<PartyGroup> Load(GlBook gl)
+    {
+        var groups = gl.M.CustomerGroups.ToList();
+        _x = groups.ToDictionary(g => g, g => new Extra(gl.M.AccLabel(g.AccountId),
+            string.Join("、", gl.M.Contacts.Where(c => c.CustomerGroup == g.Code).Select(c => c.Name))),
+            (IEqualityComparer<PartyGroup>)ReferenceEqualityComparer.Instance);
+        return groups;
+    }
 
     List<DataCol<PartyGroup>> Cols => _cols ??=
     [
         DataCol<PartyGroup>.Text("code", "客户过账组", g => g.Code),
-        DataCol<PartyGroup>.Text("account", "应收账款科目", g => Gl.M.AccLabel(g.AccountId), MinWidth: 160),
-        DataCol<PartyGroup>.Text("members", "客户", g => Members(g.Code), MinWidth: 200),
+        DataCol<PartyGroup>.Text("account", "应收账款科目", g => _x[g].Account, MinWidth: 160),
+        DataCol<PartyGroup>.Text("members", "客户", g => _x[g].Members, MinWidth: 200),
     ];
     List<DataCol<PartyGroup>>? _cols;
 }

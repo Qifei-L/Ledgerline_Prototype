@@ -1,42 +1,15 @@
 @page "/tax/entries"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>增值税分录</PageTitle>
 <ActionBar />
-<div class="ll-filters">
-    <DateRangeFilter Label="增值税日期" @bind-From="From" @bind-To="To" />
-    <MudSelect T="string" @bind-Value="Type" Label="类型" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:110px">
-        @foreach (var t in new[] { "销售", "采购", "结算" }) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
-    </MudSelect>
-    <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Margin="Margin.Dense" Style="width:130px" Clearable="true" />
-    <MudButton Size="Size.Small" Variant="Variant.Text" EndIcon="@(_more ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" OnClick="@(() => _more = !_more)">更多筛选</MudButton>
-</div>
-@if (_more)
-{
-    <div class="ll-filters">
-        <MudSelect T="string" @bind-Value="TaxCode" Label="税种" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:180px">
-            @foreach (var t in Gl.M.Taxes.Where(t => !t.IsWithholding)) { <MudSelectItem T="string" Value="t.Code">@t.Label</MudSelectItem> }
-        </MudSelect>
-        <MudSelect T="string" @bind-Value="Closed" Label="已结" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:110px">
-            <MudSelectItem T="string" Value="@("false")">未结</MudSelectItem><MudSelectItem T="string" Value="@("true")">已结</MudSelectItem>
-        </MudSelect>
-    </div>
-}
-@if (Active().Count > 0)
-{
-    <div class="ll-chips">
-        @foreach (var (label, clear) in Active())
-        {
-            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClose="@(() => clear())">@label</MudChip>
-        }
-    </div>
-}
-@{ var rows = Rows(); }
+<ListViews Page="vat-entries" Presets="Presets" Current="ToDict()" OnUse="UseView" />
+@{ var rows = Book.Read(Permissions.TaxRead, Rows); }
 @if (_drill != null)
 {
     <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@_drill</MudAlert>
 }
-<VatEntryTable Entries="rows" />
+<VatEntryTable Entries="rows" Summary="Bar" />
 
 @code {
     [SupplyParameterFromQuery(Name = "from")] public DateTime? From { get; set; }
@@ -52,13 +25,59 @@
     [SupplyParameterFromQuery(Name = "line")] public int? Line { get; set; }
     [SupplyParameterFromQuery(Name = "sel")] public string? Sel { get; set; }
     string? _drill;
-    bool _more;
+
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        ("未结", new() { ["closed"] = "false" }),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.PutRange(d, From, To);
+        ViewDict.Put(d, "type", Type);
+        ViewDict.Put(d, "doc", Doc);
+        ViewDict.Put(d, "tax", TaxCode);
+        ViewDict.Put(d, "closed", Closed);
+        ViewDict.Put(d, "no", No);
+        return d;
+    }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        (From, To) = ViewDict.Range(d);
+        Type = ViewDict.Str(d, "type");
+        Doc = ViewDict.Str(d, "doc");
+        TaxCode = ViewDict.Str(d, "tax");
+        Closed = ViewDict.Str(d, "closed");
+        No = ViewDict.Int(d, "no");
+        Template = null; Name = null; Line = null; Sel = null;
+    }
+
+    RenderFragment Bar => __builder =>
+    {
+        <FilterButton Active="Active()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="Type" Label="类型" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var t in new[] { "销售", "采购", "结算" }) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
+            </MudSelect>
+            <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <DateRangeFilter Label="增值税日期" @bind-From="From" @bind-To="To" />
+            <MudSelect T="string" @bind-Value="TaxCode" Label="税种" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var t in _taxes) { <MudSelectItem T="string" Value="t.Code">@t.Label</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="string" @bind-Value="Closed" Label="已结" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(v => v == "true" ? "已结" : v == "false" ? "未结" : "")">
+                <MudSelectItem T="string" Value="@("false")">未结</MudSelectItem><MudSelectItem T="string" Value="@("true")">已结</MudSelectItem>
+            </MudSelect>
+        </FilterButton>
+    };
 
     List<(string Label, Action Clear)> Active()
     {
         var l = new List<(string, Action)>();
-        if (From != null) l.Add(($"从 {From:yyyy-MM-dd}", () => From = null));
-        if (To != null) l.Add(($"到 {To:yyyy-MM-dd}", () => To = null));
+        if (From != null || To != null) l.Add(($"增值税日期 {ViewDict.RangeText(From, To)}", () => { From = null; To = null; }));
         if (Type != null) l.Add(($"类型 {Type}", () => Type = null));
         if (!string.IsNullOrWhiteSpace(Doc)) l.Add(($"单据 {Doc}", () => Doc = null));
         if (TaxCode != null) l.Add(($"税种 {TaxCode}", () => TaxCode = null));
@@ -68,22 +87,26 @@
         return l;
     }
 
-    List<VatEntry> Rows()
+    /// 筛选面板用的税种，和行一起在账套锁里取出。
+    List<Tax> _taxes = [];
+
+    List<VatEntry> Rows(GlBook gl)
     {
-        IEnumerable<VatEntry> rows = Gl.VatEntries;
+        _taxes = gl.M.Taxes.Where(t => !t.IsWithholding).ToList();
+        IEnumerable<VatEntry> rows = gl.VatEntries;
         _drill = null;
         if (Template != null && Name != null && Line != null && From != null && To != null)
         {
-            var l = Gl.StatementLines(Template, Name).FirstOrDefault(x => x.LineNo == Line);
+            var l = gl.StatementLines(Template, Name).FirstOrDefault(x => x.LineNo == Line);
             _drill = $"增值税报表 {Template} / {Name} 第 {l?.RowNo} 行「{l?.Description}」在 {From:yyyy-MM-dd} ~ {To:yyyy-MM-dd}（{SelText(Sel)}）的增值税分录";
-            try { rows = Gl.DrillStatement(Template, Name, Line.Value, From.Value, To.Value, Sel ?? "all"); }
+            try { rows = gl.DrillStatement(Template, Name, Line.Value, From.Value, To.Value, Sel ?? "all"); }
             catch (ArgumentException e) { _drill = e.Message; rows = []; }
             return rows.ToList();
         }
         return rows.Where(v => (No == null || v.No == No)
                 && (From == null || v.VatDate >= From) && (To == null || v.VatDate <= To)
                 && (Type == null || v.Type.Text() == Type)
-                && (TaxCode == null || Gl.TaxCodeOf(v).Equals(TaxCode, StringComparison.OrdinalIgnoreCase))
+                && (TaxCode == null || gl.TaxCodeOf(v).Equals(TaxCode, StringComparison.OrdinalIgnoreCase))
                 && (Closed == null || v.Closed == (Closed == "true"))
                 && (string.IsNullOrWhiteSpace(Doc) || v.DocNo.Equals(Doc.Trim(), StringComparison.OrdinalIgnoreCase)))
             .ToList();

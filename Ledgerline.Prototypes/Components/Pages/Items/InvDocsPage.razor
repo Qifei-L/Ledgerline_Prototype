@@ -1,0 +1,453 @@
+@page "/items/receipts"
+@page "/items/receipts/{No}"
+@page "/items/shipments"
+@page "/items/shipments/{No}"
+@using Ledgerline.Application.Inventory
+@inject UiBook Book
+@inject InventoryApp Inventory
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject IDialogService Dialogs
+@inject IJSRuntime JS
+
+@* 库存收货单 / 库存发货单 (BC: Invt. Receipt / Invt. Shipment): non-purchase receipts and non-sales issues. Saved as a
+   draft first, then 过账 posts one inventory adjustment (InventoryApp.PostInvDoc). The header's 一般业务过账组 picks the
+   存货调整 account with each item's 一般产品过账组; lines never pick an account. /new opens a blank draft. *@
+@{
+    var ctx = Book.Read(Permissions.InventoryRead, Load);
+}
+@if (No == null)
+{
+    <PageTitle>@KindName</PageTitle>
+    <ActionBar>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{Base}/new")">新建@(KindName)</MudButton>
+    </ActionBar>
+    <ListViews Page="@($"inv-docs-{Kind}")" Presets="ListPresets" Current="ListDict()" OnUse="UseListView" />
+    <DataTable T="InvDocView" Items="@ListRows()" Columns="ListCols" PageKey="@($"inv-docs-{Kind}")"
+               RowHref="@(d => $"{Base}/{d.No}")" Empty="@($"还没有{KindName}")" Toolbar="ListBar" />
+}
+else if (Find() is var doc && doc == null && No != "new")
+{
+    <MudAlert Severity="Severity.Warning">找不到@(KindName) @No</MudAlert>
+}
+else
+{
+    var open = doc == null || doc.Status == InvDocStatus.Open.StatusText();
+    var title = doc == null ? $"新建{KindName}" : $"{KindName} {doc.No}";
+    var posted = open ? null : PostedAmounts(doc!.PostedDocument);
+    <PageTitle>@title</PageTitle>
+    <NavigationLock ConfirmExternalNavigation="@_dirty" OnBeforeInternalNavigation="LeaveCheck" />
+    <CardPage Title="@title" En="@(IsReceipt ? "Invt. Receipt" : "Invt. Shipment")">
+        <Actions>
+            @if (open)
+            {
+                @if (doc != null)
+                {
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">删除</MudButton>
+                }
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => Save())" Disabled="@(!_dirty)">保存</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
+                           Disabled="@(!Lines().Any())">过账</MudButton>
+            }
+        </Actions>
+        <ChildContent>
+            @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
+            @if (open)
+            {
+                <FastTab Title="常规" Wide="true">
+                    <div class="ll-form-grid">
+                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _dirty = true; })" Label="过账日期" Required="true" Width="100%" />
+                        <MudSelect T="string" Value="_location" ValueChanged="@(v => { _location = v; _dirty = true; })" Label="仓库" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var l in ctx.Locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
+                        </MudSelect>
+                        <MudSelect T="string" Value="_genBus" ValueChanged="@(v => { _genBus = v; _dirty = true; })" Label="一般业务过账组" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   HelperText="和商品的一般产品过账组一起决定存货调整科目">
+                            @foreach (var g in ctx.GenBus) { <MudSelectItem T="string" Value="g.Code">@g.Code @g.Text</MudSelectItem> }
+                        </MudSelect>
+                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _dirty = true; })" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var r in ctx.Reasons) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Text</MudSelectItem> }
+                        </MudSelect>
+                        <MudTextField T="string" Value="_memo" ValueChanged="@(v => { _memo = v; _dirty = true; })" Label="备注" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </div>
+                </FastTab>
+            }
+            else
+            {
+                <FastTab Title="常规">
+                    <Field Label="过账日期" Value="@doc!.Date" Importance="Importance.Promoted" />
+                    <Field Label="仓库" Value="@doc.Location" Importance="Importance.Promoted" />
+                    <Field Label="一般业务过账组" Value="@doc.GenBusPostingGroup" />
+                    <Field Label="原因代码" Value="@doc.ReasonCode" />
+                    <Field Label="备注" Value="@doc.Memo" />
+                    <Field Label="状态" Value="@doc.Status" />
+                    <Field Label="过账单据" Summary="@doc.PostedDocument">
+                        <MudLink Href="@($"/gl/doc/{doc.PostedDocument}")" Typo="Typo.inherit">@doc.PostedDocument</MudLink>
+                    </Field>
+                </FastTab>
+            }
+        </ChildContent>
+    </CardPage>
+
+    <div class="ll-count-head">
+        <div class="ll-form-sec" style="margin:0">@(IsReceipt ? "收货行" : "发货行")（@(open ? Lines().Count() : doc!.Lines.Count)）</div>
+        <span class="ll-count-sum">
+            合计数量 <b>@((open ? Lines().Sum(l => l.Qty) : doc!.Lines.Sum(l => l.Qty)).ToString("0.###"))</b>
+            　金额@(open ? "（估算）" : "") <b>@((open ? Lines().Sum(Amount) : posted!.Values.Sum()).ToString("N2"))</b>
+        </span>
+    </div>
+    <div class="ll-adj-wrap">
+        <table class="ll-adj-table">
+            <thead>
+                <tr>
+                    <th style="width:36px">行</th>
+                    <th style="min-width:280px">商品</th>
+                    <th style="width:150px">批号 / 序列号</th>
+                    @if (IsReceipt) { <th style="width:150px">到期日</th> }
+                    <th class="num" style="width:110px">现有库存</th>
+                    <th class="num" style="width:120px">数量</th>
+                    <th class="num" style="width:130px">单位成本</th>
+                    <th class="num" style="width:130px">@(open ? "金额（估算）" : "金额")</th>
+                    @if (open) { <th style="width:40px"></th> }
+                </tr>
+            </thead>
+            <tbody>
+                @if (open)
+                {
+                    @for (var n = 0; n < _lines.Count; n++)
+                    {
+                        var line = _lines[n];
+                        var t = line.Item?.Tracking ?? TrackingCode.None;
+                        var (have, cost) = line.Item == null ? (0m, 0m) : Stock(line.Item.Id, _location);
+                        <tr>
+                            <td class="muted">@(n + 1)</td>
+                            <td><ItemPicker Value="line.Item" ValueChanged="@(i => Pick(line, i))" Label="" Class="ll-adj-item" Where="@(i => i.Type == ItemType.Inventory)" /></td>
+                            <td>
+                                @if (t != TrackingCode.None)
+                                {
+                                    <input class="ll-adj-in" placeholder="@(t == TrackingCode.Serial ? "序列号" : "批号")" value="@line.Track" @oninput="@(e => { line.Track = e.Value?.ToString() ?? ""; _dirty = true; })" />
+                                }
+                            </td>
+                            @if (IsReceipt)
+                            {
+                                <td>
+                                    @if (t == TrackingCode.LotExpiry)
+                                    {
+                                        <input class="ll-adj-in" type="date" value="@(line.Expiry?.ToString("yyyy-MM-dd"))" @onchange="@(e => { line.Expiry = DateTime.TryParse(e.Value?.ToString(), out var d) ? d : null; _dirty = true; })" />
+                                    }
+                                </td>
+                            }
+                            <td class="num muted">@(line.Item == null ? "" : $"{have:0.###} {line.Item.Unit}")</td>
+                            <td class="num">
+                                <input class="ll-adj-in num" type="number" step="any" min="0"
+                                       value="@(line.Qty == 0 ? "" : line.Qty.ToString("0.###"))" @oninput="@(e => { line.Qty = decimal.TryParse(e.Value?.ToString(), out var q) ? q : 0; _dirty = true; })" />
+                            </td>
+                            <td class="num">
+                                @if (IsReceipt)
+                                {
+                                    <input class="ll-adj-in num" type="number" step="any" min="0" placeholder="@(line.Item == null ? "" : cost.ToString("0.####"))"
+                                           value="@(line.Cost?.ToString("0.####"))" @oninput="@(e => { line.Cost = decimal.TryParse(e.Value?.ToString(), out var c) ? c : null; _dirty = true; })" />
+                                }
+                                else if (line.Item != null)
+                                {
+                                    <span class="muted">@cost.ToString("N4")</span>
+                                }
+                            </td>
+                            <td class="num">@(Amount(line) is var a && a != 0 ? a.ToString("N2") : "")</td>
+                            <td><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => { _lines.Remove(line); _dirty = true; })" /></td>
+                        </tr>
+                    }
+                }
+                else
+                {
+                    @foreach (var l in doc!.Lines)
+                    {
+                        var qty = doc.Lines.Where(x => x.ItemId == l.ItemId).Sum(x => x.Qty);
+                        var unit = qty == 0 ? 0 : Math.Round(posted!.GetValueOrDefault(l.ItemId) / qty, 4);
+                        <tr>
+                            <td class="muted">@l.LineNo</td>
+                            <td><a href="@($"/gl/items/{l.ItemId}")">@ctx.ItemText(l.ItemId)</a></td>
+                            <td>@(l.Lot ?? l.Serial)</td>
+                            @if (IsReceipt) { <td>@l.Expiry</td> }
+                            <td class="num muted">@Stock(l.ItemId, doc.Location).OnHand.ToString("0.###")</td>
+                            <td class="num">@l.Qty.ToString("0.###")</td>
+                            <td class="num">@unit.ToString("N4")</td>
+                            <td class="num">@Money.Round(unit * l.Qty).ToString("N2")</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+        @if (open)
+        {
+            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => _lines.Add(new()))" Class="mt-1">加一行</MudButton>
+        }
+    </div>
+    @if (open)
+    {
+        <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
+            @(IsReceipt ? "单位成本不填，按商品当前单位成本入库。" : "发货按库存成本出库。")保存后是草稿，过账后才动库存和总账。
+        </MudText>
+    }
+
+    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账@(KindName)</MudText></TitleContent>
+        <DialogContent>
+            <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 在 @_location @(IsReceipt ? "收货" : "发货")：</MudText>
+            <MudText>@Lines().Count() 行，合计数量 @Lines().Sum(l => l.Qty).ToString("0.###")，约 <b>@Lines().Sum(Amount).ToString("N2")</b></MudText>
+            <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">金额按当前单位成本估算，实际以过账后的成本为准。</MudText>
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">过账</MudButton>
+        </DialogActions>
+    </MudDialog>
+}
+
+@code {
+    [Parameter] public string? No { get; set; }
+
+    bool IsReceipt => new Uri(Nav.Uri).AbsolutePath.StartsWith("/items/receipts");
+    InvDocKind Kind => IsReceipt ? InvDocKind.Receipt : InvDocKind.Shipment;
+    string KindName => Kind.KindText();
+    string Base => IsReceipt ? "/items/receipts" : "/items/shipments";
+
+    record Ctx(List<string> Locations, List<(string Code, string Text)> GenBus, List<(string Code, string Text)> Reasons,
+        string? DefaultLocation, Dictionary<int, string> Items)
+    {
+        public string ItemText(int id) => Items.GetValueOrDefault(id, $"#{id}");
+    }
+
+    /// 仓库、过账组、原因代码、商品名，在账套锁内取好。
+    static Ctx Load(GlBook gl) => new(gl.M.Locations.Select(l => l.Name).ToList(),
+        gl.M.GenBusGroups.Select(g => (g.Code, g.Description)).ToList(),
+        gl.M.ReasonCodes.Select(r => (r.Code, r.Description)).ToList(),
+        gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name,
+        gl.M.Items.ToDictionary(i => i.Id, i => $"{i.No} {i.Name}"));
+
+    /// This page's document, or null (new, missing, or the other kind).
+    InvDocView? Find()
+    {
+        if (No is null or "new") return null;
+        try { return Inventory.InvDoc(Book.Me, No) is { } d && d.Kind == KindName ? d : null; }
+        catch (ArgumentException) { return null; }
+    }
+
+    /// On hand at a location and the item's current unit cost.
+    (decimal OnHand, decimal Cost) Stock(int itemId, string? location) => Book.Read(Permissions.InventoryRead, gl =>
+    {
+        var loc = gl.M.Locations.FirstOrDefault(l => l.Name == location)?.Id;
+        var item = gl.M.ItemById(itemId);
+        return (gl.Iles.Where(e => e.ItemId.Value == itemId && (loc == null || e.LocationId == loc.Value)).Sum(e => e.Qty),
+            item == null ? 0m : gl.UnitCost(item));
+    });
+
+    /// What the posted adjustment document actually booked, per item (positive).
+    Dictionary<int, decimal> PostedAmounts(string? docNo) => Book.Read(Permissions.InventoryRead, gl =>
+        gl.Values.Where(v => v.DocNo == docNo).GroupBy(v => v.ItemId.Value).ToDictionary(g => g.Key, g => Math.Abs(g.Sum(v => v.Amount))));
+
+    class LineEdit
+    {
+        public Item? Item { get; set; }
+        public string Track { get; set; } = "";
+        public DateTime? Expiry { get; set; }
+        public decimal Qty { get; set; }
+        public decimal? Cost { get; set; }
+    }
+
+    List<LineEdit> _lines = [new()];
+    DateTime? _date;
+    string? _location, _genBus, _reason, _memo, _err;
+    bool _confirm, _dirty;
+    string? _shown, _posted;
+
+    protected override void OnParametersSet()
+    {
+        var key = Nav.Uri;
+        if (_shown == key) return;
+        _shown = key; _err = null; _dirty = false;
+        if (Find() is { } d)
+        {
+            _date = DateTime.Parse(d.Date); _location = d.Location; _genBus = d.GenBusPostingGroup;
+            _reason = d.ReasonCode; _memo = d.Memo;
+            _lines = Book.Read(Permissions.InventoryRead, gl => d.Lines.Select(l => new LineEdit
+            {
+                Item = gl.M.ItemById(l.ItemId), Track = l.Lot ?? l.Serial ?? "",
+                Expiry = l.Expiry == null ? null : DateTime.Parse(l.Expiry), Qty = l.Qty, Cost = l.UnitCost
+            }).Append(new LineEdit()).ToList());
+        }
+        else
+        {
+            _date = DateTime.Today; _genBus = null; _reason = null; _memo = null; _lines = [new()];
+            _location = Book.Read(Permissions.InventoryRead, Load).DefaultLocation;
+        }
+    }
+
+    // ---------- list ----------
+    string _filter = "all";
+    string? _fLoc;
+    DateTime? _fFrom, _fTo;
+
+    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("open", "未过账"), ("posted", "已过账")];
+
+    static readonly (string, Dictionary<string, string>)[] ListPresets =
+    [
+        ("全部", new()),
+        ("未过账", new() { ["status"] = "open" }),
+        ("已过账", new() { ["status"] = "posted" }),
+    ];
+
+    List<InvDocView> ListRows() => Inventory.InvDocs(Book.Me, Kind.ToString())
+        .Where(d => _filter == "all" || (d.Status == InvDocStatus.Open.StatusText()) == (_filter == "open"))
+        .Where(d => (_fLoc == null || d.Location == _fLoc)
+            && (_fFrom == null || DateTime.Parse(d.Date) >= _fFrom) && (_fTo == null || DateTime.Parse(d.Date) <= _fTo))
+        .OrderByDescending(d => d.Date).ThenByDescending(d => d.No).ToList();
+
+    Dictionary<string, string> ListDict()
+    {
+        var d = new Dictionary<string, string>();
+        if (_filter != "all") d["status"] = _filter;
+        ViewDict.Put(d, "location", _fLoc);
+        ViewDict.PutRange(d, _fFrom, _fTo);
+        return d;
+    }
+
+    void UseListView(Dictionary<string, string> d)
+    {
+        _filter = ViewDict.Str(d, "status") ?? "all";
+        _fLoc = ViewDict.Str(d, "location");
+        (_fFrom, _fTo) = ViewDict.Range(d);
+    }
+
+    List<(string, Action)> ListActive()
+    {
+        var l = new List<(string, Action)>();
+        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
+        if (_fLoc != null) l.Add(($"仓库 {_fLoc}", () => _fLoc = null));
+        if (_fFrom != null || _fTo != null) l.Add(($"过账日期 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
+        return l;
+    }
+
+    RenderFragment ListBar => __builder =>
+    {
+        <FilterButton Active="ListActive()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
+                @foreach (var (key, label) in Filters) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="string" @bind-Value="_fLoc" Label="仓库" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var l in Book.Read(Permissions.InventoryRead, Load).Locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
+            </MudSelect>
+            <DateRangeFilter Label="过账日期" @bind-From="_fFrom" @bind-To="_fTo" />
+        </FilterButton>
+    };
+
+    List<DataCol<InvDocView>> ListCols => _listCols ??=
+    [
+        DataCol<InvDocView>.Text("no", "编号", d => d.No, MinWidth: 90, Href: d => $"{Base}/{d.No}"),
+        DataCol<InvDocView>.Text("date", "过账日期", d => d.Date, MinWidth: 96),
+        DataCol<InvDocView>.Text("loc", "仓库", d => d.Location),
+        DataCol<InvDocView>.Text("status", "状态", d => d.Status, MinWidth: 70, Cell: StatusCell),
+        DataCol<InvDocView>.Text("bus", "一般业务过账组", d => d.GenBusPostingGroup ?? ""),
+        DataCol<InvDocView>.Text("reason", "原因代码", d => d.ReasonCode ?? ""),
+        DataCol<InvDocView>.Text("memo", "备注", d => d.Memo, MaxWidth: 240),
+        DataCol<InvDocView>.Int("lines", "行数", d => d.Lines.Count),
+        DataCol<InvDocView>.Number("qty", "合计数量", d => d.Lines.Sum(l => l.Qty), Format: "0.###"),
+        DataCol<InvDocView>.Text("doc", "过账单据", d => d.PostedDocument ?? "", Href: d => d.PostedDocument == null ? null : $"/gl/doc/{d.PostedDocument}"),
+    ];
+    List<DataCol<InvDocView>>? _listCols;
+
+    RenderFragment StatusCell(InvDocView d) => __builder =>
+    {
+        <span class="ll-count-tag @(d.Status == InvDocStatus.Open.StatusText() ? "open" : "")">@d.Status</span>
+    };
+
+    // ---------- card ----------
+    IEnumerable<LineEdit> Lines() => _lines.Where(l => l.Item != null);
+
+    void Pick(LineEdit line, Item? i)
+    {
+        line.Item = i;
+        line.Track = ""; line.Expiry = null; line.Cost = null;
+        if (i != null && line.Qty == 0) line.Qty = 1;
+        if (i != null && _lines[^1] == line) _lines.Add(new());
+        _dirty = true;
+    }
+
+    decimal Amount(LineEdit l) => l.Item == null || l.Qty == 0 ? 0
+        : Money.Round(l.Qty * (IsReceipt && l.Cost is decimal c ? c : Stock(l.Item.Id, _location).Cost));
+
+    InvDocReq Req() => new(Kind.ToString(), _date ?? DateTime.Today, _location ?? "", _genBus, _reason, _memo,
+        Lines().Select(l =>
+        {
+            var t = l.Item!.Tracking;
+            var track = l.Track.Trim();
+            return new InvDocLineReq(l.Item.Name, l.Qty, IsReceipt ? l.Cost : null,
+                t.UsesLot() && track != "" ? track : null, t == TrackingCode.Serial && track != "" ? track : null,
+                IsReceipt && t == TrackingCode.LotExpiry ? l.Expiry : null);
+        }).ToList());
+
+    /// Save the draft; returns its number, or null with _err set.
+    /// go = false: a new document stays on /new (the page is rebuilt when the address changes, so Post moves once at the end).
+    string? Save(bool quiet = false, bool go = true)
+    {
+        _err = null;
+        if (_date == null || _location == null) { _err = "要填过账日期和仓库"; return null; }
+        InvDocView d;
+        try { d = Inventory.SaveInvDoc(Book.Me, No == "new" ? null : No, Req()); }
+        catch (Exception ex) { _err = ex.Message; return null; }
+        _dirty = false;
+        if (!quiet) Snackbar.Add($"已保存 {d.No}", Severity.Success);
+        if (No == "new" && go) Nav.NavigateTo($"{Base}/{d.No}", replace: true);
+        return d.No;
+    }
+
+    async Task LeaveCheck(LocationChangingContext ctx)
+    {
+        if (!_dirty) return;
+        if (!await JS.InvokeAsync<bool>("confirm", $"{KindName}改了还没保存，确定离开？")) ctx.PreventNavigation();
+    }
+
+    void AskPost()
+    {
+        _err = null;
+        foreach (var (l, n) in Lines().Select((l, n) => (l, n + 1)))
+        {
+            var t = l.Item!.Tracking;
+            if (l.Qty <= 0) { _err = $"第 {n} 行数量要大于 0"; return; }
+            if (t != TrackingCode.None && l.Track.Trim() == "") { _err = $"第 {n} 行 {l.Item.Name} 要填{(t == TrackingCode.Serial ? "序列号" : "批号")}"; return; }
+            if (t == TrackingCode.Serial && l.Qty != 1) { _err = $"第 {n} 行 {l.Item.Name} 按序列号管理，每行数量只能是 1"; return; }
+            if (IsReceipt && t == TrackingCode.LotExpiry && l.Expiry == null) { _err = $"第 {n} 行 {l.Item.Name} 要填到期日"; return; }
+        }
+        _confirm = true;
+    }
+
+    void Post()
+    {
+        _confirm = false;
+        var isNew = No == "new";
+        if (Save(quiet: true, go: false) is not { } no) return;
+        try { var d = Inventory.PostInvDoc(Book.Me, no); _posted = d.PostedDocument; }
+        catch (Exception ex)
+        {
+            // A new draft is saved by now: show the error where it survives moving to the draft's own address.
+            if (isNew) { Snackbar.Add(ex.Message, Severity.Error); Nav.NavigateTo($"{Base}/{no}", replace: true); }
+            else _err = ex.Message;
+            return;
+        }
+        Snackbar.Add($"{no} 已过账，单据 {_posted}", Severity.Success);
+        if (isNew) Nav.NavigateTo($"{Base}/{no}", replace: true);
+    }
+
+    async Task Delete()
+    {
+        if (No is null or "new") return;
+        var ok = await Dialogs.ShowMessageBoxAsync($"删除{KindName}", $"删除 {No}？", yesText: "删除", cancelText: "取消");
+        if (ok != true) return;
+        _err = null;
+        try { Inventory.DeleteInvDoc(Book.Me, No); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _dirty = false;
+        Snackbar.Add($"已删除 {No}", Severity.Success);
+        Nav.NavigateTo(Base);
+    }
+}

@@ -1,10 +1,11 @@
 @page "/items/counts/{No}/print"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
 
 @* 盘点表 for the warehouse: one sheet to write counted quantities on by hand. 盲盘 leaves the book quantity off. *@
-@if (Gl.M.PhysCounts.FirstOrDefault(c => c.No == No) is { } count)
+@if (Book.Read(Permissions.InventoryRead, Load) is { } v)
 {
+    var count = v.Count;
     <PageTitle>盘点表 @count.No</PageTitle>
     <div class="ll-rep-bar">
         <div class="ll-rep-bar-left">
@@ -20,12 +21,12 @@
 
     <section class="ll-rep-sheet">
         <header class="ll-rep-header">
-            <div class="ll-rep-company">@Gl.Company.Name</div>
             <h1 class="ll-rep-title">实物盘点表</h1>
+            <div class="ll-rep-company">@v.Company</div>
         </header>
         <div class="ll-rep-meta">
             <span>盘点单：<b>@count.No</b></span>
-            <span>仓库：<b>@Gl.M.LocName(count.LocationId)</b></span>
+            <span>仓库：<b>@v.Location</b></span>
             <span>盘点日期：<b>@count.Date.ToString("yyyy-MM-dd")</b></span>
         </div>
         @{ var lots = count.Lines.Any(l => l.LotNo != null); var serials = count.Lines.Any(l => l.SerialNo != null); }
@@ -44,7 +45,7 @@
             <tbody>
                 @foreach (var l in count.Lines)
                 {
-                    var item = Gl.M.ItemById(l.ItemId);
+                    var item = v.Items.GetValueOrDefault(l.ItemId);
                     <tr>
                         <td>@l.LineNo</td>
                         <td>@item?.No</td>
@@ -65,7 +66,7 @@
             <span>日期：________________</span>
         </div>
         <footer class="ll-rep-footer">
-            <span>@Gl.Company.Name · @Gl.M.LocName(count.LocationId) · 共 @count.Lines.Count 行</span>
+            <span>@v.Company · @v.Location · 共 @count.Lines.Count 行</span>
             <span>打印时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm")</span>
         </footer>
     </section>
@@ -78,6 +79,13 @@ else
 @code {
     [Parameter] public string No { get; set; } = "";
     bool _showBook;
+
+    sealed record View(PhysCount Count, string Company, string Location, Dictionary<int, Item> Items);
+
+    View? Load(GlBook gl) => gl.M.PhysCounts.FirstOrDefault(c => c.No == No) is { } count
+        ? new View(count, gl.Company.Name, gl.M.LocName(count.LocationId),
+            count.Lines.Select(l => l.ItemId).Distinct().Select(id => (id, item: gl.M.ItemById(id))).Where(x => x.item != null).ToDictionary(x => x.id, x => x.item!))
+        : null;
 
     async Task Print() => await JS.InvokeVoidAsync("window.print");
 }

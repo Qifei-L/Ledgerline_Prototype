@@ -39,7 +39,7 @@ public sealed class StarterPackService
 
         var pack = ResolvePack(packCode);
 
-        var (addedCodes, skipped) = _exec.Write(c, Permissions.GlCoaManage, NoPosting, "starter_pack.applied",
+        var (addedCodes, skipped) = _exec.Write(c, Permissions.GlCoaManage, NoPosting, AuditAction.StarterPackApplied,
             gl => AddPackAccounts(gl, pack),
             _ => pack.Detail.Summary.Code);
 

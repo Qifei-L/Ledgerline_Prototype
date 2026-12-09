@@ -1,0 +1,38 @@
+@page "/login"
+@layout Ledgerline.Prototypes.Components.Layout.BareLayout
+@inject UiBook Book
+@inject NavigationManager Nav
+
+<PageTitle>登录 · Ledgerline</PageTitle>
+@* A plain form posted to /ui/login: the server checks the password, sets the cookie and sends the browser back to returnUrl. *@
+<div class="ll-login">
+    <div class="ll-login-card">
+        <div class="ll-login-brand"><span class="ll-brand-mark">L</span><span class="ll-brand-text">Ledgerline</span></div>
+        <form method="post" action="/ui/login" autocomplete="on">
+            <AntiforgeryToken />
+            <input type="hidden" name="returnUrl" value="@UiAuth.SafeReturn(ReturnUrl)" />
+            <label class="ll-login-field">
+                <span>用户名或邮箱</span>
+                <input name="login" value="@Login" autocomplete="username" required autofocus="@(string.IsNullOrEmpty(Login))" />
+            </label>
+            <label class="ll-login-field">
+                <span>密码</span>
+                <input name="password" type="password" autocomplete="current-password" required autofocus="@(!string.IsNullOrEmpty(Login))" />
+            </label>
+            @if (!string.IsNullOrEmpty(Error)) { <div class="ll-login-err">@Error</div> }
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" FullWidth="true" Class="mt-2">登录</MudButton>
+        </form>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    [SupplyParameterFromQuery] public string? Login { get; set; }
+
+    /// 已经登录的人不用再登一次。
+    protected override void OnInitialized()
+    {
+        if (Book.SignedIn) Nav.NavigateTo(UiAuth.SafeReturn(ReturnUrl), forceLoad: true);
+    }
+}

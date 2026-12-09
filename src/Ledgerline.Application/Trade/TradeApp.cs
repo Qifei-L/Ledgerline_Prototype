@@ -23,44 +23,44 @@ public sealed class TradeApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl => TradeViews.Order(gl, OrderOps.Order(gl.M, no)));
 
     public OrderView NewOrder(Caller c, OrderReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("订单草稿"), "trade.order.created",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("订单草稿"), AuditAction.TradeOrderCreated,
             gl => TradeViews.Order(gl, OrderOps.NewOrder(gl, r)), v => v.No);
 
     public DocRefView Receive(Caller c, string no, OrderPostReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReceiveApproval(gl, no, r)), "trade.order.received",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReceiveApproval(gl, no, r)), AuditAction.TradeOrderReceived,
             gl => Ref(OrderOps.Receive(gl, no, r)), v => $"{no} → {v.No}");
 
     public DocRefView Ship(Caller c, string no, OrderPostReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ShipApproval(gl, no, r)), "trade.order.shipped",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ShipApproval(gl, no, r)), AuditAction.TradeOrderShipped,
             gl => Ref(OrderOps.ShipSales(gl, no, r)), v => $"{no} → {v.No}");
 
     public DocRefView InvoiceShipment(Caller c, string no, OrderPostReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => InvoiceApproval(gl, no, r)), "trade.order.shipment_invoiced",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => InvoiceApproval(gl, no, r)), AuditAction.TradeOrderShipmentInvoiced,
             gl => Ref(OrderOps.InvoiceSales(gl, no, r)), v => $"{no} → {v.No}");
 
     public DocRefView Invoice(Caller c, string no, OrderPostReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => InvoiceApproval(gl, no, r)), "trade.order.invoiced",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => InvoiceApproval(gl, no, r)), AuditAction.TradeOrderInvoiced,
             gl => Ref(OrderOps.Order(gl.M, no).Side == OrderSide.Sales ? OrderOps.ShipAndInvoice(gl, no, r) : OrderOps.InvoicePurchase(gl, no, r)),
             v => $"{no} → {v.No}");
 
     public DocRefView PrepaymentInvoice(Caller c, string no, PrepaymentInvoiceReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => PrepaymentApproval(gl, no, r)), "trade.order.prepayment_invoiced",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => PrepaymentApproval(gl, no, r)), AuditAction.TradeOrderPrepaymentInvoiced,
             gl => Ref(gl.PostPrepaymentInvoice(no, r)), v => $"{no} → {v.No}");
 
     public DocRefView UndoReceipt(Caller c, string no, CancelReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), "trade.receipt.undone",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeReceiptUndone,
             gl => Ref(OrderOps.UndoReceipt(gl, no, r)), v => $"{no} → {v.No}");
 
     public DocRefView UndoReceiptLines(Caller c, string no, UndoLinesReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), "trade.receipt.lines_undone",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeReceiptLinesUndone,
             gl => Ref(OrderOps.UndoReceiptLines(gl, no, r)), v => $"{no} → {v.No}");
 
     public DocRefView UndoShipment(Caller c, string no, UndoLinesReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), "trade.shipment.undone",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeShipmentUndone,
             gl => Ref(OrderOps.UndoShipment(gl, no, r)), v => $"{no} → {v.No}");
 
     public DocRefView PartialReturn(Caller c, string no, PartialReturnReq r) =>
-        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("凭证冲销"), "trade.document.partially_returned",
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeDocumentPartiallyReturned,
             gl => Ref(GlOps.PartialCreditMemo(gl, no, r)), v => $"{no} → {v.No}");
 
     // ---------- 价目表 ----------
@@ -76,15 +76,15 @@ public sealed class TradeApp(BookCommandExecutor exec)
             gl.M.Currencies.ToList(), gl.M.Items.ToDictionary(i => (int)i.Id)));
 
     public PriceView AddPrice(Caller c, PriceLineReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), "trade.price.created",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.TradePriceCreated,
             gl => Price(gl, OrderOps.AddPrice(gl.M, r)), v => $"#{v.Id} {v.Item}");
 
     public PriceView SetPrice(Caller c, int id, PriceLineReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), "trade.price.saved",
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.TradePriceSaved,
             gl => Price(gl, OrderOps.SetPrice(gl.M, id, r)), v => $"#{v.Id} {v.Item}");
 
     public DeletedView<int> DeletePrice(Caller c, int id) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), "trade.price.deleted", gl =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.TradePriceDeleted, gl =>
         {
             OrderOps.DeletePrice(gl.M, id);
             return new DeletedView<int>(id);
@@ -95,7 +95,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
     public PrepaymentSetupView PrepaymentAccounts(Caller c) => exec.Read(c, Permissions.SettingsRead, Prep);
 
     public PrepaymentSetupView SetPrepaymentAccounts(Caller c, PrepaymentSetupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "trade.prepayment_accounts.changed", gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.TradePrepaymentAccountsChanged, gl =>
         {
             gl.SetPrepaymentAccounts(r);
             return Prep(gl);
@@ -105,21 +105,21 @@ public sealed class TradeApp(BookCommandExecutor exec)
 
     public DocRefView PostBill(Caller c, BillReq r) =>
         exec.Write(c, IsCustomerSide(r.Side) ? Permissions.ArWrite : Permissions.ApWrite, ApprovalRequirement.Check(gl => BillApproval(gl, r)),
-            "trade.bill.posted", gl => Ref(gl.PostBill(r)), v => v.No);
+            AuditAction.TradeBillPosted, gl => Ref(gl.PostBill(r)), v => v.No);
 
     public DocRefView CancelBill(Caller c, string no, CancelReq? r) =>
-        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), "trade.bill.cancelled",
+        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeBillCancelled,
             gl => Ref(gl.CancelBill(no, r)), v => $"{no} → {v.No}");
 
     public CorrectView Correct(Caller c, string no, CancelReq? r) =>
-        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), "trade.document.corrected", gl =>
+        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeDocumentCorrected, gl =>
         {
             var (cm, draft) = BillOps.Correct(gl, no, r);
             return new CorrectView(Ref(cm), draft);
         }, v => $"{no} → {v.CreditMemo.No}");
 
     public DocRefView UpdateDocument(Caller c, string no, UpdateDocReq r) =>
-        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("单据元信息维护"), "trade.document.updated",
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("单据元信息维护"), AuditAction.TradeDocumentUpdated,
             gl => Ref(gl.UpdateDocument(no, r)), v => v.No);
 
     // ---------- 审批金额（过账前算） ----------

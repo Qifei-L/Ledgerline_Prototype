@@ -5,14 +5,13 @@
 @using Ledgerline.Domain.Abstractions
 @using Ledgerline.Domain.BcConfig
 @using Ledgerline.Domain.Platform
-@inject GlBook Gl
+@inject UiBook Book
 @inject BcConfigService BcConfig
-@inject MultiBookManager Books
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject AccessControlService Access
-@inject IUserStore UserStore
 @inject ISnackbar Snackbar
 
-<PageTitle>系统设置与维度 · @Gl.Company.Name</PageTitle>
+<PageTitle>系统设置与维度 · @_companyName</PageTitle>
 
 @* ---------- Compact Page Header ---------- *@
 <div class="ll-page-head" style="align-items:center;margin-bottom:12px">
@@ -80,7 +79,7 @@
                             <MudItem xs="12" sm="6">
                                 <MudSelect T="int" @bind-Value="_invDefaultLocId" Label="默认仓库" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
                                     <MudSelectItem T="int" Value="0">（无默认仓库）</MudSelectItem>
-                                    @foreach (var loc in Gl.M.Locations)
+                                    @foreach (var loc in _locations)
                                     {
                                         <MudSelectItem T="int" Value="@loc.Id">@loc.Code · @loc.Name</MudSelectItem>
                                     }
@@ -433,7 +432,7 @@
                         <MudGrid Spacing="2" Class="align-center mb-2">
                             <MudItem xs="12" sm="4">
                                 <MudSelect T="string" @bind-Value="_uomItemCode" Label="商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                                    @foreach (var it in Gl.M.Items)
+                                    @foreach (var it in _items)
                                     {
                                         <MudSelectItem T="string" Value="@it.No">@it.No · @it.Name</MudSelectItem>
                                     }
@@ -487,7 +486,7 @@
                             <MudGrid Spacing="2" Class="align-center">
                                 <MudItem xs="12" sm="4">
                                     <MudSelect T="string" @bind-Value="_convItemCode" Label="测试商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                                        @foreach (var it in Gl.M.Items)
+                                        @foreach (var it in _items)
                                         {
                                             <MudSelectItem T="string" Value="@it.No">@it.No · @it.Name</MudSelectItem>
                                         }
@@ -524,7 +523,7 @@
                         <MudGrid Spacing="2" Class="align-center mb-2">
                             <MudItem xs="12" sm="5">
                                 <MudSelect T="string" @bind-Value="_varItemCode" Label="商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                                    @foreach (var it in Gl.M.Items)
+                                    @foreach (var it in _items)
                                     {
                                         <MudSelectItem T="string" Value="@it.No">@it.No · @it.Name</MudSelectItem>
                                     }
@@ -667,7 +666,14 @@
     int _bookId;
     int _actorUserId;
     /// 这页按谁的权限读写 BC 设置（经统一入口）。
-    Caller Me => new(_actorUserId, _bookId);
+    Caller Me => Book.Me;
+
+    /// 公司名称、仓库和商品下拉框，在账套锁里抄出。
+    record Pick(int Id, string Code, string Name);
+    sealed record ItemPick(string No, string Name);
+    string _companyName = "";
+    List<Pick> _locations = [];
+    List<ItemPick> _items = [];
 
     // Tab 1: Setups
     DateTime? _glFrom, _glTo;
@@ -722,8 +728,8 @@
 
     protected override void OnInitialized()
     {
-        _bookId = BcUiHelper.ResolveBookId(Gl, Books);
-        _actorUserId = BcUiHelper.ResolveAdminUserId(UserStore);
+        _bookId = Me.BookId;
+        _actorUserId = Me.UserId;
         LoadAll();
     }
 
@@ -768,9 +774,11 @@
         _purchDirectCm = purch.AllowDirectCreditMemo;
         _purchDirectDn = purch.AllowDirectDebitNote;
 
-        _invExpectedCost = Gl.M.InvSetup.ExpectedCostPostingToGl;
-        _invAvgType = Gl.M.InvSetup.AverageCostCalcType;
-        _invDefaultLocId = Gl.M.InvSetup.DefaultLocationId;
+        (_companyName, _locations, _items, _invExpectedCost, _invAvgType, _invDefaultLocId) = Book.Read(Permissions.SettingsRead, gl => (
+            gl.Company.Name,
+            gl.M.Locations.Select(l => new Pick(l.Id, l.Code, l.Name)).ToList(),
+            gl.M.Items.Select(i => new ItemPick(i.No, i.Name)).ToList(),
+            gl.M.InvSetup.ExpectedCostPostingToGl, gl.M.InvSetup.AverageCostCalcType, gl.M.InvSetup.DefaultLocationId));
 
         _users = Access.ListUsers(_actorUserId, _bookId);
         if (_uUserId == 0) _uUserId = _users.FirstOrDefault()?.Id ?? _actorUserId;
@@ -789,7 +797,7 @@
 
         _uoms = BcConfig.ListItemUoms(Me);
         _variants = BcConfig.ListItemVariants(Me);
-        var firstItem = Gl.M.Items.FirstOrDefault()?.No ?? "";
+        var firstItem = _items.FirstOrDefault()?.No ?? "";
         if (string.IsNullOrWhiteSpace(_uomItemCode)) _uomItemCode = firstItem;
         if (string.IsNullOrWhiteSpace(_convItemCode)) _convItemCode = firstItem;
         if (string.IsNullOrWhiteSpace(_varItemCode)) _varItemCode = firstItem;
@@ -810,14 +818,7 @@
                 LocalCurrencyCode: _glCurrency,
                 UnrealizedVatEnabled: _glUnrealizedVat,
                 VatRoundingType: _glVatRounding));
-            lock (Gl)
-            {
-                if (_glFrom.HasValue || _glTo.HasValue)
-                {
-                    GlOps.SetPeriod(Gl, new PeriodReq(_glFrom?.Date, _glTo?.Date));
-                    Gl.Save();
-                }
-            }
+            // 允许过账期间由 UpdateGlSetup 一并同步到账套，这里不再另写。
             Snackbar.Add("总账设置已保存并同步至当前账套", Severity.Success);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
@@ -860,13 +861,8 @@
     {
         try
         {
-            var locName = _invDefaultLocId == 0 ? "" : Gl.M.LocName(_invDefaultLocId);
-            var avgStr = _invAvgType == AverageCostCalcType.Item ? "item" : "item-location";
-            lock (Gl)
-            {
-                InventoryCostOps.SetInventorySettings(Gl.M, new InventorySettingsReq(_invExpectedCost, locName, avgStr));
-                Gl.Save();
-            }
+            var locName = _invDefaultLocId == 0 ? "" : _locations.FirstOrDefault(l => l.Id == _invDefaultLocId)?.Name ?? "";
+            Inventory.SetInventorySettings(Me, new InventorySettingsReq(_invExpectedCost, locName, _invAvgType));
             Snackbar.Add("存货设置已保存", Severity.Success);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }

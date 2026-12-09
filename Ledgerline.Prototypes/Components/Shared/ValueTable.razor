@@ -1,5 +1,5 @@
 @* Value entries in a DataTable; adjustments are highlighted. *@
-@inject GlBook Gl
+@inject UiBook Book
 
 <DataTable T="ValueEntry" Items="_rows" Columns="Cols" PageKey="@PageKey" Toolbar="Summary" ShowDetail="true" Groupable="true"
            RowClass="@(v => v.IsAdjustment ? "hl" : null)" PageSize="100" />
@@ -14,22 +14,34 @@
     [Parameter] public string[] Off { get; set; } = [];
 
     IList<ValueEntry> _rows = [];
-    protected override void OnParametersSet() => _rows = Values as IList<ValueEntry> ?? Values.ToList();
+    /// 列里要从账本查的，在账套锁里和行一起取出。
+    sealed record Extra(string? DocHref, string Item, string InvAccount, string OffsetAccount);
+    Dictionary<ValueEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
 
-    Ile? Src(ValueEntry v) => Gl.Iles.ElementAtOrDefault(v.IleNo - 1);
+    protected override void OnParametersSet()
+    {
+        _rows = Values as IList<ValueEntry> ?? Values.ToList();
+        _x = Book.Read(Permissions.InventoryRead, gl => _rows.Distinct<ValueEntry>(ReferenceEqualityComparer.Instance).ToDictionary(v => v, v => new Extra(
+            DocHref(gl, v),
+            gl.M.ItemById(v.ItemId)?.Name ?? "",
+            gl.M.AccLabel(v.InvAccountId),
+            v.OffsetAccountId == 0 ? "（单据上）" : gl.M.AccLabel(v.OffsetAccountId)),
+            (IEqualityComparer<ValueEntry>)ReferenceEqualityComparer.Instance));
+    }
+
+    static Ile? Src(GlBook gl, ValueEntry v) => gl.Iles.ElementAtOrDefault(v.IleNo - 1);
     /// An adjustment ("调整成本 SI-033") opens the document it corrects: the one that made its item ledger entry.
-    string? DocHref(ValueEntry v) => Src(v) is { } s && (v.DocNo == s.DocNo || v.IsAdjustment) ? $"/gl/doc/{s.DocId}" : !v.IsAdjustment && Gl.Doc(v.DocNo) is { } d ? $"/gl/doc/{d.Id}" : null;
-    string ItemName(int id) => Gl.M.ItemById(id)?.Name ?? "";
+    static string? DocHref(GlBook gl, ValueEntry v) => Src(gl, v) is { } s && (v.DocNo == s.DocNo || v.IsAdjustment) ? $"/gl/doc/{s.DocId}" : !v.IsAdjustment && gl.Doc(v.DocNo) is { } d ? $"/gl/doc/{d.Id}" : null;
 
     List<DataCol<ValueEntry>> Cols => _cols ??= AllCols().Where(c => !Hide.Contains(c.Key)).ToList();
 
     List<DataCol<ValueEntry>> AllCols() =>
     [
-        DataCol<ValueEntry>.Int("no", "序号", v => v.No),
+        DataCol<ValueEntry>.Int("no", "序号", v => v.No, Id: true),
         DataCol<ValueEntry>.Date("date", "过账日期", v => v.Date),
         DataCol<ValueEntry>.Date("valuation", "成本日期", v => v.ValuationDate, Default: false),
-        DataCol<ValueEntry>.Text("doc", "单据", v => v.DocNo, MinWidth: 100, Href: DocHref),
-        DataCol<ValueEntry>.Text("item", "商品", v => ItemName(v.ItemId), MinWidth: 150, Href: v => $"/gl/items/{v.ItemId}"),
+        DataCol<ValueEntry>.Text("doc", "单据", v => v.DocNo, MinWidth: 100, Href: v => _x[v].DocHref),
+        DataCol<ValueEntry>.Text("item", "商品", v => _x[v].Item, MinWidth: 150, Href: v => $"/gl/items/{v.ItemId}"),
         DataCol<ValueEntry>.Text("type", "分录类型", v => v.EntryType.Text(), Default: false),
         DataCol<ValueEntry>.Number("ileQty", "商品分类账分录数量", v => v.IleQty, Format: "#,0.###", BlankZero: true, Default: false),
         DataCol<ValueEntry>.Number("invQty", "已开票数量", v => v.InvoicedQty, Format: "#,0.###", BlankZero: true, Default: !Off.Contains("invQty")),
@@ -39,9 +51,9 @@
         DataCol<ValueEntry>.Text("expected", "预期成本", v => v.ExpectedCost ? "是" : "", Default: !Off.Contains("expected")),
         DataCol<ValueEntry>.Money("expGl", "已过账到总账的预期成本", v => v.ExpectedPostedToGl, BlankZero: true, Default: false),
         DataCol<ValueEntry>.Text("charge", "商品附加费编号", v => v.ChargeNo ?? "", Default: !Off.Contains("charge")),
-        DataCol<ValueEntry>.Text("inv", "存货科目", v => Gl.M.AccLabel(v.InvAccountId), MinWidth: 140),
-        DataCol<ValueEntry>.Text("offset", "对方科目", v => v.OffsetAccountId == 0 ? "（单据上）" : Gl.M.AccLabel(v.OffsetAccountId), MinWidth: 140, Default: false),
-        DataCol<ValueEntry>.Int("ile", "商品分类账分录", v => v.IleNo, Href: v => $"/gl/values?ile={v.IleNo}"),
+        DataCol<ValueEntry>.Text("inv", "存货科目", v => _x[v].InvAccount, MinWidth: 140),
+        DataCol<ValueEntry>.Text("offset", "对方科目", v => _x[v].OffsetAccount, MinWidth: 140, Default: false),
+        DataCol<ValueEntry>.Int("ile", "商品分类账分录", v => v.IleNo, Href: v => $"/gl/values?ile={v.IleNo}", Id: true),
         DataCol<ValueEntry>.Text("sourceCode", "来源代码", v => v.SourceCode, Default: false),
         DataCol<ValueEntry>.Text("adj", "调整", v => v.IsAdjustment ? "调整" : ""),
     ];

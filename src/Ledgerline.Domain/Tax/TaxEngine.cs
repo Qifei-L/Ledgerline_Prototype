@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 // Purely configurable tax engine:
@@ -6,12 +8,52 @@ namespace Ledgerline.Prototypes.GeneralLedger;
 // 2. FiscalPosition maps an item's default taxes for specific counterparties (e.g., Export -> 0%, Foreign vendor -> PP36 + PND54).
 // 3. Document lines carry a list of Tax Ids (multi-tax + compound tax evaluated in Sequence order). Zero 2D posting-group matrices.
 
-public enum TaxUse { Sale, Purchase }
-public enum TaxDoc { Invoice, CreditMemo }
-public enum TaxScope { Both, Sale, Purchase }
-public enum TaxCategory { Vat, Wht, Other }
-public enum TaxAmountType { Percent, Division, Fixed, FullTax }
-public enum TaxTrigger { Invoice, Payment, TaxPayment }
+[JsonConverter(typeof(CodeEnumJsonConverter<TaxUse>))]
+public enum TaxUse
+{
+    [JsonStringEnumMemberName("sale"), CodeAlias("sales", "销售")] Sale,
+    [JsonStringEnumMemberName("purchase"), CodeAlias("采购")] Purchase
+}
+
+[JsonConverter(typeof(CodeEnumJsonConverter<TaxDoc>))]
+public enum TaxDoc
+{
+    [JsonStringEnumMemberName("invoice"), CodeAlias("", "发票")] Invoice,
+    [JsonStringEnumMemberName("credit-memo"), CodeAlias("creditmemo", "贷项通知单")] CreditMemo
+}
+
+[JsonConverter(typeof(CodeEnumJsonConverter<TaxScope>))]
+public enum TaxScope
+{
+    [JsonStringEnumMemberName("both"), CodeAlias("", "通用")] Both,
+    [JsonStringEnumMemberName("sale"), CodeAlias("sales", "销售")] Sale,
+    [JsonStringEnumMemberName("purchase"), CodeAlias("采购")] Purchase
+}
+
+[JsonConverter(typeof(CodeEnumJsonConverter<TaxCategory>))]
+public enum TaxCategory
+{
+    [JsonStringEnumMemberName("vat"), CodeAlias("", "增值税")] Vat,
+    [JsonStringEnumMemberName("wht"), CodeAlias("预扣税")] Wht,
+    [JsonStringEnumMemberName("other"), CodeAlias("其他", "其他税")] Other
+}
+
+[JsonConverter(typeof(CodeEnumJsonConverter<TaxAmountType>))]
+public enum TaxAmountType
+{
+    [JsonStringEnumMemberName("percent"), CodeAlias("", "normal", "百分比", "普通")] Percent,
+    [JsonStringEnumMemberName("division"), CodeAlias("倒算", "倒算比例")] Division,
+    [JsonStringEnumMemberName("fixed"), CodeAlias("固定", "固定税额")] Fixed,
+    [JsonStringEnumMemberName("full-tax"), CodeAlias("full", "full-vat", "全额税")] FullTax
+}
+
+[JsonConverter(typeof(CodeEnumJsonConverter<TaxTrigger>))]
+public enum TaxTrigger
+{
+    [JsonStringEnumMemberName("invoice"), CodeAlias("", "none", "开票", "开票时实现", "无")] Invoice,
+    [JsonStringEnumMemberName("payment"), CodeAlias("收付款", "收付款时实现")] Payment,
+    [JsonStringEnumMemberName("tax-payment"), CodeAlias("缴税", "缴税时实现")] TaxPayment
+}
 
 public static class TaxText
 {
@@ -28,41 +70,6 @@ public static class TaxText
         TaxTrigger.Payment => "收付款时实现", TaxTrigger.TaxPayment => "缴税时实现", _ => "开票时实现"
     };
 
-    public static TaxUse ParseUse(string? s) => s switch
-    {
-        "sale" or "sales" or "销售" => TaxUse.Sale, "purchase" or "采购" => TaxUse.Purchase,
-        _ => throw new ArgumentException($"用途看不懂：{s}（sale / purchase）")
-    };
-    public static TaxDoc ParseDoc(string? s) => s switch
-    {
-        null or "" or "invoice" or "发票" => TaxDoc.Invoice, "credit-memo" or "creditmemo" or "贷项通知单" => TaxDoc.CreditMemo,
-        _ => throw new ArgumentException($"单据看不懂：{s}（invoice / credit-memo）")
-    };
-    public static TaxScope ParseScope(string? s) => s switch
-    {
-        null or "" or "both" or "通用" => TaxScope.Both, "sale" or "sales" or "销售" => TaxScope.Sale, "purchase" or "采购" => TaxScope.Purchase,
-        _ => throw new ArgumentException($"适用范围看不懂：{s}（both / sale / purchase）")
-    };
-    public static TaxCategory ParseCategory(string? s) => s switch
-    {
-        null or "" or "vat" or "增值税" => TaxCategory.Vat, "wht" or "预扣税" => TaxCategory.Wht, "other" or "其他" or "其他税" => TaxCategory.Other,
-        _ => throw new ArgumentException($"税种分类看不懂：{s}（vat / wht / other）")
-    };
-    public static TaxAmountType ParseAmountType(string? s) => s switch
-    {
-        null or "" or "percent" or "normal" or "百分比" or "普通" => TaxAmountType.Percent,
-        "division" or "倒算" or "倒算比例" => TaxAmountType.Division,
-        "fixed" or "固定" or "固定税额" => TaxAmountType.Fixed,
-        "full" or "full-tax" or "full-vat" or "全额税" => TaxAmountType.FullTax,
-        _ => throw new ArgumentException($"计税方式看不懂：{s}（percent / division / fixed / full-tax）")
-    };
-    public static TaxTrigger ParseTrigger(string? s) => s switch
-    {
-        null or "" or "invoice" or "none" or "开票" or "开票时实现" or "无" => TaxTrigger.Invoice,
-        "payment" or "收付款" or "收付款时实现" => TaxTrigger.Payment,
-        "tax-payment" or "缴税" or "缴税时实现" => TaxTrigger.TaxPayment,
-        _ => throw new ArgumentException($"实现时机看不懂：{s}（invoice / payment / tax-payment）")
-    };
 }
 
 /// 分配行 (Repartition Line): a % of the tax amount → G/L account, with report tags.

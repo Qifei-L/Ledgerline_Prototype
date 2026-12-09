@@ -52,9 +52,9 @@ static class Kit
 
     // Repartition lines: sale share → account; purchase share → account (null = into the line's cost: non-deductible);
     // a purchase share that waits on the unrealized account.
-    public static TaxRepReq Sale(string acc, params string[] tags) => new("sale", 100, acc, tags.ToList());
-    public static TaxRepReq Buy(decimal pct, string? acc, params string[] tags) => new("purchase", pct, acc, tags.ToList(), NonDeductible: acc == null);
-    public static TaxRepReq BuyLater(decimal pct, string acc, params string[] tags) => new("purchase", pct, acc, tags.ToList(), Unrealized: true);
+    public static TaxRepReq Sale(string acc, params string[] tags) => new(TaxUse.Sale, 100, acc, tags.ToList());
+    public static TaxRepReq Buy(decimal pct, string? acc, params string[] tags) => new(TaxUse.Purchase, pct, acc, tags.ToList(), NonDeductible: acc == null);
+    public static TaxRepReq BuyLater(decimal pct, string acc, params string[] tags) => new(TaxUse.Purchase, pct, acc, tags.ToList(), Unrealized: true);
 
     // VAT statement lines
     public static VatStmtLineReq Row(string row, string desc, string totaling, string box = "", bool opp = false, bool print = true) =>

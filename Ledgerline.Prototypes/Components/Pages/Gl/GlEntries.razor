@@ -1,43 +1,11 @@
 @page "/gl/entries"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>总账分录</PageTitle>
 <ActionBar Title="总账分录" En="General Ledger Entries"><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
-@* Key filters in one row; the rest behind 更多筛选. *@
-<div class="ll-filters">
-    <MudTextField @bind-Value="Account" Label="科目" Placeholder="1122 / 6000..6999 / 1122|2202" Immediate="true" DebounceInterval="250" Margin="Margin.Dense" Style="width:230px" Clearable="true" />
-    <DateRangeFilter @bind-From="From" @bind-To="To" />
-    <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Margin="Margin.Dense" Style="width:130px" Clearable="true" />
-    <MudButton Size="Size.Small" Variant="Variant.Text" EndIcon="@(_more ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" OnClick="@(() => _more = !_more)">更多筛选</MudButton>
-</div>
-@if (_more)
-{
-    <div class="ll-filters">
-        <MudTextField @bind-Value="Dept" Label="部门" Placeholder="（空）= 没有部门" Immediate="true" DebounceInterval="250" Margin="Margin.Dense" Style="width:130px" Clearable="true" />
-        <MudTextField @bind-Value="Project" Label="项目" Immediate="true" DebounceInterval="250" Margin="Margin.Dense" Style="width:130px" Clearable="true" />
-        <MudSelect T="string" @bind-Value="SourceCode" Label="来源代码" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:150px">
-            @foreach (var c in Gl.M.SourceCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
-        </MudSelect>
-        <MudSelect T="string" @bind-Value="ReasonCode" Label="原因代码" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:150px">
-            @foreach (var c in Gl.M.ReasonCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
-        </MudSelect>
-    </div>
-}
-@* Active filters as chips; close a chip to remove that filter. *@
-@if (Active().Count > 0)
-{
-    <div class="ll-chips">
-        @foreach (var (label, clear) in Active())
-        {
-            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClose="@(() => clear())">@label</MudChip>
-        }
-        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="ClearAll">全部清除</MudButton>
-    </div>
-}
+<ListViews Page="gl-entries" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
-    var cancelled = Gl.CancelledDocs();
-    var set = Analysis.For(Gl, "gl-entries");
-    var rows = Analysis.Drill(Gl.Entries.Where(Match).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)), set, _drill);
+    var (set, rows) = Book.Read(Permissions.GlRead, Load);
 }
 <DrillBar Drill="_drill" OnChange="StateHasChanged" />
 @if (_analysis)
@@ -46,7 +14,7 @@
 }
 else
 {
-    <GlEntryTable Entries="rows" Summary="@Totals(rows)" />
+    <GlEntryTable Entries="rows" Summary="@Bar(rows)" />
 }
 
 @code {
@@ -60,11 +28,79 @@ else
     [SupplyParameterFromQuery(Name = "closing")] public bool? Closing { get; set; }
     [SupplyParameterFromQuery(Name = "source")] public string? SourceCode { get; set; }
     [SupplyParameterFromQuery(Name = "reason")] public string? ReasonCode { get; set; }
-    bool _analysis, _more;
+    bool _analysis;
     Dictionary<string, List<string>> _drill = new();
+    List<GroupCode> _sourceCodes = [], _reasonCodes = [];
+
+    /// 在账套锁里筛好行，连同筛选面板用的代码表。
+    (AnaSet, List<GlEntry>) Load(GlBook gl)
+    {
+        var cancelled = gl.CancelledDocs();
+        var set = Analysis.For(gl, "gl-entries");
+        var rows = Analysis.Drill(gl.Entries.Where(e => Match(gl, e)).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)), set, _drill);
+        _sourceCodes = gl.M.SourceCodes.ToList();
+        _reasonCodes = gl.M.ReasonCodes.ToList();
+        return (set, rows);
+    }
     static readonly AnaLayout DefaultLayout = new()
     {
         Rows = ["一级科目", "科目"], Columns = ["年"], Values = [new() { Field = "净额", Agg = "sum" }]
+    };
+
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        ("本年", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "account", Account);
+        ViewDict.PutRange(d, From, To);
+        ViewDict.Put(d, "doc", Doc);
+        ViewDict.Put(d, "dept", Dept);
+        ViewDict.Put(d, "project", Project);
+        ViewDict.Put(d, "source", SourceCode);
+        ViewDict.Put(d, "reason", ReasonCode);
+        ViewDict.Put(d, "register", Register);
+        ViewDict.Put(d, "noclosing", Closing == false);
+        return d;
+    }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        Account = ViewDict.Str(d, "account");
+        (From, To) = ViewDict.Range(d);
+        Doc = ViewDict.Str(d, "doc");
+        Dept = ViewDict.Str(d, "dept");
+        Project = ViewDict.Str(d, "project");
+        SourceCode = ViewDict.Str(d, "source");
+        ReasonCode = ViewDict.Str(d, "reason");
+        Register = ViewDict.Int(d, "register");
+        Closing = ViewDict.Flag(d, "noclosing") ? false : null;
+        _drill.Clear();
+    }
+
+    /// Left of the table toolbar: 筛选 with its chips, then the totals.
+    RenderFragment Bar(List<GlEntry> rows) => __builder =>
+    {
+        <FilterButton Active="Active()" OnChange="StateHasChanged">
+            <MudTextField @bind-Value="Account" Label="科目" Placeholder="1122 / 6000..6999 / 1122|2202" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <DateRangeFilter @bind-From="From" @bind-To="To" />
+            <MudTextField @bind-Value="Dept" Label="部门" Placeholder="（空）= 没有部门" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <MudTextField @bind-Value="Project" Label="项目" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <MudSelect T="string" @bind-Value="SourceCode" Label="来源代码" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var c in _sourceCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="string" @bind-Value="ReasonCode" Label="原因代码" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var c in _reasonCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
+            </MudSelect>
+            <MudCheckBox T="bool" Value="@(Closing == false)" ValueChanged="@(v => Closing = v ? false : null)" Label="不含结转分录" Dense="true" Color="Color.Primary" />
+        </FilterButton>
+        @Totals(rows)
     };
 
     static RenderFragment Totals(List<GlEntry> rows) => __builder =>
@@ -78,8 +114,7 @@ else
     {
         var l = new List<(string, Action)>();
         if (!string.IsNullOrWhiteSpace(Account)) l.Add(($"科目 {Account}", () => Account = null));
-        if (From != null) l.Add(($"从 {From:yyyy-MM-dd}", () => From = null));
-        if (To != null) l.Add(($"到 {To:yyyy-MM-dd}", () => To = null));
+        if (From != null || To != null) l.Add(($"期间 {ViewDict.RangeText(From, To)}", () => { From = null; To = null; }));
         if (!string.IsNullOrWhiteSpace(Doc)) l.Add(($"单据 {Doc}", () => Doc = null));
         if (!string.IsNullOrWhiteSpace(Dept)) l.Add(($"部门 {Dept}", () => Dept = null));
         if (!string.IsNullOrWhiteSpace(Project)) l.Add(($"项目 {Project}", () => Project = null));
@@ -90,14 +125,12 @@ else
         return l;
     }
 
-    void ClearAll() { foreach (var (_, clear) in Active()) clear(); }
-
     /// "（空）" filters for entries without that dimension.
     static bool DimMatch(string? value, string? filter) =>
         string.IsNullOrWhiteSpace(filter) || (filter.Trim() == "（空）" ? value == null : value == filter.Trim());
 
-    bool Match(GlEntry e) =>
-        (string.IsNullOrWhiteSpace(Account) || Gl.AccountMatches(e, Account.Trim())) &&
+    bool Match(GlBook gl, GlEntry e) =>
+        (string.IsNullOrWhiteSpace(Account) || gl.AccountMatches(e, Account.Trim())) &&
         (From == null || e.Date >= From) && (To == null || e.Date <= To) &&
         (string.IsNullOrWhiteSpace(Doc) || e.DocNo.Equals(Doc.Trim(), StringComparison.OrdinalIgnoreCase)) &&
         DimMatch(e.Dept, Dept) && DimMatch(e.Project, Project) &&

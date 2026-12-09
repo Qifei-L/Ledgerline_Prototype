@@ -1,34 +1,35 @@
 @page "/gl/currencies"
 @page "/gl/exch-adjust"
 @page "/gl/exch-adjust-registers"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 
 @{ var path = new Uri(Nav.Uri).AbsolutePath; }
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 @if (path.EndsWith("currencies"))
 {
+    var v = Book.Read(Permissions.SettingsRead, LoadCurrencies);
     <PageTitle>币种</PageTitle>
     <ActionBar />
-    <MudText Typo="Typo.caption" Class="d-block mb-2">本位币：@Gl.Company.Currency</MudText>
-    @if (Gl.M.Currencies.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">这家公司没有外币。</MudText> }
-    @foreach (var c in Gl.M.Currencies)
+    <MudText Typo="Typo.caption" Class="d-block mb-2">本位币：@v.CompanyCurrency</MudText>
+    @if (v.Rows.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">这家公司没有外币。</MudText> }
+    @foreach (var row in v.Rows)
     {
-        var rates = Gl.M.ExchRates.Where(r => r.Currency == c.Code).OrderByDescending(r => r.StartingDate).ToList();
+        var c = row.C;
         <MudPaper Elevation="0" Class="pa-3 mb-3" Style="border:1px solid var(--ll-border);max-width:1000px">
             <div class="d-flex flex-wrap gap-6 mb-2">
                 <span class="ll-title" style="font-size:var(--ll-fs-md)">@c.Code</span><span>@c.Description</span><span>金额小数位 @c.Decimals</span>
-                <span>未结清客户分录 @Gl.CvEntries.Count(e => e.Currency == c.Code && e.Open && e.Side == CvSide.Customer)，供应商分录 @Gl.CvEntries.Count(e => e.Currency == c.Code && e.Open && e.Side == CvSide.Vendor)，银行账户 @Gl.M.BankAccounts.Count(b => b.Currency == c.Code)</span>
+                <span>未结清客户分录 @row.OpenCust，供应商分录 @row.OpenVend，银行账户 @row.Banks</span>
             </div>
             <div class="d-flex flex-wrap gap-6">
                 <div>
                     <MudText Typo="Typo.subtitle2">汇兑损益科目</MudText>
                     <MudSimpleTable Dense="true" Hover="true">
                         <tbody>
-                            <tr><td>未实现收益科目</td><td>@Gl.M.AccLabel(c.UnrealizedGainsAccId)</td></tr>
-                            <tr><td>未实现损失科目</td><td>@Gl.M.AccLabel(c.UnrealizedLossesAccId)</td></tr>
-                            <tr><td>已实现收益科目</td><td>@Gl.M.AccLabel(c.RealizedGainsAccId)</td></tr>
-                            <tr><td>已实现损失科目</td><td>@Gl.M.AccLabel(c.RealizedLossesAccId)</td></tr>
+                            <tr><td>未实现收益科目</td><td>@row.UnrealizedGains</td></tr>
+                            <tr><td>未实现损失科目</td><td>@row.UnrealizedLosses</td></tr>
+                            <tr><td>已实现收益科目</td><td>@row.RealizedGains</td></tr>
+                            <tr><td>已实现损失科目</td><td>@row.RealizedLosses</td></tr>
                         </tbody>
                     </MudSimpleTable>
                 </div>
@@ -37,7 +38,7 @@
                     <MudSimpleTable Dense="true" Hover="true">
                         <thead><tr><th>起始日期</th><th style="text-align:right">汇率</th><th style="text-align:right">调整汇率</th></tr></thead>
                         <tbody>
-                            @foreach (var r in rates)
+                            @foreach (var r in row.Rates)
                             {
                                 <tr><td>@Ui.D(r.StartingDate)</td><td style="text-align:right">@r.Rate.ToString("0.######")</td><td style="text-align:right">@r.AdjustmentRate.ToString("0.######")</td></tr>
                             }
@@ -55,16 +56,16 @@ else if (path.EndsWith("exch-adjust"))
         <DateField Label="截止日期" @bind-Value="_end" Required="true" />
         <MudSwitch T="bool" @bind-Value="_all" Label="显示没有差额的行" Color="Color.Primary" />
         <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility"
-                   OnClick="@(() => { lock (Gl) _preview = Gl.PreviewExchAdj(new(_end!.Value)); })">预览过账</MudButton>
+                   OnClick="@(() => _preview = Book.Read(Permissions.SettingsRead, gl => gl.PreviewExchAdj(new(_end!.Value))))">预览过账</MudButton>
     </ActionBar>
-    var lines = Gl.ExchAdjLines(new(_end!.Value)).Where(l => _all || l.Diff != 0).ToList();
+    var lines = Book.Read(Permissions.SettingsRead, gl => gl.ExchAdjLines(new(_end!.Value))).Where(l => _all || l.Diff != 0).ToList();
     <DataTable T="ExchAdjLine" Items="lines" Columns="AdjCols" PageKey="exch-adj" Paging="false" Empty="截止这天没有外币余额，或者没有差额" />
 }
 else
 {
     <PageTitle>汇率调整登记</PageTitle>
     <ActionBar />
-    <DataTable T="ExchAdjRegister" Items="@Gl.ExchAdjRegisters.OrderByDescending(r => r.No).ToList()" Columns="RegCols" PageKey="exch-reg" />
+    <DataTable T="ExchAdjRegister" Items="@Book.Read(Permissions.SettingsRead, gl => gl.ExchAdjRegisters.OrderByDescending(r => r.No).ToList())" Columns="RegCols" PageKey="exch-reg" />
 }
 
 @code {
@@ -72,9 +73,21 @@ else
     DateTime? _end;
     bool _all;
 
+    sealed record CurRow(Currency C, List<ExchRate> Rates, int OpenCust, int OpenVend, int Banks,
+        string UnrealizedGains, string UnrealizedLosses, string RealizedGains, string RealizedLosses);
+    sealed record CurView(string CompanyCurrency, List<CurRow> Rows);
+
+    static CurView LoadCurrencies(GlBook gl) => new(gl.Company.Currency, gl.M.Currencies.Select(c => new CurRow(c,
+        gl.M.ExchRates.Where(r => r.Currency == c.Code).OrderByDescending(r => r.StartingDate).ToList(),
+        gl.CvEntries.Count(e => e.Currency == c.Code && e.Open && e.Side == CvSide.Customer),
+        gl.CvEntries.Count(e => e.Currency == c.Code && e.Open && e.Side == CvSide.Vendor),
+        gl.M.BankAccounts.Count(b => b.Currency == c.Code),
+        gl.M.AccLabel(c.UnrealizedGainsAccId), gl.M.AccLabel(c.UnrealizedLossesAccId),
+        gl.M.AccLabel(c.RealizedGainsAccId), gl.M.AccLabel(c.RealizedLossesAccId))).ToList());
+
     protected override void OnInitialized()
     {
-        var w = Gl.WorkDate;
+        var w = Book.Read(Permissions.BooksRead, gl => gl.WorkDate);
         _end = new DateTime(w.Year, w.Month, 1).AddMonths(1).AddDays(-1);
     }
 
@@ -97,7 +110,7 @@ else
 
     List<DataCol<ExchAdjRegister>> RegCols => _reg ??=
     [
-        DataCol<ExchAdjRegister>.Int("no", "序号", r => r.No),
+        DataCol<ExchAdjRegister>.Int("no", "序号", r => r.No, Id: true),
         DataCol<ExchAdjRegister>.Date("posting", "过账日期", r => r.PostingDate),
         DataCol<ExchAdjRegister>.Date("end", "截止日期", r => r.EndDate, Default: false),
         DataCol<ExchAdjRegister>.Text("doc", "单据号", r => r.DocNo, MinWidth: 110),
@@ -109,7 +122,7 @@ else
         DataCol<ExchAdjRegister>.Money("baseLcy", "调整基数（本位币，调整前）", r => r.AdjustedBaseLcy, MinWidth: 130),
         DataCol<ExchAdjRegister>.Money("amount", "调整金额（本位币）", r => r.AdjustedAmount),
         DataCol<ExchAdjRegister>.Int("entries", "分录数", r => r.Entries),
-        DataCol<ExchAdjRegister>.Int("register", "过账记录", r => r.RegisterNo, Href: r => $"/gl/entries?register={r.RegisterNo}"),
+        DataCol<ExchAdjRegister>.Int("register", "过账记录", r => r.RegisterNo, Href: r => $"/gl/entries?register={r.RegisterNo}", Id: true),
     ];
     List<DataCol<ExchAdjRegister>>? _reg;
 }

@@ -11,6 +11,7 @@ using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Files;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Prototypes.GeneralLedger;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Ledgerline.Application.Platform;
@@ -21,6 +22,7 @@ namespace Ledgerline.Application.Platform;
 
 /// Takes point-in-time UTF-8 JSON snapshots of live GlBooks with SHA-256 integrity verification,
 /// automatic retention pruning (default keep 7 per book), and restore-as-new-book isolation.
+/// 只做技术活：权限、审计、恢复时新建账套都在应用层 InfraRuntimeApp 里。
 public sealed class InMemorySnapshotBackupService : IBackupService
 {
     static readonly JsonSerializerOptions JsonOpts = new()
@@ -33,7 +35,6 @@ public sealed class InMemorySnapshotBackupService : IBackupService
     readonly Dictionary<string, BackupPayload> _backups = new(StringComparer.OrdinalIgnoreCase);
     readonly MultiBookManager _books;
     readonly IBookRegistryStore _registry;
-    readonly AccessControlService _access;
     readonly ISnapshotUpgradeRunner? _upgradeRunner;
     readonly int _defaultRetention;
 
@@ -45,22 +46,17 @@ public sealed class InMemorySnapshotBackupService : IBackupService
     public InMemorySnapshotBackupService(
         MultiBookManager books,
         IBookRegistryStore registry,
-        AccessControlService access,
         IOptions<LedgerlineRuntimeOptions>? options = null,
         ISnapshotUpgradeRunner? upgradeRunner = null)
     {
         _books = books;
         _registry = registry;
-        _access = access;
         _upgradeRunner = upgradeRunner;
         _defaultRetention = Math.Max(1, options?.Value.BackupRetentionCount ?? 7);
     }
 
-    public BookBackupRecord CreateBackup(int actorUserId, int bookId, bool automatic = false, string? notes = null)
+    public BookBackupRecord CreateBackup(int bookId, bool automatic = false, string? notes = null)
     {
-        var actor = _access.RequireActiveUser(actorUserId);
-        _access.RequirePermission(actorUserId, bookId, Permissions.BooksManage);
-
         var rec = _registry.FindById(bookId)
             ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
 
@@ -92,16 +88,15 @@ public sealed class InMemorySnapshotBackupService : IBackupService
             PruneLocked(bookId, _defaultRetention);
         }
 
-        _access.Log(
-            actor,
-            rec.Id,
-            "backup.created",
-            backupId,
-            $"创建账套 {rec.Code} 快照备份（{payloadBytes.LongLength} bytes, automatic={automatic}）",
-            true,
-            null);
-
         return meta;
+    }
+
+    public BookBackupRecord? FindBackup(string backupId)
+    {
+        lock (_lock)
+        {
+            return _backups.TryGetValue(backupId?.Trim() ?? "", out var found) ? found.Meta : null;
+        }
     }
 
     public IReadOnlyList<BookBackupRecord> ListBackups(int? bookId = null)
@@ -120,11 +115,8 @@ public sealed class InMemorySnapshotBackupService : IBackupService
         }
     }
 
-    public BackupRestoreResult RestoreAsNewBook(int actorUserId, string backupId, string newBookCode, string newBookName)
+    public BackupRestoreSource OpenForRestore(string backupId)
     {
-        var actor = _access.RequireActiveUser(actorUserId);
-        _access.RequirePermission(actorUserId, null, Permissions.BooksManage);
-
         BackupPayload entry;
         lock (_lock)
         {
@@ -144,59 +136,7 @@ public sealed class InMemorySnapshotBackupService : IBackupService
         if (_upgradeRunner != null && snapshot.Format < GlSnapshot.CurrentFormat)
             _upgradeRunner.Upgrade(snapshot, dryRun: false);
 
-        var src = entry.SourceBookCopy;
-        var created = _books.CreateBook(
-            actorUserId,
-            new CreateBookReq(
-                Code: newBookCode,
-                Name: newBookName,
-                TemplateCode: "EMPTY",
-                Country: src.Country,
-                Currency: src.Currency,
-                AmountDecimals: src.AmountDecimals,
-                VatDueDay: src.VatDueDay,
-                ReturnCurrency: src.ReturnCurrency,
-                TimeZone: src.TimeZone,
-                Locale: src.Locale,
-                SeedDemoData: false,
-                Notes: $"从备份 {entry.Meta.BackupId} 恢复（源账套 {entry.Meta.SourceBookCode}）"));
-
-        var targetGl = _books.GetLiveBook(created.Id);
-        int postedDocs, entries;
-        lock (targetGl)
-        {
-            targetGl.FromSnapshot(snapshot);
-            targetGl.M.Company.Code = created.Code;
-            targetGl.M.Company.Name = created.Name;
-            targetGl.M.Company.Country = created.Country;
-            targetGl.M.Company.Currency = created.Currency;
-            targetGl.M.Company.AmountDecimals = created.AmountDecimals;
-            targetGl.M.Company.VatDueDay = created.VatDueDay;
-            targetGl.M.Company.ReturnCurrency = created.ReturnCurrency;
-            targetGl.Save();
-
-            postedDocs = targetGl.Docs.Count(d => d.Posted);
-            entries = targetGl.Entries.Count;
-        }
-
-        _access.Log(
-            actor,
-            created.Id,
-            "backup.restored",
-            entry.Meta.BackupId,
-            $"将备份 {entry.Meta.BackupId} 恢复为新账套 #{created.Id} {created.Code}（{created.Name}）",
-            true,
-            null);
-
-        return new BackupRestoreResult(
-            BackupId: entry.Meta.BackupId,
-            SourceBookId: entry.Meta.SourceBookId,
-            NewBookId: created.Id,
-            NewBookCode: created.Code,
-            NewBookName: created.Name,
-            RestoredAtUtc: DateTime.UtcNow,
-            PostedDocCount: postedDocs,
-            GlEntryCount: entries);
+        return new BackupRestoreSource(entry.Meta, snapshot, entry.SourceBookCopy.Clone());
     }
 
     public int PruneOldBackups(int bookId, int keepCount = 7)
@@ -207,39 +147,12 @@ public sealed class InMemorySnapshotBackupService : IBackupService
         }
     }
 
-    public bool DeleteBackup(int actorUserId, string backupId)
+    public bool DeleteBackup(string backupId)
     {
-        var actor = _access.RequireActiveUser(actorUserId);
-        var key = backupId?.Trim() ?? "";
-
-        BackupPayload? removed = null;
         lock (_lock)
         {
-            if (!_backups.TryGetValue(key, out var found))
-            {
-                _access.RequirePermission(actorUserId, null, Permissions.BooksManage);
-                return false;
-            }
-
-            _access.RequirePermission(actorUserId, found.Meta.SourceBookId, Permissions.BooksManage);
-            if (_backups.Remove(key))
-                removed = found;
+            return _backups.Remove(backupId?.Trim() ?? "");
         }
-
-        if (removed != null)
-        {
-            _access.Log(
-                actor,
-                removed.Meta.SourceBookId,
-                "backup.deleted",
-                removed.Meta.BackupId,
-                $"删除账套 {removed.Meta.SourceBookCode} 备份 {removed.Meta.BackupId}",
-                true,
-                null);
-            return true;
-        }
-
-        return false;
     }
 
     int PruneLocked(int bookId, int keepCount)
@@ -280,12 +193,11 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
     readonly object _lock = new();
     readonly Dictionary<int, BookResidencyAssignment> _explicit = new();
     readonly IBookRegistryStore _registry;
-    readonly AccessControlService _access;
 
-    public InMemoryDataResidencyService(IBookRegistryStore registry, AccessControlService access)
+    /// 只做技术活：权限和审计在应用层 InfraRuntimeApp 里。
+    public InMemoryDataResidencyService(IBookRegistryStore registry)
     {
         _registry = registry;
-        _access = access;
     }
 
     public IReadOnlyList<DataRegionDef> ListRegions() => BuiltInRegions;
@@ -321,15 +233,11 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
     }
 
     public BookResidencyAssignment AssignBookRegion(
-        int actorUserId,
         int bookId,
         string regionCode,
         string? shard = null,
         string? notes = null)
     {
-        var actor = _access.RequireActiveUser(actorUserId);
-        _access.RequirePermission(actorUserId, bookId, Permissions.BooksManage);
-
         var book = _registry.FindById(bookId)
             ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
 
@@ -354,15 +262,6 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
         {
             _explicit[book.Id] = assignment;
         }
-
-        _access.Log(
-            actor,
-            book.Id,
-            "residency.assigned",
-            book.Code,
-            $"变更账套 {book.Code} 数据驻留区域为 {region.Code}（分片 {effectiveShard}）",
-            true,
-            null);
 
         return assignment;
     }

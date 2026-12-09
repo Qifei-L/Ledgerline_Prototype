@@ -16,7 +16,7 @@ public sealed record DraftNoteView(int Id, string No, string Kind, string Type, 
 
 public sealed record DraftNoteLineView(int LineNo, string LineType, int? ItemId, string? Item, int? AccountId, string? Account, string? ChargeNo,
     string Description, decimal Qty, decimal UnitPrice, decimal Amount, IReadOnlyList<string> Taxes, string? LotNo, string? SerialNo, string? Expiry,
-    string? UnitOfMeasure, string? VariantCode, IReadOnlyList<string> AssignToDocs, string? AssignMethod, int? OrigLine, int? OrigIleNo,
+    string? UnitOfMeasure, string? VariantCode, IReadOnlyList<string> AssignToDocs, ChargeAssignMethod? AssignMethod, int? OrigLine, int? OrigIleNo,
     string? Dept, string? Project);
 
 public sealed record PostedNoteView(int Id, string No, string? DraftNo, string Kind, string Type, string Side, string Status, string StatusText, bool IsDraft,

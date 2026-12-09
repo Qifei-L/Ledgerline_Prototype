@@ -1,13 +1,11 @@
 @page "/gl/ile"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>商品分类账</PageTitle>
 <ActionBar><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
-<div class="ll-filters"><DateRangeFilter @bind-From="From" @bind-To="To" /></div>
+<ListViews Page="ile" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
-    var cancelled = Gl.CancelledDocs();
-    var set = Analysis.For(Gl, "ile");
-    var rows = Analysis.Drill(Gl.Iles.Where(e => (Doc == null || e.DocNo == Doc) && (Item == null || e.ItemId == Item) && (Location == null || e.LocationId == Location) && (From == null || e.Date >= From) && (To == null || e.Date <= To)).OrderByDescending(e => e.Date).ThenByDescending(e => e.No).Where(e => Gl.ShowReversed || !Gl.Hidden(e, cancelled)), set, _drill);
+    var (set, rows) = Book.Read(Permissions.InventoryRead, Load);
 }
 <DrillBar Drill="_drill" OnChange="StateHasChanged" />
 @if (_analysis)
@@ -15,17 +13,7 @@
     <AnalysisMode Page="ile" Set="set" Rows="rows" Default="DefaultLayout" OnDrill="@(d => { foreach (var (k, v) in d) _drill[k] = v; _analysis = false; })" />
     return;
 }
-@{
-    _cost = new(); _exp = new(); _inv = new();
-    foreach (var v in Gl.Values)
-    {
-        _cost[v.IleNo] = _cost.GetValueOrDefault(v.IleNo) + v.Amount;
-        if (v.ExpectedAmount != 0) _exp[v.IleNo] = _exp.GetValueOrDefault(v.IleNo) + v.ExpectedAmount;
-        if (v.InvoicedQty != 0) _inv[v.IleNo] = _inv.GetValueOrDefault(v.IleNo) + v.InvoicedQty;
-    }
-    _rem = Remaining();
-}
-<DataTable T="Ile" Items="rows" Columns="Cols" PageKey="ile" Toolbar="@Totals(rows)" ShowDetail="true" Groupable="true" PageSize="100" />
+<DataTable T="Ile" Items="rows" Columns="Cols" PageKey="ile" Toolbar="@Bar(rows)" ShowDetail="true" Groupable="true" PageSize="100" />
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? Doc { get; set; }
@@ -43,14 +31,43 @@
             (From, To) = DateInput.Range(DateInput.Period.ThisMonth, DateTime.Today);
     }
 
-    // 入库分录还剩多少没被出库用掉：先进先出/指定成本读成本应用记录；平均/标准成本按仓库先进先出冲减（与 BC 一样）。
-    Dictionary<int, decimal> Remaining()
+    List<(int Id, string No, string Name)> _items = [];
+    List<(int Id, string Name)> _locs = [];
+    Dictionary<int, string> _itemNames = new(), _locNames = new(), _accLabels = new();
+
+    /// 在账套锁里筛好行，并把列表各列要的成本、剩余数量、名称一次算好。
+    (AnaSet, List<Ile>) Load(GlBook gl)
     {
-        var rem = Gl.Iles.Where(e => e.Qty > 0).ToDictionary(e => e.No, e => e.Qty);
-        var applied = Gl.Applications.GroupBy(a => a.InboundIleNo.Value).ToDictionary(g => g.Key, g => g.Sum(a => a.Qty));
-        foreach (var g in Gl.Iles.GroupBy(e => (e.ItemId, e.LocationId)))
+        var cancelled = gl.CancelledDocs();
+        var set = Analysis.For(gl, "ile");
+        var rows = Analysis.Drill(gl.Iles.Where(e => (Doc == null || e.DocNo == Doc) && (Item == null || e.ItemId == Item) && (Location == null || e.LocationId == Location) && (From == null || e.Date >= From) && (To == null || e.Date <= To)).OrderByDescending(e => e.Date).ThenByDescending(e => e.No).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)), set, _drill);
+
+        _cost = new(); _exp = new(); _inv = new();
+        foreach (var v in gl.Values)
         {
-            var item = Gl.M.ItemById(g.Key.ItemId);
+            _cost[v.IleNo] = _cost.GetValueOrDefault(v.IleNo) + v.Amount;
+            if (v.ExpectedAmount != 0) _exp[v.IleNo] = _exp.GetValueOrDefault(v.IleNo) + v.ExpectedAmount;
+            if (v.InvoicedQty != 0) _inv[v.IleNo] = _inv.GetValueOrDefault(v.IleNo) + v.InvoicedQty;
+        }
+        _rem = Remaining(gl);
+
+        _items = gl.M.Items.Where(x => x.Type == ItemType.Inventory).Select(x => ((int)x.Id, x.No, x.Name)).ToList();
+        _locs = gl.M.Locations.Select(l => ((int)l.Id, l.Name)).ToList();
+        _itemNames = gl.M.Items.ToDictionary(x => (int)x.Id, x => x.Name);
+        _locNames = gl.Iles.Select(e => (int)e.LocationId).Concat(_locs.Select(l => l.Id)).Concat(Location is { } loc ? new[] { loc } : Array.Empty<int>())
+            .Distinct().ToDictionary(id => id, id => gl.M.LocName(id));
+        _accLabels = rows.Select(e => (int)e.InvAccountId).Distinct().ToDictionary(id => id, id => gl.M.AccLabel(id));
+        return (set, rows);
+    }
+
+    // 入库分录还剩多少没被出库用掉：先进先出/指定成本读成本应用记录；平均/标准成本按仓库先进先出冲减（与 BC 一样）。
+    static Dictionary<int, decimal> Remaining(GlBook gl)
+    {
+        var rem = gl.Iles.Where(e => e.Qty > 0).ToDictionary(e => e.No, e => e.Qty);
+        var applied = gl.Applications.GroupBy(a => a.InboundIleNo.Value).ToDictionary(g => g.Key, g => g.Sum(a => a.Qty));
+        foreach (var g in gl.Iles.GroupBy(e => (e.ItemId, e.LocationId)))
+        {
+            var item = gl.M.ItemById(g.Key.ItemId);
             if (item != null && item.Costing is CostingMethod.Fifo or CostingMethod.Specific)
             {
                 foreach (var e in g.Where(e => e.Qty > 0)) rem[e.No] = e.Qty - applied.GetValueOrDefault(e.No);
@@ -79,21 +96,75 @@
     Dictionary<int, decimal> _cost = new(), _exp = new(), _inv = new();
     decimal Inv(Ile e) => e.FromReceipt ? _inv.GetValueOrDefault(e.No) : e.Qty;
 
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        ("本年", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.PutRange(d, From, To);
+        ViewDict.Put(d, "item", Item);
+        ViewDict.Put(d, "location", Location);
+        ViewDict.Put(d, "doc", Doc);
+        return d;
+    }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        (From, To) = ViewDict.Range(d);
+        Item = ViewDict.Int(d, "item");
+        Location = ViewDict.Int(d, "location");
+        Doc = ViewDict.Str(d, "doc");
+        _drill.Clear();
+    }
+
+    List<(string, Action)> Active()
+    {
+        var l = new List<(string, Action)>();
+        if (From != null || To != null) l.Add(($"期间 {ViewDict.RangeText(From, To)}", () => { From = null; To = null; }));
+        if (Item is { } i) l.Add(($"商品 {ItemName(i)}", () => Item = null));
+        if (Location is { } loc) l.Add(($"仓库 {LocName(loc)}", () => Location = null));
+        if (Doc != null) l.Add(($"单据 {Doc}", () => Doc = null));
+        return l;
+    }
+
+    RenderFragment Bar(List<Ile> rows) => __builder =>
+    {
+        <FilterButton Active="Active()" OnChange="StateHasChanged">
+            <MudSelect T="int?" @bind-Value="Item" Label="商品" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } x ? ItemName(x) : "")">
+                @foreach (var it in _items) { <MudSelectItem T="int?" Value="it.Id">@it.No @it.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int?" @bind-Value="Location" Label="仓库" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } x ? LocName(x) : "")">
+                @foreach (var l in _locs) { <MudSelectItem T="int?" Value="l.Id">@l.Name</MudSelectItem> }
+            </MudSelect>
+            <DateRangeFilter @bind-From="From" @bind-To="To" />
+            <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+        </FilterButton>
+        @Totals(rows)
+    };
+
     static RenderFragment Totals(List<Ile> rows) => __builder =>
     {
         <span>入库 <b class="ll-num">@rows.Where(e => e.Qty > 0).Sum(e => e.Qty).ToString("#,0.###")</b></span>
         <span>出库 <b class="ll-num">@rows.Where(e => e.Qty < 0).Sum(e => -e.Qty).ToString("#,0.###")</b></span>
     };
 
-    string ItemName(int id) => Gl.M.ItemById(id)?.Name ?? "";
+    string ItemName(int id) => _itemNames.GetValueOrDefault(id) ?? "";
+    string LocName(int id) => _locNames.GetValueOrDefault(id) ?? "";
 
     List<DataCol<Ile>> Cols => _cols ??=
     [
-        DataCol<Ile>.Int("no", "序号", e => e.No),
+        DataCol<Ile>.Int("no", "序号", e => e.No, Id: true),
         DataCol<Ile>.Date("date", "过账日期", e => e.Date),
         DataCol<Ile>.Text("doc", "单据", e => e.DocNo, MinWidth: 90, Href: e => $"/gl/doc/{e.DocId}"),
         DataCol<Ile>.Text("item", "商品", e => ItemName(e.ItemId), MinWidth: 160, MaxWidth: 300, Href: e => $"/gl/items/{e.ItemId}"),
-        DataCol<Ile>.Text("location", "仓库", e => Gl.M.LocName(e.LocationId)),
+        DataCol<Ile>.Text("location", "仓库", e => LocName((int)e.LocationId)),
         DataCol<Ile>.Number("qty", "数量", e => e.Qty, Format: "#,0.###"),
         DataCol<Ile>.Number("remaining", "剩余数量", e => Rem(e), Format: "#,0.###", BlankZero: true),
         DataCol<Ile>.Text("open", "未结清", e => Open(e)),
@@ -106,7 +177,7 @@
         DataCol<Ile>.Text("lot", "批号", e => e.LotNo ?? "", Default: false),
         DataCol<Ile>.Text("serial", "序列号", e => e.SerialNo ?? "", Default: false),
         DataCol<Ile>.Date("expiry", "到期日", e => e.Expiry, Default: false),
-        DataCol<Ile>.Text("inv", "存货科目", e => Gl.M.AccLabel(e.InvAccountId), Default: false, MinWidth: 140),
+        DataCol<Ile>.Text("inv", "存货科目", e => _accLabels.GetValueOrDefault((int)e.InvAccountId) ?? "", Default: false, MinWidth: 140),
         DataCol<Ile>.Text("sourceCode", "来源代码", e => e.SourceCode, Default: false),
     ];
     List<DataCol<Ile>>? _cols;

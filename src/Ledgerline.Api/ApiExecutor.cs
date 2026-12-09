@@ -27,7 +27,7 @@ public static class ApiExecutor
         string requiredPermission,
         ApprovalRequirement approval,
         Func<GlBook, object?> command,
-        string? auditAction = null,
+        Ledgerline.Domain.Platform.AuditAction? auditAction = null,
         string? auditTarget = null) =>
         PlatformHttp.Run(() =>
         {

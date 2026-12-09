@@ -244,7 +244,7 @@ public sealed class ProjectAndResourceService(
             ?? throw new NotFoundDomainException($"资源不存在：#{resourceId}")));
 
     public ResourceMaster CreateResource(Caller caller, CreateResourceReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "resource.created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ResourceCreated, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Resources);
         var bookId = caller.BookId;
@@ -293,7 +293,7 @@ public sealed class ProjectAndResourceService(
     }, r => r.Code);
 
     public ResourceMaster UpdateResource(Caller caller, int resourceId, UpdateResourceReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "resource.updated", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ResourceUpdated, gl =>
     {
         var bookId = caller.BookId;
         ResourceMaster saved;
@@ -331,7 +331,7 @@ public sealed class ProjectAndResourceService(
 
     /// Safely renames the user-facing resource Code while preserving its immutable Id and all ledger references.
     public ResourceMaster RenameResourceCode(Caller caller, int resourceId, string newCode) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "resource.renamed", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ResourceRenamed, gl =>
     {
         var bookId = caller.BookId;
         var normalized = NormalizeCode(newCode, "资源编号");
@@ -352,7 +352,7 @@ public sealed class ProjectAndResourceService(
 
     /// Posts a resource Usage or Sale entry (BC Codeunit 212) with optional Project/Task link and G/L voucher.
     public PostResourceUsageResult PostResourceUsage(Caller caller, int resourceId, PostResourceUsageReq req) =>
-        exec.Write(caller, Permissions.GlPost, ProjectPosting, "resource.usage.posted", gl =>
+        exec.Write(caller, Permissions.GlPost, ProjectPosting, AuditAction.ResourceUsagePosted, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Resources);
         var bookId = caller.BookId;
@@ -613,7 +613,7 @@ public sealed class ProjectAndResourceService(
             ?? throw new NotFoundDomainException($"项目不存在：#{projectId}")));
 
     public ProjectMaster CreateProject(Caller caller, CreateProjectReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "project.created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ProjectCreated, gl =>
     {
         var bookId = caller.BookId;
         var name = AccessControlService.NormalizeRequired(req.Name, "项目名称");
@@ -675,7 +675,7 @@ public sealed class ProjectAndResourceService(
     }, r => r.Code);
 
     public ProjectMaster UpdateProject(Caller caller, int projectId, UpdateProjectReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "project.updated", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ProjectUpdated, gl =>
     {
         var bookId = caller.BookId;
         ProjectMaster saved;
@@ -717,7 +717,7 @@ public sealed class ProjectAndResourceService(
 
     /// Safely renames the user-facing project Code while preserving its immutable Id and all ledger/WIP history.
     public ProjectMaster RenameProjectCode(Caller caller, int projectId, string newCode) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "project.renamed", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ProjectRenamed, gl =>
     {
         var bookId = caller.BookId;
         var normalized = NormalizeCode(newCode, "项目编号");
@@ -736,7 +736,7 @@ public sealed class ProjectAndResourceService(
 
     /// Creates or updates a WBS task inside a project, validating parent hierarchy and non-negative budgets.
     public ProjectMaster UpsertProjectTask(Caller caller, int projectId, UpsertProjectTaskReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "project.task.upserted", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ProjectTaskUpserted, gl =>
     {
         var bookId = caller.BookId;
         ProjectMaster saved;
@@ -757,7 +757,7 @@ public sealed class ProjectAndResourceService(
 
     /// Posts Resource, Item, or G/L Expense usage onto an Open project task and bridges cost to G/L via GlOps.Post.
     public PostProjectUsageResult PostProjectUsage(Caller caller, int projectId, PostProjectUsageReq req) =>
-        exec.Write(caller, Permissions.GlPost, ProjectPosting, "project.usage.posted", gl =>
+        exec.Write(caller, Permissions.GlPost, ProjectPosting, AuditAction.ProjectUsagePosted, gl =>
     {
         var bookId = caller.BookId;
         if (req.Quantity <= 0m)
@@ -897,7 +897,7 @@ public sealed class ProjectAndResourceService(
     /// Marks billable project usage entries as invoiced, records Project Sale ledger entries,
     /// and posts a balanced revenue voucher (Dr Receivable / Cr Project Revenue) via GlOps.Post.
     public PostProjectInvoiceResult PostProjectInvoice(Caller caller, int projectId, PostProjectInvoiceReq req) =>
-        exec.Write(caller, Permissions.GlPost, ProjectPosting, "project.invoice.posted", gl =>
+        exec.Write(caller, Permissions.GlPost, ProjectPosting, AuditAction.ProjectInvoicePosted, gl =>
     {
         var bookId = caller.BookId;
         if (req.DirectAmount is decimal da && da < 0m)
@@ -1096,7 +1096,7 @@ public sealed class ProjectAndResourceService(
     /// Calculates WIP and atomically posts balanced WIP adjustment voucher to G/L via GlOps.Post
     /// (reversing any previously open posted WIP snapshot in the same G/L transaction).
     public ProjectWipEntry PostWipToGl(Caller caller, int projectId, DateTime asOfDate, PostWipReq? req = null) =>
-        exec.Write(caller, Permissions.GlPost, ProjectPosting, "project.wip.posted", gl =>
+        exec.Write(caller, Permissions.GlPost, ProjectPosting, AuditAction.ProjectWipPosted, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Wip);
         var bookId = caller.BookId;

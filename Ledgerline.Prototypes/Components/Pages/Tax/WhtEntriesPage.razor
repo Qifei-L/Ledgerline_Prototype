@@ -1,20 +1,16 @@
 @page "/tax/wht"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 
 <PageTitle>预扣税分录</PageTitle>
 <ActionBar />
+@{ var (lines, rows, taxes) = Book.Read(Permissions.TaxRead, Load); }
 <div class="ll-filters">
     <DateRangeFilter @bind-From="_from" @bind-To="_to" />
     <MudSelect T="string" @bind-Value="_form" Label="申报表" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:140px">
-        @foreach (var f in Gl.M.Taxes.Where(t => t.IsWithholding).Select(w => w.ReturnForm).Where(x => x != "").Distinct()) { <MudSelectItem T="string" Value="f">@f</MudSelectItem> }
+        @foreach (var f in taxes.Select(w => w.ReturnForm).Where(x => x != "").Distinct()) { <MudSelectItem T="string" Value="f">@f</MudSelectItem> }
     </MudSelect>
 </div>
-@{
-    DateTime from = _from ?? DateTime.MinValue, to = _to ?? DateTime.MaxValue;
-    var lines = Gl.WhtReport(_form, from, to);
-    var rows = Gl.WhtIn(_form, from, to).Where(w => DocNo == null || w.DocNo == DocNo).ToList();
-}
 <MudText Typo="Typo.subtitle2" Class="mt-2 mb-1">按申报表汇总</MudText>
 <DataTable T="WhtFormLine" Items="lines" Columns="FormCols" PageKey="wht-report" Groupable="true" GroupBy="form" Empty="这段时间没有预扣税分录" Style="max-width:900px" />
 
@@ -23,13 +19,32 @@
 <DataTable T="WhtEntry" Items="rows" Columns="EntryCols" PageKey="wht-entries" ShowDetail="true" Groupable="true" />
 
 <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">预扣税种配置</MudText>
-<DataTable T="Tax" Items="Gl.M.Taxes.Where(t => t.IsWithholding).ToList()" Columns="SetupCols" PageKey="wht-setup" Empty="这家公司没有设预扣税" Style="max-width:1000px" />
+<DataTable T="Tax" Items="taxes" Columns="SetupCols" PageKey="wht-setup" Empty="这家公司没有设预扣税" Style="max-width:1000px" />
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? DocNo { get; set; }
-    string? DocHref(string no) => Gl.Doc(no) is { } d ? $"/gl/doc/{d.Id}" : null;
-    string ContactName(int id) => Gl.M.ContactById(id)?.Name ?? "";
-    string Acc(int id) => id == 0 ? "" : Gl.M.AccLabel(id);
+    // ---- 单据链接、往来方、科目名称：在账套锁里和行一起取出 ----
+    Dictionary<string, string> _docHref = new();
+    Dictionary<int, string> _contact = new();
+    Dictionary<int, string> _acc = new();
+
+    (List<WhtFormLine>, List<WhtEntry>, List<Tax>) Load(GlBook gl)
+    {
+        DateTime from = _from ?? DateTime.MinValue, to = _to ?? DateTime.MaxValue;
+        var lines = gl.WhtReport(_form, from, to).ToList();
+        var rows = gl.WhtIn(_form, from, to).Where(w => DocNo == null || w.DocNo == DocNo).ToList();
+        var taxes = gl.M.Taxes.Where(t => t.IsWithholding).ToList();
+        _docHref = rows.SelectMany(w => new[] { w.DocNo, w.InvoiceNo }).Where(n => !string.IsNullOrEmpty(n)).Distinct()
+            .Select(n => (n, d: gl.Doc(n))).Where(x => x.d != null).ToDictionary(x => x.n, x => $"/gl/doc/{x.d!.Id}");
+        _contact = rows.Select(w => w.ContactId).Distinct().ToDictionary(id => id, id => gl.M.ContactById(id)?.Name ?? "");
+        _acc = rows.Select(w => w.AccountId).Concat(taxes.SelectMany(t => new[] { t.PayableAccountId, t.PrepaidAccountId })).Distinct()
+            .ToDictionary(id => id, id => id == 0 ? "" : gl.M.AccLabel(id));
+        return (lines, rows, taxes);
+    }
+
+    string? DocHref(string? no) => no == null ? null : _docHref.GetValueOrDefault(no);
+    string ContactName(int id) => _contact.GetValueOrDefault(id) ?? "";
+    string Acc(int id) => id == 0 ? "" : _acc.GetValueOrDefault(id) ?? "";
 
     static readonly List<DataCol<WhtFormLine>> FormCols =
     [
@@ -43,7 +58,7 @@
 
     List<DataCol<WhtEntry>> EntryCols => _entryCols ??=
     [
-        DataCol<WhtEntry>.Int("no", "#", w => w.No),
+        DataCol<WhtEntry>.Int("no", "#", w => w.No, Id: true),
         DataCol<WhtEntry>.Date("date", "日期", w => w.Date),
         DataCol<WhtEntry>.Text("type", "类型", w => w.Type.Text()),
         DataCol<WhtEntry>.Text("doc", "付款单", w => w.DocNo, Href: w => DocHref(w.DocNo)),
@@ -55,7 +70,7 @@
         DataCol<WhtEntry>.Money("base", "所得额", w => w.Base),
         DataCol<WhtEntry>.Number("pct", "%", w => w.Percent, Format: "0.##"),
         DataCol<WhtEntry>.Money("amount", "税额", w => w.Amount),
-        DataCol<WhtEntry>.Text("account", "科目", w => Gl.M.AccLabel(w.AccountId), MinWidth: 150),
+        DataCol<WhtEntry>.Text("account", "科目", w => _acc[w.AccountId], MinWidth: 150),
         DataCol<WhtEntry>.Text("cert", "凭证号", w => w.CertificateNo),
     ];
     List<DataCol<WhtEntry>>? _entryCols;
@@ -78,7 +93,7 @@
 
     protected override void OnInitialized()
     {
-        var last = Gl.WhtEntries.Select(w => (DateTime?)w.Date).Max() ?? Gl.AllowFrom;
+        var last = Book.Read(Permissions.TaxRead, gl => gl.WhtEntries.Select(w => (DateTime?)w.Date).Max() ?? gl.AllowFrom);
         _from = new DateTime(last.Year, last.Month, 1);
         _to = _from.Value.AddMonths(1).AddDays(-1);
     }

@@ -1,22 +1,93 @@
 @page "/ar/customers"
 @page "/ap/vendors"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 
-@{ var side = Ui.SideOf(Nav.Uri); var asOf = Gl.WorkDate; }
+@{ var side = Ui.SideOf(Nav.Uri); var (asOf, all) = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side)); }
 <PageTitle>@(side == CvSide.Customer ? "客户" : "供应商")</PageTitle>
 <ActionBar />
+<ListViews Page="@($"{side}-list")" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
-    var rows = Gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor)
-        .Select(c => new Row(c, Gl.Stats(side, c.Id, asOf))).ToList();
+    var rows = all.Where(r => (_cur == null || r.C.Currency == _cur) && (_group == null || Group(side, r.C) == _group)
+        && (!_hasBal || r.S.Balance != 0) && (!_overdue || r.S.BalanceDue != 0)).ToList();
 }
 <DataTable T="Row" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-list")" RowHref="@(r => $"{Ui.PartyPath(side)}/{r.C.Id}")"
-           Toolbar="@Note(asOf)" />
+           Toolbar="@Bar(side, all, asOf)" />
 
 @code {
     record Row(Contact C, GlBook.CvStats S);
 
-    static RenderFragment Note(DateTime asOf) => __builder => { <span class="mud-text-secondary">余额截至工作日期 @asOf.ToString("yyyy-MM-dd")（本位币）</span> };
+    static (DateTime AsOf, List<Row> All) Load(GlBook gl, CvSide side)
+    {
+        var asOf = gl.WorkDate;
+        return (asOf, gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor)
+            .Select(c => new Row(c, gl.Stats(side, c.Id, asOf))).ToList());
+    }
+
+    string? _cur, _group;
+    bool _hasBal, _overdue;
+
+    CvSide? _side;
+
+    /// 客户 and 供应商 share this page: going from one to the other starts with no filters.
+    protected override void OnParametersSet()
+    {
+        var side = Ui.SideOf(Nav.Uri);
+        if (_side != null && _side != side) UseView(new());
+        _side = side;
+    }
+
+    static string Group(CvSide side, Contact c) => side == CvSide.Customer ? c.CustomerGroup : c.VendorGroup;
+
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        ("有余额", new() { ["balance"] = "1" }),
+        ("有逾期", new() { ["overdue"] = "1" }),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "currency", _cur);
+        ViewDict.Put(d, "group", _group);
+        ViewDict.Put(d, "balance", _hasBal);
+        ViewDict.Put(d, "overdue", _overdue);
+        return d;
+    }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        _cur = ViewDict.Str(d, "currency");
+        _group = ViewDict.Str(d, "group");
+        _hasBal = ViewDict.Flag(d, "balance");
+        _overdue = ViewDict.Flag(d, "overdue");
+    }
+
+    List<(string, Action)> Active(CvSide side)
+    {
+        var l = new List<(string, Action)>();
+        if (_cur != null) l.Add(($"币种 {_cur}", () => _cur = null));
+        if (_group != null) l.Add(($"{(side == CvSide.Customer ? "客户过账组" : "供应商过账组")} {_group}", () => _group = null));
+        if (_hasBal) l.Add(("有余额", () => _hasBal = false));
+        if (_overdue) l.Add(("有逾期", () => _overdue = false));
+        return l;
+    }
+
+    RenderFragment Bar(CvSide side, List<Row> all, DateTime asOf) => __builder =>
+    {
+        <FilterButton Active="Active(side)" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_cur" Label="币种" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var c in all.Select(r => r.C.Currency).Distinct()) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="string" @bind-Value="_group" Label="@(side == CvSide.Customer ? "客户过账组" : "供应商过账组")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var g in all.Select(r => Group(side, r.C)).Where(g => !string.IsNullOrEmpty(g)).Distinct()) { <MudSelectItem T="string" Value="g">@g</MudSelectItem> }
+            </MudSelect>
+            <MudCheckBox T="bool" @bind-Value="_hasBal" Label="有余额" Dense="true" Color="Color.Primary" />
+            <MudCheckBox T="bool" @bind-Value="_overdue" Label="有逾期" Dense="true" Color="Color.Primary" />
+        </FilterButton>
+        <span class="mud-text-secondary">余额截至工作日期 @asOf.ToString("yyyy-MM-dd")（本位币）</span>
+    };
 
     readonly Dictionary<CvSide, List<DataCol<Row>>> _cols = new();
     List<DataCol<Row>> ColsFor(CvSide side) => _cols.TryGetValue(side, out var c) ? c : _cols[side] = Cols(side);

@@ -1,18 +1,101 @@
 @page "/setup/inventory"
-@inject GlBook Gl
+@using Ledgerline.Application.Inventory
+@inject UiBook Book
+@inject InventoryApp Inventory
+@inject ISnackbar Snackbar
 
 <PageTitle>存货过账设置</PageTitle>
-<ActionBar />
-<DataTable T="InventorySetup" Items="@(Gl.M.InventorySetups.OrderBy(x => x.Location).ThenBy(x => x.InvGroup).ToList())" Columns="Cols" PageKey="inventory-setup" Style="max-width:800px" />
-<GroupLists Lists="@([("存货过账组", Gl.M.InvGroups)])" />
+<ActionBar>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建</MudButton>
+</ActionBar>
+@{ var view = Book.Read(Permissions.SettingsRead, Load); _view = view; }
+<DataTable T="Row" Items="view.Rows" Columns="Cols" PageKey="inventory-setup" Style="max-width:880px" />
+<GroupLists Lists="@([("存货过账组", view.Groups)])" />
+
+@* One row: location × inventory posting group → inventory account. Saved through InventoryApp.PutInventorySetup, which logs each change. *@
+<MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? "新建存货过账设置" : $"存货过账设置 {B(_row.Location)} × {B(_row.Group)}")</MudText></TitleContent>
+    <DialogContent>
+        @if (_row == null)
+        {
+            <div class="ll-form-grid two">
+                <MudSelect T="string" @bind-Value="_loc" Label="仓库" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem T="string" Value="@("")">（空）</MudSelectItem>
+                    @foreach (var l in _view.Locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
+                </MudSelect>
+                <MudSelect T="string" @bind-Value="_grp" Label="存货过账组" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem T="string" Value="@("")">（空）</MudSelectItem>
+                    @foreach (var g in _view.Groups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+                </MudSelect>
+            </div>
+        }
+        <div class="ll-form-grid two">
+            <AccountPicker @bind-Value="_acc" Label="存货科目" />
+            <AccountPicker @bind-Value="_interim" Label="存货科目（暂估）" />
+        </div>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">保存</MudButton>
+    </DialogActions>
+</MudDialog>
 
 @code {
-    List<DataCol<InventorySetup>> Cols => _cols ??=
+    /// 一行设置：科目显示名给表格，科目编号给编辑框。
+    record Acc(string Label, string? Code);
+    record Row(string Location, string Group, Acc Account, Acc Interim);
+    record View(List<Row> Rows, List<GroupCode> Groups, List<string> Locations);
+
+    View _view = new([], [], []);
+
+    /// 在账套锁里抄出所有行、科目名称和仓库。
+    static View Load(GlBook gl)
+    {
+        Acc A(int id) => new(id == 0 ? "" : gl.M.AccLabel(id), id == 0 ? null : gl.M.Code(id));
+        var rows = gl.M.InventorySetups
+            .Select(s => new Row(s.LocationId != 0 ? gl.M.LocName(s.LocationId) : s.Location, s.InvGroup, A(s.InventoryAccountId), A(s.InterimAccountId)))
+            .OrderBy(x => x.Location).ThenBy(x => x.Group).ToList();
+        return new(rows, gl.M.InvGroups.ToList(), gl.M.Locations.Select(l => l.Name).ToList());
+    }
+
+    List<DataCol<Row>> Cols => _cols ??=
     [
-        DataCol<InventorySetup>.Text("location", "仓库", s => s.Location == "" ? "（空）" : s.Location),
-        DataCol<InventorySetup>.Text("group", "存货过账组", s => s.InvGroup),
-        DataCol<InventorySetup>.Text("account", "存货科目", s => Gl.M.AccLabel(s.InventoryAccountId), MinWidth: 160),
-        DataCol<InventorySetup>.Text("interim", "存货科目（暂估）", s => s.InterimAccountId == 0 ? "" : Gl.M.AccLabel(s.InterimAccountId), MinWidth: 160),
+        DataCol<Row>.Text("location", "仓库", s => B(s.Location)),
+        DataCol<Row>.Text("group", "存货过账组", s => B(s.Group)),
+        DataCol<Row>.Text("account", "存货科目", s => s.Account.Label, MinWidth: 160),
+        DataCol<Row>.Text("interim", "存货科目（暂估）", s => s.Interim.Label, MinWidth: 160),
+        DataCol<Row>.Text("edit", "", s => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
-    List<DataCol<InventorySetup>>? _cols;
+    List<DataCol<Row>>? _cols;
+    static string B(string s) => s == "" ? "（空）" : s;
+
+    bool _dlg;
+    Row? _row;
+    string _loc = "", _grp = "";
+    string? _acc, _interim, _err;
+
+    RenderFragment EditCell(Row s) => __builder =>
+    {
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(s))" />
+    };
+
+    void Open(Row? s)
+    {
+        _err = null; _row = s; _loc = ""; _grp = "";
+        _acc = s?.Account.Code; _interim = s?.Interim.Code;
+        _dlg = true;
+    }
+
+    void Save()
+    {
+        _err = null;
+        var (loc, grp) = _row == null ? (_loc, _grp) : (_row.Location, _row.Group);
+        if (string.IsNullOrEmpty(_acc)) { _err = "要选存货科目"; return; }
+        if (_row == null && _view.Rows.Any(x => x.Location == loc && x.Group == grp)) { _err = $"{B(loc)} × {B(grp)} 已经有一行，去编辑那一行"; return; }
+        try { Inventory.PutInventorySetup(Book.Me, new InventorySetupReq(loc, grp, _acc, string.IsNullOrEmpty(_interim) ? null : _interim)); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _dlg = false;
+        Snackbar.Add($"已保存 {B(loc)} × {B(grp)}", Severity.Success);
+    }
 }

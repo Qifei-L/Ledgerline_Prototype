@@ -1,37 +1,26 @@
 @page "/gl/received-not-invoiced"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
 
-<PageTitle>收货未开票明细表 · @Gl.Company.Name</PageTitle>
-
 @{
-    var asOf = _asOf ?? Gl.WorkDate;
-    var rows = Gl.ReceivedNotInvoiced(asOf);
-    var (_, interim) = Gl.InventoryAccounts();
-    var accruals = Gl.Iles
-        .Select(e => (int)e.AccrualAccountId)
-        .Where(a => a != 0)
-        .Distinct()
-        .OrderBy(a => Gl.M.Acc(a)?.Code, StringComparer.Ordinal)
-        .ToList();
-    var receiptAccruals = Gl.Iles
-        .Where(e => e.FromReceipt && e.AccrualAccountId != 0)
-        .Select(e => (int)e.AccrualAccountId)
-        .Distinct()
-        .ToList();
+    var co = Book.Company();
+    var view = Book.Read(Permissions.InventoryRead, Load);
+    var asOf = view.AsOf;
+    var rows = view.Rows;
+    var interim = view.Interim;
+    var accruals = view.Accruals;
 
-    var sumQty = rows.Sum(r => r.Qty);
-    var sumInvoiced = rows.Sum(r => r.Invoiced);
-    var sumOpen = rows.Sum(r => r.Open);
-    var sumExpOpen = rows.Sum(r => r.ExpectedOpen);
+    var sumQty = rows.Sum(x => x.R.Qty);
+    var sumInvoiced = rows.Sum(x => x.R.Invoiced);
+    var sumOpen = rows.Sum(x => x.R.Open);
+    var sumExpOpen = rows.Sum(x => x.R.ExpectedOpen);
 
-    var glInterim = interim.Sum(a => Gl.BalanceAt(a, asOf));
-    var checkAccruals = receiptAccruals.Count > 0 ? receiptAccruals : accruals;
-    var glReceiptAccrual = checkAccruals.Sum(a => Gl.BalanceAt(a, asOf));
-    var expectedToGl = Gl.M.InvSetup.ExpectedCostPostingToGl;
+    var glReceiptAccrual = view.ReceiptAccrualBalance;
+    var expectedToGl = view.ExpectedToGl;
     var rniDiff = sumExpOpen + glReceiptAccrual; // accrual is credit (negative), so sumExpOpen + (-sumExpOpen) == 0
     var reconciled = expectedToGl && rniDiff == 0m;
 }
+<PageTitle>收货未开票明细表 · @co.Name</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
@@ -44,7 +33,7 @@
     </div>
 
     <div class="ll-rep-bar-right">
-        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, asOf, interim, accruals))">
+        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, asOf, interim, accruals, co.Code))">
             <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
@@ -56,14 +45,13 @@
 @* ---------- Formal Financial Report Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <div class="ll-rep-company">@Gl.Company.Name</div>
         <h1 class="ll-rep-title">收货未开票明细表</h1>
-        <div class="ll-rep-subtitle">Received Not Invoiced Report</div>
+        <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
         <span>截至日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（未开票收货行：<b>@rows.Count</b> 笔）</span>
-        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>金额单位：<b>@co.Currency</b></span>
         <span>
             暂估科目核对：
             @if (!expectedToGl)
@@ -107,52 +95,38 @@
             </tr>
         </thead>
         <tbody>
-            @if (rows.Count == 0)
+            @foreach (var x in rows)
             {
-                <tr>
-                    <td colspan="9" style="text-align:center;padding:36px;color:#94a3b8">
-                        截至 @asOf.ToString("yyyy-MM-dd") 无收货未开票记录
+                var r = x.R;
+                var itemLabel = x.ItemNo == null ? "" : $"{x.ItemNo} {x.ItemName}";
+                <tr class="data-row">
+                    <td class="ll-rep-code">
+                        <a href="@($"/gl/doc/{r.Doc.Id}")" class="ll-rep-drill" title="查看收货单">@r.Doc.No</a>
                     </td>
+                    <td class="ll-rep-code">@r.Ile.Date.ToString("yyyy-MM-dd")</td>
+                    <td>@x.Vendor</td>
+                    <td>
+                        <a href="@($"/gl/items/{r.Ile.ItemId}")" class="ll-rep-drill" title="查看商品卡片">@itemLabel</a>
+                    </td>
+                    <td class="ll-rep-num muted">
+                        <a href="@($"/gl/values?ile={r.Ile.No}")" class="ll-rep-drill" title="查看该商品分类账分录的价值分录">#@r.Ile.No</a>
+                    </td>
+                    <td class="ll-rep-num gl-sep">@r.Qty.ToString("#,0.###")</td>
+                    <td class="ll-rep-num muted">@FmtQty(r.Invoiced)</td>
+                    <td class="ll-rep-num" style="font-weight:600">@r.Open.ToString("#,0.###")</td>
+                    <td class="ll-rep-num gl-sep" style="font-weight:600">@r.ExpectedOpen.ToString("N2")</td>
                 </tr>
-            }
-            else
-            {
-                @foreach (var r in rows)
-                {
-                    var itemObj = Gl.M.ItemById(r.Ile.ItemId);
-                    var itemLabel = itemObj == null ? "" : $"{itemObj.No} {itemObj.Name}";
-                    <tr class="data-row">
-                        <td class="ll-rep-code">
-                            <a href="@($"/gl/doc/{r.Doc.Id}")" class="ll-rep-drill" title="查看收货单">@r.Doc.No</a>
-                        </td>
-                        <td class="ll-rep-code">@r.Ile.Date.ToString("yyyy-MM-dd")</td>
-                        <td>@Vendor(r)</td>
-                        <td>
-                            <a href="@($"/gl/items/{r.Ile.ItemId}")" class="ll-rep-drill" title="查看商品卡片">@itemLabel</a>
-                        </td>
-                        <td class="ll-rep-num muted">
-                            <a href="@($"/gl/values?ile={r.Ile.No}")" class="ll-rep-drill" title="查看该商品分类账分录的价值分录">#@r.Ile.No</a>
-                        </td>
-                        <td class="ll-rep-num gl-sep">@r.Qty.ToString("#,0.###")</td>
-                        <td class="ll-rep-num muted">@FmtQty(r.Invoiced)</td>
-                        <td class="ll-rep-num" style="font-weight:600">@r.Open.ToString("#,0.###")</td>
-                        <td class="ll-rep-num gl-sep" style="font-weight:600">@r.ExpectedOpen.ToString("N2")</td>
-                    </tr>
-                }
             }
         </tbody>
-        @if (rows.Count > 0)
-        {
-            <tfoot>
-                <tr class="grand">
-                    <td colspan="5">合 计（共 @rows.Count 笔未开票收货）</td>
-                    <td class="ll-rep-num gl-sep">@sumQty.ToString("#,0.###")</td>
-                    <td class="ll-rep-num">@sumInvoiced.ToString("#,0.###")</td>
-                    <td class="ll-rep-num">@sumOpen.ToString("#,0.###")</td>
-                    <td class="ll-rep-num gl-sep">@sumExpOpen.ToString("N2")</td>
-                </tr>
-            </tfoot>
-        }
+        <tfoot>
+            <tr class="grand">
+                <td colspan="5">合 计（共 @rows.Count 笔未开票收货）</td>
+                <td class="ll-rep-num gl-sep">@sumQty.ToString("#,0.###")</td>
+                <td class="ll-rep-num">@sumInvoiced.ToString("#,0.###")</td>
+                <td class="ll-rep-num">@sumOpen.ToString("#,0.###")</td>
+                <td class="ll-rep-num gl-sep">@sumExpOpen.ToString("N2")</td>
+            </tr>
+        </tfoot>
     </table>
     }
 
@@ -177,29 +151,23 @@
             <tbody>
                 @foreach (var a in interim)
                 {
-                    var acc = Gl.M.Acc(a);
-                    var bal = Gl.BalanceAt(a, asOf);
-                    var href = acc == null ? "/gl/entries" : $"/gl/entries?account={Uri.EscapeDataString(acc.Code)}&to={asOf:yyyy-MM-dd}";
                     <tr class="data-row">
-                        <td class="ll-rep-code">@(acc?.Code ?? $"#{a}")</td>
-                        <td>@(acc?.Name ?? Gl.M.AccLabel(a))</td>
+                        <td class="ll-rep-code">@a.Code</td>
+                        <td>@a.Name</td>
                         <td style="color:#64748b">存货科目（暂估）</td>
                         <td class="ll-rep-num gl-sep">
-                            <a href="@href" class="ll-rep-drill" title="查看暂估存货科目分录">@bal.ToString("N2")</a>
+                            <a href="@a.Href" class="ll-rep-drill" title="查看暂估存货科目分录">@a.Balance.ToString("N2")</a>
                         </td>
                     </tr>
                 }
                 @foreach (var a in accruals)
                 {
-                    var acc = Gl.M.Acc(a);
-                    var bal = Gl.BalanceAt(a, asOf);
-                    var href = acc == null ? "/gl/entries" : $"/gl/entries?account={Uri.EscapeDataString(acc.Code)}&to={asOf:yyyy-MM-dd}";
                     <tr class="data-row">
-                        <td class="ll-rep-code">@(acc?.Code ?? $"#{a}")</td>
-                        <td>@(acc?.Name ?? Gl.M.AccLabel(a))</td>
+                        <td class="ll-rep-code">@a.Code</td>
+                        <td>@a.Name</td>
                         <td style="color:#64748b">存货应计科目（暂估）</td>
                         <td class="ll-rep-num gl-sep">
-                            <a href="@href" class="ll-rep-drill" title="查看应计暂估科目分录">@bal.ToString("N2")</a>
+                            <a href="@a.Href" class="ll-rep-drill" title="查看应计暂估科目分录">@a.Balance.ToString("N2")</a>
                         </td>
                     </tr>
                 }
@@ -214,7 +182,7 @@
     </div>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 账簿期间：@view.AllowFrom.ToString("yyyy-MM-dd") ~ @view.AllowTo.ToString("yyyy-MM-dd")</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
@@ -222,33 +190,69 @@
 @code {
     DateTime? _asOf;
 
-    protected override void OnInitialized() => _asOf = Gl.WorkDate;
+    protected override void OnInitialized() => _asOf = Book.WorkDate();
 
-    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Gl.WorkDate;
+    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Book.WorkDate();
 
-    string Vendor(RniRow r) => Gl.M.ContactById(r.Doc.ContactId)?.Name ?? "";
-    string ItemName(RniRow r) => Gl.M.ItemById(r.Ile.ItemId)?.Name ?? "";
-    string ItemNo(RniRow r) => Gl.M.ItemById(r.Ile.ItemId)?.No ?? "";
+    record Row(RniRow R, string Vendor, string? ItemNo, string ItemName);
+    record AccRow(string Code, string Name, string Label, decimal Balance, string Href);
+    record View(DateTime AsOf, List<Row> Rows, List<AccRow> Interim, List<AccRow> Accruals, decimal ReceiptAccrualBalance,
+        bool ExpectedToGl, DateTime AllowFrom, DateTime AllowTo);
+
+    View Load(GlBook gl)
+    {
+        var asOf = _asOf ?? gl.WorkDate;
+        var rows = gl.ReceivedNotInvoiced(asOf).Select(r =>
+        {
+            var item = gl.M.ItemById(r.Ile.ItemId);
+            return new Row(r, gl.M.ContactById(r.Doc.ContactId)?.Name ?? "", item?.No, item?.Name ?? "");
+        }).ToList();
+        var (_, interim) = gl.InventoryAccounts();
+        var accruals = gl.Iles
+            .Select(e => (int)e.AccrualAccountId)
+            .Where(a => a != 0)
+            .Distinct()
+            .OrderBy(a => gl.M.Acc(a)?.Code, StringComparer.Ordinal)
+            .ToList();
+        var receiptAccruals = gl.Iles
+            .Where(e => e.FromReceipt && e.AccrualAccountId != 0)
+            .Select(e => (int)e.AccrualAccountId)
+            .Distinct()
+            .ToList();
+        var checkAccruals = receiptAccruals.Count > 0 ? receiptAccruals : accruals;
+
+        AccRow Acc(int a)
+        {
+            var acc = gl.M.Acc(a);
+            var href = acc == null ? "/gl/entries" : $"/gl/entries?account={Uri.EscapeDataString(acc.Code)}&to={asOf:yyyy-MM-dd}";
+            return new AccRow(acc?.Code ?? $"#{a}", acc?.Name ?? gl.M.AccLabel(a), gl.M.AccLabel(a), gl.BalanceAt(a, asOf), href);
+        }
+        return new View(asOf, rows, interim.Select(Acc).ToList(), accruals.Select(Acc).ToList(),
+            checkAccruals.Sum(a => gl.BalanceAt(a, asOf)), gl.M.InvSetup.ExpectedCostPostingToGl, gl.AllowFrom, gl.AllowTo);
+    }
 
     async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
 
-    async Task ExportCsv(List<RniRow> rows, DateTime asOf, List<int> interim, List<int> accruals)
+    async Task ExportCsv(List<Row> rows, DateTime asOf, List<AccRow> interim, List<AccRow> accruals, string companyCode)
     {
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("收货单号,过账日期,供应商,商品编号,商品名称,商品分类账分录号,收货数量,已开票数量,未开票数量,预期成本(未开票)");
-        foreach (var r in rows)
-            sb.AppendLine($"{Csv(r.Doc.No)},{r.Ile.Date:yyyy-MM-dd},{Csv(Vendor(r))},{Csv(ItemNo(r))},{Csv(ItemName(r))},{r.Ile.No},{r.Qty:0.###},{r.Invoiced:0.###},{r.Open:0.###},{r.ExpectedOpen:0.00}");
-        sb.AppendLine($"\"合计\",\"\",\"共 {rows.Count} 笔\",\"\",\"\",\"\",{rows.Sum(r => r.Qty):0.###},{rows.Sum(r => r.Invoiced):0.###},{rows.Sum(r => r.Open):0.###},{rows.Sum(r => r.ExpectedOpen):0.00}");
+        foreach (var x in rows)
+        {
+            var r = x.R;
+            sb.AppendLine($"{Csv(r.Doc.No)},{r.Ile.Date:yyyy-MM-dd},{Csv(x.Vendor)},{Csv(x.ItemNo)},{Csv(x.ItemName)},{r.Ile.No},{r.Qty:0.###},{r.Invoiced:0.###},{r.Open:0.###},{r.ExpectedOpen:0.00}");
+        }
+        sb.AppendLine($"\"合计\",\"\",\"共 {rows.Count} 笔\",\"\",\"\",\"\",{rows.Sum(x => x.R.Qty):0.###},{rows.Sum(x => x.R.Invoiced):0.###},{rows.Sum(x => x.R.Open):0.###},{rows.Sum(x => x.R.ExpectedOpen):0.00}");
         sb.AppendLine();
         sb.AppendLine("暂估科目核对,科目性质,截至该日余额");
         foreach (var a in interim)
-            sb.AppendLine($"{Csv(Gl.M.AccLabel(a))},\"存货科目(暂估)\",{Gl.BalanceAt(a, asOf):0.00}");
+            sb.AppendLine($"{Csv(a.Label)},\"存货科目(暂估)\",{a.Balance:0.00}");
         foreach (var a in accruals)
-            sb.AppendLine($"{Csv(Gl.M.AccLabel(a))},\"存货应计科目(暂估)\",{Gl.BalanceAt(a, asOf):0.00}");
+            sb.AppendLine($"{Csv(a.Label)},\"存货应计科目(暂估)\",{a.Balance:0.00}");
 
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
-        var fileName = $"ReceivedNotInvoiced_{Gl.Company.Code}_{asOf:yyyyMMdd}.csv";
+        var fileName = $"ReceivedNotInvoiced_{companyCode}_{asOf:yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

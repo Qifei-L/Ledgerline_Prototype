@@ -1,31 +1,15 @@
 @page "/gl/inventory-valuation"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
 
-<PageTitle>存货估值报表 · @Gl.Company.Name</PageTitle>
-
 @{
-    var asOf = _asOf ?? Gl.WorkDate;
-    var baseRows = Gl.InventoryValuation(asOf);
-    List<ValuationRow> rows;
-    if (_includeZero)
-    {
-        var byId = baseRows.ToDictionary(r => r.Item.Id);
-        rows = Gl.M.Items
-            .Where(i => i.Type == ItemType.Inventory || byId.ContainsKey(i.Id))
-            .Select(i => byId.TryGetValue(i.Id, out var r) ? r : new ValuationRow(i, 0m, 0m, 0m, 0m))
-            .OrderBy(r => r.Item.No, StringComparer.Ordinal)
-            .ToList();
-    }
-    else
-    {
-        rows = baseRows;
-    }
-
-    var (inv, interim) = Gl.InventoryAccounts();
-    var expGl = Gl.ExpectedPostedToGl(asOf);
-    var glInv = inv.Sum(a => Gl.BalanceAt(a, asOf));
-    var glInterim = interim.Sum(a => Gl.BalanceAt(a, asOf));
+    var co = Book.Company();
+    var view = Book.Read(Permissions.InventoryRead, Load);
+    var asOf = view.AsOf;
+    var rows = view.Rows;
+    var expGl = view.ExpGl;
+    var glInv = view.Inv.Sum(a => a.Balance);
+    var glInterim = view.Interim.Sum(a => a.Balance);
     var sumQty = rows.Sum(r => r.Qty);
     var sumInvQty = rows.Sum(r => r.InvoicedQty);
     var sumExpected = rows.Sum(r => r.Expected);
@@ -36,6 +20,7 @@
     var diff = repPosted - glTotal;
     var reconciled = diff == 0m;
 }
+<PageTitle>存货估值报表 · @co.Name</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
@@ -47,7 +32,7 @@
         </div>
         <MudCheckBox T="bool" @bind-Value="_includeZero" Label="含零余额库存商品" Color="Color.Primary" Dense="true" Class="ma-0" />
         <div class="ll-seg">
-            @foreach (var (k, label) in new[] { ("", "不分组"), ("cat", "按类别"), ("loc", "按仓库") })
+            @foreach (var (k, label) in new[] { (InvGroupBy.None, "不分组"), (InvGroupBy.Category, "按类别"), (InvGroupBy.Location, "按仓库") })
             {
                 <button type="button" class="ll-seg-btn @(_group == k ? "active" : "")" @onclick="@(() => _group = k)">@label</button>
             }
@@ -55,7 +40,7 @@
     </div>
 
     <div class="ll-rep-bar-right">
-        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, asOf, inv, interim, glInv, glInterim, expGl, diff))">
+        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, asOf, view.Inv, view.Interim, glInv, glInterim, expGl, diff, co.Code))">
             <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
@@ -67,14 +52,13 @@
 @* ---------- Formal Financial Report Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <div class="ll-rep-company">@Gl.Company.Name</div>
         <h1 class="ll-rep-title">存货估值报表</h1>
-        <div class="ll-rep-subtitle">Inventory Valuation Report</div>
+        <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
         <span>截至日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（@rows.Count 种商品@(_includeZero ? " · 含零余额" : "")）</span>
-        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>金额单位：<b>@co.Currency</b></span>
         <span>
             存货与总账核对：
             @if (reconciled)
@@ -93,7 +77,7 @@
             <tr class="tier1">
                 <th class="l" colspan="4">商品信息</th>
                 <th class="c gl-sep" colspan="2">库存数量</th>
-                <th class="c gl-sep" colspan="4">存货价值（@Gl.Company.Currency）</th>
+                <th class="c gl-sep" colspan="4">存货价值（@co.Currency）</th>
             </tr>
             <tr>
                 <th class="l" style="width:96px">商品编号</th>
@@ -119,7 +103,7 @@
             }
             else
             {
-                @foreach (var g in Groups(rows, asOf))
+                @foreach (var g in view.Groups)
                 {
                 @if (g.Key != null)
                 {
@@ -132,7 +116,7 @@
                         <td class="ll-rep-code">
                             <a href="@($"/gl/items/{r.Item.Id}")" class="ll-rep-drill" title="查看商品卡片">@r.Item.No</a>
                         </td>
-                        <td>@r.Item.Name@(loc is int l ? $"（{Gl.M.LocName(l)}）" : "")</td>
+                        <td>@r.Item.Name@(loc is string l ? $"（{l}）" : "")</td>
                         <td style="color:#64748b">@r.Item.Unit</td>
                         <td style="color:#64748b">@(string.IsNullOrEmpty(r.Item.InvGroup) ? "—" : r.Item.InvGroup)</td>
                         <td class="ll-rep-num gl-sep">@FmtQty(r.Qty)</td>
@@ -203,16 +187,13 @@
                 <tr class="sec-title">
                     <td colspan="5">一、存货总账科目（实际成本）</td>
                 </tr>
-                @foreach (var a in inv)
+                @foreach (var a in view.Inv)
                 {
-                    var acc = Gl.M.Acc(a);
-                    var bal = Gl.BalanceAt(a, asOf);
-                    var href = GlDrillHref(acc?.Code, asOf);
                     <tr class="data-row">
-                        <td class="ll-rep-code">@(acc?.Code ?? $"#{a}")</td>
-                        <td class="ll-rep-name">@(acc?.Name ?? Gl.M.AccLabel(a))</td>
+                        <td class="ll-rep-code">@a.Code</td>
+                        <td class="ll-rep-name">@a.Name</td>
                         <td style="color:#64748b">存货科目（实际）</td>
-                        <td class="ll-rep-num gl-sep">@FmtDrill(bal, href, "查看该存货科目总账分录")</td>
+                        <td class="ll-rep-num gl-sep">@FmtDrill(a.Balance, a.Href, "查看该存货科目总账分录")</td>
                         <td class="ll-rep-num muted"><span class="zero">—</span></td>
                     </tr>
                 }
@@ -226,16 +207,13 @@
                 <tr class="sec-title">
                     <td colspan="5">二、存货暂估科目（预期成本）</td>
                 </tr>
-                @foreach (var a in interim)
+                @foreach (var a in view.Interim)
                 {
-                    var acc = Gl.M.Acc(a);
-                    var bal = Gl.BalanceAt(a, asOf);
-                    var href = GlDrillHref(acc?.Code, asOf);
                     <tr class="data-row">
-                        <td class="ll-rep-code">@(acc?.Code ?? $"#{a}")</td>
-                        <td class="ll-rep-name">@(acc?.Name ?? Gl.M.AccLabel(a))（暂估）</td>
+                        <td class="ll-rep-code">@a.Code</td>
+                        <td class="ll-rep-name">@a.Name（暂估）</td>
                         <td style="color:#64748b">存货科目（暂估）</td>
-                        <td class="ll-rep-num gl-sep">@FmtDrill(bal, href, "查看该暂估科目总账分录")</td>
+                        <td class="ll-rep-num gl-sep">@FmtDrill(a.Balance, a.Href, "查看该暂估科目总账分录")</td>
                         <td class="ll-rep-num muted"><span class="zero">—</span></td>
                     </tr>
                 }
@@ -270,7 +248,7 @@
     </div>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 账簿期间：@view.AllowFrom.ToString("yyyy-MM-dd") ~ @view.AllowTo.ToString("yyyy-MM-dd")</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
@@ -278,24 +256,56 @@
 @code {
     DateTime? _asOf;
     bool _includeZero;
-    string _group = "";
+    InvGroupBy _group = InvGroupBy.None;
 
-    record VGroup(string? Key, List<(ValuationRow R, int? Loc)> Rows);
+    record VGroup(string? Key, List<(ValuationRow R, string? Loc)> Rows);
+    record AccRow(string Code, string Name, string Label, decimal Balance, string Href);
+    record View(DateTime AsOf, List<ValuationRow> Rows, List<VGroup> Groups, List<AccRow> Inv, List<AccRow> Interim,
+        decimal ExpGl, DateTime AllowFrom, DateTime AllowTo);
+
+    View Load(GlBook gl)
+    {
+        var asOf = _asOf ?? gl.WorkDate;
+        var baseRows = gl.InventoryValuation(asOf);
+        List<ValuationRow> rows;
+        if (_includeZero)
+        {
+            var byId = baseRows.ToDictionary(r => r.Item.Id);
+            rows = gl.M.Items
+                .Where(i => i.Type == ItemType.Inventory || byId.ContainsKey(i.Id))
+                .Select(i => byId.TryGetValue(i.Id, out var r) ? r : new ValuationRow(i, 0m, 0m, 0m, 0m))
+                .OrderBy(r => r.Item.No, StringComparer.Ordinal)
+                .ToList();
+        }
+        else
+        {
+            rows = baseRows;
+        }
+
+        var (inv, interim) = gl.InventoryAccounts();
+        AccRow Acc(int a)
+        {
+            var acc = gl.M.Acc(a);
+            return new AccRow(acc?.Code ?? $"#{a}", acc?.Name ?? gl.M.AccLabel(a), gl.M.AccLabel(a), gl.BalanceAt(a, asOf), GlDrillHref(acc?.Code, asOf));
+        }
+        return new View(asOf, rows, Groups(gl, rows, asOf), inv.Select(Acc).ToList(), interim.Select(Acc).ToList(),
+            gl.ExpectedPostedToGl(asOf), gl.AllowFrom, gl.AllowTo);
+    }
 
     // 分组：按类别把商品行归到类别下；按仓库把每个商品按仓库拆开（数量看商品分类账的仓库，金额看价值分录所属分类账分录的仓库）。
-    List<VGroup> Groups(List<ValuationRow> rows, DateTime asOf)
+    List<VGroup> Groups(GlBook gl, List<ValuationRow> rows, DateTime asOf)
     {
-        if (_group == "cat")
+        if (_group == InvGroupBy.Category)
             return rows.GroupBy(r => string.IsNullOrEmpty(r.Item.Category) ? "（无类别）" : r.Item.Category!)
                 .OrderBy(g => g.Key, StringComparer.Ordinal)
-                .Select(g => new VGroup(g.Key, g.Select(r => (r, (int?)null)).ToList())).ToList();
-        if (_group != "loc")
-            return [new VGroup(null, rows.Select(r => (r, (int?)null)).ToList())];
+                .Select(g => new VGroup(g.Key, g.Select(r => (r, (string?)null)).ToList())).ToList();
+        if (_group != InvGroupBy.Location)
+            return [new VGroup(null, rows.Select(r => (r, (string?)null)).ToList())];
 
-        var inv = Gl.InvoicedQtys(asOf);
+        var inv = gl.InvoicedQtys(asOf);
         var itemIds = rows.Select(r => (int)r.Item.Id).ToHashSet();
-        var iles = Gl.Iles.Where(e => e.Date <= asOf && itemIds.Contains(e.ItemId)).ToList();
-        var locOf = Gl.Iles.ToDictionary(e => e.No, e => (int)e.LocationId);
+        var iles = gl.Iles.Where(e => e.Date <= asOf && itemIds.Contains(e.ItemId)).ToList();
+        var locOf = gl.Iles.ToDictionary(e => e.No, e => (int)e.LocationId);
         var cells = new Dictionary<(int Loc, int Item), (decimal Qty, decimal Inv, decimal Exp, decimal Act)>();
         foreach (var e in iles)
         {
@@ -304,7 +314,7 @@
             var invQ = e.FromReceipt || e.FromShipment || e.FromReturnReceipt || e.FromReturnShipment ? inv.GetValueOrDefault(e.No) : e.Qty;
             cells[k] = (c.Qty + e.Qty, c.Inv + invQ, c.Exp, c.Act);
         }
-        foreach (var v in Gl.Values.Where(v => v.Date <= asOf && v.EntryType != ValueEntryType.Variance && itemIds.Contains(v.ItemId)))
+        foreach (var v in gl.Values.Where(v => v.Date <= asOf && v.EntryType != ValueEntryType.Variance && itemIds.Contains(v.ItemId)))
         {
             var k = (locOf.GetValueOrDefault(v.IleNo.Value), (int)v.ItemId);
             var c = cells.GetValueOrDefault(k);
@@ -313,16 +323,16 @@
         var byItem = rows.ToDictionary(r => (int)r.Item.Id, r => r.Item);
         return cells.Where(c => c.Value.Qty != 0 || c.Value.Exp + c.Value.Act != 0)
             .GroupBy(c => c.Key.Loc)
-            .OrderBy(g => Gl.M.LocName(g.Key), StringComparer.Ordinal)
-            .Select(g => new VGroup(Gl.M.LocName(g.Key) is { Length: > 0 } n ? n : "（无仓库）",
+            .OrderBy(g => gl.M.LocName(g.Key), StringComparer.Ordinal)
+            .Select(g => new VGroup(gl.M.LocName(g.Key) is { Length: > 0 } n ? n : "（无仓库）",
                 g.OrderBy(c => byItem[c.Key.Item].No, StringComparer.Ordinal)
-                 .Select(c => (new ValuationRow(byItem[c.Key.Item], c.Value.Qty, c.Value.Inv, c.Value.Exp, c.Value.Act), (int?)null)).ToList()))
+                 .Select(c => (new ValuationRow(byItem[c.Key.Item], c.Value.Qty, c.Value.Inv, c.Value.Exp, c.Value.Act), (string?)null)).ToList()))
             .ToList();
     }
 
-    protected override void OnInitialized() => _asOf = Gl.WorkDate;
+    protected override void OnInitialized() => _asOf = Book.WorkDate();
 
-    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Gl.WorkDate;
+    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Book.WorkDate();
 
     static string GlDrillHref(string? code, DateTime asOf) =>
         string.IsNullOrEmpty(code)
@@ -334,12 +344,13 @@
     async Task ExportCsv(
         List<ValuationRow> rows,
         DateTime asOf,
-        List<int> inv,
-        List<int> interim,
+        List<AccRow> inv,
+        List<AccRow> interim,
         decimal glInv,
         decimal glInterim,
         decimal expGl,
-        decimal diff)
+        decimal diff,
+        string companyCode)
     {
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("商品编号,商品名称,单位,存货过账组,数量,已开票数量,预期成本,实际成本,存货价值,单位成本");
@@ -352,16 +363,16 @@
         sb.AppendLine();
         sb.AppendLine("总账核对项目,总账余额,明细报表金额");
         foreach (var a in inv)
-            sb.AppendLine($"{Csv(Gl.M.AccLabel(a))},{Gl.BalanceAt(a, asOf):0.00},");
+            sb.AppendLine($"{Csv(a.Label)},{a.Balance:0.00},");
         sb.AppendLine($"\"存货科目合计 / 实际成本合计\",{glInv:0.00},{rows.Sum(r => r.Actual):0.00}");
         foreach (var a in interim)
-            sb.AppendLine($"{Csv(Gl.M.AccLabel(a) + "（暂估）")},{Gl.BalanceAt(a, asOf):0.00},");
+            sb.AppendLine($"{Csv(a.Label + "（暂估）")},{a.Balance:0.00},");
         sb.AppendLine($"\"暂估科目合计 / 已过账预期成本\",{glInterim:0.00},{expGl:0.00}");
         sb.AppendLine($"\"核对差额\",,{diff:0.00}");
 
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
-        var fileName = $"InventoryValuation_{Gl.Company.Code}_{asOf:yyyyMMdd}.csv";
+        var fileName = $"InventoryValuation_{companyCode}_{asOf:yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

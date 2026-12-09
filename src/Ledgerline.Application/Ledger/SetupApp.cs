@@ -15,7 +15,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
     // ---------- 往来方 ----------
 
     public ContactView AddContact(Caller c, ContactReq r) =>
-        exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt("主数据维护"), "setup.contact.created", gl =>
+        exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt("主数据维护"), AuditAction.SetupContactCreated, gl =>
         {
             var x = GlOps.AddContact(gl.M, r);
             if (r.Dept != null || r.Project != null) gl.ContactDims[x.Id] = (r.Dept, r.Project);
@@ -23,11 +23,11 @@ public sealed class SetupApp(BookCommandExecutor exec)
         }, v => $"{v.Code} {v.Name}");
 
     public ContactView RenameContactCode(Caller c, int id, RenameCodeReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), "setup.contact.code_changed",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.SetupContactCodeChanged,
             gl => LedgerViews.Contact(gl, GlOps.RenameContactCode(gl.M, id, r.Code)), v => $"#{v.Id} {v.Code}");
 
     public ContactView SetContact(Caller c, string name, ContactReq r) =>
-        exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt("主数据维护"), "setup.contact.saved", gl =>
+        exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt("主数据维护"), AuditAction.SetupContactSaved, gl =>
         {
             var x = GlOps.Named(gl.M.Contacts, k => k.Name, name, "往来方");
             GlOps.SetContact(gl.M, x, r);
@@ -60,22 +60,22 @@ public sealed class SetupApp(BookCommandExecutor exec)
 
     /// 返回设置表现在的行数。
     public int PutGeneralSetup(Caller c, GeneralSetupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "setup.general_setup.saved", gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupGeneralSetupSaved, gl =>
         {
             GlOps.PutGeneralSetup(gl.M, r);
             return gl.M.GeneralSetups.Count;
         }, _ => $"{r.GenBusPostingGroup} / {r.GenProdPostingGroup}");
 
     public GroupCode PutGroup(Caller c, GroupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "setup.posting_group.saved",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupPostingGroupSaved,
             gl => Snapshot.Copy(GlOps.PutGroup(gl.M, r)), v => v.Code);
 
     public string PutCustomerGroup(Caller c, PartyGroupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "setup.customer_group.saved",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupCustomerGroupSaved,
             gl => GlOps.PutPartyGroup(gl.M, gl.M.CustomerGroups, r).Code, v => v);
 
     public string PutVendorGroup(Caller c, PartyGroupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "setup.vendor_group.saved",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupVendorGroupSaved,
             gl => GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code, v => v);
 
     // ---------- 界面 ----------

@@ -1,16 +1,9 @@
 @page "/gl/fr-drill/{Name}"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>钻取 · @Name</PageTitle>
 @{
-    FrCalc? calc = null; FrDrill? d = null; string? err = null;
-    try
-    {
-        calc = FrCalc.For(Gl, Name, new(From ?? DateTime.Today, To ?? DateTime.Today, ToC ?? false, Dept, Project));
-        if (Row < 0 || Row >= calc.Rows.Lines.Count || Col < 0 || Col >= calc.Cols.Lines.Count) throw new ArgumentException("没有这一格");
-        d = calc.Drill(Row, Col);
-    }
-    catch (ArgumentException e) { err = e.Message; }
+    var (calc, d, err) = Book.Read(Permissions.GlRead, Load);
 }
 <div class="ll-cardhead">
     <span class="ll-cardtitle">@Name · 钻取</span>
@@ -104,16 +97,32 @@
 
     static RenderFragment Text(string text) => __builder => { @text };
 
+    /// 科目名称，和钻取结果一起在账套锁里取出。
+    Dictionary<int, string> _acc = new();
+
+    (FrCalc? Calc, FrDrill? Drill, string? Error) Load(GlBook gl)
+    {
+        try
+        {
+            var calc = FrCalc.For(gl, Name, new(From ?? DateTime.Today, To ?? DateTime.Today, ToC ?? false, Dept, Project));
+            if (Row < 0 || Row >= calc.Rows.Lines.Count || Col < 0 || Col >= calc.Cols.Lines.Count) throw new ArgumentException("没有这一格");
+            var d = calc.Drill(Row, Col);
+            _acc = d.Lines.Select(l => l.Entry?.AccountId ?? l.Budget?.AccountId ?? 0).Distinct().ToDictionary(id => id, id => gl.M.AccLabel(id));
+            return (calc, d, null);
+        }
+        catch (ArgumentException e) { return (null, null, e.Message); }
+    }
+
     List<DataCol<FrDrillLine>> EntryCols => _entryCols ??=
     [
         DataCol<FrDrillLine>.Date("date", "过账日期", l => l.Entry!.Date, Cell: l => Text((l.Entry!.Closing ? "C" : "") + l.Entry.Date.ToString("yyyy-MM-dd"))),
         DataCol<FrDrillLine>.Text("doc", "单据号", l => l.Entry!.DocNo, Href: l => l.Entry!.DocId != 0 ? $"/gl/doc/{l.Entry.DocId}" : null),
-        DataCol<FrDrillLine>.Text("account", "科目", l => Gl.M.AccLabel(l.Entry!.AccountId), MinWidth: 170),
+        DataCol<FrDrillLine>.Text("account", "科目", l => _acc[l.Entry!.AccountId], MinWidth: 170),
         DataCol<FrDrillLine>.Text("memo", "说明", l => l.Entry!.Memo, MinWidth: 180),
         DataCol<FrDrillLine>.Text("dept", "部门", l => l.Entry!.Dept ?? ""),
         DataCol<FrDrillLine>.Text("project", "项目", l => l.Entry!.Project ?? ""),
         DataCol<FrDrillLine>.Money("amount", "金额", l => l.Amount, Sum: true),
-        DataCol<FrDrillLine>.Int("no", "分录号", l => l.Entry!.No, Default: false),
+        DataCol<FrDrillLine>.Int("no", "分录号", l => l.Entry!.No, Default: false, Id: true),
         DataCol<FrDrillLine>.Text("source", "来源代码", l => l.Entry!.SourceCode, Default: false),
     ];
     List<DataCol<FrDrillLine>>? _entryCols;
@@ -121,7 +130,7 @@
     List<DataCol<FrDrillLine>> BudgetCols => _budgetCols ??=
     [
         DataCol<FrDrillLine>.Text("month", "月份", l => l.Budget!.Month.ToString("yyyy-MM")),
-        DataCol<FrDrillLine>.Text("account", "科目", l => Gl.M.AccLabel(l.Budget!.AccountId), MinWidth: 170),
+        DataCol<FrDrillLine>.Text("account", "科目", l => _acc[l.Budget!.AccountId], MinWidth: 170),
         DataCol<FrDrillLine>.Text("dept", "部门", l => l.Budget!.Dept ?? ""),
         DataCol<FrDrillLine>.Money("budget", "预算（原值）", l => l.Budget!.Amount, Sum: false),
         DataCol<FrDrillLine>.Money("amount", "金额", l => l.Amount, Sum: true),

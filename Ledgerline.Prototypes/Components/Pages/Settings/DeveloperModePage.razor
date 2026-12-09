@@ -1,0 +1,48 @@
+@page "/settings/developer"
+@implements IDisposable
+@inject NavigationManager Nav
+
+@* 开发者模式：逐项勾选要显示的占位页面（菜单、搜索、设置区里标“未做”）；没勾的都藏起来。
+   离开这页时整页刷新一次，菜单跟着变。 *@
+<PageTitle>开发者模式</PageTitle>
+<div class="ll-dev">
+    <div class="ll-dev-note">勾上的未做页面会出现在菜单、搜索和设置里（标“未做”），没勾的都藏起来。勾好后离开这页就生效。</div>
+    @foreach (var g in PageMap.Todos.GroupBy(p => p.Module))
+    {
+        var all = g.All(PageMap.IsShown);
+        var some = g.Any(PageMap.IsShown);
+        <section class="ll-dev-group">
+            <MudCheckBox T="bool?" Value="@(all ? true : some ? null : false)" TriState="true"
+                         ValueChanged="@(_ => Set(g, !all))" Color="Color.Primary"
+                         Label="@($"{(PageMap.IsTopModule(g.Key) ? g.Key : "设置 · " + g.Key)}（{g.Count()}）")" Class="ll-dev-head" />
+            <div class="ll-dev-items">
+                @foreach (var p in g)
+                {
+                    <MudCheckBox T="bool" Value="PageMap.IsShown(p)" ValueChanged="@(on => Set([p], on))"
+                                 Color="Color.Primary" Dense="true" Label="@p.Name" title="@p.What" />
+                }
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    bool dirty;
+    IDisposable? leave;
+
+    protected override void OnInitialized() => leave = Nav.RegisterLocationChangingHandler(Leaving);
+
+    void Set(IEnumerable<PageInfo> pages, bool on) { PageMap.SetShown(pages, on); dirty = true; }
+
+    // Leaving after a change: reload the whole page once so the top menu picks it up.
+    ValueTask Leaving(LocationChangingContext ctx)
+    {
+        if (!dirty) return ValueTask.CompletedTask;
+        dirty = false;
+        ctx.PreventNavigation();
+        Nav.NavigateTo(ctx.TargetLocation, forceLoad: true);
+        return ValueTask.CompletedTask;
+    }
+
+    public void Dispose() => leave?.Dispose();
+}

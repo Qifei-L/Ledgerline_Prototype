@@ -74,12 +74,12 @@ public sealed class FinReportApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.ReportsRead, gl => ReportOf(Find(gl, name)));
 
     public FinReportView PutReport(Caller c, string name, FrReportReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.financial_report.saved",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportFinancialReportSaved,
             gl => ReportOf(FinReports.PutReport(gl.M, name, r.Description, r.RowDefinition, r.ColumnDefinition, r.DateFilter, r.DeptFilter, r.ProjectFilter)),
             v => v.Name);
 
     public FinReportView CopyReport(Caller c, string name, FrCopyReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.financial_report.copied",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportFinancialReportCopied,
             gl => ReportOf(FinReports.CopyReport(gl.M, name, r.NewName, r.CopyDefinitions)), v => $"{name} → {v.Name}");
 
     public FrRunView Run(Caller c, string name, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project) =>
@@ -119,25 +119,25 @@ public sealed class FinReportApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.ReportsRead, gl => gl.M.FinRowDefs.Select(RowDefOf).ToList());
 
     public FrRowDefView PutRowDefinition(Caller c, string name, FrRowDefReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.row_definition.saved",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportRowDefinitionSaved,
             gl => RowDefOf(FinReports.PutRowDef(gl.M, name, r.Description, r.Lines.Select(Row).ToList())), v => v.Name);
 
     public string CopyRowDefinition(Caller c, string name, FrCopyReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.row_definition.copied",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportRowDefinitionCopied,
             gl => FinReports.CopyRowDef(gl.M, name, r.NewName).Name, v => $"{name} → {v}");
 
     public IReadOnlyList<FrColDefView> ColumnDefinitions(Caller c) =>
         exec.Read(c, Permissions.ReportsRead, gl => gl.M.FinColDefs.Select(ColDefOf).ToList());
 
     public FrColDefView PutColumnDefinition(Caller c, string name, FrColDefReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.column_definition.saved", gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportColumnDefinitionSaved, gl =>
         {
             var today = gl.Today();
             return ColDefOf(FinReports.PutColDef(gl.M, name, r.Description, r.Lines.Select(l => Col(l, today)).ToList()));
         }, v => v.Name);
 
     public string CopyColumnDefinition(Caller c, string name, FrCopyReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), "report.column_definition.copied",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportColumnDefinitionCopied,
             gl => FinReports.CopyColDef(gl.M, name, r.NewName).Name, v => $"{name} → {v}");
 
     // ---------- 读请求、抄出只读数据 ----------

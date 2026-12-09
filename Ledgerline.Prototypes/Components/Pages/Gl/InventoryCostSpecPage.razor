@@ -1,16 +1,14 @@
 @page "/gl/inventory-cost-spec"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
 
 @* BC report Invt. Valuation - Cost Spec.: inventory at a valuation date, cost split by value entry type. *@
-<PageTitle>存货估值—成本构成表 · @Gl.Company.Name</PageTitle>
-
 @{
-    var asOf = _asOf ?? Gl.WorkDate;
-    var invq = Gl.InvoicedQtys(asOf);
-    var rows = BuildRows(asOf, invq);
-    var (inv, _) = Gl.InventoryAccounts();
-    var glInv = inv.Sum(a => Gl.BalanceAt(a, asOf));
+    var co = Book.Company();
+    var view = Book.Read(Permissions.InventoryRead, Load);
+    var asOf = view.AsOf;
+    var rows = view.Rows;
+    var glInv = view.GlInv;
 
     var sumQty = rows.Sum(r => r.Qty);
     var sumInvoiced = rows.Sum(r => r.Invoiced);
@@ -23,6 +21,7 @@
     var diff = sumInvTotal - glInv;
     var reconciled = diff == 0m;
 }
+<PageTitle>存货估值—成本构成表 · @co.Name</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
@@ -38,7 +37,7 @@
             <button type="button" class="ll-seg-btn @(!_byValuation ? "active" : "")" @onclick="@(() => _byValuation = false)">按过账日期</button>
         </div>
         <div class="ll-seg">
-            @foreach (var (k, label) in new[] { ("", "不分组"), ("cat", "按类别"), ("loc", "按仓库") })
+            @foreach (var (k, label) in new[] { (InvGroupBy.None, "不分组"), (InvGroupBy.Category, "按类别"), (InvGroupBy.Location, "按仓库") })
             {
                 <button type="button" class="ll-seg-btn @(_group == k ? "active" : "")" @onclick="@(() => _group = k)">@label</button>
             }
@@ -46,7 +45,7 @@
     </div>
 
     <div class="ll-rep-bar-right">
-        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, asOf, glInv, diff))">
+        <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, asOf, glInv, diff, co.Code))">
             <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
@@ -58,14 +57,13 @@
 @* ---------- Formal Financial Report Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <div class="ll-rep-company">@Gl.Company.Name</div>
         <h1 class="ll-rep-title">存货估值—成本构成表</h1>
-        <div class="ll-rep-subtitle">Inventory Valuation — Cost Specification</div>
+        <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
-        <span>估值日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（取数口径：<b>@(_byValuation ? "成本日期 / Valuation Date" : "过账日期 / Posting Date")</b>）</span>
-        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>估值日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（取数口径：<b>@(_byValuation ? "成本日期" : "过账日期")</b>）</span>
+        <span>金额单位：<b>@co.Currency</b></span>
         <span>
             总账存货科目核对：
             @if (reconciled)
@@ -84,7 +82,7 @@
             <tr class="tier1">
                 <th class="l" colspan="3">商品信息</th>
                 <th class="c gl-sep" colspan="2">数量</th>
-                <th class="c gl-sep" colspan="5">成本构成（@Gl.Company.Currency）</th>
+                <th class="c gl-sep" colspan="5">成本构成（@co.Currency）</th>
                 <th class="c gl-sep" colspan="2">估值汇总</th>
             </tr>
             <tr>
@@ -121,13 +119,13 @@
                 }
                 @foreach (var r in g)
                 {
-                    var valHref = $"/gl/values?item={r.Item.Id}";
+                    var valHref = $"/gl/values?item={r.ItemId}";
                     <tr class="data-row">
                         <td class="ll-rep-code">
-                            <a href="@($"/gl/items/{r.Item.Id}")" class="ll-rep-drill" title="查看商品卡片">@r.Item.No</a>
+                            <a href="@($"/gl/items/{r.ItemId}")" class="ll-rep-drill" title="查看商品卡片">@r.ItemNo</a>
                         </td>
-                        <td>@r.Item.Name</td>
-                        <td style="color:#64748b">@r.Item.Unit</td>
+                        <td>@r.ItemName</td>
+                        <td style="color:#64748b">@r.Unit</td>
                         <td class="ll-rep-num gl-sep">@FmtQty(r.Qty)</td>
                         <td class="ll-rep-num muted">@FmtQty(r.Invoiced)</td>
                         <td class="ll-rep-num gl-sep">@FmtDrill(r.Direct, valHref, "查看价值分录")</td>
@@ -194,21 +192,18 @@
             </span>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:6px 18px;color:#475569">
-            @foreach (var a in inv)
+            @foreach (var a in view.Accounts)
             {
-                var acc = Gl.M.Acc(a);
-                var bal = Gl.BalanceAt(a, asOf);
-                var href = acc == null ? "/gl/entries" : $"/gl/entries?account={Uri.EscapeDataString(acc.Code)}&to={asOf:yyyy-MM-dd}";
                 <span>
-                    <a href="@href" class="ll-rep-drill">@Gl.M.AccLabel(a)</a>：
-                    <b class="ll-num">@bal.ToString("N2")</b>
+                    <a href="@a.Href" class="ll-rep-drill">@a.Label</a>：
+                    <b class="ll-num">@a.Balance.ToString("N2")</b>
                 </span>
             }
         </div>
     </div>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 账簿期间：@view.AllowFrom.ToString("yyyy-MM-dd") ~ @view.AllowTo.ToString("yyyy-MM-dd")</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
@@ -216,22 +211,44 @@
 @code {
     DateTime? _asOf;
     bool _byValuation = true;
-    string _group = "";
+    InvGroupBy _group = InvGroupBy.None;
 
     // 分组：按类别归到商品类别下；按仓库时每个商品按仓库拆成多行（金额跟随价值分录所属分类账分录的仓库）。
     IEnumerable<IGrouping<string?, CostSpecRow>> Groups(List<CostSpecRow> rows) => _group switch
     {
-        "cat" => rows.GroupBy(r => (string?)(string.IsNullOrEmpty(r.Item.Category) ? "（无类别）" : r.Item.Category)).OrderBy(g => g.Key, StringComparer.Ordinal),
-        "loc" => rows.GroupBy(r => (string?)(Gl.M.LocName(r.Loc) is { Length: > 0 } n ? n : "（无仓库）")).OrderBy(g => g.Key, StringComparer.Ordinal),
+        InvGroupBy.Category => rows.GroupBy(r => (string?)(string.IsNullOrEmpty(r.Category) ? "（无类别）" : r.Category)).OrderBy(g => g.Key, StringComparer.Ordinal),
+        InvGroupBy.Location => rows.GroupBy(r => (string?)(r.LocName is { Length: > 0 } n ? n : "（无仓库）")).OrderBy(g => g.Key, StringComparer.Ordinal),
         _ => rows.GroupBy(r => (string?)null),
     };
 
-    protected override void OnInitialized() => _asOf = Gl.WorkDate;
+    protected override void OnInitialized() => _asOf = Book.WorkDate();
 
-    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Gl.WorkDate;
+    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Book.WorkDate();
+
+    record InvAcc(string Label, string Href, decimal Balance);
+    record View(DateTime AsOf, List<CostSpecRow> Rows, decimal GlInv, List<InvAcc> Accounts, DateTime AllowFrom, DateTime AllowTo);
+
+    View Load(GlBook gl)
+    {
+        var asOf = _asOf ?? gl.WorkDate;
+        var rows = BuildRows(gl, asOf, gl.InvoicedQtys(asOf));
+        var (inv, _) = gl.InventoryAccounts();
+        var accs = inv.Select(a =>
+        {
+            var acc = gl.M.Acc(a);
+            var href = acc == null ? "/gl/entries" : $"/gl/entries?account={Uri.EscapeDataString(acc.Code)}&to={asOf:yyyy-MM-dd}";
+            return new InvAcc(gl.M.AccLabel(a), href, gl.BalanceAt(a, asOf));
+        }).ToList();
+        return new View(asOf, rows, accs.Sum(a => a.Balance), accs, gl.AllowFrom, gl.AllowTo);
+    }
 
     record CostSpecRow(
-        Item Item,
+        int ItemId,
+        string ItemNo,
+        string ItemName,
+        string? Unit,
+        string? Category,
+        string? LocName,
         decimal Qty,
         decimal Invoiced,
         decimal Direct,
@@ -244,14 +261,14 @@
         public decimal InventoryTotal => Direct + Indirect + Revaluation + Rounding;
     }
 
-    List<CostSpecRow> BuildRows(DateTime asOf, Dictionary<int, decimal> invq)
+    List<CostSpecRow> BuildRows(GlBook gl, DateTime asOf, Dictionary<int, decimal> invq)
     {
         var qty = new Dictionary<(int, int), decimal>();
         var invoiced = new Dictionary<(int, int), decimal>();
-        var byLoc = _group == "loc";
-        var locOf = Gl.Iles.ToDictionary(e => e.No, e => (int)e.LocationId);
+        var byLoc = _group == InvGroupBy.Location;
+        var locOf = gl.Iles.ToDictionary(e => e.No, e => (int)e.LocationId);
         (int, int) K(int item, int loc) => (item, byLoc ? loc : 0);
-        foreach (var e in Gl.Iles.Where(e => e.Date <= asOf))
+        foreach (var e in gl.Iles.Where(e => e.Date <= asOf))
         {
             var ek = K(e.ItemId, e.LocationId);
             qty[ek] = qty.GetValueOrDefault(ek) + e.Qty;
@@ -270,7 +287,7 @@
         var variance = new Dictionary<(int, int), decimal>();
         var touched = new HashSet<(int, int)>(qty.Keys);
 
-        foreach (var v in Gl.Values.Where(v => (_byValuation ? v.ValuationDate : v.Date) <= asOf))
+        foreach (var v in gl.Values.Where(v => (_byValuation ? v.ValuationDate : v.Date) <= asOf))
         {
             var vk = K(v.ItemId, locOf.GetValueOrDefault(v.IleNo.Value));
             touched.Add(vk);
@@ -292,7 +309,7 @@
                     break;
                 default:
                     direct[vk] = direct.GetValueOrDefault(vk) + v.ActualAmount;
-                    if (!v.IsAdjustment && v.IleNo.Value >= 1 && Gl.Iles[v.IleNo.Value - 1].Qty > 0)
+                    if (!v.IsAdjustment && v.IleNo.Value >= 1 && gl.Iles[v.IleNo.Value - 1].Qty > 0)
                         inbCost[vk] = inbCost.GetValueOrDefault(vk) + v.ActualAmount;
                     break;
             }
@@ -307,9 +324,11 @@
             direct[k] = direct.GetValueOrDefault(k) - share;
         }
 
-        return touched
-            .Select(k => new CostSpecRow(
-                Gl.M.ItemById(k.Item1)!,
+        CostSpecRow Row((int, int) k)
+        {
+            var it = gl.M.ItemById(k.Item1)!;
+            return new CostSpecRow(
+                it.Id, it.No, it.Name, it.Unit, it.Category, gl.M.LocName(k.Item2),
                 qty.GetValueOrDefault(k),
                 invoiced.GetValueOrDefault(k),
                 direct.GetValueOrDefault(k),
@@ -317,22 +336,26 @@
                 reval.GetValueOrDefault(k),
                 rounding.GetValueOrDefault(k),
                 variance.GetValueOrDefault(k),
-                k.Item2))
+                k.Item2);
+        }
+
+        return touched
+            .Select(Row)
             .Where(r => r.Qty != 0m || r.InventoryTotal != 0m || r.Variance != 0m)
-            .OrderBy(r => r.Item.No, StringComparer.Ordinal)
+            .OrderBy(r => r.ItemNo, StringComparer.Ordinal)
             .ToList();
     }
 
     async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
 
-    async Task ExportCsv(List<CostSpecRow> rows, DateTime asOf, decimal glInv, decimal diff)
+    async Task ExportCsv(List<CostSpecRow> rows, DateTime asOf, decimal glInv, decimal diff, string companyCode)
     {
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("编号,商品描述,单位,库存数量,已开票数量,直接成本,间接成本,重估,尾差,差异,存货合计,单位成本");
         foreach (var r in rows)
         {
             var unit = r.Invoiced == 0m ? "" : (r.InventoryTotal / r.Invoiced).ToString("0.00");
-            sb.AppendLine($"{Csv(r.Item.No)},{Csv(r.Item.Name)},{Csv(r.Item.Unit)},{r.Qty:0.###},{r.Invoiced:0.###},{r.Direct:0.00},{r.Indirect:0.00},{r.Revaluation:0.00},{r.Rounding:0.00},{r.Variance:0.00},{r.InventoryTotal:0.00},{unit}");
+            sb.AppendLine($"{Csv(r.ItemNo)},{Csv(r.ItemName)},{Csv(r.Unit)},{r.Qty:0.###},{r.Invoiced:0.###},{r.Direct:0.00},{r.Indirect:0.00},{r.Revaluation:0.00},{r.Rounding:0.00},{r.Variance:0.00},{r.InventoryTotal:0.00},{unit}");
         }
         sb.AppendLine($"\"合计\",\"共 {rows.Count} 种商品\",\"\",{rows.Sum(r => r.Qty):0.###},{rows.Sum(r => r.Invoiced):0.###},{rows.Sum(r => r.Direct):0.00},{rows.Sum(r => r.Indirect):0.00},{rows.Sum(r => r.Revaluation):0.00},{rows.Sum(r => r.Rounding):0.00},{rows.Sum(r => r.Variance):0.00},{rows.Sum(r => r.InventoryTotal):0.00},");
         sb.AppendLine();
@@ -341,7 +364,7 @@
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
         var mode = _byValuation ? "ValDate" : "PostDate";
-        var fileName = $"InventoryCostSpec_{Gl.Company.Code}_{asOf:yyyyMMdd}_{mode}.csv";
+        var fileName = $"InventoryCostSpec_{companyCode}_{asOf:yyyyMMdd}_{mode}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

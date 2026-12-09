@@ -1,17 +1,33 @@
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 public record ItemChargeReq(string? Description = null, string? GenProdPostingGroup = null, List<string>? Taxes = null);
-public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null, string? DefaultLocation = null, string? AverageCostCalcType = null,
-    bool? LocationMandatory = null, bool? PreventNegativeInventory = null, string? DefaultCostingMethod = null, bool? VariantMandatoryIfExists = null);
+public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null, string? DefaultLocation = null, AverageCostCalcType? AverageCostCalcType = null,
+    bool? LocationMandatory = null, bool? PreventNegativeInventory = null, CostingMethod? DefaultCostingMethod = null, bool? VariantMandatoryIfExists = null,
+    int? TransferSteps = null, string? InTransitLocation = null);
 public record AdjustCostReq(List<string>? Items = null);
+
+/// 商品附加费分配到入库分录的方法（BC: Item Charge Assignment）。代码就是 API 和账本存档里的字符串。
+[System.Text.Json.Serialization.JsonConverter(typeof(CodeEnumJsonConverter<ChargeAssignMethod>))]
+public enum ChargeAssignMethod
+{
+    /// 不是附加费行，或请求里没给。
+    None,
+    [System.Text.Json.Serialization.JsonStringEnumMemberName("equally")] Equally,
+    [System.Text.Json.Serialization.JsonStringEnumMemberName("amount")] Amount,
+    [System.Text.Json.Serialization.JsonStringEnumMemberName("weight")] Weight,
+    [System.Text.Json.Serialization.JsonStringEnumMemberName("volume")] Volume,
+    /// 逐条给了分配数量（assignments）。
+    [System.Text.Json.Serialization.JsonStringEnumMemberName("manual")] Manual
+}
 
 /// Name-based operations for item charges, receipts and the inventory setup (API and demo seed share them).
 public static class InventoryCostOps
 {
-    public static string MethodText(string m) => m switch
+    public static string MethodText(ChargeAssignMethod m) => m switch
     {
-        "equally" => "平均 (Equally)", "amount" => "按金额 (By Amount)", "weight" => "按重量 (By Weight)", "volume" => "按体积 (By Volume)",
-        "manual" => "手动", _ => m
+        ChargeAssignMethod.Equally => "平均 (Equally)", ChargeAssignMethod.Amount => "按金额 (By Amount)",
+        ChargeAssignMethod.Weight => "按重量 (By Weight)", ChargeAssignMethod.Volume => "按体积 (By Volume)",
+        ChargeAssignMethod.Manual => "手动", _ => ""
     };
 
     /// 商品附加费: create or change (no., description, gen. prod. / VAT prod. posting group).
@@ -51,7 +67,7 @@ public static class InventoryCostOps
     public static InventorySettings SetInventorySettings(BcMaster m, InventorySettingsReq r)
     {
         // 存货功能开关 first, before anything changes.
-        if (r.DefaultCostingMethod != null) m.CheckCosting(GlOps.Costing(r.DefaultCostingMethod.Trim().ToLowerInvariant()), "存货设置的默认成本核算方法");
+        if (r.DefaultCostingMethod is { } dc) m.CheckCosting(dc, "存货设置的默认成本核算方法");
         if (r.ExpectedCostPostingToGl is { } e)
         {
             m.Log("存货设置", "存货设置", "预期成本过账到总账", m.InvSetup.ExpectedCostPostingToGl ? "是" : "否", e ? "是" : "否");
@@ -72,14 +88,8 @@ public static class InventoryCostOps
                 m.Log("存货设置", "存货设置", "默认仓库", oldLoc, m.LocName(locId.Value));
             }
         }
-        if (r.AverageCostCalcType != null)
+        if (r.AverageCostCalcType is { } next)
         {
-            var next = r.AverageCostCalcType.Trim().ToLowerInvariant() switch
-            {
-                "item" or "company" or "全公司" => AverageCostCalcType.Item,
-                "item-location" or "item_location" or "itemlocation" or "location" or "按仓库" => AverageCostCalcType.ItemLocation,
-                _ => throw new Ledgerline.Domain.Platform.ValidationDomainException($"平均成本计算类型无效：{r.AverageCostCalcType}（可选：item-location / item）")
-            };
             if (m.InvSetup.AverageCostCalcType != next)
             {
                 m.Log("存货设置", "存货设置", "平均成本计算类型", m.InvSetup.AverageCostCalcType.ToString(), next.ToString());
@@ -96,14 +106,33 @@ public static class InventoryCostOps
         Flag(r.LocationMandatory, s.LocationMandatory, "必须指定仓库", v => s.LocationMandatory = v);
         Flag(r.PreventNegativeInventory, s.PreventNegativeInventory, "禁止负库存", v => s.PreventNegativeInventory = v);
         Flag(r.VariantMandatoryIfExists, s.VariantMandatoryIfExists, "有变体必须选变体", v => s.VariantMandatoryIfExists = v);
-        if (r.DefaultCostingMethod != null)
+        if (r.DefaultCostingMethod is { } c)
         {
-            var c = GlOps.Costing(r.DefaultCostingMethod.Trim().ToLowerInvariant());
             if (c != s.DefaultCostingMethod)
             {
                 m.Log("存货设置", "存货设置", "默认成本核算方法", s.DefaultCostingMethod.Text(), c.Text());
                 s.DefaultCostingMethod = c;
             }
+        }
+        if (r.InTransitLocation != null)
+        {
+            var id = string.IsNullOrWhiteSpace(r.InTransitLocation) ? 0 : m.RequireLocationId(r.InTransitLocation, "存货设置在途仓库").Value;
+            if (id != s.InTransitLocationId)
+            {
+                if (id != 0 && m.Transfers.Any(t => t.Status == TransferStatus.Open && (t.FromLocationId == id || t.ToLocationId == id)))
+                    throw new ArgumentException($"{m.LocName(id)} 还用在未过账的调拨单上，不能设为在途仓库");
+                m.Log("存货设置", "存货设置", "在途仓库", m.LocName(s.InTransitLocationId), m.LocName(id));
+                s.InTransitLocationId = id;
+            }
+        }
+        if (r.TransferSteps is { } steps && steps != s.TransferSteps)
+        {
+            if (steps is not (1 or 2)) throw new ArgumentException("调拨步数只能是 1 或 2");
+            if (steps == 2 && s.InTransitLocationId == 0) throw new ArgumentException("两步调拨要先选在途仓库");
+            if (m.Transfers.Any(t => t.Status == TransferStatus.Shipped))
+                throw new ArgumentException("还有已发货未收货的调拨单，收完货再改调拨步数");
+            m.Log("存货设置", "存货设置", "调拨步数", s.TransferSteps.ToString(), steps.ToString());
+            s.TransferSteps = steps;
         }
         return m.InvSetup;
     }
@@ -141,7 +170,7 @@ public static class InventoryCostOps
         {
             foreach (var a in given) Target(gl, a.Entry);
             line.Assign = given.Select(a => new ChargeAssign { IleNo = IleNo.From(a.Entry), Qty = a.Qty }).ToList();
-            line.AssignMethod = "manual";
+            line.AssignMethod = ChargeAssignMethod.Manual;
             return line;
         }
         var target = new List<Ile>();
@@ -157,8 +186,9 @@ public static class InventoryCostOps
             target.AddRange(iles);
         }
         var targets = target;
-        var method = l.AssignMethod ?? (targets.Count == 1 ? "equally" : throw new ArgumentException("分配到多行时要给 assignMethod：equally / amount / weight / volume"));
-        line.AssignMethod = method;
+        var method = l.AssignMethod != ChargeAssignMethod.None ? l.AssignMethod
+            : targets.Count == 1 ? ChargeAssignMethod.Equally
+            : throw new ArgumentException("分配到多行时要给 assignMethod：equally / amount / weight / volume");        line.AssignMethod = method;
         line.Assign = Suggest(gl, targets.DistinctBy(e => e.No).ToList(), l.Qty, method);
         return line;
     }
@@ -175,20 +205,22 @@ public static class InventoryCostOps
 
     /// 分配数量 per entry by the method: 平均, 按金额 (the receipt line's amount), 按重量 (quantity × 毛重), 按体积 (quantity × 单位体积).
     /// Rounded to 5 decimals; the last line takes what is left, so the line is fully assigned.
-    public static List<ChargeAssign> Suggest(GlBook gl, List<Ile> targets, decimal qty, string method)
+    public static List<ChargeAssign> Suggest(GlBook gl, List<Ile> targets, decimal qty, ChargeAssignMethod method)
     {
         decimal W(Ile e) => method switch
         {
-            "equally" => 1,
-            "amount" => e.FixedAmount ?? 0,
-            "weight" => e.Qty * gl.M.ItemById(e.ItemId)!.GrossWeight,
-            "volume" => e.Qty * gl.M.ItemById(e.ItemId)!.UnitVolume,
-            _ => throw new ArgumentException($"分配方法看不懂：{method}（equally / amount / weight / volume）")
+            ChargeAssignMethod.Equally => 1,
+            ChargeAssignMethod.Amount => e.FixedAmount ?? 0,
+            ChargeAssignMethod.Weight => e.Qty * gl.M.ItemById(e.ItemId)!.GrossWeight,
+            ChargeAssignMethod.Volume => e.Qty * gl.M.ItemById(e.ItemId)!.UnitVolume,
+            _ => throw new ArgumentException($"这个分配方法不能自动算：{InventoryCostOps.MethodText(method)}（equally / amount / weight / volume）")
         };
         var total = targets.Sum(W);
         if (total == 0) throw new ArgumentException(method switch
         {
-            "weight" => "按重量分配：这些商品的卡片上没有填毛重", "volume" => "按体积分配：这些商品的卡片上没有填单位体积", _ => "分配基数合计为 0"
+            ChargeAssignMethod.Weight => "按重量分配：这些商品的卡片上没有填毛重",
+            ChargeAssignMethod.Volume => "按体积分配：这些商品的卡片上没有填单位体积",
+            _ => "分配基数合计为 0"
         });
         var list = new List<ChargeAssign>();
         var left = qty;

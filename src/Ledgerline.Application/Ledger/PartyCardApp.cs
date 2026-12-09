@@ -40,7 +40,7 @@ public sealed class PartyCardApp(BookCommandExecutor exec)
 
     public PartyCardView SetCard(Caller c, string name, PartyCardReq r) =>
         exec.Write(c, r.Vendor != null && r.Customer == null ? Permissions.ApWrite : Permissions.ArWrite, ApprovalRequirement.Exempt("主数据维护"),
-            "finance.party_card.saved", gl => Card(gl, PartyCardOps.SetCard(gl, Named(gl, name), r)), v => $"{v.Code} {v.Name}");
+            AuditAction.FinancePartyCardSaved, gl => Card(gl, PartyCardOps.SetCard(gl, Named(gl, name), r)), v => $"{v.Code} {v.Name}");
 
     public PartyLookupsView Lookups(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl =>
@@ -54,7 +54,7 @@ public sealed class PartyCardApp(BookCommandExecutor exec)
 
     /// 新建或修改一行查找表；返回保存后的那一行（各表的行形状不同）。
     public object PutLookup(Caller c, string table, string code, LookupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "finance.party_lookup.saved",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinancePartyLookupSaved,
             gl => Snapshot.Copy(PartyCardOps.PutLookup(gl.M, table, code, r)), _ => $"{table} / {code}");
 
     static Contact Named(GlBook gl, string name) =>

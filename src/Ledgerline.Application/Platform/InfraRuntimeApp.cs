@@ -54,7 +54,7 @@ public sealed class InfraRuntimeApp(
         access.Log(
             actor,
             null,
-            "secret.updated",
+            AuditAction.SecretUpdated,
             meta.Key,
             $"更新运行时密钥 {meta.Key}（来源：{meta.Source}）",
             true,
@@ -71,7 +71,7 @@ public sealed class InfraRuntimeApp(
             access.Log(
                 actor,
                 null,
-                "secret.deleted",
+                AuditAction.SecretDeleted,
                 key.Trim().ToUpperInvariant(),
                 $"删除加密内存库密钥 {key.Trim().ToUpperInvariant()}",
                 true,
@@ -110,7 +110,7 @@ public sealed class InfraRuntimeApp(
         return clock.GetContext(bookId);
     }
 
-    // ---------- 备份与恢复（权限在备份服务里按用户查） ----------
+    // ---------- 备份与恢复 ----------
 
     public IReadOnlyList<BookBackupRecord> Backups(int userId, int bookId)
     {
@@ -118,17 +118,108 @@ public sealed class InfraRuntimeApp(
         return backups.ListBackups(bookId);
     }
 
-    public BookBackupRecord CreateBackup(int userId, int bookId, CreateBackupReq? req) =>
-        backups.CreateBackup(userId, bookId, req?.Automatic ?? false, req?.Notes);
-
-    public BackupRestoreResult RestoreBackup(int userId, string backupId, RestoreBackupReq req) =>
-        backups.RestoreAsNewBook(userId, backupId, req.Code, req.Name);
-
-    public object DeleteBackup(int userId, string backupId)
+    public BookBackupRecord CreateBackup(int userId, int bookId, CreateBackupReq? req, string? ip)
     {
-        var deleted = backups.DeleteBackup(userId, backupId);
-        if (!deleted)
+        var actor = access.RequireActiveUser(userId);
+        access.RequirePermission(userId, bookId, Permissions.BooksManage);
+        var meta = backups.CreateBackup(bookId, req?.Automatic ?? false, req?.Notes);
+        access.Log(
+            actor,
+            meta.SourceBookId,
+            AuditAction.BackupCreated,
+            meta.BackupId,
+            $"创建账套 {meta.SourceBookCode} 快照备份（{meta.SizeBytes} bytes, automatic={meta.IsAutomatic}）",
+            true,
+            ip);
+        return meta;
+    }
+
+    /// 恢复为新账套：先按备份里的账套信息新建一个空账套（建账套本身也查权限、记审计），再把快照装进去。
+    public BackupRestoreResult RestoreBackup(int userId, string backupId, RestoreBackupReq req, string? ip)
+    {
+        var actor = access.RequireActiveUser(userId);
+        access.RequirePermission(userId, null, Permissions.BooksManage);
+
+        var source = backups.OpenForRestore(backupId);
+        var meta = source.Meta;
+        var src = source.SourceBook;
+        var created = books.CreateBook(
+            userId,
+            new CreateBookReq(
+                Code: req.Code,
+                Name: req.Name,
+                TemplateCode: "EMPTY",
+                Country: src.Country,
+                Currency: src.Currency,
+                AmountDecimals: src.AmountDecimals,
+                VatDueDay: src.VatDueDay,
+                ReturnCurrency: src.ReturnCurrency,
+                TimeZone: src.TimeZone,
+                Locale: src.Locale,
+                SeedDemoData: false,
+                Notes: $"从备份 {meta.BackupId} 恢复（源账套 {meta.SourceBookCode}）"),
+            ip);
+
+        var targetGl = books.GetLiveBook(created.Id);
+        int postedDocs, entries;
+        lock (targetGl)
+        {
+            targetGl.FromSnapshot(source.Snapshot);
+            targetGl.M.Company.Code = created.Code;
+            targetGl.M.Company.Name = created.Name;
+            targetGl.M.Company.Country = created.Country;
+            targetGl.M.Company.Currency = created.Currency;
+            targetGl.M.Company.AmountDecimals = created.AmountDecimals;
+            targetGl.M.Company.VatDueDay = created.VatDueDay;
+            targetGl.M.Company.ReturnCurrency = created.ReturnCurrency;
+            targetGl.Save();
+
+            postedDocs = targetGl.Docs.Count(d => d.Posted);
+            entries = targetGl.Entries.Count;
+        }
+
+        access.Log(
+            actor,
+            created.Id,
+            AuditAction.BackupRestored,
+            meta.BackupId,
+            $"将备份 {meta.BackupId} 恢复为新账套 #{created.Id} {created.Code}（{created.Name}）",
+            true,
+            ip);
+
+        return new BackupRestoreResult(
+            BackupId: meta.BackupId,
+            SourceBookId: meta.SourceBookId,
+            NewBookId: created.Id,
+            NewBookCode: created.Code,
+            NewBookName: created.Name,
+            RestoredAtUtc: DateTime.UtcNow,
+            PostedDocCount: postedDocs,
+            GlEntryCount: entries);
+    }
+
+    public object DeleteBackup(int userId, string backupId, string? ip)
+    {
+        var actor = access.RequireActiveUser(userId);
+        var meta = backups.FindBackup(backupId);
+        if (meta == null)
+        {
+            access.RequirePermission(userId, null, Permissions.BooksManage);
             throw new NotFoundDomainException($"备份不存在：{backupId}");
+        }
+
+        access.RequirePermission(userId, meta.SourceBookId, Permissions.BooksManage);
+        if (!backups.DeleteBackup(meta.BackupId))
+            throw new NotFoundDomainException($"备份不存在：{backupId}");
+
+        access.Log(
+            actor,
+            meta.SourceBookId,
+            AuditAction.BackupDeleted,
+            meta.BackupId,
+            $"删除账套 {meta.SourceBookCode} 备份 {meta.BackupId}",
+            true,
+            ip);
         return new { ok = true, backupId };
     }
 
@@ -148,8 +239,21 @@ public sealed class InfraRuntimeApp(
             .ToList();
     }
 
-    public BookResidencyAssignment AssignBookRegion(int userId, int bookId, AssignBookRegionReq req) =>
-        residency.AssignBookRegion(userId, bookId, req.RegionCode, req.Shard, req.Notes);
+    public BookResidencyAssignment AssignBookRegion(int userId, int bookId, AssignBookRegionReq req, string? ip)
+    {
+        var actor = access.RequireActiveUser(userId);
+        access.RequirePermission(userId, bookId, Permissions.BooksManage);
+        var a = residency.AssignBookRegion(bookId, req.RegionCode, req.Shard, req.Notes);
+        access.Log(
+            actor,
+            a.BookId,
+            AuditAction.ResidencyAssigned,
+            a.BookCode,
+            $"变更账套 {a.BookCode} 数据驻留区域为 {a.RegionCode}（分片 {a.DatabaseShard}）",
+            true,
+            ip);
+        return a;
+    }
 
     // ---------- 内嵌 PostgreSQL ----------
 

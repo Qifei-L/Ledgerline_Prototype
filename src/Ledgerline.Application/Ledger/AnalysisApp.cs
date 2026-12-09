@@ -25,11 +25,11 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
         });
 
     public SavedView SaveView(Caller c, ViewReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "analysis.view.saved",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.AnalysisViewSaved,
             gl => Snapshot.Copy(gl.SaveView(r.Page ?? "items", r.Name, r.Filters ?? new())), v => $"{v.Page} / {v.Name}");
 
     public DeletedView<int> DeleteView(Caller c, string page, string name) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "analysis.view.deleted",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.AnalysisViewDeleted,
             gl => new DeletedView<int>(gl.Views.RemoveAll(v => v.Page == page && v.Name == name)), _ => $"{page} / {name}");
 
     // ---------- 列表的列选择、行高（界面表格记在账本里） ----------
@@ -40,7 +40,7 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
 
     /// 记下一个列表的列（或行高）；keys 为 null 时忘掉，回到默认。
     public string SetColumnPrefs(Caller c, string key, List<string>? keys) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "analysis.columns.saved", gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.AnalysisColumnsSaved, gl =>
         {
             if (keys == null) gl.ColumnPrefs.Remove(key);
             else gl.ColumnPrefs[key] = keys.ToList();
@@ -87,10 +87,10 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.ReportsRead, gl => Snapshot.CopyAll(gl.Analyses.Where(a => page == null || a.Page == page)));
 
     public SavedAnalysis SaveAnalysis(Caller c, SaveAnalysisReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "analysis.analysis.saved",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.AnalysisAnalysisSaved,
             gl => Snapshot.Copy(gl.SaveAnalysis(r.Page, r.Name, r.Layout)), v => $"{v.Page} / {v.Name}");
 
     public DeletedView<int> DeleteAnalysis(Caller c, string page, string name) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "analysis.analysis.deleted",
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.AnalysisAnalysisDeleted,
             gl => new DeletedView<int>(gl.Analyses.RemoveAll(a => a.Page == page && a.Name == name)), _ => $"{page} / {name}");
 }

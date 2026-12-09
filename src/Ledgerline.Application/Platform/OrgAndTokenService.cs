@@ -223,7 +223,7 @@ public sealed class OrgAndTokenService(
             });
         }
 
-        access.Log(actor, null, "org.created", created.Code, $"创建组织 #{created.Id} {created.Name}（套餐 {created.Plan}）", true, ip);
+        access.Log(actor, null, AuditAction.OrgCreated, created.Code, $"创建组织 #{created.Id} {created.Name}（套餐 {created.Plan}）", true, ip);
         PublishEvent("org.created", null, "Organization", created.Id.ToString(), actorUserId, new { created.Id, created.Code, created.Name, created.Plan });
 
         return ToOrgDetailView(created, OrgRole.Owner);
@@ -252,7 +252,7 @@ public sealed class OrgAndTokenService(
             saved = orgs.Update(org);
         }
 
-        access.Log(actor, null, "org.updated", saved.Code, $"更新组织 #{saved.Id} {saved.Name}（套餐 {saved.Plan}）", true, ip);
+        access.Log(actor, null, AuditAction.OrgUpdated, saved.Code, $"更新组织 #{saved.Id} {saved.Name}（套餐 {saved.Plan}）", true, ip);
         PublishEvent("org.updated", null, "Organization", saved.Id.ToString(), actorUserId, new { saved.Id, saved.Code, saved.Name, saved.Plan });
 
         return ToOrgDetailView(saved, myRole);
@@ -293,7 +293,7 @@ public sealed class OrgAndTokenService(
             }
         }
 
-        access.Log(actor, bookId, "org.book_attached", $"{saved.Code}:{book.Code}", $"将账套 #{book.Id} ({book.Code}) 归属到组织 {saved.Code}", true, ip);
+        access.Log(actor, bookId, AuditAction.OrgBookAttached, $"{saved.Code}:{book.Code}", $"将账套 #{book.Id} ({book.Code}) 归属到组织 {saved.Code}", true, ip);
         PublishEvent("org.book_attached", bookId, "Organization", saved.Id.ToString(), actorUserId, new { orgId = saved.Id, orgCode = saved.Code, bookId, bookCode = book.Code });
 
         return ToOrgDetailView(saved, myRole);
@@ -318,7 +318,7 @@ public sealed class OrgAndTokenService(
             saved = orgs.Update(org);
         }
 
-        access.Log(actor, bookId, "org.book_detached", $"{saved.Code}:#{bookId}", $"从组织 {saved.Code} 解绑账套 #{bookId}", true, ip);
+        access.Log(actor, bookId, AuditAction.OrgBookDetached, $"{saved.Code}:#{bookId}", $"从组织 {saved.Code} 解绑账套 #{bookId}", true, ip);
         PublishEvent("org.book_detached", bookId, "Organization", saved.Id.ToString(), actorUserId, new { orgId = saved.Id, orgCode = saved.Code, bookId });
 
         return ToOrgDetailView(saved, myRole);
@@ -383,7 +383,7 @@ public sealed class OrgAndTokenService(
             });
         }
 
-        access.Log(actor, null, "org.member_updated", $"{org.Code}:{target.Username}", $"设置组织成员角色为 {saved.Role}", true, ip);
+        access.Log(actor, null, AuditAction.OrgMemberUpdated, $"{org.Code}:{target.Username}", $"设置组织成员角色为 {saved.Role}", true, ip);
         PublishEvent("org.member_updated", null, "Organization", org.Id.ToString(), actorUserId, new { orgId, userId = target.Id, role = saved.Role.ToString() });
 
         return new OrgMemberView(
@@ -417,7 +417,7 @@ public sealed class OrgAndTokenService(
             orgs.RemoveMembership(orgId, targetUserId);
         }
 
-        access.Log(actor, null, "org.member_removed", $"{org.Code}:{target.Username}", "移出组织成员", true, ip);
+        access.Log(actor, null, AuditAction.OrgMemberRemoved, $"{org.Code}:{target.Username}", "移出组织成员", true, ip);
         PublishEvent("org.member_removed", null, "Organization", org.Id.ToString(), actorUserId, new { orgId, userId = targetUserId });
     }
 
@@ -463,7 +463,7 @@ public sealed class OrgAndTokenService(
             CreatedAtUtc = now
         });
 
-        access.Log(actor, null, "api_token.created", saved.Prefix, $"创建个人 API 令牌 #{saved.Id}（{saved.Name}，作用域 {string.Join(",", saved.Scopes)}）", true, ip);
+        access.Log(actor, null, AuditAction.ApiTokenCreated, saved.Prefix, $"创建个人 API 令牌 #{saved.Id}（{saved.Name}，作用域 {string.Join(",", saved.Scopes)}）", true, ip);
         PublishEvent("token.created", null, "PersonalApiToken", saved.Id.ToString(), userId, new { saved.Id, saved.Name, saved.Prefix, saved.Scopes, saved.ExpiresAtUtc });
 
         return new CreatedApiTokenView(saved, rawToken);
@@ -488,7 +488,7 @@ public sealed class OrgAndTokenService(
             tokens.Update(token);
         }
 
-        access.Log(actor, null, "api_token.revoked", token.Prefix, $"吊销个人 API 令牌 #{token.Id}（{token.Name}）", true, ip);
+        access.Log(actor, null, AuditAction.ApiTokenRevoked, token.Prefix, $"吊销个人 API 令牌 #{token.Id}（{token.Name}）", true, ip);
         PublishEvent("token.revoked", null, "PersonalApiToken", token.Id.ToString(), userId, new { token.Id, token.Prefix, token.Name });
     }
 
@@ -558,7 +558,7 @@ public sealed class OrgAndTokenService(
             CreatedAtUtc = now
         });
 
-        access.Log(actor, null, "sync_device.registered", created.DeviceKey, $"注册同步设备 #{created.Id} {created.DeviceName}（{created.Platform} {created.AppVersion}）", true, ip);
+        access.Log(actor, null, AuditAction.SyncDeviceRegistered, created.DeviceKey, $"注册同步设备 #{created.Id} {created.DeviceName}（{created.Platform} {created.AppVersion}）", true, ip);
         PublishEvent("device.registered", null, "SyncDevice", created.Id.ToString(), userId, new { created.Id, created.DeviceKey, created.DeviceName, created.Platform, created.AppVersion });
 
         return created;
@@ -583,7 +583,7 @@ public sealed class OrgAndTokenService(
             devices.Update(device);
         }
 
-        access.Log(actor, null, "sync_device.revoked", device.DeviceKey, $"吊销同步设备 #{device.Id} {device.DeviceName}", true, ip);
+        access.Log(actor, null, AuditAction.SyncDeviceRevoked, device.DeviceKey, $"吊销同步设备 #{device.Id} {device.DeviceName}", true, ip);
         PublishEvent("device.revoked", null, "SyncDevice", device.Id.ToString(), userId, new { device.Id, device.DeviceKey, device.DeviceName });
     }
 

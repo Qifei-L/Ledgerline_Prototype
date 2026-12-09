@@ -1,16 +1,16 @@
 @page "/tax/settlement"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>计算并过账增值税结算</PageTitle>
 <ActionBar />
+@{ var view = Book.Read(Permissions.TaxRead, gl => Load(gl, _period)); _view = view; }
 <MudStack Row="true" Spacing="2" Class="mb-2" AlignItems="AlignItems.End">
     <MudSelect T="string" @bind-Value="_period" Label="期间" Dense="true" Margin="Margin.Dense" Style="max-width:180px">
-        @foreach (var p in Gl.VatPeriods.OrderByDescending(p => p.Start)) { <MudSelectItem T="string" Value="p.No">@p.No（@p.Status.Text()）</MudSelectItem> }
+        @foreach (var p in view.Periods) { <MudSelectItem T="string" Value="p.No">@p.No（@p.Status.Text()）</MudSelectItem> }
     </MudSelect>
 </MudStack>
-@if (Gl.VatPeriods.FirstOrDefault(p => p.No == _period) is { } per)
+@if (view.Per is { } per && view.S is { } s)
 {
-    var s = Gl.SettleVat(per.Start, per.End, per.End, null, false);
     <MudText Typo="Typo.subtitle1" Class="mb-1">测算：@per.No 的未结分录</MudText>
     @if (s.Lines.Count == 0)
     {
@@ -20,33 +20,51 @@
     {
         _per = per;
         <DataTable T="SettleLine" Items="s.Lines" Columns="LineCols" PageKey="vat-settle-lines" Style="max-width:1000px" Class="mb-1" />
-        <MudText Typo="Typo.body2" Class="mb-4"><b>@Gl.M.AccLabel(Gl.M.Vat.SettlementAccountId)：@(s.NetPayable >= 0 ? "应交增值税" : "留抵（可退）") @(s.NetPayable >= 0 ? "贷 " : "借 ")<span class="ll-num">@Math.Abs(s.NetPayable).ToString("N2")</span></b></MudText>
+        <MudText Typo="Typo.body2" Class="mb-4"><b>@view.SettlementAccount：@(s.NetPayable >= 0 ? "应交增值税" : "留抵（可退）") @(s.NetPayable >= 0 ? "贷 " : "借 ")<span class="ll-num">@Math.Abs(s.NetPayable).ToString("N2")</span></b></MudText>
     }
 }
 
 <MudText Typo="Typo.subtitle1" Class="mb-1">已过账的结算</MudText>
-@{ var regs = Gl.Registers.Where(x => x.SourceCode == "VATSTMT").OrderByDescending(x => x.No).ToList(); }
-<DataTable T="GlRegister" Items="regs" Columns="RegCols" PageKey="vat-settlements" Style="max-width:1000px" Detail="RegEntries" />
+<DataTable T="GlRegister" Items="view.Regs" Columns="RegCols" PageKey="vat-settlements" Style="max-width:1000px" Detail="RegEntries" />
 
 @code {
     string _period = "";
     VatReturnPeriod? _per;
 
+    /// 测算行的科目和税种显示名；结算记录的分录、首张单据和结算金额。都在账套锁里算好。
+    record LineX(string Account, string Tax);
+    record RegX(List<GlEntry> Entries, string FirstDoc, DateTime? FirstDate, decimal Settled);
+    record View(List<VatReturnPeriod> Periods, VatReturnPeriod? Per, SettleResult? S, Dictionary<SettleLine, LineX> Lines,
+        string SettlementAccount, List<GlRegister> Regs, Dictionary<GlRegister, RegX> RegsX);
+
+    View _view = new([], null, null, [], "", [], []);
+
+    static View Load(GlBook gl, string period)
+    {
+        var per = gl.VatPeriods.FirstOrDefault(p => p.No == period);
+        var s = per == null ? null : gl.SettleVat(per.Start, per.End, per.End, null, false);
+        var lines = (s?.Lines ?? []).ToDictionary(l => l, l => new LineX(gl.M.AccLabel(l.AccountId), gl.M.Tax(l.TaxId)?.Label ?? l.TaxCode),
+            (IEqualityComparer<SettleLine>)ReferenceEqualityComparer.Instance);
+        var settleAcc = gl.M.Vat.SettlementAccountId;
+        var regs = gl.Registers.Where(x => x.SourceCode == "VATSTMT").OrderByDescending(x => x.No).ToList();
+        var regsX = regs.ToDictionary(r => r, r =>
+        {
+            var es = gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList();
+            var first = gl.Entries.ElementAtOrDefault(r.From - 1);
+            return new RegX(es, first?.DocNo ?? "", first?.Date, es.Where(e => e.AccountId == settleAcc).Sum(e => e.Credit - e.Debit));
+        }, (IEqualityComparer<GlRegister>)ReferenceEqualityComparer.Instance);
+        return new(gl.VatPeriods.OrderByDescending(p => p.Start).ToList(), per, s, lines, gl.M.AccLabel(settleAcc), regs, regsX);
+    }
+
     static string DrCr(decimal v) => (v >= 0 ? "贷 " : "借 ") + Math.Abs(v).ToString("N2");
-    List<GlEntry> Es(GlRegister r) => Gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList();
-    decimal Settled(GlRegister r) => Es(r).Where(e => e.AccountId == Gl.M.Vat.SettlementAccountId).Sum(e => e.Credit - e.Debit);
-    string FirstDoc(GlRegister r) => Gl.Entries.ElementAtOrDefault(r.From - 1)?.DocNo ?? "";
-    DateTime? FirstDate(GlRegister r) => Gl.Entries.ElementAtOrDefault(r.From - 1)?.Date;
 
     string EntriesHref(SettleLine l) => _per == null ? "" :
         $"/tax/entries?from={_per.Start:yyyy-MM-dd}&to={_per.End:yyyy-MM-dd}&closed=false&tax={Uri.EscapeDataString(l.TaxCode)}&type={l.Type.Text()}";
 
-    string TaxLabel(SettleLine l) => Gl.M.Tax(l.TaxId)?.Label ?? l.TaxCode;
-
     List<DataCol<SettleLine>> LineCols => _lineCols ??=
     [
-        DataCol<SettleLine>.Text("account", "科目", l => Gl.M.AccLabel(l.AccountId), MinWidth: 160),
-        DataCol<SettleLine>.Text("tax", "税种", l => TaxLabel(l)),
+        DataCol<SettleLine>.Text("account", "科目", l => _view.Lines[l].Account, MinWidth: 160),
+        DataCol<SettleLine>.Text("tax", "税种", l => _view.Lines[l].Tax),
         DataCol<SettleLine>.Text("type", "类型", l => l.Type.Text()),
         DataCol<SettleLine>.Text("calc", "计税方式", l => l.AmountType.Text()),
         DataCol<SettleLine>.Int("count", "分录数", l => l.Count, Sum: true, Href: EntriesHref),
@@ -58,17 +76,17 @@
 
     List<DataCol<GlRegister>> RegCols => _regCols ??=
     [
-        DataCol<GlRegister>.Int("no", "过账记录", r => r.No, Format: "'#'0", Href: r => $"/gl/entries?register={r.No}"),
+        DataCol<GlRegister>.Int("no", "过账记录", r => r.No, Format: "'#'0", Href: r => $"/gl/entries?register={r.No}", Id: true),
         DataCol<GlRegister>.Text("what", "说明", r => r.What, MinWidth: 200),
-        DataCol<GlRegister>.Text("doc", "单据号", r => FirstDoc(r)),
-        DataCol<GlRegister>.Date("date", "过账日期", r => FirstDate(r)),
-        DataCol<GlRegister>.Text("settle", "结算科目", r => DrCr(Settled(r)), CellClass: r => "ll-dt-num"),
+        DataCol<GlRegister>.Text("doc", "单据号", r => _view.RegsX[r].FirstDoc),
+        DataCol<GlRegister>.Date("date", "过账日期", r => _view.RegsX[r].FirstDate),
+        DataCol<GlRegister>.Text("settle", "结算科目", r => DrCr(_view.RegsX[r].Settled), CellClass: r => "ll-dt-num"),
         DataCol<GlRegister>.Int("count", "分录", r => r.To - r.From + 1),
     ];
     List<DataCol<GlRegister>>? _regCols;
 
-    RenderFragment<GlRegister> RegEntries => r => __builder => { <GlEntryTable Entries="Es(r)" PageKey="vat-settlement-entries" MaxHeight="50vh" /> };
+    RenderFragment<GlRegister> RegEntries => r => __builder => { <GlEntryTable Entries="_view.RegsX[r].Entries" PageKey="vat-settlement-entries" MaxHeight="50vh" /> };
 
     protected override void OnInitialized() =>
-        _period = (Gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed) ?? Gl.VatPeriods.LastOrDefault())?.No ?? "";
+        _period = Book.Read(Permissions.TaxRead, gl => (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed) ?? gl.VatPeriods.LastOrDefault())?.No ?? "");
 }

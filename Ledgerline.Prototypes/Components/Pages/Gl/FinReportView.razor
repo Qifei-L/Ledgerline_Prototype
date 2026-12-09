@@ -1,41 +1,39 @@
 @page "/gl/financial-reports/{Name}"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
-<PageTitle>@Name · @Gl.Company.Name</PageTitle>
+@{ var view = Book.Read(Permissions.GlRead, Load); _view = view; }
+<PageTitle>@Name · @view.Co.Name</PageTitle>
 
-@if (Gl.M.FinReports.FirstOrDefault(r => r.Name == Name) is not { } rep)
+@if (view.Rep is not { } rep)
 {
     <MudAlert Severity="Severity.Warning" Dense="true">没有财务报表：@Name</MudAlert>
     return;
 }
 
 @{
-    var fromDate = _from ?? Gl.Today();
-    var toDate   = _to   ?? Gl.Today();
+    var fromDate = _from ?? view.Today;
+    var toDate   = _to   ?? view.Today;
     if (fromDate > toDate) (fromDate, toDate) = (toDate, fromDate);
 
-    FrCalc? calc = null;
-    string? err = null;
-    try { calc = new FrCalc(Gl, rep, Filters()); }
-    catch (ArgumentException e) { err = e.Message; }
-
-    var cols = calc?.VisibleCols.ToList() ?? [];
+    var sheet = view.Sheet;
+    var err = view.Err;
+    var cols = sheet?.Cols ?? [];
     var activePreset = MatchPreset(fromDate, toDate);
 }
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
-        @if (Gl.M.FinReports.Count > 1)
+        @if (view.Reports.Count > 1)
         {
             <div class="ll-company-sel" style="width:168px">
                 <MudSelect T="string" Value="@rep.Name" ValueChanged="@(v => Nav.NavigateTo($"/gl/financial-reports/{Uri.EscapeDataString(v)}"))"
                            Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="切换报表">
-                    @foreach (var r in Gl.M.FinReports)
+                    @foreach (var r in view.Reports)
                     {
-                        <MudSelectItem T="string" Value="@r.Name">@r.Name</MudSelectItem>
+                        <MudSelectItem T="string" Value="@r">@r</MudSelectItem>
                     }
                 </MudSelect>
             </div>
@@ -61,7 +59,7 @@
         <div class="ll-company-sel" style="width:130px">
             <MudSelect T="string" Value="_dept" ValueChanged="@(v => Set(() => _dept = v))" Placeholder="全部部门"
                        Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="部门">
-                @foreach (var v in Depts)
+                @foreach (var v in view.Depts)
                 {
                     <MudSelectItem T="string" Value="v">@v</MudSelectItem>
                 }
@@ -71,7 +69,7 @@
         <div class="ll-company-sel" style="width:130px">
             <MudSelect T="string" Value="_project" ValueChanged="@(v => Set(() => _project = v))" Placeholder="全部项目"
                        Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="项目">
-                @foreach (var v in Projects)
+                @foreach (var v in view.Projects)
                 {
                     <MudSelectItem T="string" Value="v">@v</MudSelectItem>
                 }
@@ -83,10 +81,10 @@
     </div>
 
     <div class="ll-rep-bar-right">
-        @if (calc != null)
+        @if (sheet != null)
         {
-            var activeCalc = calc;
-            <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rep.Name, activeCalc, cols, fromDate, toDate))">
+            var activeSheet = sheet;
+            <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rep.Name, activeSheet, fromDate, toDate))">
                 <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
             </button>
         }
@@ -99,15 +97,14 @@
 @* ---------- Formal Financial Statement Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <div class="ll-rep-company">@Gl.Company.Name</div>
         <h1 class="ll-rep-title">@rep.Name</h1>
-        <div class="ll-rep-subtitle">Financial Statement@(string.IsNullOrWhiteSpace(rep.Description) ? "" : $" · {rep.Description}")</div>
+        <div class="ll-rep-company">@view.Co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
         <span>统计期间：<b>@fromDate.ToString("yyyy年MM月dd日") ～ @toDate.ToString("yyyy年MM月dd日")</b>（@(_toC ? $"含结转分录 C{toDate:yyyy-MM-dd}" : "不含结转分录")）</span>
         <span>筛选维度：<b>@(_dept ?? "全部部门")</b> / <b>@(_project ?? "全部项目")</b></span>
-        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>金额单位：<b>@view.Co.Currency</b></span>
     </div>
 
     @if (err != null)
@@ -115,7 +112,7 @@
         <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@err</MudAlert>
     }
 
-    @if (calc != null)
+    @if (sheet != null)
     {
         <div style="overflow-x:auto;overflow-y:visible">
             <table class="ll-rep-table">
@@ -123,21 +120,21 @@
                     <tr class="tier1">
                         <th class="l" style="width:76px">行号</th>
                         <th class="l" style="min-width:240px">报表项目</th>
-                        @foreach (var c in cols)
+                        @foreach (var h in cols)
                         {
-                            var cl = calc.Cols.Lines[c];
-                            <th class="r gl-sep" style="min-width:128px" title="@calc.ColRange(cl).Text">@cl.Header</th>
+                            var cl = h.Line;
+                            <th class="r gl-sep" style="min-width:128px" title="@h.RangeText">@cl.Header</th>
                         }
                     </tr>
                     <tr>
-                        <th class="l" style="font-weight:400;font-size:var(--ll-fs-xs);color:#64748b">Row</th>
-                        <th class="l" style="font-weight:400;font-size:var(--ll-fs-xs);color:#64748b">Line Description</th>
-                        @foreach (var c in cols)
+                        <th class="l"></th>
+                        <th class="l"></th>
+                        @foreach (var h in cols)
                         {
-                            var cl = calc.Cols.Lines[c];
+                            var cl = h.Line;
                             var subText = cl.ColumnType == FrColumnType.Formula
                                 ? cl.Formula
-                                : (cl.LedgerEntryType == FrLedgerType.BudgetEntries ? "预算 " : "") + calc.ColRange(cl).Text;
+                                : (cl.LedgerEntryType == FrLedgerType.BudgetEntries ? "预算 " : "") + h.RangeText;
                             <th class="r gl-sep" style="font-weight:400;font-size:var(--ll-fs-xs);color:#64748b">@subText</th>
                         }
                     </tr>
@@ -147,12 +144,11 @@
                     @{
                         var visibleRowCount = 0;
                     }
-                    @for (var r = 0; r < calc.Rows.Lines.Count; r++)
+                    @foreach (var sr in sheet.Rows)
                     {
-                        var row = calc.Rows.Lines[r];
-                        if (!calc.ShowRow(r)) continue;
+                        var row = sr.Line;
                         visibleRowCount++;
-                        var ri = r;
+                        var ri = sr.R;
 
                         var rowStyleParts = new List<string>();
                         if (row.Bold) rowStyleParts.Add("font-weight:700");
@@ -190,10 +186,11 @@
                         <tr class="data-row" style="@rowStyle">
                             <td class="ll-rep-code" style="@(string.IsNullOrEmpty(codeCellStyle) ? null : codeCellStyle)">@row.RowNo</td>
                             <td style="@labelCellStyle">@row.Description</td>
-                            @foreach (var c in cols)
+                            @for (var k = 0; k < cols.Count; k++)
                             {
-                                var cell = calc.Cell(ri, c);
-                                var col = calc.Cols.Lines[c];
+                                var c = cols[k].C;
+                                var cell = sr.Cells[k];
+                                var col = cols[k].Line;
                                 var formula = col.ColumnType == FrColumnType.Formula || row.TotalingType is FrTotalingType.Formula or FrTotalingType.SetBaseForPercent;
                                 <td class="ll-rep-num gl-sep" style="@numCellStyle">
                                     @if (cell.Error != null)
@@ -227,7 +224,7 @@
     }
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>编报主体：@view.Co.Name（@view.Co.Country · @view.Co.Currency） · 账簿期间：@view.AllowFrom.ToString("yyyy-MM-dd") ~ @view.AllowTo.ToString("yyyy-MM-dd")</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
@@ -244,26 +241,56 @@
     bool _toC;
     string? _dept, _project;
 
-    IEnumerable<string> Depts => Gl.Entries.Select(e => e.Dept).Concat(Gl.Budget.Select(b => b.Dept)).OfType<string>().Distinct().Order();
-    IEnumerable<string> Projects => Gl.Entries.Select(e => e.Project).OfType<string>().Distinct().Order();
+    /// 报表的列头、要显示的行和每一格：FrCalc 用到时才算，所以在账套锁里一次算完。
+    record ColHead(int C, FrColLine Line, string RangeText);
+    record SheetRow(int R, FrRowLine Line, List<FrCell> Cells);
+    record Sheet(List<ColHead> Cols, List<SheetRow> Rows);
+    record View(FinancialReport? Rep, List<string> Reports, Sheet? Sheet, string? Err, UiBook.CompanyHead Co,
+        DateTime AllowFrom, DateTime AllowTo, DateTime Today, DateTime WorkDate, List<string> Depts, List<string> Projects);
+
+    View? _view;
+
+    View Load(GlBook gl)
+    {
+        var rep = gl.M.FinReports.FirstOrDefault(r => r.Name == Name);
+        Sheet? sheet = null;
+        string? err = null;
+        if (rep != null)
+        {
+            try
+            {
+                var calc = new FrCalc(gl, rep, Filters());
+                var cols = calc.VisibleCols.Select(c => new ColHead(c, calc.Cols.Lines[c], calc.ColRange(calc.Cols.Lines[c]).Text)).ToList();
+                var rows = Enumerable.Range(0, calc.Rows.Lines.Count).Where(calc.ShowRow)
+                    .Select(r => new SheetRow(r, calc.Rows.Lines[r], cols.Select(h => calc.Cell(r, h.C)).ToList())).ToList();
+                sheet = new Sheet(cols, rows);
+            }
+            catch (ArgumentException e) { err = e.Message; }
+        }
+        var co = gl.Company;
+        return new(rep, gl.M.FinReports.Select(r => r.Name).ToList(), sheet, err,
+            new UiBook.CompanyHead(co.Name, co.Code, co.Country, co.Currency), gl.AllowFrom, gl.AllowTo, gl.Today(), gl.WorkDate,
+            gl.Entries.Select(e => e.Dept).Concat(gl.Budget.Select(b => b.Dept)).OfType<string>().Distinct().Order().ToList(),
+            gl.Entries.Select(e => e.Project).OfType<string>().Distinct().Order().ToList());
+    }
 
     protected override void OnParametersSet()
     {
-        var rep = Gl.M.FinReports.FirstOrDefault(r => r.Name == Name);
-        if (rep == null) return;
-        var (f, t) = FinReports.DateFilter(rep.DateFilter, DateTime.Today);
+        var rep = Book.Read(Permissions.GlRead, gl => gl.M.FinReports.FirstOrDefault(r => r.Name == Name) is { } r ? (r.DateFilter, r.DeptFilter, r.ProjectFilter) : default((string DateFilter, string DeptFilter, string ProjectFilter)?));
+        if (rep is not { } x) return;
+        var (f, t) = FinReports.DateFilter(x.DateFilter, DateTime.Today);
         _from = QFrom ?? f;
         _to = QTo ?? t;
         _toC = QToC ?? false;
-        _dept = QDept ?? (rep.DeptFilter == "" ? null : rep.DeptFilter);
-        _project = QProject ?? (rep.ProjectFilter == "" ? null : rep.ProjectFilter);
+        _dept = QDept ?? (x.DeptFilter == "" ? null : x.DeptFilter);
+        _project = QProject ?? (x.ProjectFilter == "" ? null : x.ProjectFilter);
     }
 
     FrFilters Filters() => new(_from ?? DateTime.Today, _to ?? DateTime.Today, _toC, _dept, _project);
 
     (DateTime From, DateTime To) PresetRange(string key)
     {
-        var d = Gl.WorkDate;
+        var d = _view?.WorkDate ?? Book.WorkDate();
         var monthStart = new DateTime(d.Year, d.Month, 1);
         var qStart = new DateTime(d.Year, (d.Month - 1) / 3 * 3 + 1, 1);
         return key switch
@@ -320,27 +347,26 @@
 
     async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
 
-    async Task ExportCsv(string repName, FrCalc calc, List<int> cols, DateTime from, DateTime to)
+    async Task ExportCsv(string repName, Sheet sheet, DateTime from, DateTime to)
     {
         static string Esc(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
         var sb = new System.Text.StringBuilder();
         var headers = new List<string> { Esc("行号"), Esc("报表项目") };
-        headers.AddRange(cols.Select(c => Esc(calc.Cols.Lines[c].Header)));
+        headers.AddRange(sheet.Cols.Select(h => Esc(h.Line.Header)));
         sb.AppendLine(string.Join(",", headers));
 
-        for (var r = 0; r < calc.Rows.Lines.Count; r++)
+        foreach (var sr in sheet.Rows)
         {
-            var row = calc.Rows.Lines[r];
-            if (!calc.ShowRow(r)) continue;
+            var row = sr.Line;
             var fields = new List<string>
             {
                 Esc(row.RowNo),
                 Esc(new string(' ', row.Indentation * 2) + row.Description)
             };
-            foreach (var c in cols)
+            for (var k = 0; k < sheet.Cols.Count; k++)
             {
-                var cell = calc.Cell(r, c);
-                var col = calc.Cols.Lines[c];
+                var cell = sr.Cells[k];
+                var col = sheet.Cols[k].Line;
                 if (cell.Error != null) fields.Add(Esc($"#错误: {cell.Error}"));
                 else if (cell.Value is decimal v && !cell.Hidden) fields.Add(Esc(FrCalc.Format(v, col.RoundingFactor)));
                 else fields.Add("");
@@ -351,7 +377,7 @@
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
         var safeName = string.Concat(repName.Select(ch => char.IsLetterOrDigit(ch) || ch == '_' || ch == '-' ? ch : '_'));
-        var fileName = $"FinReport_{safeName}_{Gl.Company.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        var fileName = $"FinReport_{safeName}_{_view?.Co.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

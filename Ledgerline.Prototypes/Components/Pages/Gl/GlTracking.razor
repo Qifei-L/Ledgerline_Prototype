@@ -1,8 +1,9 @@
 @page "/gl/tracking/{Id:int}"
-@inject GlBook Gl
+@inject UiBook Book
 
-@if (Gl.M.ItemById(Id) is { } item)
+@if (Book.Read(Permissions.InventoryRead, Load) is { } v)
 {
+    var item = v.Item;
     <PageTitle>批号/序列号 · @item.Name</PageTitle>
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
         <span class="ll-title">批号/序列号</span>
@@ -11,29 +12,38 @@
     </MudStack>
 
     <MudText Typo="Typo.subtitle1" Class="mb-1">在库</MudText>
-    var onHand = Gl.OnHand(Id);
-    var costByKey = Gl.Values.Where(v => v.ItemId == Id).GroupBy(v => (Gl.Iles[v.IleNo - 1].SerialNo ?? Gl.Iles[v.IleNo - 1].LotNo, Gl.Iles[v.IleNo - 1].LocationId.Value)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
-    var lots = onHand.Select(x => new Lot(x.Serial ?? x.Lot ?? "", x.Location, x.Qty, x.Expiry, costByKey.GetValueOrDefault((x.Serial ?? x.Lot, x.Location)))).ToList();
-    <DataTable T="Lot" Items="lots" Columns="LotCols(item)" PageKey="tracking-onhand" MaxHeight="50vh" Class="mb-4" Style="max-width:900px" />
+    <DataTable T="Lot" Items="v.Lots" Columns="LotCols(item)" PageKey="tracking-onhand" MaxHeight="50vh" Class="mb-4" Style="max-width:900px" />
 
     <MudText Typo="Typo.subtitle1" Class="mb-1">全部追踪分录</MudText>
-    var rows = Gl.ItemIles(Id).Where(e => e.LotNo != null || e.SerialNo != null).ToList();
-    var cost = Gl.Values.Where(v => v.ItemId == Id).GroupBy(v => v.IleNo.Value).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
-    _cost = cost;
-    <DataTable T="Ile" Items="rows" Columns="Cols" PageKey="tracking-entries" />
+    <DataTable T="Ile" Items="v.Rows" Columns="Cols" PageKey="tracking-entries" />
 }
 
 @code {
     [Parameter] public int Id { get; set; }
     Dictionary<int, decimal> _cost = new();
+    /// 仓库名称，在账套锁里和行一起取出。
+    Dictionary<int, string> _loc = new();
 
     record Lot(string Key, int Location, decimal Qty, DateTime? Expiry, decimal Cost);
+    sealed record View(Item Item, List<Lot> Lots, List<Ile> Rows);
+
+    View? Load(GlBook gl)
+    {
+        if (gl.M.ItemById(Id) is not { } item) return null;
+        var onHand = gl.OnHand(Id);
+        var costByKey = gl.Values.Where(v => v.ItemId == Id).GroupBy(v => (gl.Iles[v.IleNo - 1].SerialNo ?? gl.Iles[v.IleNo - 1].LotNo, gl.Iles[v.IleNo - 1].LocationId.Value)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+        var lots = onHand.Select(x => new Lot(x.Serial ?? x.Lot ?? "", x.Location, x.Qty, x.Expiry, costByKey.GetValueOrDefault((x.Serial ?? x.Lot, x.Location)))).ToList();
+        var rows = gl.ItemIles(Id).Where(e => e.LotNo != null || e.SerialNo != null).ToList();
+        _cost = gl.Values.Where(v => v.ItemId == Id).GroupBy(v => v.IleNo.Value).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+        _loc = lots.Select(x => x.Location).Concat(rows.Select(e => e.LocationId.Value)).Distinct().ToDictionary(id => id, id => gl.M.LocName(id));
+        return new View(item, lots, rows);
+    }
 
     List<DataCol<Lot>>? _lotCols;
     List<DataCol<Lot>> LotCols(Item item) => _lotCols ??=
     [
         DataCol<Lot>.Text("key", item.Tracking == TrackingCode.Serial ? "序列号" : "批号", x => x.Key),
-        DataCol<Lot>.Text("location", "仓库", x => Gl.M.LocName(x.Location)),
+        DataCol<Lot>.Text("location", "仓库", x => _loc[x.Location]),
         DataCol<Lot>.Number("qty", "剩余数量", x => x.Qty, Format: "#,0.###", Sum: true),
         DataCol<Lot>.Date("expiry", "到期日", x => x.Expiry),
         DataCol<Lot>.Money("cost", "成本", x => x.Cost),
@@ -41,10 +51,10 @@
 
     List<DataCol<Ile>> Cols => _cols ??=
     [
-        DataCol<Ile>.Int("no", "序号", e => e.No),
+        DataCol<Ile>.Int("no", "序号", e => e.No, Id: true),
         DataCol<Ile>.Date("date", "过账日期", e => e.Date),
         DataCol<Ile>.Text("doc", "单据", e => e.DocNo, Href: e => $"/gl/doc/{e.DocId}"),
-        DataCol<Ile>.Text("location", "仓库", e => Gl.M.LocName(e.LocationId)),
+        DataCol<Ile>.Text("location", "仓库", e => _loc[e.LocationId.Value]),
         DataCol<Ile>.Text("lot", "批号", e => e.LotNo ?? ""),
         DataCol<Ile>.Text("serial", "序列号", e => e.SerialNo ?? ""),
         DataCol<Ile>.Date("expiry", "到期日", e => e.Expiry),

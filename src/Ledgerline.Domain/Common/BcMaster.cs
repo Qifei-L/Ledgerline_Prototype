@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Ledgerline.Prototypes.GeneralLedger;
 
 /// Per-book / per-currency rounding helper (half away from zero).
@@ -73,7 +75,14 @@ public class CompanyInfo
 /// An account (or VAT setup) with where it came from: which setup table and which row.
 public record Cell(int Id, string Source);
 
-public enum CostingMethod { Average, Fifo, Standard, Specific }
+[JsonConverter(typeof(CodeEnumJsonConverter<CostingMethod>))]
+public enum CostingMethod
+{
+    [JsonStringEnumMemberName("average"), CodeAlias("", "移动平均")] Average,
+    [JsonStringEnumMemberName("fifo"), CodeAlias("先进先出")] Fifo,
+    [JsonStringEnumMemberName("standard"), CodeAlias("标准")] Standard,
+    [JsonStringEnumMemberName("specific"), CodeAlias("个别计价")] Specific
+}
 
 public static class CostingMethodText
 {
@@ -85,13 +94,32 @@ public static class CostingMethodText
 }
 
 /// 类型: only 库存 items keep stock (item ledger, value entries, COGS).
-public enum ItemType { Inventory, Service, NonInventory }
+[JsonConverter(typeof(CodeEnumJsonConverter<ItemType>))]
+public enum ItemType
+{
+    [JsonStringEnumMemberName("inventory"), CodeAlias("库存")] Inventory,
+    [JsonStringEnumMemberName("service"), CodeAlias("服务")] Service,
+    [JsonStringEnumMemberName("non-inventory"), CodeAlias("noninventory", "非库存")] NonInventory
+}
 
 /// 追踪代码: what each item ledger entry must carry.
-public enum TrackingCode { None, Lot, Serial, LotExpiry }
+[JsonConverter(typeof(CodeEnumJsonConverter<TrackingCode>))]
+public enum TrackingCode
+{
+    [JsonStringEnumMemberName("none"), CodeAlias("无")] None,
+    [JsonStringEnumMemberName("lot"), CodeAlias("批号")] Lot,
+    [JsonStringEnumMemberName("serial"), CodeAlias("序列号")] Serial,
+    [JsonStringEnumMemberName("lot-expiry"), CodeAlias("批号+到期日")] LotExpiry
+}
 
 /// 价格/利润计算: which of price and profit % is derived from the other.
-public enum PriceProfitCalc { ProfitFromPrice, PriceFromProfit, None }
+[JsonConverter(typeof(CodeEnumJsonConverter<PriceProfitCalc>))]
+public enum PriceProfitCalc
+{
+    [JsonStringEnumMemberName("profit=price-cost"), CodeAlias("利润=价格−成本", "利润=价格-成本")] ProfitFromPrice,
+    [JsonStringEnumMemberName("price=cost+profit"), CodeAlias("价格=成本+利润")] PriceFromProfit,
+    [JsonStringEnumMemberName("none"), CodeAlias("不计算")] None
+}
 
 public static class ItemEnumText
 {
@@ -213,7 +241,12 @@ public class ItemCharge : IMasterEntity
 }
 
 /// 平均成本计算类型 (BC: Average Cost Calc. Type): per (Item, Location) by default, or company-wide per Item.
-public enum AverageCostCalcType { ItemLocation, Item }
+[JsonConverter(typeof(CodeEnumJsonConverter<AverageCostCalcType>))]
+public enum AverageCostCalcType
+{
+    [JsonStringEnumMemberName("item-location"), CodeAlias("item_location", "itemlocation", "location", "按仓库")] ItemLocation,
+    [JsonStringEnumMemberName("item"), CodeAlias("company", "全公司")] Item
+}
 
 /// 存货设置 (Inventory Setup), the fields this prototype uses.
 public class InventorySettings
@@ -232,6 +265,10 @@ public class InventorySettings
     public CostingMethod DefaultCostingMethod { get; set; } = CostingMethod.Average;
     /// 有变体必须选变体 (Variant Mandatory if Exists).
     public bool VariantMandatoryIfExists { get; set; }
+    /// 调拨步数: 1 = 调拨单直接过账（调出 → 调入）；2 = 先发货到在途仓库，再收货（BC: Transfer Order with In-Transit Code）.
+    public int TransferSteps { get; set; } = 1;
+    /// 在途仓库 Id for two-step transfers; 0 = none chosen.
+    public int InTransitLocationId { get; set; }
 }
 
 /// 商品模板 (Item Template): pre-fills a new item's fields.

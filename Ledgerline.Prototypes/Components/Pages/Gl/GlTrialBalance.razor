@@ -1,46 +1,15 @@
 @page "/gl/tb"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
 
-<PageTitle>试算平衡表 · @Gl.Company.Name</PageTitle>
-
 @{
-    var from = _from ?? new DateTime(Gl.WorkDate.Year, 1, 1);
-    var to   = _to   ?? new DateTime(Gl.WorkDate.Year, 12, 31);
+    var from = _from ?? new DateTime(_work.Year, 1, 1);
+    var to   = _to   ?? new DateTime(_work.Year, 12, 31);
     if (from > to) (from, to) = (to, from);
 
     var openAsOf = from > DateTime.MinValue ? from.AddDays(-1) : DateTime.MinValue;
-    var openMap  = from > DateTime.MinValue ? Gl.Balances(openAsOf) : new Dictionary<int, decimal>();
-    var (drTurn, crTurn) = Gl.Turnover(from, to, withClosing: _withClosing);
-
-    var rows = Gl.M.Accounts
-        .Where(a => Gl.InfoOf(a.Id).Type == AccType.Posting)
-        .OrderBy(a => a.Code, StringComparer.Ordinal)
-        .Select(a =>
-        {
-            var open  = openMap.GetValueOrDefault(a.Id);
-            var perDr = drTurn.GetValueOrDefault(a.Id);
-            var perCr = crTurn.GetValueOrDefault(a.Id);
-            var close = open + perDr - perCr;
-            var (secOrder, secTitle) = a.Code.Length > 0 ? a.Code[0] switch
-            {
-                '1' => (1, "一、资产类"),
-                '2' => (2, "二、负债类"),
-                '4' => (3, "三、所有者权益类"),
-                '6' => (4, "四、损益类"),
-                _   => (5, "五、其他科目")
-            } : (5, "五、其他科目");
-            return new TbRow(
-                a.Id, a.Code, a.Name, secOrder, secTitle,
-                open  > 0 ? open  : 0m, open  < 0 ? -open  : 0m,
-                perDr, perCr,
-                close > 0 ? close : 0m, close < 0 ? -close : 0m);
-        })
-        .Where(r => _showZero
-            || r.OpeningDebit != 0 || r.OpeningCredit != 0
-            || r.PeriodDebit  != 0 || r.PeriodCredit  != 0
-            || r.ClosingDebit != 0 || r.ClosingCredit != 0)
-        .ToList();
+    var (rows, co, allowFrom, allowTo) = Book.Read(Permissions.GlRead, gl => Load(gl, from, to, openAsOf, _withClosing, _showZero));
+    _companyCode = co.Code;
 
     var groups = rows.GroupBy(r => (r.SecOrder, r.SecTitle)).OrderBy(g => g.Key.SecOrder).ToList();
 
@@ -56,6 +25,7 @@
     var diffClose  = sumCloseDr - sumCloseCr;
     var balanced   = diffOpen == 0 && diffPeriod == 0 && diffClose == 0;
 }
+<PageTitle>试算平衡表 · @co.Name</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
@@ -96,14 +66,13 @@
 @* ---------- Formal Financial Statement Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <div class="ll-rep-company">@Gl.Company.Name</div>
         <h1 class="ll-rep-title">科目余额及试算平衡表</h1>
-        <div class="ll-rep-subtitle">Period Trial Balance</div>
+        <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
         <span>统计期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b>（@(_withClosing ? "含结转分录 C" : "不含结转分录")）</span>
-        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>金额单位：<b>@co.Currency</b></span>
         <span>
             三栏校验：
             @if (balanced)
@@ -221,7 +190,7 @@
     </table>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 账簿期间：@Gl.AllowFrom.ToString("yyyy-MM-dd") ~ @Gl.AllowTo.ToString("yyyy-MM-dd")</span>
+        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 账簿期间：@allowFrom.ToString("yyyy-MM-dd") ~ @allowTo.ToString("yyyy-MM-dd")</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
@@ -240,12 +209,58 @@
         decimal PeriodDebit, decimal PeriodCredit,
         decimal ClosingDebit, decimal ClosingCredit);
 
-    protected override void OnInitialized() => SetPreset("thisYear");
+    DateTime _work = DateTime.Today;
+    string _companyCode = "";
+
+    protected override void OnInitialized()
+    {
+        _work = Book.WorkDate();
+        SetPreset("thisYear");
+    }
+
+    /// 在账套锁里算好每个过账科目的期初、本期、期末，以及公司抬头。
+    static (List<TbRow> Rows, UiBook.CompanyHead Co, DateTime AllowFrom, DateTime AllowTo)
+        Load(GlBook gl, DateTime from, DateTime to, DateTime openAsOf, bool withClosing, bool showZero)
+    {
+        var openMap  = from > DateTime.MinValue ? gl.Balances(openAsOf) : new Dictionary<int, decimal>();
+        var (drTurn, crTurn) = gl.Turnover(from, to, withClosing: withClosing);
+
+        var rows = gl.M.Accounts
+            .Where(a => gl.InfoOf(a.Id).Type == AccType.Posting)
+            .OrderBy(a => a.Code, StringComparer.Ordinal)
+            .Select(a =>
+            {
+                var open  = openMap.GetValueOrDefault(a.Id);
+                var perDr = drTurn.GetValueOrDefault(a.Id);
+                var perCr = crTurn.GetValueOrDefault(a.Id);
+                var close = open + perDr - perCr;
+                var (secOrder, secTitle) = a.Code.Length > 0 ? a.Code[0] switch
+                {
+                    '1' => (1, "一、资产类"),
+                    '2' => (2, "二、负债类"),
+                    '4' => (3, "三、所有者权益类"),
+                    '6' => (4, "四、损益类"),
+                    _   => (5, "五、其他科目")
+                } : (5, "五、其他科目");
+                return new TbRow(
+                    a.Id, a.Code, a.Name, secOrder, secTitle,
+                    open  > 0 ? open  : 0m, open  < 0 ? -open  : 0m,
+                    perDr, perCr,
+                    close > 0 ? close : 0m, close < 0 ? -close : 0m);
+            })
+            .Where(r => showZero
+                || r.OpeningDebit != 0 || r.OpeningCredit != 0
+                || r.PeriodDebit  != 0 || r.PeriodCredit  != 0
+                || r.ClosingDebit != 0 || r.ClosingCredit != 0)
+            .ToList();
+        var co = gl.Company;
+        return (rows, new UiBook.CompanyHead(co.Name, co.Code, co.Country, co.Currency), gl.AllowFrom, gl.AllowTo);
+    }
 
     void SetPreset(string key)
     {
         _preset = key;
-        var d = Gl.WorkDate;
+        var d = _work;
         var monthStart = new DateTime(d.Year, d.Month, 1);
         var qStart = new DateTime(d.Year, (d.Month - 1) / 3 * 3 + 1, 1);
         (_from, _to) = key switch
@@ -261,13 +276,13 @@
 
     void OnFromChanged(DateTime? d)
     {
-        _from = d ?? _from ?? new DateTime(Gl.WorkDate.Year, 1, 1);
+        _from = d ?? _from ?? new DateTime(_work.Year, 1, 1);
         _preset = "";
     }
 
     void OnToChanged(DateTime? d)
     {
-        _to = d ?? _to ?? new DateTime(Gl.WorkDate.Year, 12, 31);
+        _to = d ?? _to ?? new DateTime(_work.Year, 12, 31);
         _preset = "";
     }
 
@@ -295,7 +310,7 @@
 
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
-        var fileName = $"TrialBalance_{Gl.Company.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        var fileName = $"TrialBalance_{_companyCode}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

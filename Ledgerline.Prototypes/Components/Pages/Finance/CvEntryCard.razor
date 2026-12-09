@@ -1,26 +1,26 @@
 @page "/ar/entries/{No:int}"
 @page "/ap/entries/{No:int}"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
-@{ var side = Ui.SideOf(Nav.Uri); var e = Gl.CvOf(side).FirstOrDefault(x => x.No == No); }
-@if (e != null)
+@{ var side = Ui.SideOf(Nav.Uri); var v = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side, No)); }
+@if (v != null)
 {
-    var c = Gl.M.ContactById(e.ContactId)!;
-    var dtl = Gl.DtlOf(e);
-    var applied = dtl.Where(x => x.Type == DtlType.Application).ToList();
-    var candidates = Gl.CvOf(side).Where(x => x.ContactId == e.ContactId && x.Open && x != e && x.Currency == e.Currency
-        && Math.Sign(x.Remaining) == -Math.Sign(e.Remaining)).OrderBy(x => x.DueDate).ToList();
-    var latest = Gl.LatestApplication(e);
+    var e = v.E;
+    var dtl = v.Dtl;
+    var applied = v.Applied;
+    var candidates = v.Candidates;
+    var latest = v.Latest;
+    string A(string cur, decimal x) => x.ToString("N" + v.Decimals[cur]);
     decimal Sum(params DtlType[] t) => dtl.Where(x => t.Contains(x.Type)).Sum(x => x.AmountLcy);
     <PageTitle>@side.Text()分录 #@e.No</PageTitle>
     <CardPage Title="@($"{side.Text()}分类账分录 #{e.No}  {e.DocType.Text()} {e.DocNo}")" En="@(side == CvSide.Customer ? "Customer Ledger Entry" : "Vendor Ledger Entry")">
         <ChildContent>
             <FastTab Title="常规">
-                <Field Label="@side.Text()" Importance="Importance.Promoted" Summary="@c.Name"><MudLink Href="@($"{Ui.PartyPath(side)}/{c.Id}")" Typo="Typo.inherit">@c.Name</MudLink></Field>
+                <Field Label="@side.Text()" Importance="Importance.Promoted" Summary="@v.ContactName"><MudLink Href="@($"{Ui.PartyPath(side)}/{e.ContactId}")" Typo="Typo.inherit">@v.ContactName</MudLink></Field>
                 <Field Label="过账日期" Value="@Ui.D(e.Date)" Importance="Importance.Promoted" />
-                <Field Label="凭证类型 / 单据号" Summary="@e.DocNo">@e.DocType.Text() @Ui.Link(Ui.DocHref(Gl, e.DocNo, e.DocId), e.DocNo)</Field>
+                <Field Label="凭证类型 / 单据号" Summary="@e.DocNo">@e.DocType.Text() @Ui.Link(v.DocHref, e.DocNo)</Field>
                 <Field Label="描述" Value="@e.Description" />
                 <Field Label="外部单据号" Value="@e.ExtDocNo" Importance="Importance.Additional" />
                 <Field Label="到期日" Value="@Ui.D(e.DueDate)" Importance="Importance.Promoted" />
@@ -29,16 +29,16 @@
                 @if (!e.Open)
                 {
                     <Field Label="结清分录号 / 日期 / 金额">
-                        <MudLink Href="@Ui.EntryLink(side, e.ClosedByNo)" Typo="Typo.inherit">#@e.ClosedByNo</MudLink> @Ui.D(e.ClosedAt) @Ui.Amt(Gl, e.Currency, e.ClosedByAmount)
+                        <MudLink Href="@Ui.EntryLink(side, e.ClosedByNo)" Typo="Typo.inherit">#@e.ClosedByNo</MudLink> @Ui.D(e.ClosedAt) @A(e.Currency, e.ClosedByAmount)
                     </Field>
                 }
                 @if (e.Reversed) { <Field Label="冲销" Value="@(e.ReversalOfNo != 0 ? $"冲销分录 #{e.ReversalOfNo}" : "已被冲销")" /> }
                 @if (side == CvSide.Customer && e.LastReminderLevel > 0) { <Field Label="上次催款级别" Value="@e.LastReminderLevel.ToString()" /> }
             </FastTab>
             <FastTab Title="金额" Tip="原始金额是初始分录；剩余金额 = 全部明细分录的合计。">
-                <Field Label="币种" Value="@(e.Currency == "" ? $"本位币（{Gl.Company.Currency}）" : e.Currency)" />
-                <Field Label="原始金额" Value="@Ui.Amt(Gl, e.Currency, e.Amount)" Numeric="true" Importance="Importance.Promoted" />
-                <Field Label="剩余金额" Value="@Ui.Amt(Gl, e.Currency, e.Remaining)" Numeric="true" Importance="Importance.Promoted" />
+                <Field Label="币种" Value="@(e.Currency == "" ? $"本位币（{v.CompanyCurrency}）" : e.Currency)" />
+                <Field Label="原始金额" Value="@A(e.Currency, e.Amount)" Numeric="true" Importance="Importance.Promoted" />
+                <Field Label="剩余金额" Value="@A(e.Currency, e.Remaining)" Numeric="true" Importance="Importance.Promoted" />
                 @if (e.Currency != "")
                 {
                     <Field Label="原始金额（本位币）" Value="@Ui.Amt(e.AmountLcy)" Numeric="true" />
@@ -47,8 +47,8 @@
                     <Field Label="调整后汇率" Value="@e.AdjustedRate.ToString("0.######")" Numeric="true" Tip="最近一次汇率调整用的汇率" />
                 }
                 <Field Label="付款折扣日期" Value="@Ui.D(e.PmtDiscDate)" />
-                <Field Label="原始 / 剩余可享付款折扣" Value="@($"{Ui.Amt(Gl, e.Currency, e.OrigPmtDiscPossible)} / {Ui.Amt(Gl, e.Currency, e.RemPmtDiscPossible)}")" />
-                <Field Label="最大付款容差" Value="@Ui.Amt(Gl, e.Currency, e.MaxPaymentTolerance)" Importance="Importance.Additional" />
+                <Field Label="原始 / 剩余可享付款折扣" Value="@($"{A(e.Currency, e.OrigPmtDiscPossible)} / {A(e.Currency, e.RemPmtDiscPossible)}")" />
+                <Field Label="最大付款容差" Value="@A(e.Currency, e.MaxPaymentTolerance)" Importance="Importance.Additional" />
             </FastTab>
             <FastTab Title="@($"明细分录（{dtl.Count}）")" Wide="true" Tip="明细客户 / 供应商分类账分录：只追加；撤销核销追加相反的一行，两行都标「已撤销」。">
                 <MudSimpleTable Dense="true" Hover="true">
@@ -58,11 +58,11 @@
                         {
                             <tr style="@(x.Unapplied ? "color:var(--ll-muted);text-decoration:line-through" : "")">
                                 <td>@x.No</td><td>@Ui.D(x.Date)</td><td>@x.Type.Text()</td><td>@x.DocNo</td>
-                                <td style="text-align:right">@Ui.Amt(Gl, e.Currency, x.Amount)</td><td style="text-align:right">@Ui.Amt(x.AmountLcy)</td>
+                                <td style="text-align:right">@A(e.Currency, x.Amount)</td><td style="text-align:right">@Ui.Amt(x.AmountLcy)</td>
                                 <td>@if (x.AppliedEntryNo != 0) { <MudLink Href="@Ui.EntryLink(side, x.AppliedEntryNo)">#@x.AppliedEntryNo</MudLink> }</td>
-                                <td>@if (x.AppliedEntryNo != 0 && Gl.CvOrNull(side, x.AppliedEntryNo) is { } other) { @other.DocType.Text() @(" ") @Ui.Link(Ui.DocHref(Gl, other.DocNo, other.DocId) ?? Ui.EntryLink(side, other.No), other.DocNo) }</td>
+                                <td>@if (v.Others.TryGetValue(x.AppliedEntryNo, out var other)) { @other.E.DocType.Text() @(" ") @Ui.Link(other.DocHref ?? Ui.EntryLink(side, other.E.No), other.E.DocNo) }</td>
                                 <td>@(x.ApplicationNo == 0 ? "" : $"#{x.ApplicationNo}")</td>
-                                <td>@(x.OffsetAccountId == 0 ? "" : Gl.M.AccLabel(x.OffsetAccountId))</td><td>@(x.Unapplied ? "是" : "")</td>
+                                <td>@(x.OffsetAccountId == 0 ? "" : v.Accounts[x.OffsetAccountId])</td><td>@(x.Unapplied ? "是" : "")</td>
                             </tr>
                         }
                     </tbody>
@@ -74,11 +74,11 @@
                     <tbody>
                         @foreach (var x in applied.Where(x => x.Amount != 0 && x.UnappliedByNo != x.No))
                         {
-                            var o = Gl.Cv(side, x.AppliedEntryNo);
+                            var o = v.Others[x.AppliedEntryNo];
                             <tr style="@(x.Unapplied ? "color:var(--ll-muted)" : "")">
-                                <td>#@x.ApplicationNo</td><td>@Ui.D(x.Date)</td><td><MudLink Href="@Ui.EntryLink(side, o.No)">#@o.No</MudLink></td>
-                                <td>@o.DocType.Text()</td><td>@Ui.Link(Ui.DocHref(Gl, o.DocNo, o.DocId), o.DocNo)</td>
-                                <td style="text-align:right">@Ui.Amt(Gl, e.Currency, x.Amount)</td><td>@(x.Unapplied ? "已撤销" : "")</td>
+                                <td>#@x.ApplicationNo</td><td>@Ui.D(x.Date)</td><td><MudLink Href="@Ui.EntryLink(side, o.E.No)">#@o.E.No</MudLink></td>
+                                <td>@o.E.DocType.Text()</td><td>@Ui.Link(o.DocHref, o.E.DocNo)</td>
+                                <td style="text-align:right">@A(e.Currency, x.Amount)</td><td>@(x.Unapplied ? "已撤销" : "")</td>
                             </tr>
                         }
                     </tbody>
@@ -86,7 +86,7 @@
                 @if (latest != 0)
                 {
                     <MudButton Class="mt-2" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility"
-                               OnClick="@(() => { lock (Gl) _preview = Gl.DryRun($"撤销核销 #{latest}（分录 #{e.No}）", () => Gl.Unapply(side, e.No, null)); })">预览撤销核销 #@latest</MudButton>
+                               OnClick="@(() => _preview = Book.Read(Ui.ReadPerm(side), gl => gl.DryRun($"撤销核销 #{latest}（分录 #{e.No}）", () => gl.Unapply(side, e.No, null))))">预览撤销核销 #@latest</MudButton>
                 }
             </FastTab>
             @if (e.Open)
@@ -95,12 +95,13 @@
                     <MudSimpleTable Dense="true" Hover="true">
                         <thead><tr><th>分录</th><th>过账日期</th><th>凭证类型</th><th>单据号</th><th>到期日</th><th style="text-align:right">剩余金额</th><th style="text-align:right">可享折扣</th><th>折扣日期</th></tr></thead>
                         <tbody>
-                            @foreach (var o in candidates)
+                            @foreach (var oc in candidates)
                             {
+                                var o = oc.E;
                                 <tr>
                                     <td><MudLink Href="@Ui.EntryLink(side, o.No)">#@o.No</MudLink></td><td>@Ui.D(o.Date)</td><td>@o.DocType.Text()</td>
-                                    <td>@Ui.Link(Ui.DocHref(Gl, o.DocNo, o.DocId), o.DocNo)</td><td>@Ui.D(o.DueDate)</td>
-                                    <td style="text-align:right">@Ui.Amt(Gl, o.Currency, o.Remaining)</td><td style="text-align:right">@(o.RemPmtDiscPossible == 0 ? "" : Ui.Amt(Gl, o.Currency, o.RemPmtDiscPossible))</td>
+                                    <td>@Ui.Link(oc.DocHref, o.DocNo)</td><td>@Ui.D(o.DueDate)</td>
+                                    <td style="text-align:right">@A(o.Currency, o.Remaining)</td><td style="text-align:right">@(o.RemPmtDiscPossible == 0 ? "" : A(o.Currency, o.RemPmtDiscPossible))</td>
                                     <td>@Ui.D(o.PmtDiscDate)</td>
                                 </tr>
                             }
@@ -110,7 +111,7 @@
                     @if (candidates.Count > 0)
                     {
                         <MudButton Class="mt-2" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility"
-                                   OnClick="@(() => PreviewApply(side, e, candidates))">预览核销到以上全部（最早的先）</MudButton>
+                                   OnClick="@(() => PreviewApply(side, e, candidates.Select(c => c.E.No).ToList()))">预览核销到以上全部（最早的先）</MudButton>
                     }
                 </FastTab>
             }
@@ -126,7 +127,7 @@
                 <FactRow Label="剩余（本位币）" Value="@Ui.Amt(e.RemainingLcy)" Strong="true" />
             </CardFactBox>
             <CardFactBox Title="过账">
-                <FactRow Label="科目" Value="@Gl.M.AccLabel(e.AccountId)" />
+                <FactRow Label="科目" Value="@v.Accounts[e.AccountId]" />
                 <FactRow Label="过账组" Value="@e.PostingGroup" />
                 <FactRow Label="交易号" Value="@e.TransactionNo.ToString()" />
             </CardFactBox>
@@ -142,10 +143,31 @@ else
     [Parameter] public int No { get; set; }
     PostingPreview? _preview;
 
-    void PreviewApply(CvSide side, CvEntry e, List<CvEntry> targets)
+    /// 另一条分录，和它的单据链接。
+    sealed record Other(CvEntry E, string? DocHref);
+    sealed record View(CvEntry E, string ContactName, string? DocHref, string CompanyCurrency, List<DtlEntry> Dtl, List<DtlEntry> Applied,
+        List<Other> Candidates, int Latest, Dictionary<int, Other> Others, Dictionary<int, string> Accounts, Dictionary<string, int> Decimals);
+
+    static View? Load(GlBook gl, CvSide side, int no)
     {
-        lock (Gl)
-            _preview = Gl.DryRun($"核销分录 #{e.No} 到 {targets.Count} 条分录",
-                () => Gl.PostApplication(new(side == CvSide.Customer ? "customer" : "vendor", e.No, targets.Select(t => new ApplyEntryReq(t.No)).ToList())));
+        var e = gl.CvOf(side).FirstOrDefault(x => x.No == no);
+        if (e == null) return null;
+        var dtl = gl.DtlOf(e).ToList();
+        var applied = dtl.Where(x => x.Type == DtlType.Application).ToList();
+        var candidates = gl.CvOf(side).Where(x => x.ContactId == e.ContactId && x.Open && x != e && x.Currency == e.Currency
+            && Math.Sign(x.Remaining) == -Math.Sign(e.Remaining)).OrderBy(x => x.DueDate)
+            .Select(x => new Other(x, Ui.DocHref(gl, x.DocNo, x.DocId))).ToList();
+        var others = dtl.Where(x => x.AppliedEntryNo != 0).Select(x => x.AppliedEntryNo).Distinct()
+            .Select(n => gl.CvOrNull(side, n)).OfType<CvEntry>()
+            .ToDictionary(o => o.No, o => new Other(o, Ui.DocHref(gl, o.DocNo, o.DocId)));
+        var accounts = dtl.Select(x => x.OffsetAccountId).Where(id => id != 0).Append(e.AccountId).Distinct()
+            .ToDictionary(id => id, id => gl.M.AccLabel(id));
+        var decimals = candidates.Select(o => o.E.Currency).Append(e.Currency).Distinct().ToDictionary(c => c, gl.DecimalsOf);
+        return new View(e, gl.M.ContactById(e.ContactId)!.Name, Ui.DocHref(gl, e.DocNo, e.DocId), gl.Company.Currency, dtl, applied,
+            candidates, gl.LatestApplication(e), others, accounts, decimals);
     }
+
+    void PreviewApply(CvSide side, CvEntry e, List<int> targets) =>
+        _preview = Book.Read(Ui.ReadPerm(side), gl => gl.DryRun($"核销分录 #{e.No} 到 {targets.Count} 条分录",
+            () => gl.PostApplication(new(side == CvSide.Customer ? "customer" : "vendor", e.No, targets.Select(t => new ApplyEntryReq(t)).ToList()))));
 }

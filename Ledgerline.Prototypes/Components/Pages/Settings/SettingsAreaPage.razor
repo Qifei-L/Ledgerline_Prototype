@@ -1,0 +1,45 @@
+@page "/settings/area/{Key}"
+
+@* 设置的一个区：按小组列出区里的设置项（名称、说明），点进去是各自的设置页；没做的标“未做”。 *@
+@{
+    var area = PageMap.Page($"/settings/area/{Key}");
+}
+@if (area == null)
+{
+    <MudAlert Severity="Severity.Warning">找不到设置区 @Key</MudAlert>
+}
+else
+{
+    <PageTitle>@area.Name</PageTitle>
+    <div class="ll-setup">
+        <div class="ll-setup-areas">
+            @foreach (var a in PageMap.Areas)
+            {
+                <a href="@a.Path" class="ll-setup-area @(a == area ? "active" : "")">
+                    <MudIcon Icon="@a.Icon" Class="ll-setup-area-icon" />@a.Name
+                </a>
+            }
+        </div>
+        @foreach (var g in PageMap.All.Where(x => x.Module == area.Name).GroupBy(x => x.Group))
+        {
+            <div class="ll-setup-grp">@g.Key</div>
+            <div class="ll-setup-list">
+                @foreach (var p in g)
+                {
+                    var todo = PageMap.IsTodo(p);
+                    <a href="@p.Path" class="ll-setup-item @(todo ? "todo" : "")">
+                        <MudIcon Icon="@p.Icon" Class="ll-setup-icon" />
+                        <span class="ll-setup-text">
+                            <span class="ll-setup-name">@p.Name @if (todo) { <span class="ll-setup-tag">未做</span> }</span>
+                            <span class="ll-setup-what">@p.What</span>
+                        </span>
+                    </a>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string Key { get; set; } = "";
+}

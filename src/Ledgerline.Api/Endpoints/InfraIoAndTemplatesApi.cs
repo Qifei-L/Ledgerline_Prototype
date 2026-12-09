@@ -45,57 +45,57 @@ public static class InfraIoAndTemplatesApi
         // ============================================================
         var mailInfra = app.MapGroup("/api/infra/mail");
 
-        mailInfra.MapGet("/accounts", (HttpContext http, IEmailService mail) =>
+        mailInfra.MapGet("/accounts", (HttpContext http, InfraIoApp io) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return mail.ListAccounts(uid);
+                return io.MailAccounts(uid);
             }));
 
-        mailInfra.MapPost("/accounts", (HttpContext http, IEmailService mail, UpsertEmailAccountReq req) =>
+        mailInfra.MapPost("/accounts", (HttpContext http, InfraIoApp io, UpsertEmailAccountReq req) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return mail.UpsertAccount(uid, req);
+                return io.UpsertMailAccount(uid, req, PlatformHttp.ClientIp(http));
             }, StatusCodes.Status201Created));
 
-        mailInfra.MapDelete("/accounts/{id:int}", (HttpContext http, IEmailService mail, int id) =>
+        mailInfra.MapDelete("/accounts/{id:int}", (HttpContext http, InfraIoApp io, int id) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                var deleted = mail.DeleteAccount(uid, id);
+                var deleted = io.DeleteMailAccount(uid, id, PlatformHttp.ClientIp(http));
                 return new { deleted, id };
             }));
 
         var bookGroup = app.MapGroup("/api/books/{bookId:int}");
 
-        bookGroup.MapGet("/mail/scenarios", (HttpContext http, IEmailService mail, int bookId) =>
+        bookGroup.MapGet("/mail/scenarios", (HttpContext http, InfraIoApp io, int bookId) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return mail.ListScenarios(uid, bookId);
+                return io.MailScenarios(uid, bookId);
             }));
 
         bookGroup.MapPut("/mail/scenarios", (
             HttpContext http,
-            IEmailService mail,
+            InfraIoApp io,
             int bookId,
             UpsertBookEmailScenarioReq req) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
                 var scenario = ParseEnum<EmailScenario>(req.Scenario, "邮件场景");
-                return mail.UpsertScenario(uid, bookId, new UpsertEmailScenarioReq(
+                return io.UpsertMailScenario(uid, bookId, new UpsertEmailScenarioReq(
                     scenario,
                     req.AccountCode,
                     req.SubjectTemplate,
                     req.BodyTemplate,
-                    req.Active));
+                    req.Active), PlatformHttp.ClientIp(http));
             }));
 
         bookGroup.MapPost("/mail/send", (
             HttpContext http,
-            IEmailService mail,
+            InfraIoApp io,
             int bookId,
             SendMailByScenarioReq req,
             CancellationToken ct) =>
@@ -112,7 +112,7 @@ public static class InfraIoAndTemplatesApi
                         Convert.FromBase64String(a.Base64Content ?? ""))).ToList();
                 }
 
-                return await mail.SendByScenarioAsync(
+                return await io.SendMailAsync(
                     uid,
                     bookId,
                     scenario,
@@ -120,14 +120,15 @@ public static class InfraIoAndTemplatesApi
                     req.Tokens,
                     attachments,
                     req.Cc,
+                    PlatformHttp.ClientIp(http),
                     ct);
             }));
 
-        bookGroup.MapGet("/mail/outbox", (HttpContext http, IEmailService mail, int bookId, int? limit) =>
+        bookGroup.MapGet("/mail/outbox", (HttpContext http, InfraIoApp io, int bookId, int? limit) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return mail.ListOutbox(uid, bookId, limit ?? 100);
+                return io.MailOutbox(uid, bookId, limit ?? 100);
             }));
 
         // ============================================================
@@ -135,7 +136,7 @@ public static class InfraIoAndTemplatesApi
         // ============================================================
         bookGroup.MapPost("/import/{kind}", (
             HttpContext http,
-            ISpreadsheetImporter importer,
+            InfraIoApp io,
             int bookId,
             string kind,
             SpreadsheetImportReq req) =>
@@ -143,7 +144,7 @@ public static class InfraIoAndTemplatesApi
             {
                 var uid = PlatformHttp.RequireUserId(http);
                 var entityKind = ParseEnum<ImportEntityKind>(kind, "导入实体类型");
-                return importer.Import(uid, bookId, entityKind, req.Content, req.DryRun);
+                return io.Import(uid, bookId, entityKind, req.Content, req.DryRun, PlatformHttp.ClientIp(http));
             }));
 
         // ============================================================
@@ -169,25 +170,25 @@ public static class InfraIoAndTemplatesApi
         // ============================================================
         bookGroup.MapGet("/config-packages/export", (
             HttpContext http,
-            IConfigPackageService packages,
+            InfraIoApp io,
             int bookId,
             string? packageCode,
             string? name) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return packages.ExportBookPackage(uid, bookId, packageCode ?? "", name ?? "");
+                return io.ExportPackage(uid, bookId, packageCode ?? "", name ?? "", PlatformHttp.ClientIp(http));
             }));
 
         bookGroup.MapPost("/config-packages/apply", (
             HttpContext http,
-            IConfigPackageService packages,
+            InfraIoApp io,
             int bookId,
             ApplyConfigPackageReq req) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return packages.ApplyPackage(uid, bookId, req.Package, req.DryRun);
+                return io.ApplyPackage(uid, bookId, req.Package, req.DryRun, PlatformHttp.ClientIp(http));
             }));
     }
 

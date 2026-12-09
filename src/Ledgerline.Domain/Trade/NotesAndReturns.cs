@@ -117,7 +117,7 @@ public class NoteDraftLine
     public string? UnitOfMeasure { get; set; }
     public string? VariantCode { get; set; }
     public List<string> AssignToDocs { get; set; } = new();
-    public string? AssignMethod { get; set; }
+    public ChargeAssignMethod AssignMethod { get; set; }
     public int OrigLine { get; set; } = -1;
     public int OrigIleNo { get; set; }
     public string? Dept { get; set; }
@@ -228,7 +228,7 @@ public record NoteDraftLineReq(
     string? UnitOfMeasure = null,
     string? VariantCode = null,
     List<string>? AssignTo = null,
-    string? AssignMethod = null,
+    ChargeAssignMethod AssignMethod = ChargeAssignMethod.None,
     int? OrigLine = null,
     int? OrigIleNo = null,
     string? Dept = null,

@@ -5,16 +5,17 @@ using System.Text.RegularExpressions;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
+using Microsoft.Extensions.Configuration;
 
 namespace Ledgerline.Application.Platform;
 
 /// Manages email accounts, per-book scenario templates, {{Token}} interpolation, and sent outbox history.
+/// 只做技术活：权限和审计在应用层 InfraIoApp 里。
 public sealed class EmailService : IEmailService
 {
     static readonly Regex TokenRegex = new(@"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}", RegexOptions.Compiled);
 
     readonly IMailSender _sender;
-    readonly AccessControlService _access;
     readonly MultiBookManager _books;
     readonly object _gate = new();
 
@@ -24,10 +25,9 @@ public sealed class EmailService : IEmailService
     int _nextAccountId = 1;
     int _nextOutboxId = 1;
 
-    public EmailService(IMailSender sender, AccessControlService access, MultiBookManager books)
+    public EmailService(IMailSender sender, MultiBookManager books)
     {
         _sender = sender;
-        _access = access;
         _books = books;
 
         // Seed built-in DEFAULT account (no SMTP host configured -> safe local outbox mode)
@@ -47,9 +47,8 @@ public sealed class EmailService : IEmailService
         });
     }
 
-    public IReadOnlyList<EmailAccount> ListAccounts(int actorUserId)
+    public IReadOnlyList<EmailAccount> ListAccounts()
     {
-        _access.RequirePermission(actorUserId, null, Permissions.SettingsRead);
         lock (_gate)
         {
             return _accounts
@@ -60,11 +59,8 @@ public sealed class EmailService : IEmailService
         }
     }
 
-    public EmailAccount UpsertAccount(int actorUserId, UpsertEmailAccountReq req)
+    public EmailAccountUpsertResult UpsertAccount(UpsertEmailAccountReq req)
     {
-        var actor = _access.RequireActiveUser(actorUserId);
-        _access.RequirePermission(actorUserId, null, Permissions.SettingsManage);
-
         var code = NormalizeCode(req.Code, "发件账户代码");
         var displayName = string.IsNullOrWhiteSpace(req.DisplayName) ? code : req.DisplayName.Trim();
         var fromAddress = NormalizeEmail(req.FromAddress, "发件人地址");
@@ -104,16 +100,11 @@ public sealed class EmailService : IEmailService
             saved = CloneAccount(existing);
         }
 
-        _access.Log(actor, null, isNew ? "mail.account.created" : "mail.account.updated", saved.Code,
-            $"{(isNew ? "新增" : "更新")}邮件账户 {saved.Code}（{saved.FromAddress}，默认={saved.IsDefault}，启用={saved.Active}）", true, null);
-        return saved;
+        return new EmailAccountUpsertResult(saved, isNew);
     }
 
-    public bool DeleteAccount(int actorUserId, int accountId)
+    public string DeleteAccount(int accountId)
     {
-        var actor = _access.RequireActiveUser(actorUserId);
-        _access.RequirePermission(actorUserId, null, Permissions.SettingsManage);
-
         string removedCode;
         lock (_gate)
         {
@@ -133,13 +124,11 @@ public sealed class EmailService : IEmailService
             }
         }
 
-        _access.Log(actor, null, "mail.account.deleted", removedCode, $"删除邮件账户 #{accountId}（{removedCode}）", true, null);
-        return true;
+        return removedCode;
     }
 
-    public IReadOnlyList<EmailScenarioMapping> ListScenarios(int actorUserId, int bookId)
+    public IReadOnlyList<EmailScenarioMapping> ListScenarios(int bookId)
     {
-        _access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
         RequireBook(bookId);
 
         lock (_gate)
@@ -156,11 +145,9 @@ public sealed class EmailService : IEmailService
         }
     }
 
-    public EmailScenarioMapping UpsertScenario(int actorUserId, int bookId, UpsertEmailScenarioReq req)
+    public EmailScenarioMapping UpsertScenario(int bookId, UpsertEmailScenarioReq req)
     {
-        var actor = _access.RequireActiveUser(actorUserId);
-        _access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-        var book = RequireBook(bookId);
+        RequireBook(bookId);
 
         var accountCode = NormalizeCode(req.AccountCode, "发件账户代码");
         var subject = string.IsNullOrWhiteSpace(req.SubjectTemplate)
@@ -189,13 +176,11 @@ public sealed class EmailService : IEmailService
             saved = CloneScenario(mapping);
         }
 
-        _access.Log(actor, bookId, "mail.scenario.updated", $"{book.Code}:{req.Scenario}",
-            $"更新账套 {book.Code} 邮件场景 {req.Scenario}（账户={saved.AccountCode}，启用={saved.Active}）", true, null);
         return saved;
     }
 
     public async Task<SentEmailRecord> SendByScenarioAsync(
-        int actorUserId,
+        string actorName,
         int bookId,
         EmailScenario scenario,
         List<string> to,
@@ -204,8 +189,6 @@ public sealed class EmailService : IEmailService
         List<string>? cc = null,
         CancellationToken ct = default)
     {
-        var actor = _access.RequireActiveUser(actorUserId);
-        RequireSendPermission(actorUserId, bookId, scenario);
         var book = RequireBook(bookId);
 
         var recipients = NormalizeRecipients(to, required: true);
@@ -235,7 +218,7 @@ public sealed class EmailService : IEmailService
             ["BookCode"] = book.Code,
             ["Currency"] = book.Currency,
             ["Date"] = DateTime.UtcNow.ToString("yyyy-MM-dd"),
-            ["Actor"] = actor.DisplayName
+            ["Actor"] = actorName
         };
         if (tokens != null)
         {
@@ -291,16 +274,11 @@ public sealed class EmailService : IEmailService
                 _outbox.RemoveRange(0, _outbox.Count - 5000);
         }
 
-        _access.Log(actor, bookId, "mail.sent", $"{book.Code}:{scenario}",
-            $"发送邮件 [{scenario}] 至 {string.Join(", ", recipients)}，状态={status}{(error == null ? "" : $"，错误={error}")}",
-            !status.Equals("Failed", StringComparison.OrdinalIgnoreCase), null);
-
         return record;
     }
 
-    public IReadOnlyList<SentEmailRecord> ListOutbox(int actorUserId, int? bookId = null, int limit = 100)
+    public IReadOnlyList<SentEmailRecord> ListOutbox(int? bookId = null, int limit = 100)
     {
-        _access.RequirePermission(actorUserId, bookId, Permissions.SettingsRead);
         if (bookId is int bid)
             RequireBook(bid);
 
@@ -323,31 +301,6 @@ public sealed class EmailService : IEmailService
 
     BookRecord RequireBook(int bookId) =>
         _books.FindRecord(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
-
-    void RequireSendPermission(int actorUserId, int bookId, EmailScenario scenario)
-    {
-        if (scenario is EmailScenario.SalesInvoice or EmailScenario.CustomerStatement or EmailScenario.Reminder)
-        {
-            if (!_access.HasPermission(actorUserId, bookId, Permissions.ArWrite) &&
-                !_access.HasPermission(actorUserId, bookId, Permissions.SettingsManage))
-            {
-                throw new ForbiddenDomainException($"缺少所需权限：{Permissions.ArWrite}", Permissions.ArWrite);
-            }
-            return;
-        }
-
-        if (scenario == EmailScenario.ApprovalRequest)
-        {
-            if (!_access.HasPermission(actorUserId, bookId, Permissions.GlPost) &&
-                !_access.HasPermission(actorUserId, bookId, Permissions.SettingsManage))
-            {
-                throw new ForbiddenDomainException($"缺少所需权限：{Permissions.GlPost}", Permissions.GlPost);
-            }
-            return;
-        }
-
-        _access.RequirePermission(actorUserId, bookId, Permissions.SettingsManage);
-    }
 
     static string NormalizeCode(string? raw, string label)
     {

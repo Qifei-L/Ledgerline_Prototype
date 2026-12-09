@@ -1,21 +1,26 @@
 @page "/tax/statement"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
 
-<PageTitle>增值税申报报表 · @Gl.Company.Name</PageTitle>
-
 @{
-    var names = Gl.M.VatStatementNames;
-    var cur = names.FirstOrDefault(n => n.Template == _template && n.Name == _name) ?? names.FirstOrDefault();
+    var from = _from ?? DateTime.Today;
+    var to = _to ?? DateTime.Today;
+    if (from > to) (from, to) = (to, from);
+    var view = Book.Read(Permissions.TaxRead, gl => Load(gl, from, to));
+    _periods = view.Periods;
+    _companyCode = view.Co.Code;
+    var names = view.Names;
+    var cur = view.Cur;
+    var co = view.Co;
 }
+<PageTitle>增值税申报报表 · @co.Name</PageTitle>
 
 @if (cur == null)
 {
     <section class="ll-rep-sheet">
         <header class="ll-rep-header">
-            <div class="ll-rep-company">@Gl.Company.Name</div>
             <h1 class="ll-rep-title">增值税申报报表</h1>
-            <div class="ll-rep-subtitle">Statutory VAT Statement</div>
+            <div class="ll-rep-company">@co.Name</div>
         </header>
         <div style="text-align:center;padding:40px 16px;color:#64748b;font-size:var(--ll-fs-base)">
             当前账簿尚未配置增值税报表模板。
@@ -27,26 +32,14 @@
 @{
     _template = cur.Template;
     _name = cur.Name;
-    var from = _from ?? DateTime.Today;
-    var to = _to ?? DateTime.Today;
-    if (from > to) (from, to) = (to, from);
 
-    List<VatStmtRow>? rows = null;
-    string? err = null;
-    ReturnConv? conv = null;
-    try
-    {
-        conv = _fx ? Gl.ReturnConversion(to) : null;
-        rows = Gl.CalcStatement(cur.Template, cur.Name, from, to, _sel, conv);
-    }
-    catch (ArgumentException e)
-    {
-        err = e.Message;
-    }
+    var rows = view.Rows;
+    var err = view.Err;
+    var conv = view.Conv;
 
     var fmt = conv != null && conv.Decimals == 0 ? "N0" : "N2";
-    var displayCurrency = conv?.Currency ?? Gl.Company.Currency;
-    var hasFx = Gl.Company.ReturnCurrency != "" && Gl.Company.ReturnCurrency != Gl.Company.Currency;
+    var displayCurrency = conv?.Currency ?? co.Currency;
+    var hasFx = view.ReturnCurrency != "" && view.ReturnCurrency != co.Currency;
     var visibleRows = rows?.Where(r => _showAll || r.Line.Print).ToList() ?? [];
     var lastTotalIdx = visibleRows.FindLastIndex(r => r.Line.Type is VatStmtLineType.RowTotaling or VatStmtLineType.Formula && r.Line.Print);
 }
@@ -68,11 +61,11 @@
             <MudSelect T="string" Value="_period" ValueChanged="OnPeriodChanged"
                        Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Placeholder="快捷期间">
                 <MudSelectItem T="string" Value="@("")">自定义日期</MudSelectItem>
-                @foreach (var p in Gl.VatPeriods.OrderByDescending(p => p.Start))
+                @foreach (var p in view.Periods)
                 {
                     <MudSelectItem T="string" Value="p.No">@p.No（@p.Status.Text()）</MudSelectItem>
                 }
-                @foreach (var y in Gl.VatPeriods.Select(p => p.Start.Year).Distinct().OrderByDescending(y => y))
+                @foreach (var y in view.Periods.Select(p => p.Start.Year).Distinct().OrderByDescending(y => y))
                 {
                     <MudSelectItem T="string" Value="@y.ToString()">@y 全年</MudSelectItem>
                 }
@@ -98,7 +91,7 @@
         <MudCheckBox T="bool" @bind-Value="_showAll" Label="含配置行与列" Color="Color.Primary" Dense="true" Class="ma-0" />
         @if (hasFx)
         {
-            <MudCheckBox T="bool" @bind-Value="_fx" Label="@($"申报币种 {Gl.Company.ReturnCurrency}")" Color="Color.Primary" Dense="true" Class="ma-0" />
+            <MudCheckBox T="bool" @bind-Value="_fx" Label="@($"申报币种 {view.ReturnCurrency}")" Color="Color.Primary" Dense="true" Class="ma-0" />
         }
     </div>
 
@@ -116,12 +109,12 @@
 @* ---------- Formal Statutory Tax Return Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <div class="ll-rep-company">@Gl.Company.Name</div>
         <h1 class="ll-rep-title">增值税申报报表</h1>
-        <div class="ll-rep-subtitle">Statutory VAT Statement · @cur.Template / @cur.Name@(string.IsNullOrWhiteSpace(cur.Description) ? "" : $" · {cur.Description}")</div>
+        <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
+        <span>报表模板：<b>@cur.Template / @cur.Name</b></span>
         <span>申报期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b>（分录口径：<b>@SelLabel(_sel)</b>）</span>
         <span>
             申报币种：
@@ -131,7 +124,7 @@
             }
             else
             {
-                <b>@Gl.Company.Currency</b>
+                <b>@co.Currency</b>
             }
         </span>
         <span>
@@ -177,7 +170,7 @@
                 else
                 {
                     <tr>
-                        <th class="c" style="width:78px">栏号 (Box)</th>
+                        <th class="c" style="width:78px">栏号</th>
                         <th class="l" style="width:78px">行号</th>
                         <th class="l">申报项目说明</th>
                         <th class="l" style="width:290px">计税规则 / 公式口径</th>
@@ -284,7 +277,7 @@
     }
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 报表模板：@cur.Template / @cur.Name</span>
+        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 报表模板：@cur.Template / @cur.Name</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
@@ -295,11 +288,44 @@
     DateTime? _from, _to;
     bool _showAll, _fx;
 
+    List<VatReturnPeriod> _periods = [];
+    DateTime _work = DateTime.Today;
+    string _companyCode = "";
+
+    /// 报表模板、选中的模板、算好的申报行、汇率换算、公司抬头和申报期间，都在账套锁里取。
+    record View(List<VatStatementName> Names, VatStatementName? Cur, List<VatStmtRow>? Rows, string? Err, ReturnConv? Conv,
+        UiBook.CompanyHead Co, string ReturnCurrency, List<VatReturnPeriod> Periods);
+
+    View Load(GlBook gl, DateTime from, DateTime to)
+    {
+        var names = gl.M.VatStatementNames.ToList();
+        var cur = names.FirstOrDefault(n => n.Template == _template && n.Name == _name) ?? names.FirstOrDefault();
+        List<VatStmtRow>? rows = null;
+        string? err = null;
+        ReturnConv? conv = null;
+        if (cur != null)
+        {
+            try
+            {
+                conv = _fx ? gl.ReturnConversion(to) : null;
+                rows = gl.CalcStatement(cur.Template, cur.Name, from, to, _sel, conv);
+            }
+            catch (ArgumentException e)
+            {
+                err = e.Message;
+            }
+        }
+        var c = gl.Company;
+        return new(names, cur, rows, err, conv, new UiBook.CompanyHead(c.Name, c.Code, c.Country, c.Currency), c.ReturnCurrency,
+            gl.VatPeriods.OrderByDescending(p => p.Start).ToList());
+    }
+
     protected override void OnInitialized()
     {
         // Default to the first open period that has VAT entries, else the latest period.
-        _period = (Gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed && Gl.VatEntries.Any(v => v.VatDate >= p.Start && v.VatDate <= p.End))
-            ?? Gl.VatPeriods.LastOrDefault())?.No ?? Gl.WorkDate.Year.ToString();
+        (_periods, _work, _period) = Book.Read(Permissions.TaxRead, gl => (gl.VatPeriods.ToList(), gl.WorkDate,
+            (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed && gl.VatEntries.Any(v => v.VatDate >= p.Start && v.VatDate <= p.End))
+                ?? gl.VatPeriods.LastOrDefault())?.No ?? gl.WorkDate.Year.ToString()));
         ApplyPeriodRange(_period);
     }
 
@@ -317,13 +343,13 @@
 
     void OnFromChanged(DateTime? d)
     {
-        _from = d ?? _from ?? Gl.WorkDate;
+        _from = d ?? _from ?? _work;
         _period = "";
     }
 
     void OnToChanged(DateTime? d)
     {
-        _to = d ?? _to ?? Gl.WorkDate;
+        _to = d ?? _to ?? _work;
         _period = "";
     }
 
@@ -335,7 +361,7 @@
             _to = new DateTime(y, 12, 31);
             return;
         }
-        var p = Gl.VatPeriods.FirstOrDefault(x => x.No == period);
+        var p = _periods.FirstOrDefault(x => x.No == period);
         if (p != null)
         {
             _from = p.Start;
@@ -343,7 +369,7 @@
         }
         else
         {
-            _from = new DateTime(Gl.WorkDate.Year, Gl.WorkDate.Month, 1);
+            _from = new DateTime(_work.Year, _work.Month, 1);
             _to = _from.Value.AddMonths(1).AddDays(-1);
         }
     }
@@ -421,7 +447,7 @@
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
         var safeName = $"{cur.Template}_{cur.Name}".Replace(" ", "_");
-        var fileName = $"VatStatement_{Gl.Company.Code}_{safeName}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        var fileName = $"VatStatement_{_companyCode}_{safeName}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

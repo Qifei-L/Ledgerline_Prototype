@@ -1,5 +1,6 @@
 @page "/items/categories"
-@inject GlBook Gl
+@inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject ISnackbar Snackbar
 
 <PageTitle>商品类别</PageTitle>
@@ -7,24 +8,16 @@
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建类别</MudButton>
 </ActionBar>
 @{
-    var (direct, total) = Gl.M.CategoryCounts();
-    var tree = Gl.M.CategoryTree();
-    var kids = Gl.M.Categories.Where(c => c.Parent != null).Select(c => c.Parent!).ToHashSet();
     var s = _search?.Trim();
-    // Searching: matching categories plus their ancestors, all open.
-    HashSet<string>? show = null;
-    if (!string.IsNullOrEmpty(s))
-    {
-        show = new();
-        foreach (var c in Gl.M.Categories.Where(c => c.Code.Contains(s, StringComparison.OrdinalIgnoreCase) || c.Description.Contains(s, StringComparison.OrdinalIgnoreCase)))
-            foreach (var p in Gl.M.CategoryPath(c.Code)) show.Add(p);
-    }
+    var view = Book.Read(Permissions.InventoryRead, gl => Load(gl, s));
+    _view = view;
+    var (direct, total, kids, show) = (view.Direct, view.Total, view.Kids, view.Show);
 }
 @{
     // The rows the tree shows right now (collapsed branches and search misses left out).
     var rows = new List<CatRow>();
     var hideBelow = int.MaxValue;
-    foreach (var (c, depth) in tree)
+    foreach (var (c, depth) in view.Tree)
     {
         if (show != null && !show.Contains(c.Code)) continue;
         if (depth > hideBelow) continue;
@@ -44,7 +37,7 @@
         <MudTextField T="string" @bind-Value="_code" Label="代码" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" />
         <MudTextField T="string" @bind-Value="_desc" Label="说明" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
         <MudSelect T="string" @bind-Value="_parent" Label="上级类别" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
-            @foreach (var (c, depth) in Gl.M.CategoryTree().Where(x => x.Cat.Id != _editId))
+            @foreach (var (c, depth) in _view.Tree.Where(x => x.Cat.Id != _editId))
             {
                 <MudSelectItem T="string" Value="c.Code" Style="@($"padding-left:{16 + depth * 16}px")">@c.Code</MudSelectItem>
             }
@@ -69,18 +62,40 @@
     string? _parent, _err;
 
     record CatRow(int Id, string Code, string Description, string Parent, int Depth, bool HasKids, bool Open, int Direct, int Total);
+    record Cat(int Id, string Code, string Description, string? Parent);
+    record View(List<(Cat Cat, int Depth)> Tree, Dictionary<string, int> Direct, Dictionary<string, int> Total, HashSet<string> Kids,
+        HashSet<string>? Show, int Categories, int Items, int NoCategory);
+
+    View _view = new([], [], [], [], null, 0, 0, 0);
+
+    /// 在账套锁里抄出类别树、商品数和搜索命中。
+    static View Load(GlBook gl, string? s)
+    {
+        var (direct, total) = gl.M.CategoryCounts();
+        var tree = gl.M.CategoryTree().Select(x => (new Cat(x.Cat.Id, x.Cat.Code, x.Cat.Description, x.Cat.Parent), x.Depth)).ToList();
+        var kids = gl.M.Categories.Where(c => c.Parent != null).Select(c => c.Parent!).ToHashSet();
+        // Searching: matching categories plus their ancestors, all open.
+        HashSet<string>? show = null;
+        if (!string.IsNullOrEmpty(s))
+        {
+            show = new();
+            foreach (var c in gl.M.Categories.Where(c => c.Code.Contains(s, StringComparison.OrdinalIgnoreCase) || c.Description.Contains(s, StringComparison.OrdinalIgnoreCase)))
+                foreach (var p in gl.M.CategoryPath(c.Code)) show.Add(p);
+        }
+        return new(tree, direct, total, kids, show, gl.M.Categories.Count, gl.M.Items.Count, gl.M.Items.Count(i => i.Category == null));
+    }
 
     /// Table toolbar: search (matches plus their parents, all open), expand / collapse, and the counts;
     /// "没有类别" opens the item list filtered to items without a category.
     RenderFragment Bar(HashSet<string> kids) => __builder =>
     {
-        var none = Gl.M.Items.Count(i => i.Category == null);
+        var none = _view.NoCategory;
         <MudTextField @bind-Value="_search" Placeholder="搜索类别代码或说明" Immediate="true" DebounceInterval="150" Clearable="true"
                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Margin="Margin.Dense" Variant="Variant.Outlined" Class="ll-dt-search" />
         <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => { foreach (var k in kids) _open.Add(k); })">全部展开</MudButton>
         <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _open.Clear())">全部折叠</MudButton>
         <span class="ll-dt-cnt">
-            共 @Gl.M.Categories.Count 个类别，@Gl.M.Items.Count.ToString("N0") 个商品@(none > 0 ? "，其中 " : "")
+            共 @_view.Categories 个类别，@_view.Items.ToString("N0") 个商品@(none > 0 ? "，其中 " : "")
             @if (none > 0)
             {
                 <a class="ll-dt-link" href="@($"/gl/items?category={Uri.EscapeDataString(ItemFilter.NoCategory)}")">@none.ToString("N0") 个没有类别</a>
@@ -115,7 +130,7 @@
     void Open(int? id)
     {
         _editId = id; _err = null;
-        var c = id is { } i ? Gl.M.Categories.First(x => x.Id == i) : null;
+        var c = id is { } i ? _view.Tree.First(x => x.Cat.Id == i).Cat : null;
         _code = c?.Code ?? ""; _desc = c?.Description ?? ""; _parent = c?.Parent;
         _dlg = true;
     }
@@ -126,11 +141,7 @@
         var r = new CategoryReq(_code.Trim(), _parent, _desc.Trim());
         try
         {
-            lock (Gl)
-            {
-                if (_editId is { } id) GlOps.SetCategory(Gl.M, id, r); else GlOps.AddCategory(Gl.M, r);
-                Gl.Save();
-            }
+            if (_editId is { } id) Inventory.SetCategory(Book.Me, id, r); else Inventory.AddCategory(Book.Me, r);
         }
         catch (ArgumentException ex) { _err = ex.Message; return; }
         if (_parent != null) _open.Add(_parent);
@@ -141,7 +152,7 @@
     void Delete()
     {
         _err = null;
-        try { lock (Gl) { GlOps.DeleteCategory(Gl.M, _editId!.Value); Gl.Save(); } }
+        try { Inventory.DeleteCategory(Book.Me, _editId!.Value); }
         catch (ArgumentException ex) { _err = ex.Message; return; }
         _dlg = false;
         Snackbar.Add($"已删除商品类别 {_code}", Severity.Success);

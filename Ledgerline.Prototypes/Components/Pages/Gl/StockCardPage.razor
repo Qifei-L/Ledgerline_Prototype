@@ -1,30 +1,34 @@
 @page "/gl/stock-card"
-@inject GlBook Gl
+@inject UiBook Book
 @inject IJSRuntime JS
 
 @* 存货明细账: items' movements over a period with the running balance (GlBook.StockCard), one section per item. Pick one or
    several items; none picked = every inventory item that has a balance or a movement in the period. Each item ledger entry
    is one line with the value its own document posted; a cost added later (item charge, invoice of a receipt, adjust cost,
    revaluation) is a line of its own with no quantity. Each item's last balance equals its closing in 收发存汇总表. *@
-<PageTitle>存货明细账 · @Gl.Company.Name</PageTitle>
-
 @{
-    var items = Gl.M.Items.Where(i => i.Type == ItemType.Inventory).OrderBy(i => i.No, StringComparer.Ordinal).ToList();
-    var from = _from ?? From ?? new DateTime(Gl.WorkDate.Year, Gl.WorkDate.Month, 1);
-    var to = _to ?? To ?? Gl.WorkDate;
-    var picked = _sel.Count > 0 ? items.Where(i => _sel.Contains(i.Id)).ToList() : items;
-    var cards = picked
-        .Select(i => (Item: i, Card: Gl.StockCard(i.Id, from, to)))
-        .Where(c => _sel.Count > 0 || c.Card.OpenQty != 0m || c.Card.OpenValue != 0m || c.Card.Lines.Count > 0)
-        .ToList();
+    var co = _co = Book.Company();
+    var (items, from, to, cards) = Book.Read(Permissions.InventoryRead, gl =>
+    {
+        var items = gl.M.Items.Where(i => i.Type == ItemType.Inventory).OrderBy(i => i.No, StringComparer.Ordinal).ToList();
+        var from = _from ?? From ?? new DateTime(gl.WorkDate.Year, gl.WorkDate.Month, 1);
+        var to = _to ?? To ?? gl.WorkDate;
+        var picked = _sel.Count > 0 ? items.Where(i => _sel.Contains(i.Id)).ToList() : items;
+        var cards = picked
+            .Select(i => (Item: i, Card: gl.StockCard(i.Id, from, to)))
+            .Where(c => _sel.Count > 0 || c.Card.OpenQty != 0m || c.Card.OpenValue != 0m || c.Card.Lines.Count > 0)
+            .ToList();
+        return (items, from, to, cards);
+    });
 }
+<PageTitle>存货明细账 · @co.Name</PageTitle>
 
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <div class="ll-search" style="width:300px">
             <MudSelect T="int" SelectedValues="_sel" SelectedValuesChanged="@(v => _sel = v.ToList())" MultiSelection="true"
                        Placeholder="全部商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Clearable="true" aria-label="商品"
-                       MultiSelectionTextFunc="@(l => l.Count == 0 ? "全部商品" : l.Count == 1 ? Gl.M.ItemById(int.Parse(l[0]!))?.Name ?? "" : $"已选 {l.Count} 个商品")">
+                       MultiSelectionTextFunc="@(l => l.Count == 0 ? "全部商品" : l.Count == 1 ? items.FirstOrDefault(i => i.Id == int.Parse(l[0]!))?.Name ?? "" : $"已选 {l.Count} 个商品")">
                 @foreach (var i in items)
                 {
                     <MudSelectItem T="int" Value="i.Id">@i.No @i.Name</MudSelectItem>
@@ -54,15 +58,14 @@
 
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <div class="ll-rep-company">@Gl.Company.Name</div>
         <h1 class="ll-rep-title">存货明细账</h1>
-        <div class="ll-rep-subtitle">Item Stock Card</div>
+        <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
         <span>商品：<b>@(_sel.Count == 0 ? "全部" : $"已选 {_sel.Count} 个")</b>（@cards.Count 个有数据）</span>
         <span>期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b></span>
-        <span>金额单位：<b>@Gl.Company.Currency</b></span>
+        <span>金额单位：<b>@co.Currency</b></span>
     </div>
 
     <table class="ll-rep-table">
@@ -153,7 +156,7 @@
     </table>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@Gl.Company.Name（@Gl.Company.Country · @Gl.Company.Currency） · 没有数量的行是后来补进的成本（附加费、发票确认成本、调整成本、重估），记在它所属的入库或出库上</span>
+        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 没有数量的行是后来补进的成本（附加费、发票确认成本、调整成本、重估），记在它所属的入库或出库上</span>
         <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
     </footer>
 </section>
@@ -166,6 +169,7 @@
     // 选中的商品；空 = 全部（只列期间内有结存或有收发的）。从收发存汇总点进来时先选中那一个。
     IReadOnlyCollection<int> _sel = [];
     DateTime? _from, _to;
+    UiBook.CompanyHead _co = new("", "", "", "");
 
     protected override void OnInitialized()
     {
@@ -188,7 +192,7 @@
 
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bytes);
-        var fileName = $"StockCard_{Gl.Company.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        var fileName = $"StockCard_{_co.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

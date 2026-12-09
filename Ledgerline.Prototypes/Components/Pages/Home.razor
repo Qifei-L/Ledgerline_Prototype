@@ -1,34 +1,65 @@
 @page "/"
+@implements IDisposable
 @using Ledgerline.Application.Ai
 @using Ledgerline.Domain.Ai
-@inject GlBook Gl
+@inject UiBook Book
 @inject ILlmClient Llm
 @inject AccountingSkillsService Skills
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
 
-<PageTitle>首页 · @Gl.Company.Name</PageTitle>
+<PageTitle>首页 · @_co.Name</PageTitle>
 
 <div class="ll-ai">
     <aside class="ll-ai-side">
-        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" FullWidth="true" OnClick="NewChat">新对话</MudButton>
-        <div class="ll-ai-side-title">历史记录</div>
-        @{ var chats = AiChatStore.List(Book); }
-        @if (chats.Count == 0)
-        {
-            <div class="ll-ai-empty">还没有对话</div>
+        <button type="button" class="ll-ai-new" @onclick="NewChat">
+            <MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />新对话
+        </button>
+        @{
+            var all = AiChatStore.List(BookCode);
+            var chats = Filter(all);
         }
-        @foreach (var c in chats)
+        @if (all.Count > 0)
         {
-            var id = c.Id;
-            <div class="ll-ai-hist @(_chat?.Id == id ? "active" : "")" @onclick="@(() => Open(id))" title="@c.Title">
-                <div class="ll-ai-hist-text">
-                    <div class="ll-ai-hist-title">@c.Title</div>
-                    <div class="ll-ai-hist-date">@When(c.Updated)</div>
-                </div>
-                <span @onclick:stopPropagation="true">
-                    <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Class="ll-ai-hist-del" OnClick="@(() => Delete(id))" aria-label="删除" />
-                </span>
+            <div class="ll-ai-search">
+                <MudIcon Icon="@Icons.Material.Filled.Search" Size="Size.Small" />
+                <input placeholder="搜索对话" @bind="_q" @bind:event="oninput" />
             </div>
         }
+        <div class="ll-ai-hist-list">
+            @if (all.Count == 0)
+            {
+                <div class="ll-ai-empty">还没有对话</div>
+            }
+            else if (chats.Count == 0)
+            {
+                <div class="ll-ai-empty">没有找到</div>
+            }
+            @foreach (var g in chats.GroupBy(c => Group(c.Updated)))
+            {
+                <div class="ll-ai-side-title">@g.Key</div>
+                @foreach (var c in g)
+                {
+                    var id = c.Id;
+                    @if (_renaming == id)
+                    {
+                        <input class="ll-ai-rename" @ref="_renameRef" @bind="_renameText" @bind:event="oninput"
+                               @onkeydown="RenameKey" @onblur="RenameDone" aria-label="对话名称" />
+                    }
+                    else
+                    {
+                        <div class="ll-ai-hist @(_chat?.Id == id ? "active" : "")" @onclick="@(() => Open(id))" title="@c.Title">
+                            <div class="ll-ai-hist-title">@c.Title</div>
+                            <span class="ll-ai-hist-tools" @onclick:stopPropagation="true">
+                                <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" OnClick="@(() => StartRename(id))" aria-label="改名" />
+                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" OnClick="@(() => Delete(id))" aria-label="删除" />
+                            </span>
+                        </div>
+                    }
+                }
+            }
+        </div>
     </aside>
 
     <section class="ll-ai-main">
@@ -36,23 +67,93 @@
         {
             <div class="ll-ai-welcome">
                 <div class="ll-ai-hello">有什么可以帮你？</div>
-                <div class="ll-ai-sub">@Gl.Company.Name</div>
+                <div class="ll-ai-sub">@_co.Name</div>
                 @Input()
+                <div class="ll-ai-starters">
+                    @foreach (var s in Starters)
+                    {
+                        <button type="button" class="ll-ai-starter" @onclick="@(() => { _text = s; _focusInput = true; })">@s</button>
+                    }
+                </div>
             </div>
         }
         else
         {
+            var docNos = DocNos();
+            var thinking = _busyChat == _chat.Id;
             <div class="ll-ai-scroll">
                 <div class="ll-ai-msgs">
-                    @foreach (var m in _chat.Messages)
+                    @for (var i = 0; i < _chat.Messages.Count; i++)
                     {
-                        <div class="ll-ai-msg @(m.Role == "user" ? "user" : "bot")">
-                            <div class="ll-ai-bubble">@m.Text</div>
-                        </div>
+                        var m = _chat.Messages[i];
+                        var last = i == _chat.Messages.Count - 1;
+                        @if (m.Role == "user" && _editIndex == i)
+                        {
+                            <div class="ll-ai-msg user">
+                                <div class="ll-ai-edit">
+                                    <textarea rows="1" @bind="_editText" @bind:event="oninput" aria-label="修改问题"></textarea>
+                                    <div class="ll-ai-edit-bar">
+                                        <button type="button" class="ll-ai-edit-cancel" @onclick="CancelEdit">取消</button>
+                                        <button type="button" class="ll-ai-edit-send" disabled="@(_busy || string.IsNullOrWhiteSpace(_editText))" @onclick="SendEdit">发送</button>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                        else if (m.Role == "user")
+                        {
+                            var idx = i;
+                            <div class="ll-ai-msg user">
+                                <div class="ll-ai-user">
+                                    <div class="ll-ai-bubble">@m.Text</div>
+                                    <div class="ll-ai-actions">
+                                        @if (!_busy)
+                                        {
+                                            <button type="button" class="ll-ai-act" @onclick="@(() => StartEdit(idx))">
+                                                <MudIcon Icon="@Icons.Material.Outlined.Edit" />修改
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            var text = m.Text;
+                            <div class="ll-ai-msg bot @(last ? "last" : "")">
+                                <div class="ll-ai-avatar">L</div>
+                                <div class="ll-ai-body">
+                                    @if (m.Failed)
+                                    {
+                                        <div class="ll-ai-text ll-ai-failed">@m.Text</div>
+                                    }
+                                    else
+                                    {
+                                        <div class="ll-ai-text ll-ai-md">@((MarkupString)AiMarkdown.ToHtml(m.Text, docNos))</div>
+                                    }
+                                    <div class="ll-ai-actions">
+                                        @if (!m.Failed)
+                                        {
+                                            <button type="button" class="ll-ai-act" @onclick="@(() => Copy(text))">
+                                                <MudIcon Icon="@Icons.Material.Outlined.ContentCopy" />复制
+                                            </button>
+                                        }
+                                        @if (last && _busy == false)
+                                        {
+                                            <button type="button" class="ll-ai-act" @onclick="Regenerate">
+                                                <MudIcon Icon="@Icons.Material.Outlined.Refresh" />@(m.Failed ? "重试" : "重新回答")
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
                     }
-                    @if (_busy)
+                    @if (thinking)
                     {
-                        <div class="ll-ai-msg bot"><div class="ll-ai-bubble ll-ai-wait">正在思考…</div></div>
+                        <div class="ll-ai-msg bot">
+                            <div class="ll-ai-avatar">L</div>
+                            <div class="ll-ai-body"><div class="ll-ai-wait"><span></span><span></span><span></span></div></div>
+                        </div>
                     }
                 </div>
             </div>
@@ -62,34 +163,304 @@
 </div>
 
 @code {
+    [SupplyParameterFromQuery(Name = "c")] public string? C { get; set; }
+
     AiChat? _chat;
     string _text = "";
+    string _q = "";
     bool _busy;
+    string? _busyChat;
+    CancellationTokenSource? _cts;
 
-    string Book => Gl.Company.Code;
+    string? _renaming;
+    string _renameText = "";
+    ElementReference _renameRef;
+    bool _focusRename;
 
+    int? _editIndex;
+    string _editText = "";
+    bool _focusEdit;
+
+    // The caret goes back to the box only after the user acted (a starter picked, sent, answer done, edit cancelled),
+    // never on opening the page or a conversation: the owner did not want the caret (and Windows' marker next to it) there unasked.
+    bool _focusInput;
+    bool _fitInput; // a restored draft: size the box to it without taking the caret
+    bool _scrollBottom;
+    DotNetObjectReference<Home>? _self;
+
+    sealed record MentionItem(string Kind, string Code, string Name, string Insert);
+    List<MentionItem> _mentions = new();
+    int _mentionIdx;
+    bool _showMention;
+
+    /// 公司名称和代码，页面打开时读一次。
+    UiBook.CompanyHead _co = new("", "", "", "");
+    string BookCode => _co.Code;
+
+    protected override void OnInitialized() => _co = Book.Company();
+
+    // Enter sends and Shift+Enter breaks the line: done in wwwroot/ai-ux.js, which also skips Enter while a Chinese IME is composing.
+    // While an answer is coming the arrow becomes a stop button.
     RenderFragment Input() =>
         @<div class="ll-ai-input">
-            <textarea rows="3" placeholder="输入问题，Enter 发送，Shift+Enter 换行" @bind="_text" @bind:event="oninput" @onkeyup="KeyUp" disabled="@_busy"></textarea>
-            <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-                           Disabled="@(_busy || string.IsNullOrWhiteSpace(_text))" OnClick="Send" aria-label="发送" />
+            @if (_mentions.Count > 0)
+            {
+                <div class="ll-ai-mention" role="listbox">
+                    @for (var k = 0; k < _mentions.Count; k++)
+                    {
+                        var mm = _mentions[k];
+                        var at = k;
+                        <div class="ll-ai-mention-item @(at == _mentionIdx ? "active" : "")" role="option"
+                             @onmousedown="@(() => PickByClick(at))" @onmousedown:preventDefault="true">
+                            <span class="ll-ai-mention-kind">@mm.Kind</span>
+                            <span class="ll-ai-mention-code">@mm.Code</span>
+                            <span class="ll-ai-mention-name">@mm.Name</span>
+                        </div>
+                    }
+                </div>
+            }
+            <textarea rows="1" placeholder="输入问题，@@ 引用单据、客户、商品；Enter 发送，Shift+Enter 换行" @bind="_text" @bind:event="oninput"></textarea>
+            @if (_busy)
+            {
+                <button type="button" class="ll-ai-send stop" @onclick="Stop" aria-label="停止" title="停止回答">
+                    <MudIcon Icon="@Icons.Material.Filled.Stop" Size="Size.Small" />
+                </button>
+            }
+            else
+            {
+                <button type="button" class="ll-ai-send" disabled="@string.IsNullOrWhiteSpace(_text)" @onclick="Send" aria-label="发送">
+                    <MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" />
+                </button>
+            }
         </div>;
 
-    static string When(DateTime d) => d.Date == DateTime.Today ? d.ToString("HH:mm") : d.Year == DateTime.Today.Year ? d.ToString("M月d日") : d.ToString("yyyy-MM-dd");
+    static readonly string[] Starters = ["本月利润是多少", "哪些客户的款逾期了", "现在库存最多的商品", "上个月要交多少增值税"];
 
-    void NewChat() { _chat = null; _text = ""; }
+    static string Group(DateTime d)
+    {
+        var days = (DateTime.Today - d.Date).Days;
+        return days <= 0 ? "今天" : days == 1 ? "昨天" : days < 7 ? "近 7 天" : "更早";
+    }
 
-    void Open(string id) { _chat = AiChatStore.Get(id); _text = ""; }
+    List<AiChat> Filter(List<AiChat> all)
+    {
+        var q = _q.Trim();
+        return q == "" ? all : all.Where(c => c.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
+                                           || c.Messages.Any(m => m.Text.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
+    // Rebuilt only when the company or its document count changes.
+    System.Text.RegularExpressions.Regex? _docRx;
+    string _docRxKey = "";
+
+    System.Text.RegularExpressions.Regex? DocNos()
+    {
+        return Book.Read(Permissions.BooksRead, gl =>
+        {
+            var key = BookCode + "|" + gl.Docs.Count;
+            if (key != _docRxKey)
+            {
+                _docRx = AiMarkdown.DocPattern(gl.Docs.Select(d => d.No).ToList());
+                _docRxKey = key;
+            }
+            return _docRx;
+        });
+    }
+
+    // The open conversation is in the address (?c=…), so going to a document and back returns to it.
+    // Switching conversations keeps the unsent text of each one (AiChatStore.Drafts).
+    bool _loaded;
+
+    protected override void OnParametersSet()
+    {
+        var chat = C == null ? null : AiChatStore.Get(C);
+        chat = chat?.Book == BookCode ? chat : null;
+        if (_loaded && chat?.Id == _chat?.Id) return; // same conversation (a new one just sent goes from "" to its id here too)
+        if (_loaded) KeepDraft();
+        _loaded = true;
+        _chat = chat;
+        _text = AiChatStore.Drafts.GetValueOrDefault(DraftKey) ?? "";
+        _editIndex = null;
+        _mentions = new();
+        _scrollBottom = true;
+        _fitInput = true;
+    }
+
+    string DraftKey => _chat?.Id ?? "";
+
+    void KeepDraft()
+    {
+        if (_chat != null && AiChatStore.Get(_chat.Id) == null) return; // deleted
+        if (_text.Trim() == "") AiChatStore.Drafts.TryRemove(DraftKey, out _);
+        else AiChatStore.Drafts[DraftKey] = _text;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("llAiInit", _self);
+        }
+        if (_focusRename)
+        {
+            _focusRename = false;
+            await _renameRef.FocusAsync();
+        }
+        else if (_focusEdit)
+        {
+            _focusEdit = false;
+            await JS.InvokeVoidAsync("llAiFocusEdit");
+        }
+        else if (_focusInput)
+        {
+            _focusInput = false;
+            _fitInput = false;
+            await JS.InvokeVoidAsync("llAiFocus");
+        }
+        if (_fitInput)
+        {
+            _fitInput = false;
+            await JS.InvokeVoidAsync("llAiFit");
+        }
+        if (_scrollBottom)
+        {
+            _scrollBottom = false;
+            await JS.InvokeVoidAsync("llAiScrollBottom");
+        }
+        if (_showMention)
+        {
+            _showMention = false;
+            await JS.InvokeVoidAsync("llAiMentionShow");
+        }
+    }
+
+    void NewChat() => Nav.NavigateTo("/");
+
+    void Open(string id) => Nav.NavigateTo("/?c=" + id);
 
     void Delete(string id)
     {
         AiChatStore.Delete(id);
-        if (_chat?.Id == id) _chat = null;
+        AiChatStore.Drafts.TryRemove(id, out _);
+        if (_chat?.Id == id) NewChat();
     }
 
-    async Task KeyUp(KeyboardEventArgs e)
+    // ---- @ pick list: documents, customers, vendors, items of this book ----
+
+    [JSInvokable]
+    public Task MentionQuery(string? q)
     {
-        if (e.Key == "Enter" && !e.ShiftKey) await Send();
+        _mentions = q == null ? new() : FindMentions(q.Trim());
+        _mentionIdx = 0;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task MentionMove(int step)
+    {
+        if (_mentions.Count > 0) _mentionIdx = (_mentionIdx + step + _mentions.Count) % _mentions.Count;
+        _showMention = true;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task<string?> MentionPick()
+    {
+        if (_mentions.Count == 0) return null;
+        var s = _mentions[Math.Clamp(_mentionIdx, 0, _mentions.Count - 1)].Insert;
+        _mentions = new();
+        await InvokeAsync(StateHasChanged);
+        return s;
+    }
+
+    async Task PickByClick(int at)
+    {
+        if (at >= _mentions.Count) return;
+        var s = _mentions[at].Insert;
+        _mentions = new();
+        await JS.InvokeVoidAsync("llAiMentionInsert", s);
+    }
+
+    List<MentionItem> FindMentions(string q)
+    {
+        bool Hit(string s) => q == "" || s.Contains(q, StringComparison.OrdinalIgnoreCase);
+        // A bare "@" shows a few of each kind (newest documents first); typed text gives each kind more room.
+        var (nDoc, nParty, nItem) = q == "" ? (3, 2, 3) : (5, 4, 5);
+        return Book.Read(Permissions.BooksRead, gl =>
+        {
+            var list = new List<MentionItem>();
+            list.AddRange(gl.Docs.Where(d => d.No != "" && Hit(d.No))
+                .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).Take(nDoc)
+                .Select(d => new MentionItem(d.Kind.Text(), d.No, d.Date.ToString("yyyy-MM-dd"), d.No)));
+            list.AddRange(gl.M.Contacts.Where(c => c.IsCustomer && (Hit(c.Code) || Hit(c.Name))).Take(nParty)
+                .Select(c => new MentionItem("客户", c.Code, c.Name, $"{c.Code} {c.Name}")));
+            list.AddRange(gl.M.Contacts.Where(c => c.IsVendor && (Hit(c.Code) || Hit(c.Name))).Take(nParty)
+                .Select(c => new MentionItem("供应商", c.Code, c.Name, $"{c.Code} {c.Name}")));
+            list.AddRange(gl.M.Items.Where(i => Hit(i.No) || Hit(i.Name)).Take(nItem)
+                .Select(i => new MentionItem("商品", i.No, i.Name, $"{i.No} {i.Name}")));
+            return list;
+        });
+    }
+
+    // ---- change a sent question: the answers after it go, the new wording is asked ----
+
+    void StartEdit(int i)
+    {
+        if (_chat == null || _busy) return;
+        _editIndex = i;
+        _editText = _chat.Messages[i].Text;
+        _focusEdit = true;
+    }
+
+    void CancelEdit()
+    {
+        _editIndex = null;
+        _focusInput = true;
+    }
+
+    async Task SendEdit()
+    {
+        if (_chat == null || _busy || _editIndex is not int i) return;
+        var text = _editText.Trim();
+        if (text == "") return;
+        _editIndex = null;
+        _chat.Messages.RemoveRange(i, _chat.Messages.Count - i);
+        _chat.Messages.Add(new("user", text, DateTime.Now));
+        AiChatStore.Save(_chat);
+        _scrollBottom = true;
+        _focusInput = true;
+        await Ask(_chat);
+    }
+
+    void StartRename(string id)
+    {
+        _renaming = id;
+        _renameText = AiChatStore.Get(id)?.Title ?? "";
+        _focusRename = true;
+    }
+
+    void RenameKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") RenameDone();
+        else if (e.Key == "Escape") _renaming = null;
+    }
+
+    void RenameDone()
+    {
+        if (_renaming == null) return;
+        var title = _renameText.Trim();
+        if (title != "") AiChatStore.Rename(_renaming, title);
+        _renaming = null;
+    }
+
+    async Task Copy(string text)
+    {
+        bool ok;
+        try { ok = await JS.InvokeAsync<bool>("llAiCopy", text); }
+        catch (JSException) { ok = false; }
+        if (ok) Snackbar.Add("已复制", Severity.Normal);
+        else Snackbar.Add("浏览器不让复制，请选中文字后按 Ctrl+C", Severity.Warning);
     }
 
     async Task Send()
@@ -97,27 +468,58 @@
         var text = _text.Trim();
         if (text == "" || _busy) return;
         _text = "";
-        _chat ??= new AiChat { Book = Book, Title = text.Length > 30 ? text[..30] + "…" : text };
+        _mentions = new();
+        AiChatStore.Drafts.TryRemove(DraftKey, out _);
+        var isNew = _chat == null;
+        _chat ??= new AiChat { Book = BookCode, Title = text.Length > 30 ? text[..30] + "…" : text };
         _chat.Messages.Add(new("user", text, DateTime.Now));
         AiChatStore.Save(_chat);
-        _busy = true;
-        StateHasChanged();
+        if (isNew) Nav.NavigateTo("/?c=" + _chat.Id);
+        _scrollBottom = true;
+        _focusInput = true;
+        await Ask(_chat);
+    }
 
+    /// Ask again for the last question: the answer (or the error) after it is dropped first.
+    async Task Regenerate()
+    {
+        if (_chat == null || _busy) return;
+        while (_chat.Messages.Count > 0 && _chat.Messages[^1].Role != "user") _chat.Messages.RemoveAt(_chat.Messages.Count - 1);
+        if (_chat.Messages.Count == 0) return;
+        await Ask(_chat);
+    }
+
+    void Stop() => _cts?.Cancel();
+
+    async Task Ask(AiChat chat)
+    {
+        _busy = true;
+        _busyChat = chat.Id;
+        var cts = _cts = new CancellationTokenSource();
+        StateHasChanged();
         try
         {
             var msgs = new List<LlmMessage> { new("system", SystemPrompt()) };
-            msgs.AddRange(_chat.Messages.Select(m => new LlmMessage(m.Role, m.Text)));
-            var resp = await Llm.CompleteAsync(new LlmRequest(msgs));
-            _chat.Messages.Add(new("assistant", resp.Content, DateTime.Now));
+            msgs.AddRange(chat.Messages.Where(m => !m.Failed).Select(m => new LlmMessage(m.Role, m.Text)));
+            var resp = await Llm.CompleteAsync(new LlmRequest(msgs), cts.Token).WaitAsync(cts.Token);
+            chat.Messages.Add(new("assistant", resp.Content, DateTime.Now));
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            chat.Messages.Add(new("assistant", "已停止回答。", DateTime.Now, Failed: true));
         }
         catch (Exception ex)
         {
-            _chat.Messages.Add(new("assistant", $"出错了：{ex.Message}", DateTime.Now));
+            chat.Messages.Add(new("assistant", $"出错了：{ex.Message}", DateTime.Now, Failed: true));
         }
         finally
         {
             _busy = false;
-            AiChatStore.Save(_chat);
+            _busyChat = null;
+            _focusInput = true;
+            _cts = null;
+            cts.Dispose();
+            AiChatStore.Save(chat);
         }
     }
 
@@ -127,12 +529,18 @@
         var sb = new System.Text.StringBuilder(string.IsNullOrWhiteSpace(baseSystem)
             ? "You are the Ledgerline AI accounting assistant. Answer concisely, in the user's language."
             : baseSystem);
-        lock (Gl)
-        {
-            sb.AppendLine();
-            sb.AppendLine($"Company: {Gl.Company.Name} | Work date: {Gl.WorkDate:yyyy-MM-dd}");
-            sb.AppendLine($"Accounts: {Gl.M.Accounts.Count}, posted documents: {Gl.Docs.Count(d => d.Posted)}, G/L entries: {Gl.Entries.Count}");
-        }
+        var (name, work, accounts, docs, entries) = Book.Read(Permissions.BooksRead,
+            gl => (gl.Company.Name, gl.WorkDate, gl.M.Accounts.Count, gl.Docs.Count(d => d.Posted), gl.Entries.Count));
+        sb.AppendLine();
+        sb.AppendLine($"Company: {name} | Work date: {work:yyyy-MM-dd}");
+        sb.AppendLine($"Accounts: {accounts}, posted documents: {docs}, G/L entries: {entries}");
         return sb.ToString();
+    }
+
+    public void Dispose()
+    {
+        KeepDraft();
+        _cts?.Cancel();
+        _self?.Dispose();
     }
 }

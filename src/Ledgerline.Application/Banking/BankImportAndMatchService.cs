@@ -86,7 +86,7 @@ public sealed class BankImportAndMatchService(
     static readonly ApprovalRequirement MatchPosting = ApprovalRequirement.Exempt("银行流水核销凭证，沿用原来不走审批");
 
     public ImportBankStatementResult ImportStatement(Caller caller, ImportBankStatementReq req) =>
-        exec.Write(caller, Permissions.BankReconcile, NoPosting, "bank.statement.imported", gl =>
+        exec.Write(caller, Permissions.BankReconcile, NoPosting, AuditAction.BankStatementImported, gl =>
     {
         // 模块开关「银行对账」: statement import, match rules and payment matching belong to it.
         gl.M.RequireModule(BookModule.BankRec);
@@ -208,7 +208,7 @@ public sealed class BankImportAndMatchService(
         exec.Read(caller, Permissions.BankRead, gl => Snapshot.CopyAll(matchStore.ListRules(caller.BookId)));
 
     public PaymentMatchRule UpsertRule(Caller caller, UpsertMatchRuleReq req) =>
-        exec.Write(caller, Permissions.BankReconcile, NoPosting, "bank.match_rule.saved", gl =>
+        exec.Write(caller, Permissions.BankReconcile, NoPosting, AuditAction.BankMatchRuleSaved, gl =>
     {
         gl.M.RequireModule(BookModule.BankRec);
         var bookId = caller.BookId;
@@ -267,7 +267,7 @@ public sealed class BankImportAndMatchService(
     }, r => $"#{r.Id} {r.Name}");
 
     public void DeleteRule(Caller caller, int ruleId) =>
-        exec.Write(caller, Permissions.BankReconcile, NoPosting, "bank.match_rule.deleted", gl =>
+        exec.Write(caller, Permissions.BankReconcile, NoPosting, AuditAction.BankMatchRuleDeleted, gl =>
     {
         gl.M.RequireModule(BookModule.BankRec);
         if (!matchStore.DeleteRule(caller.BookId, ruleId))
@@ -276,7 +276,7 @@ public sealed class BankImportAndMatchService(
     }, id => $"#{id}");
 
     public PaymentMatchSession RunMatch(Caller caller, RunPaymentMatchReq req) =>
-        exec.Write(caller, Permissions.BankReconcile, NoPosting, "bank.match.run", gl =>
+        exec.Write(caller, Permissions.BankReconcile, NoPosting, AuditAction.BankMatchRun, gl =>
     {
         gl.M.RequireModule(BookModule.BankRec);
         var bookId = caller.BookId;
@@ -328,7 +328,7 @@ public sealed class BankImportAndMatchService(
     }, r => $"会话 {r.Id}：{r.Proposals.Count} 行");
 
     public ApplyProposalsResult ApplyProposals(Caller caller, int sessionId, List<int>? lineIds) =>
-        exec.Write(caller, Permissions.BankReconcile, MatchPosting, "bank.match.applied", gl =>
+        exec.Write(caller, Permissions.BankReconcile, MatchPosting, AuditAction.BankMatchApplied, gl =>
     {
         gl.M.RequireModule(BookModule.BankRec);
         var bookId = caller.BookId;

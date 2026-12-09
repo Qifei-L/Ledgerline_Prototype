@@ -1,19 +1,17 @@
 @page "/ar/customers/{Id:int}"
 @page "/ap/vendors/{Id:int}"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 
-@{ var side = Ui.SideOf(Nav.Uri); var asOf = Gl.WorkDate; }
-@if (Gl.M.ContactById(Id) is { } c)
+@{ var side = Ui.SideOf(Nav.Uri); var v = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side, Id)); }
+@if (v != null)
 {
+    var c = v.C; var asOf = v.AsOf;
     var cust = side == CvSide.Customer;
-    var s = Gl.Stats(side, c.Id, asOf);
-    // BC's card has no entries table: the 分录 FactBox counts them and links to the ledger pages, filtered to this contact.
-    var entries = Gl.CvOf(side).Where(e => e.ContactId == c.Id).ToList();
-    var openCount = entries.Count(e => e.Open);
-    var dtlCount = Gl.DtlEntries.Count(x => x.Side == side && x.ContactId == c.Id);
+    var s = v.S;
+    var openCount = v.OpenCount;
     var root = Ui.Root(side);
-    var aging = Gl.Aging(side, asOf).FirstOrDefault(r => r.Contact.Id == c.Id);
+    var aging = v.Aging;
     <PageTitle>@c.Name</PageTitle>
     <CardPage Title="@($"{(cust ? c.Cust.No : c.Vend.No)} · {c.Name}")" En="@(cust ? "Customer Card" : "Vendor Card")">
         <ChildContent>
@@ -43,8 +41,8 @@
             </CardFactBox>
             <CardFactBox Title="分录">
                 <FactRow Label="未结清分录"><MudLink Href="@($"{root}/entries?contact={c.Id}&open=true")" Typo="Typo.inherit">@openCount</MudLink></FactRow>
-                <FactRow Label="全部分类账分录"><MudLink Href="@($"{root}/entries?contact={c.Id}")" Typo="Typo.inherit">@entries.Count</MudLink></FactRow>
-                <FactRow Label="明细分类账分录"><MudLink Href="@($"{root}/detailed?contact={c.Id}")" Typo="Typo.inherit">@dtlCount</MudLink></FactRow>
+                <FactRow Label="全部分类账分录"><MudLink Href="@($"{root}/entries?contact={c.Id}")" Typo="Typo.inherit">@v.EntryCount</MudLink></FactRow>
+                <FactRow Label="明细分类账分录"><MudLink Href="@($"{root}/detailed?contact={c.Id}")" Typo="Typo.inherit">@v.DtlCount</MudLink></FactRow>
                 <FactRow Label="对账单"><MudLink Href="@($"{root}/statement?contact={c.Id}")" Typo="Typo.inherit">打开</MudLink></FactRow>
             </CardFactBox>
             <CardFactBox Title="单据">
@@ -52,8 +50,8 @@
                 <FactRow Label="逾期发票" Value="@s.OverdueInvoices.ToString()" />
                 @if (cust)
                 {
-                    <FactRow Label="已发出催款单" Value="@Gl.Reminders.Count(r => r.Issued && r.ContactId == c.Id).ToString()" />
-                    <FactRow Label="已发出财务费用通知单" Value="@Gl.FinChargeMemos.Count(r => r.Issued && r.ContactId == c.Id).ToString()" />
+                    <FactRow Label="已发出催款单" Value="@v.Reminders.ToString()" />
+                    <FactRow Label="已发出财务费用通知单" Value="@v.FinChargeMemos.ToString()" />
                 }
             </CardFactBox>
         </FactBoxes>
@@ -66,4 +64,17 @@ else
 
 @code {
     [Parameter] public int Id { get; set; }
+
+    sealed record View(Contact C, DateTime AsOf, GlBook.CvStats S, GlBook.AgingRow? Aging, int EntryCount, int OpenCount, int DtlCount, int Reminders, int FinChargeMemos);
+
+    static View? Load(GlBook gl, CvSide side, int id)
+    {
+        if (gl.M.ContactById(id) is not { } c) return null;
+        var asOf = gl.WorkDate;
+        // BC's card has no entries table: the 分录 FactBox counts them and links to the ledger pages, filtered to this contact.
+        var entries = gl.CvOf(side).Where(e => e.ContactId == c.Id).ToList();
+        return new View(c, asOf, gl.Stats(side, c.Id, asOf), gl.Aging(side, asOf).FirstOrDefault(r => r.Contact.Id == c.Id),
+            entries.Count, entries.Count(e => e.Open), gl.DtlEntries.Count(x => x.Side == side && x.ContactId == c.Id),
+            gl.Reminders.Count(r => r.Issued && r.ContactId == c.Id), gl.FinChargeMemos.Count(r => r.Issued && r.ContactId == c.Id));
+    }
 }

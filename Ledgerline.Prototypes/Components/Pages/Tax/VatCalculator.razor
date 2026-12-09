@@ -1,11 +1,14 @@
 @page "/tax/calculator"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>税额试算</PageTitle>
 <ActionBar />
+@{
+    var (taxes, s, c, err) = Book.Read(Permissions.TaxRead, Load);
+}
 <MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
     <MudSelect T="int" @bind-Value="_taxId" Label="税种" Dense="true" Margin="Margin.Dense" Style="min-width:260px">
-        @foreach (var v in Gl.M.Taxes.Where(t => !t.IsWithholding)) { <MudSelectItem T="int" Value="v.Id">@v.Label</MudSelectItem> }
+        @foreach (var v in taxes) { <MudSelectItem T="int" Value="v.Id">@v.Label</MudSelectItem> }
     </MudSelect>
     <MudSelect T="TaxUse" @bind-Value="_use" Label="用途" Dense="true" Margin="Margin.Dense" Style="max-width:110px">
         <MudSelectItem T="TaxUse" Value="TaxUse.Sale">销售</MudSelectItem>
@@ -18,11 +21,6 @@
     <MudNumericField T="decimal" @bind-Value="_amount" Label="行金额" Margin="Margin.Dense" Style="max-width:160px" />
     <MudSwitch T="bool" @bind-Value="_incl" Label="金额含税（凭证行）" Color="Color.Primary" />
 </MudStack>
-@{
-    var s = Gl.M.Tax(_taxId) ?? Gl.M.Taxes.FirstOrDefault(t => !t.IsWithholding);
-    TaxCalc? c = null; string? err = null;
-    if (s != null) { try { c = TaxEngine.Compute(s, _use, _doc, Money.Round(_amount), 1m, _incl); } catch (ArgumentException e) { err = e.Message; } }
-}
 @if (s == null) { <MudAlert Severity="Severity.Info" Dense="true">这家公司还没有配置税种。</MudAlert> }
 @if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
 @if (s != null && c != null)
@@ -52,13 +50,29 @@
     bool _incl;
     Tax? _tax;
 
-    string Account(TaxPart p) => (p.Rep.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(p.Rep.AccountId)) + (p.Rep.IsNonDeductible ? "（不可抵扣）" : "");
+    /// 科目名称，在账套锁里和试算结果一起取出。
+    Dictionary<int, string> _acc = new();
+
+    (List<Tax> Taxes, Tax? S, TaxCalc? C, string? Err) Load(GlBook gl)
+    {
+        var taxes = gl.M.Taxes.Where(t => !t.IsWithholding).ToList();
+        var s = gl.M.Tax(_taxId) ?? taxes.FirstOrDefault();
+        TaxCalc? c = null; string? err = null;
+        if (s != null) { try { c = TaxEngine.Compute(s, _use, _doc, Money.Round(_amount), 1m, _incl); } catch (ArgumentException e) { err = e.Message; } }
+        _acc = (c?.Parts.Select(p => p.Rep.AccountId) ?? [])
+            .Concat(s == null ? [] : [s.UnrealizedSalesAccountId, s.UnrealizedPurchAccountId])
+            .Where(id => id != 0).Distinct().ToDictionary(id => id, id => gl.M.AccLabel(id));
+        return (taxes, s, c, err);
+    }
+
+    string Label(int id) => _acc.TryGetValue(id, out var l) ? l : "";
+    string Account(TaxPart p) => (p.Rep.AccountId == 0 ? "本行科目" : Label(p.Rep.AccountId)) + (p.Rep.IsNonDeductible ? "（不可抵扣）" : "");
     string Unrealized(TaxPart p) => _tax != null && _tax.Trigger != TaxTrigger.Invoice && p.Rep.Unrealized
-        ? Gl.M.AccLabel(_use == TaxUse.Sale ? _tax.UnrealizedSalesAccountId : _tax.UnrealizedPurchAccountId) : "";
+        ? Label(_use == TaxUse.Sale ? _tax.UnrealizedSalesAccountId : _tax.UnrealizedPurchAccountId) : "";
 
     List<DataCol<TaxPart>> PartCols => _partCols ??=
     [
-        DataCol<TaxPart>.Int("index", "分配行", p => p.Index + 1),
+        DataCol<TaxPart>.Int("index", "分配行", p => p.Index + 1, Id: true),
         DataCol<TaxPart>.Number("pct", "%", p => p.Rep.Percent, Format: "0.##"),
         DataCol<TaxPart>.Text("type", "税务分录类型", p => p.EntryType.Text()),
         DataCol<TaxPart>.Money("base", "税基", p => p.Base),
@@ -69,5 +83,5 @@
     ];
     List<DataCol<TaxPart>>? _partCols;
 
-    protected override void OnInitialized() => _taxId = Gl.M.Taxes.FirstOrDefault(t => !t.IsWithholding)?.Id ?? 0;
+    protected override void OnInitialized() => _taxId = Book.Read(Permissions.TaxRead, gl => gl.M.Taxes.FirstOrDefault(t => !t.IsWithholding)?.Id ?? 0);
 }

@@ -1,33 +1,32 @@
 @page "/trade/return-orders"
-@inject GlBook Gl
+@inject UiBook Book
+@inject Ledgerline.Application.Trade.NotesApp Notes
 @inject ISnackbar Snackbar
 
-<PageTitle>退货订单 · @Gl.Company.Name</PageTitle>
+<PageTitle>退货订单 · @_companyName</PageTitle>
 
 @{
-    var allOrders = Gl.M.ReturnOrders
-        .OrderByDescending(o => o.Date)
-        .ThenByDescending(o => o.Id)
-        .ToList();
+    var view = Book.Read(Permissions.TradeRead, gl => Load(gl, _rncAsOf));
+    var allOrders = view.Orders;
 
     var q = _search.Trim();
     var filtered = allOrders.Where(o =>
         (_sideFilter == "all"
-            || (_sideFilter == "sales" && o.Side == ReturnOrderSide.SalesReturn)
-            || (_sideFilter == "purchase" && o.Side == ReturnOrderSide.PurchaseReturn)) &&
+            || (_sideFilter == "sales" && o.IsSales)
+            || (_sideFilter == "purchase" && !o.IsSales)) &&
         (_statusFilter == "all"
             || (_statusFilter == "open" && o.Status == ReturnOrderStatus.Open)
             || (_statusFilter == "completed" && o.Status == ReturnOrderStatus.Completed)) &&
         (q == "" || o.No.Contains(q, StringComparison.OrdinalIgnoreCase)
-                 || (Gl.M.ContactById(o.ContactId.Value)?.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+                 || o.Contact.Contains(q, StringComparison.OrdinalIgnoreCase)
                  || o.OrigInvoiceNo.Contains(q, StringComparison.OrdinalIgnoreCase)
                  || o.PostedDocs.Any(d => d.Contains(q, StringComparison.OrdinalIgnoreCase))))
         .ToList();
 
-    var rncAsOf = _rncAsOf ?? LatestPostedDate();
-    var rncRows = Gl.ReturnedNotCredited(rncAsOf);
-    var rncSalesExp = rncRows.Where(r => r.Side == "SalesReturn").Sum(r => r.ExpectedOpen);
-    var rncPurchExp = rncRows.Where(r => r.Side == "PurchaseReturn").Sum(r => r.ExpectedOpen);
+    var rncAsOf = view.RncAsOf;
+    var rncRows = view.Rnc;
+    var rncSalesExp = rncRows.Where(r => r.IsSales).Sum(r => r.ExpectedOpen);
+    var rncPurchExp = rncRows.Where(r => !r.IsSales).Sum(r => r.ExpectedOpen);
 }
 
 @* ---------- Compact Page Header ---------- *@
@@ -51,10 +50,10 @@
                 全部 <span class="cnt">@allOrders.Count</span>
             </button>
             <button type="button" class="ll-pill @(_sideFilter == "sales" ? "active" : "")" @onclick="@(() => _sideFilter = "sales")">
-                销售退货订单 (SRO) <span class="cnt">@allOrders.Count(o => o.Side == ReturnOrderSide.SalesReturn)</span>
+                销售退货订单 (SRO) <span class="cnt">@allOrders.Count(o => o.IsSales)</span>
             </button>
             <button type="button" class="ll-pill @(_sideFilter == "purchase" ? "active" : "")" @onclick="@(() => _sideFilter = "purchase")">
-                采购退货订单 (PRO) <span class="cnt">@allOrders.Count(o => o.Side == ReturnOrderSide.PurchaseReturn)</span>
+                采购退货订单 (PRO) <span class="cnt">@allOrders.Count(o => !o.IsSales)</span>
             </button>
             <span style="width:1px;height:18px;background:var(--ll-border);margin:0 4px"></span>
             <button type="button" class="ll-pill @(_statusFilter == "all" ? "active" : "")" @onclick="@(() => _statusFilter = "all")">
@@ -78,9 +77,9 @@
     <div class="ll-stat-bar">
         <span class="ll-stat-item"><span class="k">退货订单总数</span><span class="v">@allOrders.Count</span></span>
         <span class="ll-stat-sep"></span>
-        <span class="ll-stat-item"><span class="k">待收/发货</span><span class="v">@allOrders.Count(o => o.Lines.Any(l => l.OutstandingToReturn > 0m))</span></span>
+        <span class="ll-stat-item"><span class="k">待收/发货</span><span class="v">@allOrders.Count(o => o.AnyToReturn)</span></span>
         <span class="ll-stat-sep"></span>
-        <span class="ll-stat-item"><span class="k">已退待开贷项</span><span class="v">@allOrders.Count(o => o.Lines.Any(l => l.OutstandingToCredit > 0m))</span></span>
+        <span class="ll-stat-item"><span class="k">已退待开贷项</span><span class="v">@allOrders.Count(o => o.AnyToCredit)</span></span>
         <span class="ll-stat-sep"></span>
         <span class="ll-stat-item"><span class="k">已完成</span><span class="v">@allOrders.Count(o => o.Status == ReturnOrderStatus.Completed)</span></span>
     </div>
@@ -114,18 +113,7 @@
                 {
                     @foreach (var o in filtered)
                     {
-                        var isSales = o.Side == ReturnOrderSide.SalesReturn;
-                        var totalQty = o.Lines.Sum(l => l.Qty);
-                        var retQty = o.Lines.Sum(l => l.QtyReturned);
-                        var credQty = o.Lines.Sum(l => l.QtyCredited);
-                        var canFulfill = o.Status == ReturnOrderStatus.Open && o.Lines.Any(l => l.OutstandingToReturn > 0m);
-                        var canCredit = o.Status == ReturnOrderStatus.Open && o.Lines.Any(l => l.OutstandingToCredit > 0m);
-                        var undoableDocs = o.Lines
-                            .SelectMany(l => l.ReceiptsOrShipments)
-                            .Where(rf => rf.OpenToUndo > 0m)
-                            .Select(rf => rf.DocNo)
-                            .Distinct(StringComparer.OrdinalIgnoreCase)
-                            .ToList();
+                        var isSales = o.IsSales;
                         var expanded = _expanded.Contains(o.No);
 
                         <tr>
@@ -141,10 +129,10 @@
                                 </span>
                             </td>
                             <td>
-                                <span class="ll-type-badge @(o.Status == ReturnOrderStatus.Open ? "begin" : "total")">@o.Status.Text()</span>
+                                <span class="ll-type-badge @(o.Status == ReturnOrderStatus.Open ? "begin" : "total")">@o.StatusText</span>
                             </td>
                             <td class="ll-num">@o.Date.ToString("yyyy-MM-dd")</td>
-                            <td>@(Gl.M.ContactById(o.ContactId.Value)?.Name ?? "")</td>
+                            <td>@o.Contact</td>
                             <td>
                                 @if (!string.IsNullOrWhiteSpace(o.OrigInvoiceNo))
                                 {
@@ -156,10 +144,10 @@
                                 }
                             </td>
                             <td>
-                                <span class="ll-type-badge @(o.ExactCostReversing ? "total" : "post")">@(o.ExactCostReversing ? "是" : "否")</span>
+                                <span class="ll-type-badge @(o.ExactCost ? "total" : "post")">@(o.ExactCost ? "是" : "否")</span>
                             </td>
                             <td class="ll-num">
-                                <span>@retQty.ToString("0.###") / @credQty.ToString("0.###") / <b>@totalQty.ToString("0.###")</b></span>
+                                <span>@o.RetQty.ToString("0.###") / @o.CredQty.ToString("0.###") / <b>@o.TotalQty.ToString("0.###")</b></span>
                                 <span style="color:var(--ll-muted);font-size:var(--ll-fs-xs);margin-left:6px">(@o.Lines.Count 行)</span>
                             </td>
                             <td>
@@ -179,7 +167,7 @@
                             </td>
                             <td>
                                 <div class="d-flex flex-wrap align-center gap-1">
-                                    @if (canFulfill)
+                                    @if (o.CanFulfill)
                                     {
                                         <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
                                                    Style="min-width:0;padding:2px 8px;font-size:var(--ll-fs-xs)"
@@ -187,7 +175,7 @@
                                             @(isSales ? "退货收货 (SRR)" : "退货发货 (PRS)")
                                         </MudButton>
                                     }
-                                    @foreach (var uDoc in undoableDocs)
+                                    @foreach (var uDoc in o.UndoableDocs)
                                     {
                                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
                                                    Style="min-width:0;padding:2px 7px;font-size:var(--ll-fs-xs)"
@@ -195,7 +183,7 @@
                                             @(isSales ? $"撤销收货 {uDoc}" : $"撤销发货 {uDoc}")
                                         </MudButton>
                                     }
-                                    @if (canCredit)
+                                    @if (o.CanCredit)
                                     {
                                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success"
                                                    Style="min-width:0;padding:2px 8px;font-size:var(--ll-fs-xs)"
@@ -226,24 +214,22 @@
                                         <tbody>
                                             @foreach (var l in o.Lines)
                                             {
-                                                var item = Gl.M.ItemById(l.ItemId);
                                                 <tr>
                                                     <td class="ll-num">@l.LineNo</td>
-                                                    <td>@(item != null ? $"{item.No} {item.Name}" : "—")</td>
+                                                    <td>@l.ItemText</td>
                                                     <td class="ll-amt">@l.Qty.ToString("0.###")</td>
                                                     <td class="ll-amt">@l.UnitPrice.ToString("N2")</td>
                                                     <td class="ll-amt">@l.QtyReturned.ToString("0.###")</td>
                                                     <td class="ll-amt">@l.QtyCredited.ToString("0.###")</td>
                                                     <td class="ll-amt">@l.OutstandingToCredit.ToString("0.###")</td>
                                                     <td>
-                                                        @if (l.ReceiptsOrShipments.Count == 0)
+                                                        @if (l.Tracks == "")
                                                         {
                                                             <span class="ll-amt-zero">尚未执行</span>
                                                         }
                                                         else
                                                         {
-                                                            @string.Join("；", l.ReceiptsOrShipments.Select(rf =>
-                                                                $"{rf.DocNo} (退{rf.Qty:0.###}/撤{rf.QtyUndone:0.###}/贷{rf.QtyCredited:0.###})"))
+                                                            @l.Tracks
                                                         }
                                                     </td>
                                                 </tr>
@@ -315,15 +301,15 @@
                     {
                         <tr>
                             <td>
-                                <span class="ll-cat-tag @(r.Side == "SalesReturn" ? "asset" : "liab")">
-                                    @(r.Side == "SalesReturn" ? "销售退货" : "采购退货")
+                                <span class="ll-cat-tag @(r.IsSales ? "asset" : "liab")">
+                                    @(r.IsSales ? "销售退货" : "采购退货")
                                 </span>
                             </td>
-                            <td><a href="@($"/gl/doc/{r.Doc.No}")" class="ll-amt-link"><span class="ll-coa-code">@r.Doc.No</span></a></td>
-                            <td class="ll-num">@r.Ile.Date.ToString("yyyy-MM-dd")</td>
-                            <td>@(Gl.M.ContactById(r.Doc.ContactId)?.Name ?? "")</td>
-                            <td>@(Gl.M.ItemById(r.Ile.ItemId)?.Name ?? $"#{r.Ile.ItemId}")</td>
-                            <td class="ll-amt">#@r.Ile.No</td>
+                            <td><a href="@($"/gl/doc/{r.DocNo}")" class="ll-amt-link"><span class="ll-coa-code">@r.DocNo</span></a></td>
+                            <td class="ll-num">@r.Date.ToString("yyyy-MM-dd")</td>
+                            <td>@r.Contact</td>
+                            <td>@r.Item</td>
+                            <td class="ll-amt">#@r.IleNo</td>
                             <td class="ll-amt">@r.QtyReturned.ToString("0.###")</td>
                             <td class="ll-amt">@r.QtyCredited.ToString("0.###")</td>
                             <td class="ll-amt" style="font-weight:600;color:var(--ll-warn)">@r.Open.ToString("0.###")</td>
@@ -354,8 +340,7 @@
                     <MudSelect T="string" Value="_newOrigInvoice" ValueChanged="OnOrigInvoiceChanged" Label="从原发票退货 (可选，留空为独立退货)" Clearable="true" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
                         @foreach (var inv in InvoicesForSide(_newSide))
                         {
-                            var cname = Gl.M.ContactById(inv.ContactId)?.Name ?? "";
-                            <MudSelectItem T="string" Value="@inv.No">@inv.No · @cname · @inv.Date.ToString("yyyy-MM-dd")</MudSelectItem>
+                            <MudSelectItem T="string" Value="@inv.No">@inv.No · @inv.Contact · @inv.Date.ToString("yyyy-MM-dd")</MudSelectItem>
                         }
                     </MudSelect>
                 </MudItem>
@@ -366,15 +351,15 @@
                     <MudSelect T="string" @bind-Value="_newContact" Label="@(_newSide == "sales" ? "客户" : "供应商")" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
                         @foreach (var c in ContactsForSide(_newSide))
                         {
-                            <MudSelectItem T="string" Value="@c.Name">@c.Name</MudSelectItem>
+                            <MudSelectItem T="string" Value="@c">@c</MudSelectItem>
                         }
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" sm="4">
                     <MudSelect T="string" @bind-Value="_newLocation" Label="退货仓库" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                        @foreach (var loc in Gl.M.Locations)
+                        @foreach (var loc in _look.Locations)
                         {
-                            <MudSelectItem T="string" Value="@loc.Name">@loc.Name</MudSelectItem>
+                            <MudSelectItem T="string" Value="@loc">@loc</MudSelectItem>
                         }
                     </MudSelect>
                 </MudItem>
@@ -404,7 +389,7 @@
                         <MudGrid Spacing="2" Class="align-center">
                             <MudItem xs="12" sm="5">
                                 <MudSelect T="string" @bind-Value="line.ItemCode" Label="库存商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense">
-                                    @foreach (var it in InventoryItems())
+                                    @foreach (var it in _look.Items)
                                     {
                                         <MudSelectItem T="string" Value="@it.No">@it.No @it.Name</MudSelectItem>
                                     }
@@ -460,6 +445,7 @@
     string _search = "";
     DateTime? _rncAsOf;
     readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
+    string _companyName = "";
 
     bool _newOpen;
     string _newSide = "sales";
@@ -472,6 +458,7 @@
     bool _autoPullFromInvoice = true;
     List<ReturnLineForm> _newLines = [];
     string? _newErr;
+    Look _look = new([], [], [], [], "", DateTime.Today);
 
     sealed class ReturnLineForm
     {
@@ -480,24 +467,96 @@
         public decimal? UnitPrice { get; set; }
     }
 
-    DateTime LatestPostedDate()
+    // ---------- 页面数据（在账套锁内取出） ----------
+
+    public sealed record OrderLineRow(int LineNo, string ItemText, decimal Qty, decimal UnitPrice, decimal QtyReturned, decimal QtyCredited,
+        decimal OutstandingToCredit, string Tracks);
+
+    public sealed record OrderRow(string No, bool IsSales, ReturnOrderStatus Status, string StatusText, DateTime Date, string Contact,
+        string OrigInvoiceNo, bool ExactCost, decimal TotalQty, decimal RetQty, decimal CredQty, List<string> PostedDocs,
+        bool AnyToReturn, bool AnyToCredit, bool CanFulfill, bool CanCredit, List<string> UndoableDocs, List<OrderLineRow> Lines);
+
+    public sealed record RncRow(bool IsSales, string DocNo, DateTime Date, string Contact, string Item, int IleNo,
+        decimal QtyReturned, decimal QtyCredited, decimal Open, decimal ExpectedOpen);
+
+    public sealed record View(List<OrderRow> Orders, DateTime RncAsOf, List<RncRow> Rnc, DateTime PostDate);
+
+    public sealed record InvoicePick(string No, bool IsSales, string Contact, DateTime Date, string? Location);
+
+    public sealed record ContactPick(string Name, bool IsCustomer, bool IsVendor);
+
+    public sealed record ItemPick(string No, string Name);
+
+    public sealed record Look(List<ContactPick> Contacts, List<InvoicePick> Invoices, List<string> Locations, List<ItemPick> Items,
+        string DefaultLocation, DateTime PostDate);
+
+    protected override void OnInitialized() => _companyName = Book.Company().Name;
+
+    static View Load(GlBook gl, DateTime? rncAsOf)
     {
-        var maxDoc = Gl.Docs.Where(d => d.Posted).Select(d => d.Date).DefaultIfEmpty(BcUiHelper.DefaultPostDate(Gl)).Max();
-        var def = BcUiHelper.DefaultPostDate(Gl);
+        var postDate = BcUiHelper.DefaultPostDate(gl);
+        var orders = gl.M.ReturnOrders
+            .OrderByDescending(o => o.Date)
+            .ThenByDescending(o => o.Id)
+            .Select(o =>
+            {
+                var anyToReturn = o.Lines.Any(l => l.OutstandingToReturn > 0m);
+                var anyToCredit = o.Lines.Any(l => l.OutstandingToCredit > 0m);
+                return new OrderRow(o.No, o.Side == ReturnOrderSide.SalesReturn, o.Status, o.Status.Text(), o.Date,
+                    gl.M.ContactById(o.ContactId.Value)?.Name ?? "", o.OrigInvoiceNo, o.ExactCostReversing,
+                    o.Lines.Sum(l => l.Qty), o.Lines.Sum(l => l.QtyReturned), o.Lines.Sum(l => l.QtyCredited), o.PostedDocs.ToList(),
+                    anyToReturn, anyToCredit,
+                    o.Status == ReturnOrderStatus.Open && anyToReturn,
+                    o.Status == ReturnOrderStatus.Open && anyToCredit,
+                    o.Lines.SelectMany(l => l.ReceiptsOrShipments)
+                        .Where(rf => rf.OpenToUndo > 0m)
+                        .Select(rf => rf.DocNo)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList(),
+                    o.Lines.Select(l =>
+                    {
+                        var item = gl.M.ItemById(l.ItemId);
+                        return new OrderLineRow(l.LineNo, item != null ? $"{item.No} {item.Name}" : "—", l.Qty, l.UnitPrice,
+                            l.QtyReturned, l.QtyCredited, l.OutstandingToCredit,
+                            string.Join("；", l.ReceiptsOrShipments.Select(rf =>
+                                $"{rf.DocNo} (退{rf.Qty:0.###}/撤{rf.QtyUndone:0.###}/贷{rf.QtyCredited:0.###})")));
+                    }).ToList());
+            })
+            .ToList();
+
+        var asOf = rncAsOf ?? LatestPostedDate(gl, postDate);
+        var rnc = gl.ReturnedNotCredited(asOf)
+            .Select(r => new RncRow(r.Side == "SalesReturn", r.Doc.No, r.Ile.Date, gl.M.ContactById(r.Doc.ContactId)?.Name ?? "",
+                gl.M.ItemById(r.Ile.ItemId)?.Name ?? $"#{r.Ile.ItemId}", r.Ile.No, r.QtyReturned, r.QtyCredited, r.Open, r.ExpectedOpen))
+            .ToList();
+        return new View(orders, asOf, rnc, postDate);
+    }
+
+    static DateTime LatestPostedDate(GlBook gl, DateTime def)
+    {
+        var maxDoc = gl.Docs.Where(d => d.Posted).Select(d => d.Date).DefaultIfEmpty(def).Max();
         return maxDoc > def ? maxDoc : def;
     }
 
-    IEnumerable<Contact> ContactsForSide(string side) =>
-        Gl.M.Contacts.Where(c => side == "sales" ? c.IsCustomer : c.IsVendor).OrderBy(c => c.Name);
+    static Look LoadLook(GlBook gl) => new(
+        gl.M.Contacts.Select(c => new ContactPick(c.Name, c.IsCustomer, c.IsVendor)).ToList(),
+        gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
+            .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
+            .Select(d => new InvoicePick(d.No, d.Kind == GlKind.SalesInvoice, gl.M.ContactById(d.ContactId)?.Name ?? "", d.Date,
+                d.LocationId != 0 ? gl.M.LocName(d.LocationId) : null))
+            .ToList(),
+        gl.M.Locations.Select(l => l.Name).ToList(),
+        gl.M.Items.Where(i => i.Type == ItemType.Inventory && !i.Blocked).OrderBy(i => i.No).Select(i => new ItemPick(i.No, i.Name)).ToList(),
+        gl.M.InvSetup.DefaultLocationId != 0
+            ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId)
+            : gl.M.Locations.FirstOrDefault()?.Name ?? "",
+        BcUiHelper.DefaultPostDate(gl));
 
-    IEnumerable<GlDoc> InvoicesForSide(string side)
-    {
-        var kind = side == "sales" ? GlKind.SalesInvoice : GlKind.PurchaseInvoice;
-        return Gl.Docs.Where(d => d.Posted && d.Kind == kind).OrderByDescending(d => d.Date).ThenByDescending(d => d.Id);
-    }
+    IEnumerable<string> ContactsForSide(string side) =>
+        _look.Contacts.Where(c => side == "sales" ? c.IsCustomer : c.IsVendor).OrderBy(c => c.Name).Select(c => c.Name);
 
-    IEnumerable<Item> InventoryItems() =>
-        Gl.M.Items.Where(i => i.Type == ItemType.Inventory && !i.Blocked).OrderBy(i => i.No);
+    IEnumerable<InvoicePick> InvoicesForSide(string side) =>
+        _look.Invoices.Where(i => i.IsSales == (side == "sales"));
 
     void ToggleExpand(string no)
     {
@@ -506,14 +565,13 @@
 
     void OpenNewDialog()
     {
+        _look = Book.Read(Permissions.TradeRead, LoadLook);
         _newErr = null;
         _newSide = _sideFilter == "purchase" ? "purchase" : "sales";
         _newOrigInvoice = null;
-        _newContact = ContactsForSide(_newSide).FirstOrDefault()?.Name ?? "";
-        _newLocation = Gl.M.InvSetup.DefaultLocationId != 0
-            ? Gl.M.LocName(Gl.M.InvSetup.DefaultLocationId)
-            : Gl.M.Locations.FirstOrDefault()?.Name ?? "";
-        _newDate = BcUiHelper.DefaultPostDate(Gl);
+        _newContact = ContactsForSide(_newSide).FirstOrDefault() ?? "";
+        _newLocation = _look.DefaultLocation;
+        _newDate = _look.PostDate;
         _newReason = "RETURN";
         _newExactCost = true;
         _autoPullFromInvoice = true;
@@ -525,23 +583,24 @@
     {
         _newSide = side;
         _newOrigInvoice = null;
-        _newContact = ContactsForSide(side).FirstOrDefault()?.Name ?? "";
+        _newContact = ContactsForSide(side).FirstOrDefault() ?? "";
     }
 
     void OnOrigInvoiceChanged(string? invNo)
     {
         _newOrigInvoice = invNo;
-        if (!string.IsNullOrWhiteSpace(invNo) && Gl.Doc(invNo) is { } orig)
+        if (!string.IsNullOrWhiteSpace(invNo)
+            && _look.Invoices.FirstOrDefault(i => i.No.Equals(invNo, StringComparison.OrdinalIgnoreCase)) is { } orig)
         {
-            _newContact = Gl.M.ContactById(orig.ContactId)?.Name ?? _newContact;
-            if (orig.LocationId != 0) _newLocation = Gl.M.LocName(orig.LocationId);
+            if (orig.Contact != "") _newContact = orig.Contact;
+            if (orig.Location != null) _newLocation = orig.Location;
             _autoPullFromInvoice = true;
         }
     }
 
     ReturnLineForm MakeDefaultLine() => new()
     {
-        ItemCode = InventoryItems().FirstOrDefault()?.No ?? "",
+        ItemCode = _look.Items.FirstOrDefault()?.No ?? "",
         Qty = 1m
     };
 
@@ -561,23 +620,18 @@
                     .ToList();
             }
 
-            ReturnOrder created;
-            lock (Gl)
-            {
-                created = ReturnOrderOps.NewReturnOrder(Gl, new ReturnOrderReq(
-                    Side: _newSide,
-                    Contact: string.IsNullOrWhiteSpace(_newContact) ? null : _newContact,
-                    Date: _newDate ?? BcUiHelper.DefaultPostDate(Gl),
-                    Location: string.IsNullOrWhiteSpace(_newLocation) ? null : _newLocation,
-                    OrigInvoiceNo: string.IsNullOrWhiteSpace(_newOrigInvoice) ? null : _newOrigInvoice,
-                    ReasonCode: _newReason,
-                    ExactCostReversing: _newExactCost,
-                    Lines: lines));
-                Gl.Save();
-            }
+            var created = Notes.NewReturnOrder(Book.Me, new ReturnOrderReq(
+                Side: _newSide,
+                Contact: string.IsNullOrWhiteSpace(_newContact) ? null : _newContact,
+                Date: _newDate ?? _look.PostDate,
+                Location: string.IsNullOrWhiteSpace(_newLocation) ? null : _newLocation,
+                OrigInvoiceNo: string.IsNullOrWhiteSpace(_newOrigInvoice) ? null : _newOrigInvoice,
+                ReasonCode: _newReason,
+                ExactCostReversing: _newExactCost,
+                Lines: lines));
             _expanded.Add(created.No);
             _newOpen = false;
-            Snackbar.Add($"已创建{created.Side.Text()} {created.No}（{created.Lines.Count} 行）", Severity.Success);
+            Snackbar.Add($"已创建{created.Type} {created.No}（{created.Lines.Count} 行）", Severity.Success);
         }
         catch (Exception ex)
         {
@@ -585,20 +639,15 @@
         }
     }
 
-    void RunFulfill(ReturnOrder o)
+    void RunFulfill(OrderRow o)
     {
         try
         {
-            GlDoc doc;
-            var postDate = BcUiHelper.DefaultPostDate(Gl);
-            lock (Gl)
-            {
-                doc = o.Side == ReturnOrderSide.SalesReturn
-                    ? ReturnOrderOps.ReceiveSalesReturn(Gl, o.No, new ReturnActionReq(Date: postDate))
-                    : ReturnOrderOps.ShipPurchaseReturn(Gl, o.No, new ReturnActionReq(Date: postDate));
-                Gl.Save();
-            }
-            Snackbar.Add($"{o.No} 已过账{doc.Kind.Text()} {doc.No}", Severity.Success);
+            var postDate = Book.Read(Permissions.TradeRead, BcUiHelper.DefaultPostDate);
+            var doc = o.IsSales
+                ? Notes.ReceiveReturn(Book.Me, o.No, new ReturnActionReq(Date: postDate))
+                : Notes.ShipReturn(Book.Me, o.No, new ReturnActionReq(Date: postDate));
+            Snackbar.Add($"{o.No} 已过账{doc.Type} {doc.No}", Severity.Success);
         }
         catch (Exception ex)
         {
@@ -610,14 +659,9 @@
     {
         try
         {
-            GlDoc doc;
-            lock (Gl)
-            {
-                doc = isSales
-                    ? ReturnOrderOps.UndoReturnReceipt(Gl, fulfillDocNo)
-                    : ReturnOrderOps.UndoReturnShipment(Gl, fulfillDocNo);
-                Gl.Save();
-            }
+            var doc = isSales
+                ? Notes.UndoReturnReceipt(Book.Me, fulfillDocNo, null)
+                : Notes.UndoReturnShipment(Book.Me, fulfillDocNo, null);
             Snackbar.Add($"已撤销 {fulfillDocNo} → 生成撤销单 {doc.No}", Severity.Warning);
         }
         catch (Exception ex)
@@ -626,18 +670,13 @@
         }
     }
 
-    void RunCredit(ReturnOrder o)
+    void RunCredit(OrderRow o)
     {
         try
         {
-            GlDoc doc;
-            var postDate = BcUiHelper.DefaultPostDate(Gl);
-            lock (Gl)
-            {
-                doc = ReturnOrderOps.CreditReturnOrder(Gl, o.No, new ReturnActionReq(Date: postDate));
-                Gl.Save();
-            }
-            Snackbar.Add($"{o.No} 已开立{doc.Kind.Text()} {doc.No}", Severity.Success);
+            var postDate = Book.Read(Permissions.TradeRead, BcUiHelper.DefaultPostDate);
+            var doc = Notes.CreditReturn(Book.Me, o.No, new ReturnActionReq(Date: postDate));
+            Snackbar.Add($"{o.No} 已开立{doc.Type} {doc.No}", Severity.Success);
         }
         catch (Exception ex)
         {

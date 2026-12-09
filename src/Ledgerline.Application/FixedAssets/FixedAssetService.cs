@@ -386,7 +386,7 @@ public sealed class FixedAssetService(
     });
 
     public FixedAsset CreateAsset(Caller caller, CreateFixedAssetReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "fa.created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.FaCreated, gl =>
     {
         var bookId = caller.BookId;
         EnsureDefaultBooks(gl, bookId);
@@ -423,7 +423,7 @@ public sealed class FixedAssetService(
     }, r => r.Code);
 
     public FixedAsset UpdateAsset(Caller caller, int assetId, UpdateFixedAssetReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "fa.updated", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.FaUpdated, gl =>
     {
         var bookId = caller.BookId;
         EnsureDefaultBooks(gl, bookId);
@@ -460,7 +460,7 @@ public sealed class FixedAssetService(
 
     /// Safely renames the user-facing business Code while preserving the immutable system Id and all ledger history.
     public FixedAsset RenameAssetCode(Caller caller, int assetId, string newCode) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "fa.renamed", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.FaRenamed, gl =>
     {
         var bookId = caller.BookId;
         EnsureDefaultBooks(gl, bookId);
@@ -480,7 +480,7 @@ public sealed class FixedAssetService(
     }, r => $"{r.OldCode} → {r.Asset.Code}").Asset;
 
     public FaAssetBook AssignDepreciationBook(Caller caller, int assetId, string depBookCode, AssignAssetBookReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "fa.book_assigned", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.FaBookAssigned, gl =>
     {
         var bookId = caller.BookId;
         var bookDef = ResolveBookDefinition(gl, bookId, depBookCode);
@@ -550,7 +550,7 @@ public sealed class FixedAssetService(
     // ---------- Acquisition ----------
 
     public FaAcquireResult PostAcquisition(Caller caller, int assetId, FaAcquireReq req) =>
-        exec.Write(caller, Permissions.GlPost, FaPosting, "fa.acquired", gl =>
+        exec.Write(caller, Permissions.GlPost, FaPosting, AuditAction.FaAcquired, gl =>
     {
         var bookId = caller.BookId;
         var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
@@ -731,7 +731,7 @@ public sealed class FixedAssetService(
     }
 
     public FaDepCalcResult PostDepreciation(Caller caller, FaDepCalcReq req) =>
-        exec.Write(caller, Permissions.GlPost, FaPosting, "fa.depreciation_posted", gl =>
+        exec.Write(caller, Permissions.GlPost, FaPosting, AuditAction.FaDepreciationPosted, gl =>
     {
         var bookId = caller.BookId;
         var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
@@ -820,7 +820,7 @@ public sealed class FixedAssetService(
     // ---------- Write-Down / Appreciation / Maintenance Adjustment ----------
 
     public FaAdjustResult PostWriteDownOrAppreciation(Caller caller, int assetId, FaAdjustReq req) =>
-        exec.Write(caller, Permissions.GlPost, FaPosting, "fa.adjusted", gl =>
+        exec.Write(caller, Permissions.GlPost, FaPosting, AuditAction.FaAdjusted, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.WriteDown);
         var bookId = caller.BookId;
@@ -931,7 +931,7 @@ public sealed class FixedAssetService(
     // ---------- Reclassification / Split ----------
 
     public FaReclassifyResult ReclassifyAsset(Caller caller, FaReclassifyReq req) =>
-        exec.Write(caller, Permissions.GlPost, FaPosting, "fa.reclassified", gl =>
+        exec.Write(caller, Permissions.GlPost, FaPosting, AuditAction.FaReclassified, gl =>
     {
         var bookId = caller.BookId;
         if (req.SourceAssetId == req.TargetAssetId)
@@ -1229,7 +1229,7 @@ public sealed class FixedAssetService(
     // ---------- Disposal ----------
 
     public FaDisposeResult DisposeAsset(Caller caller, int assetId, FaDisposeReq req) =>
-        exec.Write(caller, Permissions.GlPost, FaPosting, "fa.disposed", gl =>
+        exec.Write(caller, Permissions.GlPost, FaPosting, AuditAction.FaDisposed, gl =>
     {
         var bookId = caller.BookId;
         var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
@@ -1505,7 +1505,7 @@ public sealed class FixedAssetService(
     // ---------- Insurance Policies ----------
 
     public FaInsurancePolicy CreateInsurance(Caller caller, CreateInsuranceReq req) =>
-        exec.Write(caller, Permissions.GlPost, NoPosting, "fa.insurance_created", gl =>
+        exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.FaInsuranceCreated, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Insurance);
         var bookId = caller.BookId;

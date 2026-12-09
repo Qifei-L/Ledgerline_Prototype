@@ -1,31 +1,33 @@
 @page "/setup/party-lookups"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>客户 / 供应商代码表</PageTitle>
 <ActionBar />
-@{ var m = Gl.M; }
-<MudText Typo="Typo.subtitle2" Class="mt-2 mb-1">销售员 / 采购员</MudText>
-<DataTable T="Salesperson" Items="m.Salespeople" Columns="PersonCols" PageKey="lk-salespeople" Paging="false" Search="false" MaxHeight="280px" Style="max-width:900px" />
-<MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">付款方式</MudText>
-<DataTable T="PaymentMethod" Items="m.PaymentMethods" Columns="MethodCols" PageKey="lk-payment-methods" Paging="false" Search="false" MaxHeight="280px" Style="max-width:900px" />
-<MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">承运商</MudText>
-<DataTable T="ShippingAgent" Items="m.ShippingAgents" Columns="AgentCols" PageKey="lk-shipping-agents" Paging="false" Search="false" MaxHeight="280px" Style="max-width:900px" />
-<MudGrid Spacing="4" Class="mt-2">
-    @foreach (var (title, list) in Simple(m))
-    {
-        <MudItem xs="12" md="6" lg="4">
-            <MudText Typo="Typo.subtitle2" Class="mb-1">@title</MudText>
-            <DataTable T="GroupCode" Items="list" Columns="CodeCols" Paging="false" Search="false" ColumnChooser="false" MaxHeight="260px" />
-        </MudItem>
-    }
-</MudGrid>
+@{ var k = Book.Read(Permissions.SettingsRead, Load); }
+<LookupBook Pages="Pages(k)" />
 
 @code {
-    static (string, List<GroupCode>)[] Simple(BcMaster m) =>
+    /// 各张代码表，在账套锁里抄出。
+    sealed record Lists(List<Salesperson> Salespeople, List<PaymentMethod> PaymentMethods, List<ShippingAgent> ShippingAgents, (string, List<GroupCode>)[] Simple);
+
+    static Lists Load(GlBook gl)
+    {
+        var m = gl.M;
+        return new(m.Salespeople.ToList(), m.PaymentMethods.ToList(), m.ShippingAgents.ToList(),
+        [
+            ("运输方式", m.ShipmentMethods.ToList()), ("客户价格组", m.CustomerPriceGroups.ToList()), ("客户折扣组", m.CustomerDiscGroups.ToList()),
+            ("责任中心", m.ResponsibilityCenters.ToList()), ("服务区域", m.ServiceZones.ToList()), ("单据发送方式", m.DocSendingProfiles.ToList()),
+            ("语言", m.Languages.ToList()), ("国家/地区", m.Countries.ToList()), ("基础日历", m.BaseCalendars.ToList()),
+        ]);
+    }
+
+    List<LookupBook.LookupPage> Pages(Lists m) =>
     [
-        ("运输方式", m.ShipmentMethods), ("客户价格组", m.CustomerPriceGroups), ("客户折扣组", m.CustomerDiscGroups),
-        ("责任中心", m.ResponsibilityCenters), ("服务区域", m.ServiceZones), ("单据发送方式", m.DocSendingProfiles),
-        ("语言", m.Languages), ("国家/地区", m.Countries), ("基础日历", m.BaseCalendars),
+        new("销售员 / 采购员", m.Salespeople.Count, @<DataTable T="Salesperson" Items="m.Salespeople" Columns="PersonCols" PageKey="lk-salespeople" Paging="false" />),
+        new("付款方式", m.PaymentMethods.Count, @<DataTable T="PaymentMethod" Items="m.PaymentMethods" Columns="MethodCols" PageKey="lk-payment-methods" Paging="false" />),
+        new("承运商", m.ShippingAgents.Count, @<DataTable T="ShippingAgent" Items="m.ShippingAgents" Columns="AgentCols" PageKey="lk-shipping-agents" Paging="false" />),
+        .. m.Simple.Select(x => new LookupBook.LookupPage(x.Item1, x.Item2.Count,
+            @<DataTable T="GroupCode" Items="x.Item2" Columns="CodeCols" Paging="false" ColumnChooser="false" Style="max-width:720px" />)),
     ];
 
     static readonly List<DataCol<GroupCode>> CodeCols =

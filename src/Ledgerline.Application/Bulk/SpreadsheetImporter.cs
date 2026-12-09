@@ -7,27 +7,24 @@ using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Prototypes.GeneralLedger;
+using Microsoft.Extensions.Configuration;
 
 namespace Ledgerline.Application.Bulk;
 
 /// Batch importer supporting RFC 4180 CSV and Excel SpreadsheetML XML for Accounts, Contacts, Items, ExchangeRates, and OpeningBalances.
+/// 只做技术活：权限和审计在应用层 InfraIoApp 里。
 public sealed class SpreadsheetImporter(
-    MultiBookManager books,
-    AccessControlService access) : ISpreadsheetImporter
+    MultiBookManager books) : ISpreadsheetImporter
 {
     const int MaxPreviewLines = 50;
 
     public SpreadsheetImportResult Import(
-        int actorUserId,
         int bookId,
         ImportEntityKind kind,
         string content,
         bool dryRun = true)
     {
-        var actor = access.RequireActiveUser(actorUserId);
-        RequireImportPermission(actorUserId, bookId, kind);
-
-        var rec = books.FindRecord(bookId)
+        _ = books.FindRecord(bookId)
             ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
 
         if (string.IsNullOrWhiteSpace(content))
@@ -54,13 +51,6 @@ public sealed class SpreadsheetImporter(
 
             if (!dryRun && result.ImportedCount > 0)
                 gl.Save();
-        }
-
-        if (!dryRun)
-        {
-            access.Log(actor, bookId, $"import.{kind.ToString().ToLowerInvariant()}", rec.Code,
-                $"批量导入 {kind}：总计 {result.TotalRows} 行，有效 {result.ValidRows}，已导入 {result.ImportedCount}，跳过 {result.SkippedCount}，错误 {result.Errors.Count}",
-                result.Errors.Count == 0, null);
         }
 
         return result;
@@ -359,6 +349,28 @@ public sealed class SpreadsheetImporter(
                 rowHasError = true;
             }
 
+            CostingMethod? costingMethod = null;
+            if (!string.IsNullOrWhiteSpace(costing))
+            {
+                if (CodeEnum.TryParse<CostingMethod>(costing, out var cm)) costingMethod = cm;
+                else
+                {
+                    errors.Add(new ImportRowError(row.RowNumber, "CostingMethod", $"计价方法无效：{costing}（average / fifo / standard / specific）"));
+                    rowHasError = true;
+                }
+            }
+
+            ItemType? itemType = null;
+            if (!string.IsNullOrWhiteSpace(type))
+            {
+                if (CodeEnum.TryParse<ItemType>(type, out var it)) itemType = it;
+                else
+                {
+                    errors.Add(new ImportRowError(row.RowNumber, "Type", $"商品类型无效：{type}（inventory / service / non-inventory）"));
+                    rowHasError = true;
+                }
+            }
+
             var taxes = SplitList(taxesRaw);
             var salesTaxes = SplitList(salesTaxesRaw);
             var purchaseTaxes = SplitList(purchaseTaxesRaw);
@@ -391,10 +403,10 @@ public sealed class SpreadsheetImporter(
                         Name: name!,
                         Unit: EmptyToNull(unit),
                         Category: EmptyToNull(category),
-                        CostingMethod: EmptyToNull(costing),
+                        CostingMethod: costingMethod,
                         GenProdPostingGroup: EmptyToNull(genProd),
                         InventoryPostingGroup: EmptyToNull(invGrp),
-                        Type: EmptyToNull(type),
+                        Type: itemType,
                         UnitPrice: unitPrice,
                         StandardCost: stdCost,
                         Taxes: taxes,
@@ -812,30 +824,6 @@ public sealed class SpreadsheetImporter(
     // =========================================================================
     // Helpers
     // =========================================================================
-
-    void RequireImportPermission(int actorUserId, int bookId, ImportEntityKind kind)
-    {
-        if (kind == ImportEntityKind.Contacts)
-        {
-            if (!access.HasPermission(actorUserId, bookId, Permissions.SettingsManage) &&
-                !access.HasPermission(actorUserId, bookId, Permissions.ArWrite) &&
-                !access.HasPermission(actorUserId, bookId, Permissions.ApWrite))
-            {
-                throw new ForbiddenDomainException($"缺少所需权限：{Permissions.SettingsManage}", Permissions.SettingsManage);
-            }
-            return;
-        }
-
-        var required = kind switch
-        {
-            ImportEntityKind.Accounts => Permissions.GlCoaManage,
-            ImportEntityKind.Items => Permissions.InventoryWrite,
-            ImportEntityKind.ExchangeRates => Permissions.SettingsManage,
-            ImportEntityKind.OpeningBalances => Permissions.GlPost,
-            _ => Permissions.SettingsManage
-        };
-        access.RequirePermission(actorUserId, bookId, required);
-    }
 
     static string NormalizeHeader(string raw)
     {

@@ -156,7 +156,7 @@ public sealed class WmsService(
             ?? throw new NotFoundDomainException($"库位不存在：#{binId}")));
 
     public WarehouseBin CreateBin(Caller caller, CreateBinReq req) =>
-        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.bin.created", gl =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, AuditAction.WmsBinCreated, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Bins);
         var bookId = caller.BookId;
@@ -190,7 +190,7 @@ public sealed class WmsService(
     }, r => $"{r.LocationCode}:{r.Code}");
 
     public WarehouseBin UpdateBin(Caller caller, int binId, UpdateBinReq req) =>
-        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.bin.updated", gl =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, AuditAction.WmsBinUpdated, gl =>
     {
         WarehouseBin saved;
         lock (_opLock)
@@ -215,7 +215,7 @@ public sealed class WmsService(
 
     /// Seeds/receives stock into a bin (positive Qty) or adjusts stock out of a bin (negative Qty).
     public BinContent AdjustBinStock(Caller caller, AdjustBinStockReq req) =>
-        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.bin.stock_adjusted", gl =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, AuditAction.WmsBinStockAdjusted, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.Bins);
         var bookId = caller.BookId;
@@ -290,7 +290,7 @@ public sealed class WmsService(
             ?? throw new NotFoundDomainException($"仓库作业单不存在：#{activityId}")));
 
     public WarehouseActivity CreateActivity(Caller caller, CreateActivityReq req) =>
-        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.activity.created", gl =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, AuditAction.WmsActivityCreated, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.WarehouseActivities);
         var bookId = caller.BookId;
@@ -372,7 +372,7 @@ public sealed class WmsService(
     /// Atomically registers a warehouse activity, validating every bin (exists, not blocked, capacity)
     /// and sufficient source bin balance for Pick/Movement before committing any balance mutation.
     public WarehouseActivity RegisterActivity(Caller caller, int activityId) =>
-        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.activity.registered", gl =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, AuditAction.WmsActivityRegistered, gl =>
     {
         gl.M.RequireModuleFeature(ModuleFeature.WarehouseActivities);
         var bookId = caller.BookId;
@@ -508,7 +508,7 @@ public sealed class WmsService(
             ?? throw new NotFoundDomainException($"调拨单不存在：#{orderId}")));
 
     public TransferOrder CreateTransferOrder(Caller caller, CreateTransferOrderReq req) =>
-        exec.Write(caller, Permissions.InventoryWrite, NoPosting, "wms.transfer.created", gl =>
+        exec.Write(caller, Permissions.InventoryWrite, NoPosting, AuditAction.WmsTransferCreated, gl =>
     {
         var bookId = caller.BookId;
         var fromLoc = NormalizeLocationCode(req.FromLocationCode, "调出仓库");
@@ -583,7 +583,7 @@ public sealed class WmsService(
     /// Step 1 of two-step transfer: ships stock from FromLocation into InTransitLocation,
     /// updates QtyShipped, and posts a G/L transfer out on GlBook when both locations & setups match.
     public TransferOrder ShipTransferOrder(Caller caller, int orderId, ShipTransferOrderReq? req = null) =>
-        exec.Write(caller, Permissions.InventoryWrite, WmsPosting, "wms.transfer.shipped", gl =>
+        exec.Write(caller, Permissions.InventoryWrite, WmsPosting, AuditAction.WmsTransferShipped, gl =>
     {
         if (!string.IsNullOrWhiteSpace(req?.FromBinCode)) gl.M.RequireModuleFeature(ModuleFeature.Bins, "调拨不能指定库位");
         var bookId = caller.BookId;
@@ -674,7 +674,7 @@ public sealed class WmsService(
     /// Step 2 of two-step transfer: receives in-transit stock into ToLocation,
     /// posts real inventory transfer on GlBook via GlOps.Post when locations & items match, and updates status.
     public TransferOrder ReceiveTransferOrder(Caller caller, int orderId, ReceiveTransferOrderReq? req = null) =>
-        exec.Write(caller, Permissions.InventoryWrite, WmsPosting, "wms.transfer.received", gl =>
+        exec.Write(caller, Permissions.InventoryWrite, WmsPosting, AuditAction.WmsTransferReceived, gl =>
     {
         if (!string.IsNullOrWhiteSpace(req?.ToBinCode)) gl.M.RequireModuleFeature(ModuleFeature.Bins, "调拨不能指定库位");
         var bookId = caller.BookId;
@@ -825,7 +825,7 @@ public sealed class WmsService(
     /// Posts a domain-native inventory revaluation via GlBook.PostRevaluation (writes Revaluation ValueEntry records
     /// directly into gl.Values and posts balanced Inventory / Variance G/L entries), then saves the audit record.
     public InventoryRevaluation PostRevaluation(Caller caller, PostRevalReq req) =>
-        exec.Write(caller, Permissions.InventoryCost, WmsPosting, "wms.revaluation.posted", gl =>
+        exec.Write(caller, Permissions.InventoryCost, WmsPosting, AuditAction.WmsRevaluationPosted, gl =>
     {
         var bookId = caller.BookId;
         if (req.NewUnitCost < 0m)

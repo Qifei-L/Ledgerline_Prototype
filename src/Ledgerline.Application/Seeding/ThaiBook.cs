@@ -70,7 +70,7 @@ public static class ThaiBook
         GlOps.PutTax(m, new("VAT7ND", "招待费 7%（进项不可抵扣）", 7, Repartition: [Sale("222101", "S7"), Buy(100, null, "ND")],
             Clause: "招待费的进项税不得抵扣（《税法典》第 82/5 条），计入费用"));
         GlOps.PutTax(m, new("ZERO", "出口零税率 0%", 0, Repartition: [Sale("222101", "S0")], Clause: "出口货物零税率（《税法典》第 80/1 条）"));
-        GlOps.PutTax(m, new("PP36", "境外服务 PP36（7% 缴税后抵扣）", 7, Trigger: "tax-payment", UnrealizedPurchaseAccount: "222105", TaxPaymentForm: "PP36",
+        GlOps.PutTax(m, new("PP36", "境外服务 PP36（7% 缴税后抵扣）", 7, Trigger: TaxTrigger.TaxPayment, UnrealizedPurchaseAccount: "222105", TaxPaymentForm: "PP36",
             Repartition: [Sale("222101"), BuyLater(100, "222102", "P7"), Buy(-100, "222104", "PP36")],
             Clause: "境外服务：付款方按 PP36 自行申报缴纳 7%（《税法典》第 83/6 条）；进项税在缴纳 PP36 的当月抵扣"));
         GlOps.PutTax(m, new("NOVAT", "未登记增值税卖方 0%", 0, Repartition: [Buy(100, "222102")], Clause: "卖方没有登记增值税，发票不带税"));
@@ -78,24 +78,24 @@ public static class ThaiBook
 
         // WHT Taxes (same Tax master entity with Category = "wht", realized at payment)
         foreach (var (code, pct, type) in new[] { ("WHT53-SVC", 3m, "服务费"), ("WHT53-AD", 2m, "广告费"), ("WHT53-TRANS", 1m, "运输费"), ("WHT53-RENT", 5m, "租金") })
-            GlOps.PutTax(m, new(code, $"PND53 {type} {pct}%", pct, Category: "wht", Trigger: "payment", ReturnForm: "PND53", RevenueType: $"{type} {pct}%",
-                Repartition: [new("purchase", 100, "222122", ["PND53"]), new("sale", 100, "1221", ["WHT-IN"])]));
-        GlOps.PutTax(m, new("WHT3-SVC", "PND3 个人服务费 3%", 3, Category: "wht", Trigger: "payment", ReturnForm: "PND3", RevenueType: "服务费 3%（第 40(2) 条所得）",
-            Repartition: [new("purchase", 100, "222121", ["PND3"]), new("sale", 100, "1221", ["WHT-IN"])]));
-        GlOps.PutTax(m, new("WHT3-RENT", "PND3 个人租金 5%", 5, Category: "wht", Trigger: "payment", ReturnForm: "PND3", RevenueType: "租金 5%（第 40(5) 条所得）",
-            Repartition: [new("purchase", 100, "222121", ["PND3"]), new("sale", 100, "1221", ["WHT-IN"])]));
-        GlOps.PutTax(m, new("WHT54-ROY", "PND54 境外特许权 15%", 15, Category: "wht", Trigger: "payment", ReturnForm: "PND54", RevenueType: "特许权使用费 15%（第 70 条）",
-            Repartition: [new("purchase", 100, "222123", ["PND54"])]));
-        GlOps.PutTax(m, new("WHT54-SVC", "PND54 境外服务费 15%", 15, Category: "wht", Trigger: "payment", ReturnForm: "PND54", RevenueType: "服务费 15%（第 70 条）",
-            Repartition: [new("purchase", 100, "222123", ["PND54"])]));
+            GlOps.PutTax(m, new(code, $"PND53 {type} {pct}%", pct, Category: TaxCategory.Wht, Trigger: TaxTrigger.Payment, ReturnForm: "PND53", RevenueType: $"{type} {pct}%",
+                Repartition: [new(TaxUse.Purchase, 100, "222122", ["PND53"]), new(TaxUse.Sale, 100, "1221", ["WHT-IN"])]));
+        GlOps.PutTax(m, new("WHT3-SVC", "PND3 个人服务费 3%", 3, Category: TaxCategory.Wht, Trigger: TaxTrigger.Payment, ReturnForm: "PND3", RevenueType: "服务费 3%（第 40(2) 条所得）",
+            Repartition: [new(TaxUse.Purchase, 100, "222121", ["PND3"]), new(TaxUse.Sale, 100, "1221", ["WHT-IN"])]));
+        GlOps.PutTax(m, new("WHT3-RENT", "PND3 个人租金 5%", 5, Category: TaxCategory.Wht, Trigger: TaxTrigger.Payment, ReturnForm: "PND3", RevenueType: "租金 5%（第 40(5) 条所得）",
+            Repartition: [new(TaxUse.Purchase, 100, "222121", ["PND3"]), new(TaxUse.Sale, 100, "1221", ["WHT-IN"])]));
+        GlOps.PutTax(m, new("WHT54-ROY", "PND54 境外特许权 15%", 15, Category: TaxCategory.Wht, Trigger: TaxTrigger.Payment, ReturnForm: "PND54", RevenueType: "特许权使用费 15%（第 70 条）",
+            Repartition: [new(TaxUse.Purchase, 100, "222123", ["PND54"])]));
+        GlOps.PutTax(m, new("WHT54-SVC", "PND54 境外服务费 15%", 15, Category: TaxCategory.Wht, Trigger: TaxTrigger.Payment, ReturnForm: "PND54", RevenueType: "服务费 15%（第 70 条）",
+            Repartition: [new(TaxUse.Purchase, 100, "222123", ["PND54"])]));
 
         // Fiscal Positions: only non-standard counterparties need mapping rules!
         GlOps.PutFiscalPosition(m, new("EXPORT", "出口客户（零税率）", "出口销售 0% 零税率，不适用国内预扣税",
-            [new(SourceCategory: "vat", DestTax: "ZERO"), new(SourceCategory: "wht", DestTax: null)]));
+            [new(SourceCategory: TaxCategory.Vat, DestTax: "ZERO"), new(SourceCategory: TaxCategory.Wht, DestTax: null)]));
         GlOps.PutFiscalPosition(m, new("INDIVIDUAL", "泰国个人（未登记 VAT / PND3）", "个人卖方不带增值税，预扣税改按 PND3 申报",
-            [new(SourceCategory: "vat", DestTax: "NOVAT"), new("WHT53-SVC", DestTax: "WHT3-SVC"), new("WHT53-RENT", DestTax: "WHT3-RENT")]));
+            [new(SourceCategory: TaxCategory.Vat, DestTax: "NOVAT"), new("WHT53-SVC", DestTax: "WHT3-SVC"), new("WHT53-RENT", DestTax: "WHT3-RENT")]));
         GlOps.PutFiscalPosition(m, new("FOREIGN", "境外供应商（PP36 + PND54）", "境外服务按 PP36 自行申报，预扣税改按 PND54",
-            [new(SourceCategory: "vat", DestTax: "PP36"), new("WHT53-SVC", DestTax: "WHT54-SVC")]));
+            [new(SourceCategory: TaxCategory.Vat, DestTax: "PP36"), new("WHT53-SVC", DestTax: "WHT54-SVC")]));
 
         // Customers and vendors
         GlOps.AddContact(m, new("Bangkok Retail Co., Ltd.", GenBusPostingGroup: "国内", CustomerPostingGroup: "国内客户", VatRegistrationNo: "0105556000011", Country: "TH"));
@@ -113,13 +113,13 @@ public static class ThaiBook
         // Items carry their default Taxes directly (multi-tax: VAT + WHT on the same item!)
         GlOps.AddItem(m, new("办公设备", "台", GenProdPostingGroup: "商品", InventoryPostingGroup: "商品", Taxes: ["VAT7"]));
         GlOps.AddItem(m, new("新鲜榴莲", "公斤", GenProdPostingGroup: "农产品", InventoryPostingGroup: "商品", Taxes: ["EXEMPT"]));
-        GlOps.AddItem(m, new("咨询服务", "次", Type: "service", GenProdPostingGroup: "服务", Taxes: ["VAT7", "WHT53-SVC"]));
-        GlOps.AddItem(m, new("广告服务", "次", Type: "service", GenProdPostingGroup: "广告", Taxes: ["VAT7", "WHT53-AD"]));
-        GlOps.AddItem(m, new("运输服务", "次", Type: "service", GenProdPostingGroup: "运输", Taxes: ["VAT7", "WHT53-TRANS"]));
-        GlOps.AddItem(m, new("办公室租金", "月", Type: "service", GenProdPostingGroup: "租金", Taxes: ["EXEMPT", "WHT53-RENT"]));
-        GlOps.AddItem(m, new("商务招待", "次", Type: "service", GenProdPostingGroup: "招待", Taxes: ["VAT7ND"]));
-        GlOps.AddItem(m, new("翻译服务", "次", Type: "service", GenProdPostingGroup: "专业服务", Taxes: ["VAT7", "WHT53-SVC"]));
-        GlOps.AddItem(m, new("软件许可", "年", Type: "service", GenProdPostingGroup: "软件", Taxes: ["VAT7", "WHT54-ROY"]));
+        GlOps.AddItem(m, new("咨询服务", "次", Type: ItemType.Service, GenProdPostingGroup: "服务", Taxes: ["VAT7", "WHT53-SVC"]));
+        GlOps.AddItem(m, new("广告服务", "次", Type: ItemType.Service, GenProdPostingGroup: "广告", Taxes: ["VAT7", "WHT53-AD"]));
+        GlOps.AddItem(m, new("运输服务", "次", Type: ItemType.Service, GenProdPostingGroup: "运输", Taxes: ["VAT7", "WHT53-TRANS"]));
+        GlOps.AddItem(m, new("办公室租金", "月", Type: ItemType.Service, GenProdPostingGroup: "租金", Taxes: ["EXEMPT", "WHT53-RENT"]));
+        GlOps.AddItem(m, new("商务招待", "次", Type: ItemType.Service, GenProdPostingGroup: "招待", Taxes: ["VAT7ND"]));
+        GlOps.AddItem(m, new("翻译服务", "次", Type: ItemType.Service, GenProdPostingGroup: "专业服务", Taxes: ["VAT7", "WHT53-SVC"]));
+        GlOps.AddItem(m, new("软件许可", "年", Type: ItemType.Service, GenProdPostingGroup: "软件", Taxes: ["VAT7", "WHT54-ROY"]));
 
         Statements(m);
     }

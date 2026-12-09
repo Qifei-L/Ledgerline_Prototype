@@ -1,22 +1,38 @@
 @page "/setup/vat"
-@inject GlBook Gl
+@inject UiBook Book
 
 <PageTitle>税种配置</PageTitle>
 <ActionBar>
     <MudButton Href="/tax/calculator" Variant="Variant.Outlined" Size="Size.Small">税额试算</MudButton>
 </ActionBar>
-<DataTable T="Tax" Items="Gl.M.Taxes" Columns="Cols" PageKey="vat-setup" Groupable="true" RowClass="@(t => t.Blocked ? "muted" : null)" />
+<DataTable T="Tax" Items="Book.Read(Permissions.SettingsRead, Load)" Columns="Cols" PageKey="vat-setup" Groupable="true" RowClass="@(t => t.Blocked ? "muted" : null)" />
 
 @code {
     static string Calc(Tax t) => t.AmountType.Text() + (t.PriceIncluded ? "，含税" : "") + (t.IncludeBaseAmount ? "，税上加税" : "") + (t.IsReverseCharge ? "，反向征收" : "");
-    string RepText(Tax t) => GlOps.RepText(Gl.M, t.Repartition);
+
+    /// 分配行文字、科目名称、分录数，在账套锁里和税种一起取出。
+    sealed record Extra(string RepText, int Entries);
+    Dictionary<Tax, Extra> _x = new(ReferenceEqualityComparer.Instance);
+    Dictionary<int, string> _acc = new();
+
+    List<Tax> Load(GlBook gl)
+    {
+        var taxes = gl.M.Taxes.ToList();
+        _x = taxes.ToDictionary(t => t, t => new Extra(GlOps.RepText(gl.M, t.Repartition),
+            gl.VatEntries.Count(e => e.TaxId == t.Id) + gl.WhtEntries.Count(e => e.TaxId == t.Id)),
+            (IEqualityComparer<Tax>)ReferenceEqualityComparer.Instance);
+        _acc = taxes.SelectMany(t => t.Repartition).Select(x => x.AccountId).Where(id => id != 0).Distinct().ToDictionary(id => id, id => gl.M.AccLabel(id));
+        return taxes;
+    }
+
+    string RepText(Tax t) => _x[t].RepText;
 
     RenderFragment Repartition(Tax t) => __builder =>
     {
         <div style="white-space:normal;min-width:320px">
             @foreach (var x in t.Repartition)
             {
-                <div>@x.Use.Text()@(x.Doc == TaxDoc.CreditMemo ? "贷项" : "") @x.Percent.ToString("0.##")% → @(x.AccountId == 0 ? "本行科目" : Gl.M.AccLabel(x.AccountId))@(x.IsNonDeductible ? "（不可抵扣）" : "")@(x.Unrealized ? "（未实现）" : "")
+                <div>@x.Use.Text()@(x.Doc == TaxDoc.CreditMemo ? "贷项" : "") @x.Percent.ToString("0.##")% → @(x.AccountId == 0 ? "本行科目" : _acc[x.AccountId])@(x.IsNonDeductible ? "（不可抵扣）" : "")@(x.Unrealized ? "（未实现）" : "")
                     @if (x.Tags.Count > 0) { <span style="color:#64748b"> [@string.Join(", ", x.Tags)]</span> }</div>
             }
         </div>
@@ -24,7 +40,7 @@
 
     List<DataCol<Tax>> Cols => _cols ??=
     [
-        DataCol<Tax>.Int("id", "系统ID", t => t.Id),
+        DataCol<Tax>.Int("id", "系统ID", t => t.Id, Id: true),
         DataCol<Tax>.Text("code", "税码", t => t.Code),
         DataCol<Tax>.Text("name", "名称", t => t.Name, MinWidth: 160),
         DataCol<Tax>.Text("cat", "分类", t => t.Category.Text()),
@@ -33,7 +49,7 @@
         DataCol<Tax>.Text("rep", "分配行（用途 单据 % → 科目 [标签]）", t => RepText(t), Cell: Repartition, MinWidth: 320, MaxWidth: 640),
         DataCol<Tax>.Text("trigger", "实现时机", t => t.Trigger.Text()),
         DataCol<Tax>.Text("blocked", "冻结", t => t.Blocked ? "是" : ""),
-        DataCol<Tax>.Int("entries", "分录", t => Gl.VatEntries.Count(e => e.TaxId == t.Id) + Gl.WhtEntries.Count(e => e.TaxId == t.Id), BlankZero: true),
+        DataCol<Tax>.Int("entries", "分录", t => _x[t].Entries, BlankZero: true),
     ];
     List<DataCol<Tax>>? _cols;
 }

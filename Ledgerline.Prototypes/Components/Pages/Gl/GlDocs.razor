@@ -1,39 +1,113 @@
 @page "/gl"
-@inject GlBook Gl
+@inject UiBook Book
 @inject NavigationManager Nav
 
 <PageTitle>已过账单据</PageTitle>
 <ActionBar Title="总账" Links="ActionBar.Gl" />
 
-@{ var cancelled = Gl.CancelledDocs(); var rows = Gl.Docs.Where(d => d.Posted && (Item == null || d.Lines.Any(l => l.ItemId == Item)) && (Gl.ShowReversed || !cancelled.Contains(d.Id))).OrderBy(d => d.RegisterNo).ToList(); }
-<DataTable T="GlDoc" Items="rows" Columns="Cols" PageKey="docs" Groupable="true" RowHref="@(d => $"/gl/doc/{d.Id}")" />
+<ListViews Page="docs" Presets="Presets" Current="ToDict()" OnUse="UseView" />
+@{ var rows = Book.Read(Permissions.GlRead, Load); }
+<DataTable T="GlDoc" Items="rows" Columns="Cols" PageKey="docs" Groupable="true" RowHref="@(d => $"/gl/doc/{d.Id}")" Toolbar="Bar" />
 
 @code {
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
+    string? _kind;
+    int? _contact;
+    DateTime? _from, _to;
+
+    // ---- 在账套锁里取出：行，列里要查账本的东西，筛选面板的选项 ----
+    sealed record Extra(string Contact, decimal Amount, string Status);
+    Dictionary<GlDoc, Extra> _x = new(ReferenceEqualityComparer.Instance);
+    List<string> _kinds = [];
+    List<(int Id, string Name)> _contacts = [];
+    string? _itemName;
+
+    List<GlDoc> Load(GlBook gl)
+    {
+        var cancelled = gl.CancelledDocs();
+        var rows = gl.Docs.Where(d => d.Posted && (Item == null || d.Lines.Any(l => l.ItemId == Item)) && (gl.ShowReversed || !cancelled.Contains(d.Id))
+            && (_kind == null || d.Kind.Text() == _kind) && (_contact == null || d.ContactId == _contact) && (_from == null || d.Date >= _from) && (_to == null || d.Date <= _to)).OrderBy(d => d.RegisterNo).ToList();
+        _x = rows.ToDictionary(d => d, d =>
+        {
+            var parts = new List<string>();
+            if (d.AppliesToDocId != 0) parts.Add($"冲 {gl.Doc(d.AppliesToDocId)?.No}");
+            if (gl.CorrectedBy(d) is { } by) parts.Add($"已被 {by.No} 冲");
+            return new Extra(gl.M.ContactById(d.ContactId)?.Name ?? "", Amount(d), string.Join("，", parts));
+        }, (IEqualityComparer<GlDoc>)ReferenceEqualityComparer.Instance);
+        _kinds = gl.Docs.Where(d => d.Posted).Select(d => d.Kind.Text()).Distinct().ToList();
+        _contacts = gl.M.Contacts.Select(c => (c.Id, c.Name)).ToList();
+        _itemName = Item is { } i ? gl.M.ItemById(i)?.Name : null;
+        return rows;
+    }
+
+    static readonly (string, Dictionary<string, string>)[] Presets =
+    [
+        ("全部", new()),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        ("本年", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
+    ];
+
+    Dictionary<string, string> ToDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "kind", _kind);
+        ViewDict.Put(d, "contact", _contact);
+        ViewDict.PutRange(d, _from, _to);
+        ViewDict.Put(d, "item", Item);
+        return d;
+    }
+
+    void UseView(Dictionary<string, string> d)
+    {
+        _kind = ViewDict.Str(d, "kind");
+        _contact = ViewDict.Int(d, "contact");
+        (_from, _to) = ViewDict.Range(d);
+        Item = ViewDict.Int(d, "item");
+    }
+
+    List<(string, Action)> Active()
+    {
+        var l = new List<(string, Action)>();
+        if (_kind != null) l.Add(($"类型 {_kind}", () => _kind = null));
+        if (_contact is { } c) l.Add(($"往来方 {ContactName(c)}", () => _contact = null));
+        if (_from != null || _to != null) l.Add(($"期间 {ViewDict.RangeText(_from, _to)}", () => { _from = null; _to = null; }));
+        if (Item != null) l.Add(($"商品 {_itemName}", () => Item = null));
+        return l;
+    }
+
+    RenderFragment Bar => __builder =>
+    {
+        <FilterButton Active="Active()" OnChange="StateHasChanged">
+            <MudSelect T="string" @bind-Value="_kind" Label="类型" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var k in _kinds) { <MudSelectItem T="string" Value="k">@k</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int?" @bind-Value="_contact" Label="往来方" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } x ? ContactName(x) : "")">
+                @foreach (var c in _contacts) { <MudSelectItem T="int?" Value="c.Id">@c.Name</MudSelectItem> }
+            </MudSelect>
+            <DateRangeFilter @bind-From="_from" @bind-To="_to" />
+        </FilterButton>
+    };
 
     static decimal Amount(GlDoc d) => d.Kind == GlKind.Journal
         ? d.Lines.Sum(l => l.Debit)
         : d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price));
 
-    string ContactName(int id) => Gl.M.ContactById(id)?.Name ?? "";
+    string ContactName(int id)
+    {
+        foreach (var c in _contacts) if (c.Id == id) return c.Name;
+        return "";
+    }
 
     List<DataCol<GlDoc>> Cols => _cols ??=
     [
         DataCol<GlDoc>.Text("no", "编号", d => d.No, Href: d => $"/gl/doc/{d.Id}"),
         DataCol<GlDoc>.Text("kind", "类型", d => d.Kind.Text()),
         DataCol<GlDoc>.Date("date", "过账日期", d => d.Date),
-        DataCol<GlDoc>.Text("contact", "往来方", d => ContactName(d.ContactId), MinWidth: 120),
-        DataCol<GlDoc>.Money("amount", "金额", d => Amount(d), Sum: false),
-        DataCol<GlDoc>.Text("status", "状态", d => Status(d)),
-        DataCol<GlDoc>.Int("register", "记录", d => d.RegisterNo, Format: "'#'0", Href: d => $"/gl/entries?register={d.RegisterNo}"),
+        DataCol<GlDoc>.Text("contact", "往来方", d => _x[d].Contact, MinWidth: 120),
+        DataCol<GlDoc>.Money("amount", "金额", d => _x[d].Amount, Sum: false),
+        DataCol<GlDoc>.Text("status", "状态", d => _x[d].Status),
+        DataCol<GlDoc>.Int("register", "记录", d => d.RegisterNo, Format: "'#'0", Href: d => $"/gl/entries?register={d.RegisterNo}", Id: true),
     ];
     List<DataCol<GlDoc>>? _cols;
-
-    string Status(GlDoc d)
-    {
-        var parts = new List<string>();
-        if (d.AppliesToDocId != 0) parts.Add($"冲 {Gl.Doc(d.AppliesToDocId)?.No}");
-        if (Gl.CorrectedBy(d) is { } by) parts.Add($"已被 {by.No} 冲");
-        return string.Join("，", parts);
-    }
 }

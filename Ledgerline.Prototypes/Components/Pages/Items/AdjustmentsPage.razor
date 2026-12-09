@@ -1,6 +1,6 @@
 @page "/items/adjustments"
 @page "/items/adjustments/new"
-@inject GlBook Gl
+@inject UiBook Book
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -13,11 +13,13 @@
     <ActionBar>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/items/adjustments/new">新建库存调整单</MudButton>
     </ActionBar>
-    <DataTable T="GlDoc" Items="@ListRows()" Columns="ListCols" PageKey="item-adjustments"
-               RowHref="@(d => $"/gl/doc/{d.No}")" Empty="还没有库存调整单" />
+    <ListViews Page="item-adjustments" Presets="ListPresets" Current="ListDict()" OnUse="UseListView" />
+    <DataTable T="AdjRow" Items="@ListRows()" Columns="ListCols" PageKey="item-adjustments"
+               RowHref="@(d => $"/gl/doc/{d.No}")" Empty="还没有库存调整单" Toolbar="ListBar" />
 }
 else
 {
+    RefreshStock();
     <PageTitle>新建库存调整单</PageTitle>
     <NavigationLock ConfirmExternalNavigation="@Dirty" OnBeforeInternalNavigation="LeaveCheck" />
     <CardPage Title="新建库存调整单" En="Item Journal · Positive / Negative Adjmt.">
@@ -32,10 +34,10 @@ else
                 <div class="ll-form-grid">
                     <DateField @bind-Value="_date" Label="过账日期" Required="true" Width="100%" />
                     <MudSelect T="string" @bind-Value="_location" Label="仓库" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                        @foreach (var l in Gl.M.Locations) { <MudSelectItem T="string" Value="l.Name">@l.Name</MudSelectItem> }
+                        @foreach (var l in _look.Locations) { <MudSelectItem T="string" Value="l.Name">@l.Name</MudSelectItem> }
                     </MudSelect>
                     <MudSelect T="string" @bind-Value="_reason" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                        @foreach (var r in Gl.M.ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
+                        @foreach (var r in _look.Reasons) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
                     </MudSelect>
                 </div>
             </FastTab>
@@ -91,12 +93,12 @@ else
                         <td class="num">
                             @if (line.Qty > 0)
                             {
-                                <input class="ll-adj-in num" type="number" step="any" min="0" placeholder="@(line.Item == null ? "" : Gl.UnitCost(line.Item).ToString("0.####"))"
+                                <input class="ll-adj-in num" type="number" step="any" min="0" placeholder="@(line.Item == null ? "" : UnitCost(line.Item).ToString("0.####"))"
                                        value="@(line.Cost?.ToString("0.####"))" @oninput="@(e => line.Cost = decimal.TryParse(e.Value?.ToString(), out var c) ? c : null)" />
                             }
                             else if (line.Item != null && line.Qty < 0)
                             {
-                                <span class="muted">@Gl.UnitCost(line.Item).ToString("N4")</span>
+                                <span class="muted">@UnitCost(line.Item).ToString("N4")</span>
                             }
                         </td>
                         <td class="num">
@@ -146,39 +148,111 @@ else
     string? _location, _reason, _err;
     bool _confirm, _posted;
 
+    /// 仓库、原因代码：下拉框和筛选面板用，进页面时取好。
+    record Look(List<(int Id, string Name)> Locations, List<(string Code, string Description)> Reasons);
+    Look _look = new([], []);
+
     protected override void OnInitialized()
     {
-        _location = Gl.M.LocationById(Gl.M.InvSetup.DefaultLocationId)?.Name ?? Gl.M.Locations.FirstOrDefault()?.Name;
+        (_look, _location) = Book.Read(Permissions.InventoryRead, gl => (
+            new Look(gl.M.Locations.Select(l => ((int)l.Id, l.Name)).ToList(), gl.M.ReasonCodes.Select(r => (r.Code, r.Description)).ToList()),
+            gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name));
     }
 
+    string LocName(int id) => _look.Locations.FirstOrDefault(l => l.Id == id).Name ?? "";
+
     // ---------- list ----------
-    List<GlDoc> ListRows() => Gl.Docs.Where(d => d.Kind == GlKind.Adjustment && d.Posted)
-        .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
+    /// 列表一行：单据和各列要显示的东西（来源、增减金额、冲销），在账套锁内算好。
+    public record AdjRow(string No, DateTime Date, string Location, string Source, string? SourceHref, string? ReasonCode, int Lines,
+        decimal In, decimal Out, string Corr);
 
-    List<DataCol<GlDoc>> ListCols => _listCols ??=
+    List<AdjRow> ListRows() => Book.Read(Permissions.InventoryRead, gl => gl.Docs.Where(d => d.Kind == GlKind.Adjustment && d.Posted
+            && (_fLoc == null || d.LocationId == _fLoc) && (_fReason == null || d.ReasonCode == _fReason)
+            && (_fFrom == null || d.Date >= _fFrom) && (_fTo == null || d.Date <= _fTo))
+        .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
+        .Select(d => new AdjRow(d.No, d.Date, gl.M.LocName(d.LocationId), Source(gl, d), SourceHref(gl, d), d.ReasonCode, d.Lines.Count,
+            gl.Values.Where(v => v.DocNo == d.No && v.Amount > 0).Sum(v => v.Amount),
+            gl.Values.Where(v => v.DocNo == d.No && v.Amount < 0).Sum(v => v.Amount),
+            CorrText(gl, d)))
+        .ToList());
+
+    // ---- list: views and 筛选 ----
+    int? _fLoc;
+    string? _fReason;
+    DateTime? _fFrom, _fTo;
+
+    static readonly (string, Dictionary<string, string>)[] ListPresets =
     [
-        DataCol<GlDoc>.Text("no", "编号", d => d.No, MinWidth: 90, Href: d => $"/gl/doc/{d.No}"),
-        DataCol<GlDoc>.Text("date", "过账日期", d => d.Date.ToString("yyyy-MM-dd"), MinWidth: 96),
-        DataCol<GlDoc>.Text("loc", "仓库", d => Gl.M.LocName(d.LocationId)),
-        DataCol<GlDoc>.Text("source", "来源", d => Source(d), Href: SourceHref),
-        DataCol<GlDoc>.Text("reason", "原因代码", d => d.ReasonCode ?? ""),
-        DataCol<GlDoc>.Int("lines", "行数", d => d.Lines.Count),
-        DataCol<GlDoc>.Money("in", "增加金额", d => Gl.Values.Where(v => v.DocNo == d.No && v.Amount > 0).Sum(v => v.Amount), BlankZero: true),
-        DataCol<GlDoc>.Money("out", "减少金额", d => Gl.Values.Where(v => v.DocNo == d.No && v.Amount < 0).Sum(v => v.Amount), BlankZero: true),
-        DataCol<GlDoc>.Text("corr", "冲销", d => CorrText(d), Default: false),
+        ("全部", new()),
+        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        ("本年", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
     ];
-    List<DataCol<GlDoc>>? _listCols;
 
-    string CorrText(GlDoc d) => d.AppliesToDocId != 0 ? "冲销单" : Gl.CorrectedBy(d) is { } by ? $"已被 {by.No} 冲销" : "";
+    Dictionary<string, string> ListDict()
+    {
+        var d = new Dictionary<string, string>();
+        ViewDict.Put(d, "location", _fLoc);
+        ViewDict.Put(d, "reason", _fReason);
+        ViewDict.PutRange(d, _fFrom, _fTo);
+        return d;
+    }
 
-    string Source(GlDoc d) =>
-        Gl.M.PhysCounts.FirstOrDefault(c => c.PostedDocNo == d.No) is { } c ? $"盘点 {c.No}"
-        : Gl.M.Assemblies.FirstOrDefault(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No) is { } a ? $"组装 {a.No}"
+    void UseListView(Dictionary<string, string> d)
+    {
+        _fLoc = ViewDict.Int(d, "location");
+        _fReason = ViewDict.Str(d, "reason");
+        (_fFrom, _fTo) = ViewDict.Range(d);
+    }
+
+    List<(string, Action)> ListActive()
+    {
+        var l = new List<(string, Action)>();
+        if (_fLoc is { } loc) l.Add(($"仓库 {LocName(loc)}", () => _fLoc = null));
+        if (_fReason != null) l.Add(($"原因代码 {_fReason}", () => _fReason = null));
+        if (_fFrom != null || _fTo != null) l.Add(($"期间 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
+        return l;
+    }
+
+    RenderFragment ListBar => __builder =>
+    {
+        <FilterButton Active="ListActive()" OnChange="StateHasChanged">
+            <MudSelect T="int?" @bind-Value="_fLoc" Label="仓库" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => id is { } x ? LocName(x) : "")">
+                @foreach (var l in _look.Locations) { <MudSelectItem T="int?" Value="l.Id">@l.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="string" @bind-Value="_fReason" Label="原因代码" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var c in _look.Reasons) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
+            </MudSelect>
+            <DateRangeFilter @bind-From="_fFrom" @bind-To="_fTo" />
+        </FilterButton>
+    };
+
+    List<DataCol<AdjRow>> ListCols => _listCols ??=
+    [
+        DataCol<AdjRow>.Text("no", "编号", d => d.No, MinWidth: 90, Href: d => $"/gl/doc/{d.No}"),
+        DataCol<AdjRow>.Text("date", "过账日期", d => d.Date.ToString("yyyy-MM-dd"), MinWidth: 96),
+        DataCol<AdjRow>.Text("loc", "仓库", d => d.Location),
+        DataCol<AdjRow>.Text("source", "来源", d => d.Source, Href: d => d.SourceHref),
+        DataCol<AdjRow>.Text("reason", "原因代码", d => d.ReasonCode ?? ""),
+        DataCol<AdjRow>.Int("lines", "行数", d => d.Lines),
+        DataCol<AdjRow>.Money("in", "增加金额", d => d.In, BlankZero: true),
+        DataCol<AdjRow>.Money("out", "减少金额", d => d.Out, BlankZero: true),
+        DataCol<AdjRow>.Text("corr", "冲销", d => d.Corr, Default: false),
+    ];
+    List<DataCol<AdjRow>>? _listCols;
+
+    static string CorrText(GlBook gl, GlDoc d) => d.AppliesToDocId != 0 ? "冲销单" : gl.CorrectedBy(d) is { } by ? $"已被 {by.No} 冲销" : "";
+
+    static string Source(GlBook gl, GlDoc d) =>
+        gl.M.PhysCounts.FirstOrDefault(c => c.PostedDocNo == d.No) is { } c ? $"盘点 {c.No}"
+        : gl.M.Assemblies.FirstOrDefault(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No) is { } a ? $"组装 {a.No}"
+        : gl.M.InvDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } x ? $"{(x.Kind == InvDocKind.Receipt ? "收货单" : "发货单")} {x.No}"
         : d.AppliesToDocId != 0 ? "冲销" : "手工";
 
-    string? SourceHref(GlDoc d) =>
-        Gl.M.PhysCounts.FirstOrDefault(c => c.PostedDocNo == d.No) is { } c ? $"/items/counts/{c.No}"
-        : Gl.M.Assemblies.Any(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No) ? "/items/assembly" : null;
+    static string? SourceHref(GlBook gl, GlDoc d) =>
+        gl.M.PhysCounts.FirstOrDefault(c => c.PostedDocNo == d.No) is { } c ? $"/items/counts/{c.No}"
+        : gl.M.Assemblies.Any(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No) ? "/items/assembly"
+        : gl.M.InvDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } x ? $"/items/{(x.Kind == InvDocKind.Receipt ? "receipts" : "shipments")}/{x.No}" : null;
 
     // ---------- new ----------
     IEnumerable<LineEdit> Lines() => _lines.Where(l => l.Item != null && l.Qty != 0);
@@ -189,14 +263,26 @@ else
         line.Track = ""; line.Expiry = null; line.Cost = null;
     }
 
-    decimal OnHand(Item i)
+    /// 行上商品的现有库存（所选仓库）和单位成本：每次显示前在账套锁内取一次。
+    Dictionary<int, (decimal OnHand, decimal UnitCost)> _stock = new();
+
+    void RefreshStock()
     {
-        var loc = Gl.M.Locations.FirstOrDefault(l => l.Name == _location)?.Id;
-        return Gl.Iles.Where(e => e.ItemId.Value == i.Id && (loc == null || e.LocationId == loc.Value)).Sum(e => e.Qty);
+        var items = _lines.Where(l => l.Item != null).Select(l => (int)l.Item!.Id).Distinct().ToList();
+        _stock = Book.Read(Permissions.InventoryRead, gl =>
+        {
+            var loc = gl.M.Locations.FirstOrDefault(l => l.Name == _location)?.Id;
+            return items.ToDictionary(id => id, id => (
+                gl.Iles.Where(e => e.ItemId.Value == id && (loc == null || e.LocationId == loc.Value)).Sum(e => e.Qty),
+                gl.M.ItemById(id) is { } it ? gl.UnitCost(it) : 0m));
+        });
     }
 
+    decimal OnHand(Item i) => _stock.GetValueOrDefault(i.Id).OnHand;
+    decimal UnitCost(Item i) => _stock.GetValueOrDefault(i.Id).UnitCost;
+
     decimal Amount(LineEdit l) => l.Item == null || l.Qty == 0 ? 0
-        : Money.Round(l.Qty * (l.Qty > 0 && l.Cost is decimal c ? c : Gl.UnitCost(l.Item)));
+        : Money.Round(l.Qty * (l.Qty > 0 && l.Cost is decimal c ? c : UnitCost(l.Item)));
 
     (int OutN, decimal Out, int InN, decimal In) Totals()
     {
@@ -243,18 +329,17 @@ else
                 Expiry: t == TrackingCode.LotExpiry && l.Qty > 0 ? l.Expiry : null,
                 CostAmount: l.Qty > 0 && l.Cost is decimal c ? c * l.Qty : null);
         }).ToList();
-        GlDoc d;
+        string no;
         try
         {
-            lock (Gl)
-            {
-                d = Gl.Atomic(() => GlOps.Post(Gl, new DocReq("adjustment", _date!.Value, null, _location, null, lines, ReasonCode: _reason)));
-                Gl.Save();
-            }
+            // 权限、审计动作与 LedgerApp.Post 过账库存调整单相同（调整单不走审批）；整张单一处出错整笔退回。
+            no = Book.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存调整"), AuditAction.LedgerDocumentPosted,
+                gl => gl.Atomic(() => GlOps.Post(gl, new DocReq("adjustment", _date!.Value, null, _location, null, lines, ReasonCode: _reason))).No,
+                v => v);
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _posted = true;
-        Snackbar.Add($"已过账库存调整单 {d.No}", Severity.Success);
-        Nav.NavigateTo($"/gl/doc/{d.No}");
+        Snackbar.Add($"已过账库存调整单 {no}", Severity.Success);
+        Nav.NavigateTo($"/gl/doc/{no}");
     }
 }

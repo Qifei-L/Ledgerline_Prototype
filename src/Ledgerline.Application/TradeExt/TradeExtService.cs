@@ -202,7 +202,7 @@ public sealed class TradeExtService(
             ?? throw new NotFoundDomainException($"一揽子订单不存在：#{blanketId}")));
 
     public BlanketOrder CreateBlanketOrder(Caller c, CreateBlanketOrderReq req) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.blanket_created", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeBlanketCreated, gl =>
     {
         gl.M.RequireTradeFeature(TradeFeature.BlanketOrders);
         var bookId = c.BookId;
@@ -282,7 +282,7 @@ public sealed class TradeExtService(
     }, r => r.No);
 
     public BlanketOrder CloseBlanketOrder(Caller c, int blanketId) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.blanket_closed", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeBlanketClosed, gl =>
     {
         BlanketOrder updated;
         lock (_opLock)
@@ -299,7 +299,7 @@ public sealed class TradeExtService(
     }, r => r.No);
 
     public ReleaseBlanketResult ReleaseToOrder(Caller c, int blanketId, ReleaseBlanketReq? req = null) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.blanket_released", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeBlanketReleased, gl =>
     {
         gl.M.RequireTradeFeature(TradeFeature.BlanketOrders);
         var bookId = c.BookId;
@@ -421,7 +421,7 @@ public sealed class TradeExtService(
             ?? throw new NotFoundDomainException($"采购申请单不存在：#{requisitionId}")));
 
     public PurchaseRequisition CreateRequisition(Caller c, CreateRequisitionReq req) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.requisition_created", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeRequisitionCreated, gl =>
     {
         gl.M.RequireTradeFeature(TradeFeature.Requisitions);
         var bookId = c.BookId;
@@ -496,7 +496,7 @@ public sealed class TradeExtService(
     }, r => r.No);
 
     public PurchaseRequisition SubmitRequisition(Caller c, int requisitionId) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.requisition_submitted", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeRequisitionSubmitted, gl =>
     {
         gl.M.RequireTradeFeature(TradeFeature.Requisitions);
 
@@ -515,7 +515,7 @@ public sealed class TradeExtService(
     }, r => r.No);
 
     public PurchaseRequisition ApproveRequisition(Caller c, int requisitionId, ApproveRequisitionReq? req = null) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.requisition_approved", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeRequisitionApproved, gl =>
     {
         gl.M.RequireTradeFeature(TradeFeature.Requisitions);
 
@@ -541,7 +541,7 @@ public sealed class TradeExtService(
     }, r => r.No);
 
     public PurchaseRequisition RejectRequisition(Caller c, int requisitionId, RejectRequisitionReq? req = null) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.requisition_rejected", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeRequisitionRejected, gl =>
     {
         PurchaseRequisition saved;
         lock (_opLock)
@@ -563,7 +563,7 @@ public sealed class TradeExtService(
     }, r => r.No);
 
     public ConvertRequisitionResult ConvertToPurchaseOrder(Caller c, int requisitionId, ConvertRequisitionReq? req = null) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.requisition_converted", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeRequisitionConverted, gl =>
     {
         gl.M.RequireTradeFeature(TradeFeature.Requisitions);
         var bookId = c.BookId;
@@ -697,7 +697,7 @@ public sealed class TradeExtService(
             ?? throw new NotFoundDomainException($"直发关联记录不存在：#{linkId}")));
 
     public DropShipmentLink CreateDropShipment(Caller c, CreateDropShipmentReq req) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.dropship_created", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeDropshipCreated, gl =>
     {
         gl.M.RequireTradeFeature(TradeFeature.DropShipment);
         var bookId = c.BookId;
@@ -801,7 +801,7 @@ public sealed class TradeExtService(
     }, r => $"DS-{r.Id:0000}");
 
     public FulfillDropShipmentResult FulfillDropShipment(Caller c, int linkId, FulfillDropShipmentReq? req = null) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("直发背靠背过账，沿用原来不走审批"), "trade.dropship_fulfilled", gl =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("直发背靠背过账，沿用原来不走审批"), AuditAction.TradeDropshipFulfilled, gl =>
     {
         gl.M.RequireTradeFeature(TradeFeature.DropShipment);
         var bookId = c.BookId;
@@ -920,7 +920,7 @@ public sealed class TradeExtService(
     });
 
     public TieredPriceRule CreatePriceRule(Caller c, CreatePriceRuleReq req) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.price_rule_created", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradePriceRuleCreated, gl =>
     {
         gl.M.RequireTradeFeature(TradeFeature.PriceLists);
         var bookId = c.BookId;
@@ -961,7 +961,7 @@ public sealed class TradeExtService(
     }, r => $"PR-{r.Id}");
 
     public TieredPriceRule UpdatePriceRule(Caller c, int ruleId, UpdatePriceRuleReq req) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.price_rule_updated", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradePriceRuleUpdated, gl =>
     {
         gl.M.RequireTradeFeature(TradeFeature.PriceLists);
         var bookId = c.BookId;
@@ -1008,7 +1008,7 @@ public sealed class TradeExtService(
     }, r => $"PR-{r.Id}");
 
     public void DeletePriceRule(Caller c, int ruleId) =>
-        exec.Write(c, Permissions.TradeWrite, NoPosting, "trade.price_rule_deleted", gl =>
+        exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradePriceRuleDeleted, gl =>
     {
         var bookId = c.BookId;
         lock (_opLock)
@@ -1217,7 +1217,7 @@ public sealed class TradeExtService(
     // ============================================================
 
     public CopyDocResult CopyPostedDocument(Caller c, CopyDocReq req) =>
-        exec.Write(c, TradeOrGlWrite(c), ApprovalRequirement.Exempt("复制已过账单据，沿用原来不走审批"), "trade.document_copied", gl =>
+        exec.Write(c, TradeOrGlWrite(c), ApprovalRequirement.Exempt("复制已过账单据，沿用原来不走审批"), AuditAction.TradeDocumentCopied, gl =>
     {
         var bookId = c.BookId;
         var sourceNo = AccessControlService.NormalizeRequired(req.SourceDocNo, "源单据号");
@@ -1426,7 +1426,7 @@ public sealed class TradeExtService(
         exec.Read(c, Permissions.TradeRead, gl => Snapshot.CopyAll(store.ListFulfillmentUndos(c.BookId, orderNo)));
 
     public UndoFulfillmentResult UndoFulfillment(Caller c, UndoFulfillmentReq req) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), "trade.fulfillment_undone", gl =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeFulfillmentUndone, gl =>
     {
         var bookId = c.BookId;
         var orderNo = AccessControlService.NormalizeRequired(req.OrderNo, "订单号");
