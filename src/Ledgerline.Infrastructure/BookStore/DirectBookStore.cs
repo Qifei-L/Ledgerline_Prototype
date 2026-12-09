@@ -51,7 +51,8 @@ public sealed class DirectBookStore : IDirectBookStore
     /// 它们自己在保存时（Flush）把新增和改动写进库。
     /// 单据 / 草稿 / 订单这些行表（带子表）的顶层表名；它们和子表一起算数据库表对象。
     static readonly string[] DbRowRoots = ["gl_doc", "vat_return_period", "vat_return", "bank_rec", "reminder_doc", "fin_charge_memo", "voucher_doc", "payment_doc", "bank_transfer_doc",
-        "inv_doc", "warehouse_transfer", "reval_draft", "phys_count", "assembly_record", "invoice_draft", "note_draft", "application_doc", "return_order", "trade_order"];
+        "inv_doc", "warehouse_transfer", "reval_draft", "phys_count", "assembly_record", "invoice_draft", "note_draft", "application_doc", "return_order", "trade_order",
+        "item", "contact", "exch_rate", "bom", "item_planning", "price_line", "item_dim", "contact_dim"];
 
     HashSet<string>? _dbBackedAll;
     HashSet<string> DbBackedAll(BookTables tables) =>
@@ -321,6 +322,29 @@ public sealed class DirectBookStore : IDirectBookStore
         {
             var ctx = new PgOpContext(conn, tx, schema, _db.BookCatalog, tables);
             op.Contexts[schema] = ctx;
+            book.BindMaster = m =>
+            {
+                var c = ctx;
+                m.Vouchers = new PgVoucherTable(c);
+                m.PaymentDocs = new PgPaymentDocTable(c);
+                m.TransferDocs = new PgTransferDocTable(c);
+                m.InvDocs = new PgInvDocTable(c);
+                m.Transfers = new PgTransferOrderTable(c);
+                m.RevalDrafts = new PgRevalDraftTable(c);
+                m.PhysCounts = new PgPhysCountTable(c);
+                m.Assemblies = new PgAssemblyTable(c);
+                m.InvoiceDrafts = new PgInvoiceDraftTable(c);
+                m.NoteDrafts = new PgNoteDraftTable(c);
+                m.ApplicationDocs = new PgApplicationDocTable(c);
+                m.ReturnOrders = new PgReturnOrderTable(c);
+                m.Orders = new PgOrderTable(c);
+                m.Items = new PgItemTable(c);
+                m.Contacts = new PgContactTable(c);
+                m.ExchRates = new PgExchRateTable(c);
+                m.Boms = new PgBomTable(c);
+                m.Plannings = new PgPlanningTable(c);
+                m.PriceLines = new PgPriceLineTable(c);
+            };
             book.OnTouched = o => { foreach (var c in op.Contexts.Values) c.MarkDirty(o); };
             book.UseTables(new GlTableSet
             {
@@ -336,6 +360,8 @@ public sealed class DirectBookStore : IDirectBookStore
                 Values = new PgValueTable(ctx),
                 Docs = new PgDocsTable(ctx),
                 VatPeriods = new PgVatPeriodTable(ctx),
+                ItemDims = new PgDimTable(ctx, "item_dim", "item_id"),
+                ContactDims = new PgDimTable(ctx, "contact_dim", "contact_id"),
                 VatReturns = new PgVatReturnTable(ctx),
                 BankRecs = new PgBankRecTable(ctx),
                 Reminders = new PgReminderTable(ctx, "reminder_doc"),
@@ -375,20 +401,7 @@ public sealed class DirectBookStore : IDirectBookStore
         {
             book.M.ChangeLog = new PgChangeLogTable(op.Contexts[schema]);
             book.M.TimeRegister = PgTimeRegisterTable.Create(op.Contexts[schema]);
-            var c = op.Contexts[schema];
-            book.M.Vouchers = new PgVoucherTable(c);
-            book.M.PaymentDocs = new PgPaymentDocTable(c);
-            book.M.TransferDocs = new PgTransferDocTable(c);
-            book.M.InvDocs = new PgInvDocTable(c);
-            book.M.Transfers = new PgTransferOrderTable(c);
-            book.M.RevalDrafts = new PgRevalDraftTable(c);
-            book.M.PhysCounts = new PgPhysCountTable(c);
-            book.M.Assemblies = new PgAssemblyTable(c);
-            book.M.InvoiceDrafts = new PgInvoiceDraftTable(c);
-            book.M.NoteDrafts = new PgNoteDraftTable(c);
-            book.M.ApplicationDocs = new PgApplicationDocTable(c);
-            book.M.ReturnOrders = new PgReturnOrderTable(c);
-            book.M.Orders = new PgOrderTable(c);
+
         }
         // 以前的操作（失败的也算）留下的号码计数器：不低于它们。
         var counters = ReadCounters(conn, tx, schema);

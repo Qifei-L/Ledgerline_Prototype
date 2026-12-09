@@ -14,6 +14,9 @@ public partial class GlBook
     public Ledgerline.Domain.Tables.IEntryTable Entries { get; private set; } = new Ledgerline.Domain.Tables.MemEntryTable();
     public Ledgerline.Domain.Tables.IRegisterTable Registers { get; private set; } = new Ledgerline.Domain.Tables.MemRegisterTable();
 
+    /// 直连模式：载入（行在库里）时，M 里的大表换成数据库实现（M 是随快照整个换掉的，所以每次载入都要换一遍）。恢复 / 复制（行在快照里）不调。
+    public Action<BcMaster>? BindMaster { get; set; }
+
     /// 直连模式：这次操作里的账本把这些表换成数据库实现（没给的表仍是内存实现）。要在 FromSnapshot 之前调。
     public void UseTables(Ledgerline.Domain.Tables.GlTableSet set)
     {
@@ -28,6 +31,8 @@ public partial class GlBook
         if (set.Iles != null) Iles = set.Iles;
         if (set.Values != null) Values = set.Values;
         if (set.Docs != null) Docs = set.Docs;
+        if (set.ItemDims != null) ItemDims = set.ItemDims;
+        if (set.ContactDims != null) ContactDims = set.ContactDims;
         if (set.VatPeriods != null) VatPeriods = set.VatPeriods;
         if (set.VatReturns != null) VatReturns = set.VatReturns;
         if (set.BankRecs != null) BankRecs = set.BankRecs;
@@ -49,6 +54,8 @@ public partial class GlBook
         if (Iles is Ledgerline.Domain.Tables.IDbBacked) Iles = new Ledgerline.Domain.Tables.MemIleTable();
         if (Values is Ledgerline.Domain.Tables.IDbBacked) Values = new Ledgerline.Domain.Tables.MemValueTable();
         if (Docs is Ledgerline.Domain.Tables.IDbBacked) Docs = new Ledgerline.Domain.Tables.MemDocsTable();
+        if (ItemDims is Ledgerline.Domain.Tables.IDbBacked) ItemDims = new Ledgerline.Domain.Tables.MemDimTable();
+        if (ContactDims is Ledgerline.Domain.Tables.IDbBacked) ContactDims = new Ledgerline.Domain.Tables.MemDimTable();
         if (VatPeriods is Ledgerline.Domain.Tables.IDbBacked) VatPeriods = new Ledgerline.Domain.Tables.MemVatPeriodTable();
         if (VatReturns is Ledgerline.Domain.Tables.IDbBacked) VatReturns = new Ledgerline.Domain.Tables.MemVatReturnTable();
         if (BankRecs is Ledgerline.Domain.Tables.IDbBacked) BankRecs = new Ledgerline.Domain.Tables.MemBankRecTable();
@@ -256,12 +263,12 @@ public partial class GlBook
         _lastTxn = Entries.MaxTransactionNo();
         _seq.Clear();
         _version++;
-        M.EnsureIds();
+        if (!rowsInStore) M.EnsureIds();   // 直连载入：行是这个程序写的，Id 都在，NextIdValue 随设置行存着，不用再扫一遍
         // Backfill BankAccountId on older ledger/rec records if loaded from legacy data.
         if (!rowsInStore) foreach (var e in BankEntries.ScanAll()) if (e.BankAccountId == 0 && e.Bank != "") e.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == e.Bank)?.Id ?? 0;
         if (!rowsInStore) foreach (var r in BankRecs.ScanAll()) if (r.BankAccountId == 0 && r.Bank != "") r.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank)?.Id ?? 0;
         // Older books: give items without a number one, in creation order.
-        for (var i = 0; i < M.Items.Count; i++) if (M.Items.At(i).No == "") M.Items.At(i).No = (10001 + i).ToString();
+        if (!rowsInStore) for (var i = 0; i < M.Items.Count; i++) if (M.Items.At(i).No == "") M.Items.At(i).No = (10001 + i).ToString();
         foreach (var (kind, n) in Docs.MaxSeqByKind()) _seq[kind] = n;
         _byItem.Clear();
         foreach (var e in Iles.ScanAll()) Index(e);

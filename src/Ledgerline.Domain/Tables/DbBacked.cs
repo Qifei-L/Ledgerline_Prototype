@@ -20,6 +20,8 @@ public sealed class GlTableSet
     public IIleTable? Iles { get; init; }
     public IValueTable? Values { get; init; }
     public IDocsTable? Docs { get; init; }
+    public IDimTable? ItemDims { get; init; }
+    public IDimTable? ContactDims { get; init; }
     public IVatPeriodTable? VatPeriods { get; init; }
     public IVatReturnTable? VatReturns { get; init; }
     public IBankRecTable? BankRecs { get; init; }

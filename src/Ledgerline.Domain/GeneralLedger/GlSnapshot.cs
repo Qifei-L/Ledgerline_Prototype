@@ -47,8 +47,8 @@ public partial class GlBook
     {
         M = M, Docs = Rows(Docs, skipDbBacked), Entries = Rows(Entries, skipDbBacked), Registers = Rows(Registers, skipDbBacked), Iles = Rows(Iles, skipDbBacked), Values = Rows(Values, skipDbBacked),
         AllowFrom = AllowFrom, AllowTo = AllowTo, ClosedMonths = ClosedMonths.OrderBy(x => x).ToList(), Info = Info,
-        ItemDims = ItemDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
-        ContactDims = ContactDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
+        ItemDims = skipDbBacked && ItemDims is Tables.IDbBacked ? new() : ItemDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
+        ContactDims = skipDbBacked && ContactDims is Tables.IDbBacked ? new() : ContactDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
         VatEntries = Rows(VatEntries, skipDbBacked), VatPeriods = Rows(VatPeriods, skipDbBacked), VatReturns = Rows(VatReturns, skipDbBacked), WhtEntries = Rows(WhtEntries, skipDbBacked),
@@ -71,8 +71,8 @@ public partial class GlBook
         AllowFrom = s.AllowFrom; AllowTo = s.AllowTo;
         ClosedMonths.Clear(); foreach (var m in s.ClosedMonths ?? []) ClosedMonths.Add(m);
         Info.Clear(); foreach (var (k, v) in s.Info) Info[k] = v;
-        ItemDims.ReplaceAll(s.ItemDims.Select(kv => KeyValuePair.Create(kv.Key, (kv.Value.Dept, kv.Value.Project))));
-        ContactDims.ReplaceAll(s.ContactDims.Select(kv => KeyValuePair.Create(kv.Key, (kv.Value.Dept, kv.Value.Project))));
+        if (!(rowsInStore && ItemDims is Tables.IDbBacked)) ItemDims.ReplaceAll(s.ItemDims.Select(kv => KeyValuePair.Create(kv.Key, (kv.Value.Dept, kv.Value.Project))));
+        if (!(rowsInStore && ContactDims is Tables.IDbBacked)) ContactDims.ReplaceAll(s.ContactDims.Select(kv => KeyValuePair.Create(kv.Key, (kv.Value.Dept, kv.Value.Project))));
         Budget.Clear(); Budget.AddRange(s.Budget);
         ShowReversed = s.ShowReversed;
         CorrectionDefault = s.CorrectionDefault;
@@ -92,6 +92,7 @@ public partial class GlBook
         Load(FinChargeMemos, s.FinChargeMemos ?? [], rowsInStore);
         Load(ExchAdjRegisters, s.ExchAdjRegisters ?? [], rowsInStore);
         _undo.Clear();
+        if (rowsInStore) BindMaster?.Invoke(M);
         using var _ = Money.Scope(M.Company.AmountDecimals);
         RestoreCounters(rowsInStore);
         FinReports.Seed(this);

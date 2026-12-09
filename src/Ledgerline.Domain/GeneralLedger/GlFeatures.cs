@@ -108,8 +108,8 @@ public record BudgetEntry(int AccountId, DateTime Month, decimal Amount, string?
 public partial class GlBook
 {
     public Dictionary<int, AccInfo> Info { get; } = new();
-    public Tables.IDimTable ItemDims { get; } = new Tables.MemDimTable();
-    public Tables.IDimTable ContactDims { get; } = new Tables.MemDimTable();
+    public Tables.IDimTable ItemDims { get; private set; } = new Tables.MemDimTable();
+    public Tables.IDimTable ContactDims { get; private set; } = new Tables.MemDimTable();
     public List<BudgetEntry> Budget { get; } = new();
     /// Lists show reversed pairs (struck through) when on; hide them when off.
     public bool ShowReversed { get; set; }
