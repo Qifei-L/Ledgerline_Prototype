@@ -1,3 +1,4 @@
+using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Platform;
@@ -34,6 +35,27 @@ public sealed record StmtLineView(int LineNo, string RowNo, string Description, 
 public sealed record VatStatementView(string Template, string Name, string Description, IReadOnlyList<StmtLineView> Lines);
 public sealed record StatementPreviewView(string Template, string Name, string From, string To, string Selection, string Currency, decimal? Rate,
     IReadOnlyList<StmtLineView> Lines);
+/// 增值税结算页（界面只读）：申报期间、默认期间、选中期间、测算、结算科目名和系统号、结算记录、按记录号的分录和起始分录、
+/// 按税种系统号的标签、名称表。
+public sealed record VatSettlementPageData(List<VatReturnPeriod> Periods, string DefaultPeriod, VatReturnPeriod? Period, SettleResult? Preview,
+    string SettlementAccount, int SettlementAccountId, List<GlRegister> Registers, IReadOnlyDictionary<int, List<GlEntry>> RegisterEntries,
+    IReadOnlyDictionary<int, GlEntry?> FirstEntries, IReadOnlyDictionary<int, string> TaxLabels, NamesView Names);
+/// 增值税申报报表页的抬头（界面只读）：报表模板、申报期间、默认期间、工作日期。
+public sealed record VatStatementPageHead(List<VatStatementName> Names, List<VatReturnPeriod> Periods, string DefaultPeriod, DateTime WorkDate);
+/// 预扣税页（界面只读）：按申报表汇总行、预扣税分录、预扣税种、按单号的单据系统号、名称表。
+public sealed record WhtPageData(List<WhtFormLine> Lines, List<WhtEntry> Rows, List<Tax> Taxes, IReadOnlyDictionary<string, int> Docs, NamesView Names);
+/// 增值税申报卡片（界面只读）：申报、申报期间、报表行、期间内的增值税分录（不含结算）、本位币。
+public sealed record VatReturnCardData(VatReturn Return, VatReturnPeriod? Period, List<VatStatementLine> Lines, List<VatEntry> PeriodEntries, string CompanyCurrency);
+/// 增值税分录列表页的筛选；template / name / line / sel 是从增值税报表行钻取。
+public sealed record VatEntryFilter(DateTime? From, DateTime? To, string? Type, string? TaxCode, string? Closed, string? Doc, int? No,
+    string? Template, string? Name, int? Line, string? Sel);
+/// 增值税分录列表页（界面只读）：分录；钻取时 Drill 为真，带报表行的行号和说明，出错时带错误文字。
+public sealed record VatEntryListData(List<VatEntry> Rows, bool Drill, string? RowNo, string? Description, string? Error);
+/// 税种配置页（界面只读）：税种、按税种系统号的分配行文字和分录条数、按科目系统号的科目名。
+public sealed record TaxListData(IReadOnlyList<Tax> Taxes, IReadOnlyDictionary<int, string> RepText, IReadOnlyDictionary<int, int> Entries,
+    IReadOnlyDictionary<int, string> Accounts);
+/// 增值税申报期间列表（界面只读）：期间、按期间编号的未结分录条数。
+public sealed record VatPeriodListData(IReadOnlyList<VatReturnPeriod> Periods, IReadOnlyDictionary<string, int> OpenCounts);
 public sealed record VatPeriodView(string No, string Start, string End, string Due, string Status, string? VatReturn);
 public sealed record VatReturnView(string No, string Period, string Start, string End, string Statement, string Selection, string Status,
     string? SuggestedAt, string? ReleasedAt, string? SubmittedAt, string Currency, decimal Rate, string? RateDate, string? RateSource,
@@ -150,6 +172,23 @@ public sealed class TaxApp(BookCommandExecutor exec)
                 gl.CalcStatement(template, name, from, to, selection ?? "all", conv).Select(x => StmtLine(x.Line, x.Amount, true)).ToList());
         });
 
+    /// 增值税申报报表页的抬头（界面只读）：报表模板、申报期间、默认期间（第一个有增值税分录的未关闭期间，否则最后一个期间，
+    /// 再否则工作日期的年份）、工作日期。
+    public VatStatementPageHead StatementPageHead(Caller c) =>
+        exec.Read(c, Permissions.TaxRead, gl => new VatStatementPageHead(gl.M.VatStatementNames.ToList(), gl.VatPeriods.ToList(),
+            (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed && gl.VatEntries.Any(v => v.VatDate >= p.Start && v.VatDate <= p.End))
+                ?? gl.VatPeriods.LastOrDefault())?.No ?? gl.WorkDate.Year.ToString(),
+            gl.WorkDate));
+
+    /// 增值税申报报表页的结果（界面只读）：按申报币种时的折算（不按时为 null）和各行金额。
+    /// 模板配置不对时报 ArgumentException（页面照旧显示「报表计算异常」）。
+    public (ReturnConv? Conv, List<VatStmtRow> Rows) StatementPageRun(Caller c, string template, string name, DateTime from, DateTime to, string selection, bool returnCurrency) =>
+        exec.Read(c, Permissions.TaxRead, gl =>
+        {
+            var conv = returnCurrency ? gl.ReturnConversion(to) : null;
+            return (conv, gl.CalcStatement(template, name, from, to, selection, conv));
+        });
+
     public IReadOnlyList<VatEntryView> StatementEntries(Caller c, string template, string name, int lineNo, DateTime from, DateTime to, string? selection) =>
         exec.Read(c, Permissions.TaxRead, gl =>
             gl.DrillStatement(template, name, lineNo, from, to, selection ?? "all").Select(v => LedgerViews.Vat(gl, v)).ToList());
@@ -198,6 +237,89 @@ public sealed class TaxApp(BookCommandExecutor exec)
 
     public IReadOnlyList<RegisterView> Settlements(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => gl.Registers.Where(x => x.SourceCode == "VATSTMT").Select(x => LedgerViews.Register(gl, x)).ToList());
+
+    // ---------- 界面 ----------
+
+    /// 税种配置页：税种（界面只读），按税种系统号的分配行文字和分录条数（增值税 + 预扣税），分配行用到的科目名（按科目系统号）。
+    public TaxListData TaxList(Caller c) =>
+        exec.Read(c, Permissions.TaxRead, gl => new TaxListData(gl.M.Taxes.ToList(),
+            gl.M.Taxes.ToDictionary(t => (int)t.Id, t => GlOps.RepText(gl.M, t.Repartition)),
+            gl.M.Taxes.ToDictionary(t => (int)t.Id, t => gl.VatEntries.Count(e => e.TaxId == t.Id) + gl.WhtEntries.Count(e => e.TaxId == t.Id)),
+            gl.M.Taxes.SelectMany(t => t.Repartition).Select(r => (int)r.AccountId).Where(a => a != 0).Distinct().ToDictionary(a => a, a => gl.M.AccLabel(a))));
+
+    /// 增值税分录列表页：按筛选取增值税分录（界面只读）。从增值税报表行钻取时（template / name / line / from / to 都有）
+    /// 取那一行的分录，并带上那一行（行号、说明）；钻取出错时带上错误文字、没有分录。
+    public VatEntryListData VatEntryList(Caller c, VatEntryFilter f) =>
+        exec.Read(c, Permissions.TaxRead, gl =>
+        {
+            if (f.Template != null && f.Name != null && f.Line != null && f.From != null && f.To != null)
+            {
+                var l = gl.StatementLines(f.Template, f.Name).FirstOrDefault(x => x.LineNo == f.Line);
+                try { return new VatEntryListData(gl.DrillStatement(f.Template, f.Name, f.Line.Value, f.From.Value, f.To.Value, f.Sel ?? "all").ToList(), true, l?.RowNo, l?.Description, null); }
+                catch (ArgumentException e) { return new VatEntryListData([], true, l?.RowNo, l?.Description, e.Message); }
+            }
+            return new VatEntryListData(gl.VatEntries.Where(v => (f.No == null || v.No == f.No)
+                    && (f.From == null || v.VatDate >= f.From) && (f.To == null || v.VatDate <= f.To)
+                    && (f.Type == null || v.Type.Text() == f.Type)
+                    && (f.TaxCode == null || gl.TaxCodeOf(v).Equals(f.TaxCode, StringComparison.OrdinalIgnoreCase))
+                    && (f.Closed == null || v.Closed == (f.Closed == "true"))
+                    && (string.IsNullOrWhiteSpace(f.Doc) || v.DocNo.Equals(f.Doc.Trim(), StringComparison.OrdinalIgnoreCase)))
+                .ToList(), false, null, null, null);
+        });
+
+    /// 增值税结算页（界面只读）：申报期间（开始日期新的在前）、默认期间（第一个没关闭的，没有时为最后一个）、
+    /// 选中期间的结算测算（不过账）、结算科目名、已过账的结算记录（新的在前）和每条记录的分录、名称表（科目名、税种标签）。
+    public VatSettlementPageData SettlementPage(Caller c, string period) =>
+        exec.Read(c, Permissions.TaxRead, gl =>
+        {
+            var def = (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed) ?? gl.VatPeriods.LastOrDefault())?.No ?? "";
+            var per = gl.VatPeriods.FirstOrDefault(p => p.No == period);
+            var regs = gl.Registers.Where(x => x.SourceCode == "VATSTMT").OrderByDescending(x => x.No).ToList();
+            return new VatSettlementPageData(gl.VatPeriods.OrderByDescending(p => p.Start).ToList(), def, per,
+                per == null ? null : gl.SettleVat(per.Start, per.End, per.End, null, false),
+                gl.M.AccLabel(gl.M.Vat.SettlementAccountId), gl.M.Vat.SettlementAccountId,
+                regs, regs.ToDictionary(r => (int)r.No, r => gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList()),
+                regs.ToDictionary(r => (int)r.No, r => gl.Entries.ElementAtOrDefault(r.From - 1)),
+                gl.M.Taxes.ToDictionary(t => (int)t.Id, t => t.Label), NamesView.Of(gl));
+        });
+
+    /// 预扣税页：按申报表汇总行、期间内的预扣税分录（docNo 有值时只要这张单据的）、预扣税种（界面只读），
+    /// 分录上付款单 / 发票的单据系统号（按单号）、名称表。
+    public WhtPageData WhtPage(Caller c, string? form, DateTime from, DateTime to, string? docNo) =>
+        exec.Read(c, Permissions.TaxRead, gl =>
+        {
+            var rows = gl.WhtIn(form, from, to).Where(w => docNo == null || w.DocNo == docNo).ToList();
+            var docs = new Dictionary<string, int>();
+            foreach (var no in rows.SelectMany(w => new[] { w.DocNo, w.InvoiceNo }).Distinct())
+                if (gl.Doc(no) is { } d) docs[no] = d.Id;
+            return new WhtPageData(gl.WhtReport(form, from, to), rows, gl.M.Taxes.Where(t => t.IsWithholding).ToList(), docs, NamesView.Of(gl));
+        });
+
+    /// 预扣税页默认看的日期：最后一条预扣税分录的日期，没有时为允许过账的第一天。
+    public DateTime WhtLastDate(Caller c) =>
+        exec.Read(c, Permissions.TaxRead, gl => gl.WhtEntries.Select(w => (DateTime?)w.Date).Max() ?? gl.AllowFrom);
+
+    /// 增值税申报卡片：申报（界面只读）、它的申报期间、报表行、期间内的增值税分录（不含结算）、本位币；没有时为 null。
+    public VatReturnCardData? ReturnCard(Caller c, string no) =>
+        exec.Read(c, Permissions.TaxRead, gl =>
+        {
+            if (gl.VatReturns.FirstOrDefault(r => r.No == no) is not { } r) return null;
+            return new VatReturnCardData(r, gl.VatPeriods.FirstOrDefault(x => x.No == r.PeriodNo), gl.StatementLines(r.Template, r.Statement),
+                gl.VatEntries.Where(v => v.Type != VatEntryType.Settlement && v.VatDate >= r.Start && v.VatDate <= r.End).ToList(), gl.Company.Currency);
+        });
+
+    /// 增值税申报列表：新的在前（界面只读）。
+    public IReadOnlyList<VatReturn> ReturnList(Caller c) =>
+        exec.Read(c, Permissions.TaxRead, gl => gl.VatReturns.OrderByDescending(r => r.Start).ToList());
+
+    /// 增值税申报期间列表：新的在前（界面只读），以及每个期间里未结的增值税分录条数（按期间编号）。
+    public VatPeriodListData PeriodList(Caller c) =>
+        exec.Read(c, Permissions.TaxRead, gl =>
+        {
+            var periods = gl.VatPeriods.OrderByDescending(p => p.Start).ToList();
+            return new VatPeriodListData(periods, periods.ToDictionary(p => p.No,
+                p => gl.VatEntries.Count(v => !v.Closed && v.Type != VatEntryType.Settlement && v.VatDate >= p.Start && v.VatDate <= p.End)));
+        });
 
     // ---------- 抄出只读数据 ----------
 

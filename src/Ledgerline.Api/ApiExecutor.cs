@@ -1,3 +1,4 @@
+using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Prototypes.GeneralLedger;
 using Microsoft.AspNetCore.Http;
@@ -34,29 +35,5 @@ public static class ApiExecutor
             var userId = PlatformHttp.RequireUserId(http);
             var bookId = exec.ResolveBookId(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http));
             return exec.Write(userId, bookId, requiredPermission, approval, command, auditAction, auditTarget, PlatformHttp.ClientIp(http));
-        });
-
-    /// Legacy fallback for endpoints that still pass GlBook directly — routes through unified error mapping & per-book decimal scope.
-    public static IResult Read(GlBook gl, Func<object> query) =>
-        PlatformHttp.Run(() =>
-        {
-            lock (gl)
-            {
-                using var _ = Money.Scope(gl.M.Company.AmountDecimals);
-                return query();
-            }
-        });
-
-    /// Legacy fallback for endpoints that still pass GlBook directly — routes through unified error mapping & per-book decimal scope.
-    public static IResult Write(GlBook gl, Func<object> command) =>
-        PlatformHttp.Run(() =>
-        {
-            lock (gl)
-            {
-                using var _ = Money.Scope(gl.M.Company.AmountDecimals);
-                var result = command();
-                gl.Save();
-                return result;
-            }
         });
 }

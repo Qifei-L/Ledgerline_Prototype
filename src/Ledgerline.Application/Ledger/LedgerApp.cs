@@ -1,3 +1,4 @@
+using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Platform;
@@ -10,6 +11,7 @@ namespace Ledgerline.Application.Ledger;
 public record ModuleSwitchReq(string Module, bool On);
 
 public sealed record AccountView(int Id, string Code, string Name, string Label);
+public sealed record AccountPickView(int Id, string Code, string Name, string Label, bool Posting);
 public sealed record AccountCodeView(int Id, string Code, string Name);
 public sealed record AccountSettingsView(string Code, bool Blocked, bool DirectPosting, string? FxValuationAccount);
 public sealed record ChartRowView(int Id, string Code, string Name, string Type, string Totaling, int Indent, bool Blocked, bool DirectPosting,
@@ -37,6 +39,10 @@ public sealed record PeriodTrialBalanceRow(string Code, string Name, string Acco
     decimal PeriodDebit, decimal PeriodCredit, decimal ClosingDebit, decimal ClosingCredit, decimal Debit, decimal Credit);
 public sealed record AsOfTrialBalanceView(string? AsOf, IReadOnlyList<AsOfTrialBalanceRow> Accounts, decimal TotalDebit, decimal TotalCredit) : TrialBalanceView;
 public sealed record AsOfTrialBalanceRow(string Account, decimal Debit, decimal Credit);
+/// 科目表页（界面只读）：科目表、按科目系统号的净变动 / 余额 / 借方 / 贷方、每个科目的（净变动, 余额）、明细科目、允许过账起止。
+public sealed record CoaPageData(List<(Account Acc, AccInfo Info, int Indent)> Chart, Dictionary<int, decimal> Net, Dictionary<int, decimal> Bal,
+    Dictionary<int, decimal> Debit, Dictionary<int, decimal> Credit, IReadOnlyDictionary<int, (decimal Net, decimal Balance)> Amounts,
+    List<(int Id, string Code)> PostingAccounts, DateTime AllowFrom, DateTime AllowTo);
 
 /// 总账应用层：公司、科目、记账凭证、冲销、期间、年结、预算、科目表、总账分录、试算平衡、模块开关、总账设置。
 /// 每个方法先经过 BookCommandExecutor（权限、锁、要过账的先过审批），写操作再记审计；返回只读数据。
@@ -279,6 +285,241 @@ public sealed class LedgerApp(BookCommandExecutor exec)
 
     public IReadOnlyList<RegisterRowView> Registers(Caller c) =>
         exec.Read(c, Permissions.GlRead, gl => gl.Registers.Select(r => new RegisterRowView(r.No, r.What, r.SourceCode, r.From, r.To)).ToList());
+
+    // ---------- 界面 ----------
+
+    /// 账本里的今天（按账套时区）。
+    public DateTime Today(Caller c) => exec.Read(c, Permissions.BooksRead, gl => gl.Today());
+
+    /// 工作日期（报表、新单据的默认日期）。
+    public DateTime WorkDate(Caller c) => exec.Read(c, Permissions.BooksRead, gl => gl.WorkDate);
+
+    /// 新单据默认的过账日期：工作日期在允许过账范围里就用它，否则今天，再否则允许过账的最后一天。
+    public DateTime DefaultPostDate(Caller c) => exec.Read(c, Permissions.BooksRead, DefaultPostDateOf);
+
+    internal static DateTime DefaultPostDateOf(GlBook gl)
+    {
+        var work = gl.WorkDate.Date;
+        if (gl.InRange(work)) return work;
+        var today = gl.Today();
+        if (gl.InRange(today)) return today;
+        return gl.AllowTo.Date;
+    }
+
+    /// 表格上用的名称对照（科目、往来方、仓库、商品、税种）。
+    public NamesView Names(Caller c) => exec.Read(c, Permissions.GlRead, NamesView.Of);
+
+    /// 总账分录表上的链接：调整成本分录（「调整成本 SI-033」）改的原单据，冲销 / 被冲销的那条分录的单据号。
+    public EntryLinksView EntryLinks(Caller c, IReadOnlyCollection<GlEntry> rows) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            const string adj = "调整成本 ";
+            var docs = new Dictionary<string, int>();
+            foreach (var no in rows.Where(e => e.DocId == 0 && e.DocNo.StartsWith(adj)).Select(e => e.DocNo[adj.Length..]).Distinct())
+                if (gl.Doc(no) is { } d) docs[no] = d.Id;
+            var entryDocs = new Dictionary<int, string>();
+            foreach (var n in rows.SelectMany(e => new[] { e.ReversedByNo, e.ReversalOfNo }).Where(n => n != 0).Distinct())
+                if (gl.Entries.ElementAtOrDefault(n - 1) is { } x) entryDocs[n] = x.DocNo;
+            return new EntryLinksView(docs, entryDocs);
+        });
+
+    /// 已过账单据卡片：按单据号（有时）或系统号找；没有时为 null。单据、往来方、冲的 / 被冲的单据、录入的行、
+    /// 收货开票情况、附加费分配和收货单行用到的商品分类账分录、行上的商品、附加费描述、税种标签、本单据的总账分录（界面只读）。
+    public DocCardData? DocCard(Caller c, int id, string? docNo) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            var d = !string.IsNullOrWhiteSpace(docNo) ? gl.Doc(docNo) : gl.Doc(id);
+            if (d == null) return null;
+            var receipt = d.Kind == GlKind.PurchaseReceipt;
+            var iles = new Dictionary<int, Ile>();
+            foreach (var l in d.Lines)
+            {
+                foreach (var a in l.Assign) iles[a.IleNo] = gl.Iles[a.IleNo - 1];
+                if (l.ReceiptIleNo != 0) iles[l.ReceiptIleNo] = gl.Iles[l.ReceiptIleNo - 1];
+            }
+            var itemIds = d.Lines.Select(l => l.ItemId).Concat(iles.Values.Select(i => i.ItemId)).Where(x => x != 0).Distinct();
+            var items = new Dictionary<int, Item>();
+            foreach (var x in itemIds) if (gl.M.ItemById(x) is { } it) items[x] = it;
+            var invoices = receipt
+                ? d.Lines.Select(l => l.IleNo).Distinct().ToDictionary(n => n, n => string.Join("、", gl.Docs.Where(x => x.Posted && x.Lines.Any(y => y.ReceiptIleNo == n)).Select(x => x.No)))
+                : new Dictionary<int, string>();
+            return new DocCardData(d, d.ContactId != 0 ? gl.M.ContactById(d.ContactId) : null,
+                d.AppliesToDocId != 0 ? gl.Doc(d.AppliesToDocId)?.No : null, gl.CorrectedBy(d),
+                d.Kind == GlKind.Journal ? gl.EnteredLines(d) : [],
+                receipt ? gl.InvoicedQtys() : new Dictionary<int, decimal>(), invoices, iles, items,
+                gl.M.ItemCharges.GroupBy(x => x.No).ToDictionary(g => g.Key, g => g.First().Description),
+                d.Lines.ToDictionary(l => l, l => gl.M.TaxLabels(l.TaxIds)),
+                d.Lines.Any(l => l.TaxIds.Any(t => gl.M.Tax(t)?.PriceIncluded == true)), gl.DecimalsOf(d.Currency),
+                gl.Entries.Where(e => e.DocId == d.Id).ToList());
+        });
+
+    /// 单据卡片上的「预览冲销过账」：算出冲销（或贷项）会过的分录，不保存。
+    public PostingPreview CorrectionPreview(Caller c, int docId) =>
+        exec.Read(c, Permissions.GlRead, gl => gl.PreviewCorrection(gl.Doc(docId) ?? throw new ArgumentException($"找不到单据 #{docId}")));
+
+    /// 科目表页（界面只读）：科目表（带类型和缩进）、期间内按科目的净变动 / 截止余额 / 借方 / 贷方发生额、每个科目的（净变动, 余额）、
+    /// 明细科目（系统号和代码）、允许过账的起止日期。
+    public CoaPageData CoaPage(Caller c, DateTime from, DateTime to, bool withClosing) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            var (net, bal) = gl.Sums(from, to, withClosing);
+            var (dr, cr) = gl.Turnover(from, to, withClosing);
+            var chart = gl.Chart();
+            return new CoaPageData(chart, net, bal, dr, cr,
+                chart.ToDictionary(x => (int)x.Acc.Id, x => gl.Amounts(x.Acc, from, to, withClosing, net, bal)),
+                gl.M.Accounts.Where(x => gl.InfoOf(x.Id).Type == AccType.Posting).Select(x => ((int)x.Id, x.Code)).ToList(),
+                gl.AllowFrom, gl.AllowTo);
+        });
+
+    /// 科目表页的「新增科目」：按代码和名称加一个明细科目，并标上是不是损益类。
+    public AccountView AddChartAccount(Caller c, AccountReq r, bool incomeStatement) =>
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), "ledger.account.created", gl =>
+        {
+            var a = GlOps.AddAccount(gl.M, r);
+            gl.InfoOf(a.Id).IncomeStatement = incomeStatement;
+            return new AccountView(a.Id, a.Code, a.Name, a.Label);
+        }, v => v.Code);
+
+    /// 试算平衡表页的页脚：账簿允许过账的起止日期（界面只读）。
+    public (DateTime From, DateTime To) PostingWindow(Caller c) =>
+        exec.Read(c, Permissions.ReportsRead, gl => (gl.AllowFrom, gl.AllowTo));
+
+    /// 首页 AI 助手的账套概况：科目数、已过账单据数、总账分录数（界面只读）。
+    public BookCountsView BookCounts(Caller c) =>
+        exec.Read(c, Permissions.BooksRead, gl => new BookCountsView(gl.M.Accounts.Count, gl.Docs.Count(d => d.Posted), gl.Entries.Count));
+
+    /// 已过账单据列表：已过账的单据（按过账记录排，已作废的按「显示已冲销」隐藏；item 有值时只要有这个商品的单据，界面只读），
+    /// 往来方名、冲的单据号、冲它的单据号（按单据系统号）。
+    public DocListData DocList(Caller c, int? item) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            var cancelled = gl.CancelledDocs();
+            var rows = gl.Docs.Where(d => d.Posted && (item == null || d.Lines.Any(l => l.ItemId == item)) && (gl.ShowReversed || !cancelled.Contains(d.Id)))
+                .OrderBy(d => d.RegisterNo).ToList();
+            return new DocListData(rows,
+                rows.ToDictionary(d => (int)d.Id, d => gl.M.ContactById(d.ContactId)?.Name ?? ""),
+                rows.Where(d => d.AppliesToDocId != 0).ToDictionary(d => (int)d.Id, d => gl.Doc(d.AppliesToDocId)?.No),
+                rows.Select(d => (d, by: gl.CorrectedBy(d))).Where(x => x.by != null).ToDictionary(x => (int)x.d.Id, x => x.by!.No));
+        });
+
+    /// 过账记录列表：过账记录（成对冲销掉的按「显示已冲销」隐藏，界面只读）、每条记录的借方合计和冲销说明（按记录号）。
+    public RegisterListData RegisterList(Caller c) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            var cancelled = gl.CancelledDocs();
+            List<GlEntry> Es(GlRegister r) => gl.Entries.Skip(r.From - 1).Take(Math.Max(0, r.To - r.From + 1)).ToList();
+            // A register is hidden when every entry in it is hidden (a reversed batch and its reversal).
+            var regs = gl.Registers.Where(r => gl.ShowReversed || r.To < r.From ||
+                !gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).All(e => gl.Hidden(e, cancelled))).ToList();
+            string Reversal(GlRegister r)
+            {
+                var es = Es(r);
+                var by = es.Where(e => e.ReversedByNo != 0).Select(e => gl.Entries[e.ReversedByNo - 1].RegisterNo).Distinct().Select(n => $"被 #{n} 冲");
+                var of = es.Where(e => e.ReversalOfNo != 0).Select(e => gl.Entries[e.ReversalOfNo - 1].RegisterNo).Distinct().Select(n => $"冲 #{n}");
+                return string.Join("，", by.Concat(of));
+            }
+            return new RegisterListData(regs, regs.ToDictionary(r => (int)r.No, r => Es(r).Sum(e => e.Debit)), regs.ToDictionary(r => (int)r.No, Reversal));
+        });
+
+    /// 来源代码 / 原因代码页：代码（界面只读）和每个代码用在多少条总账分录上。
+    public CodeUsageView CodeUsage(Caller c, bool reason) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            var codes = (reason ? gl.M.ReasonCodes : gl.M.SourceCodes).ToList();
+            return new CodeUsageView(codes, codes.Select(x => x.Code).Distinct()
+                .ToDictionary(code => code, code => gl.Entries.Count(e => (reason ? e.ReasonCode : e.SourceCode) == code)));
+        });
+
+    /// 结转损益页：每次结转的过账记录和它写出的总账分录（界面只读）。
+    public IReadOnlyList<(GlRegister Register, IReadOnlyList<GlEntry> Entries)> CloseRuns(Caller c) =>
+        exec.Read(c, Permissions.GlRead, gl => gl.Registers.Where(r => r.What.StartsWith("结转损益"))
+            .Select(r => (r, (IReadOnlyList<GlEntry>)gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList())).ToList());
+
+    /// 总账分录列表页：按筛选取分录（已冲销的成对分录按「显示已冲销」隐藏），连同分析模式字段和下拉选项。
+    public EntryListView EntryList(Caller c, EntryFilter f) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            static bool DimMatch(string? value, string? filter) =>
+                string.IsNullOrWhiteSpace(filter) || (filter.Trim() == "（空）" ? value == null : value == filter.Trim());
+            bool Match(GlEntry e) =>
+                (string.IsNullOrWhiteSpace(f.Account) || gl.AccountMatches(e, f.Account.Trim())) &&
+                (f.From == null || e.Date >= f.From) && (f.To == null || e.Date <= f.To) &&
+                (string.IsNullOrWhiteSpace(f.Doc) || e.DocNo.Equals(f.Doc.Trim(), StringComparison.OrdinalIgnoreCase)) &&
+                DimMatch(e.Dept, f.Dept) && DimMatch(e.Project, f.Project) &&
+                (f.SourceCode == null || e.SourceCode == f.SourceCode) && (f.ReasonCode == null || e.ReasonCode == f.ReasonCode) &&
+                (f.Register == null || e.RegisterNo == f.Register) &&
+                (f.Closing != false || !e.Closing);
+            var cancelled = gl.CancelledDocs();
+            var rows = gl.Entries.Where(Match).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)).ToList();
+            return new EntryListView(rows, AnalysisApp.Materialized(Analysis.For(gl, "gl-entries"), rows),
+                gl.M.SourceCodes.ToList(), gl.M.ReasonCodes.ToList());
+        });
+
+    /// 单据链接用：有哪些单据系统号，单号（大小写不论，先出现的那张）对应的系统号。
+    public DocRefsView DocRefs(Caller c) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            var byNo = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var d in gl.Docs) byNo.TryAdd(d.No, d.Id);
+            return new DocRefsView(gl.Docs.Select(d => (int)d.Id).ToHashSet(), byNo);
+        });
+
+    const string AdjPrefix = "调整成本 ";
+
+    /// 查找分录的候选单号：已过账单据（新的在前），再加只有分录的单号（调整成本、结转）；另给最近过账的 10 张。
+    public DocCandidatesView DocCandidates(Caller c) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            string Party(int id) => id == 0 ? "" : gl.M.ContactById(id)?.Name ?? "";
+            var posted = gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.RegisterNo).ToList();
+            var map = new Dictionary<string, DocCandView>(StringComparer.OrdinalIgnoreCase);
+            foreach (var d in posted)
+                map.TryAdd(d.No, new(d.No, d.Kind.Text(), d.Date, Party(d.ContactId)));
+            foreach (var e in gl.Entries.Where(e => e.DocId == 0).Reverse())
+                map.TryAdd(e.DocNo, new(e.DocNo, e.DocNo.StartsWith(AdjPrefix) ? "调整成本" : "结转", e.Date, ""));
+            return new DocCandidatesView(posted.Take(10).Select(d => new DocCandView(d.No, d.Kind.Text(), d.Date, Party(d.ContactId))).ToList(),
+                map.Values.ToList());
+        });
+
+    /// 查找分录：一个单号（大小写不论；可限过账日期）在每张表里的分录。
+    public DocEntriesView DocEntries(Caller c, string doc, DateTime? date) =>
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            bool On(DateTime d) => date == null || d.Date == date.Value.Date;
+            var docNo = gl.Doc(doc)?.No ?? gl.Entries.FirstOrDefault(e => e.DocNo.Equals(doc, StringComparison.OrdinalIgnoreCase))?.DocNo ?? doc.Trim();
+            var d = gl.Doc(docNo);
+            var adj = AdjPrefix + docNo;
+            var orig = d == null && docNo.StartsWith(AdjPrefix) ? gl.Doc(docNo[AdjPrefix.Length..]) : null;
+            var iles = gl.Iles.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
+            var ileNos = iles.Select(e => e.No).ToHashSet();
+            var bank = gl.BankEntries.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
+            return new DocEntriesView(docNo, d?.Id, d?.Kind.Text(), d?.Date, d == null || d.ContactId == 0 ? "" : gl.M.ContactById(d.ContactId)?.Name ?? "",
+                d == null ? 0 : d.Kind == GlKind.Journal ? d.Lines.Sum(l => l.Debit) : d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price)),
+                d?.Currency ?? "",
+                d == null ? 0 : gl.Entries.Count(e => e.DocNo == adj), orig?.Id, orig?.No,
+                gl.Entries.Where(e => e.DocNo == docNo && (date == null || e.Date == date)).Select(e => e.Date).Distinct().OrderBy(x => x).ToList(),
+                gl.Entries.Where(e => e.DocNo == docNo && On(e.Date)).ToList(),
+                gl.CvEntries.Where(e => e.Side == CvSide.Customer && e.DocNo == docNo && On(e.Date)).ToList(),
+                gl.CvEntries.Where(e => e.Side == CvSide.Vendor && e.DocNo == docNo && On(e.Date)).ToList(),
+                gl.DtlEntries.Where(e => e.Side == CvSide.Customer && e.DocNo == docNo && On(e.Date)).ToList(),
+                gl.DtlEntries.Where(e => e.Side == CvSide.Vendor && e.DocNo == docNo && On(e.Date)).ToList(),
+                bank,
+                gl.VatEntries.Where(v => v.DocNo == docNo && On(v.PostingDate)).ToList(),
+                gl.WhtEntries.Where(w => w.DocNo == docNo && On(w.Date)).ToList(),
+                iles,
+                gl.Values.Where(v => ileNos.Contains(v.IleNo) || (v.DocNo == docNo && On(v.Date))).ToList(),
+                bank.ToDictionary(e => e.No, gl.BankCodeOf),
+                iles.ToDictionary(e => (int)e.No, e => gl.Values.Where(v => v.IleNo == e.No).Sum(v => v.Amount)));
+        });
+
+    /// 选科目用：全部科目（按代码排），标出能不能直接过账。
+    public IReadOnlyList<AccountPickView> AccountChoices(Caller c) =>
+        exec.Read(c, Permissions.GlRead, gl => gl.M.Accounts.OrderBy(a => a.Code, StringComparer.Ordinal)
+            .Select(a => new AccountPickView(a.Id, a.Code, a.Name, a.Label, gl.InfoOf(a.Id).Type == AccType.Posting)).ToList());
+
+    /// 面包屑上的单据名：类型 + 单号；没有这张单据时为 null。
+    public string? DocTitle(Caller c, int id) =>
+        exec.Read(c, Permissions.GlRead, gl => gl.Doc(id) is { } d ? $"{d.Kind.Text()} {d.No}" : null);
 
     // ---------- 权限、审批金额（过账前算） ----------
 

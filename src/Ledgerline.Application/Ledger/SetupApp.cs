@@ -1,3 +1,4 @@
+using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Prototypes.GeneralLedger;
@@ -32,6 +33,12 @@ public sealed class SetupApp(BookCommandExecutor exec)
             GlOps.SetContact(gl.M, x, r);
             return LedgerViews.Contact(gl, x);
         }, v => $"{v.Code} {v.Name}");
+
+    /// 面包屑上的客户 / 供应商名：编号 + 名称；没有这个往来方时为 null。
+    public string? ContactTitle(Caller c, int id, CvSide side) =>
+        exec.Read(c, side == CvSide.Customer ? Permissions.ArRead : Permissions.ApRead, gl => gl.M.ContactById(id) is { } x
+            ? $"{(side == CvSide.Customer ? x.Cust.No : x.Vend.No)} {x.Name}".Trim()
+            : null);
 
     static string ContactWritePermission(ContactReq r) =>
         r.Customer == true && r.Vendor != true ? Permissions.ArWrite
@@ -70,4 +77,44 @@ public sealed class SetupApp(BookCommandExecutor exec)
     public string PutVendorGroup(Caller c, PartyGroupReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "setup.vendor_group.saved",
             gl => GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code, v => v);
+
+    // ---------- 界面 ----------
+
+    /// 客户 / 供应商过账组页：过账组（界面只读）、每个组的科目名和组里的往来方名（按组代码）。
+    public PartyGroupListData PartyGroupList(Caller c, CvSide side) =>
+        exec.Read(c, Permissions.SettingsRead, gl =>
+        {
+            var groups = (side == CvSide.Customer ? gl.M.CustomerGroups : gl.M.VendorGroups).ToList();
+            return new PartyGroupListData(groups,
+                groups.Select(g => (int)g.AccountId).Distinct().ToDictionary(a => a, a => gl.M.AccLabel(a)),
+                groups.Select(g => g.Code).Distinct().ToDictionary(code => code, code => string.Join("、",
+                    gl.M.Contacts.Where(x => (side == CvSide.Customer ? x.CustomerGroup : x.VendorGroup) == code).Select(x => x.Name))));
+        });
+
+    /// 一般过账设置页：设置行（按业务组、产品组排，界面只读）、一般业务 / 产品过账组、名称表（科目名和代码）。
+    public GeneralSetupListData GeneralSetupList(Caller c) =>
+        exec.Read(c, Permissions.SettingsRead, gl => new GeneralSetupListData(
+            gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd).ToList(), gl.M.GenBusGroups.ToList(), gl.M.GenProdGroups.ToList(), NamesView.Of(gl)));
+
+    /// 付款条件 / 银行账户过账组页（界面只读）：银行过账组和银行账户、付款 / 催款 / 财务费用条件、付款容差、客户和供应商过账组、
+    /// 每个付款条件用到它的往来方名（按条件代码）、名称表（科目名和代码）。
+    public TermsPageData TermsPage(Caller c) =>
+        exec.Read(c, Permissions.SettingsRead, gl => new TermsPageData(gl.M.BankGroups.ToList(), gl.M.BankAccounts.ToList(),
+            gl.M.PaymentTermsList.ToList(), gl.M.ReminderTermsList.ToList(), gl.M.FinChargeTermsList.ToList(),
+            gl.M.PaymentTolerancePct, gl.M.MaxPaymentTolerance, gl.M.CustomerGroups.ToList(), gl.M.VendorGroups.ToList(),
+            gl.M.PaymentTermsList.Select(t => t.Code).Distinct().ToDictionary(code => code,
+                code => string.Join("、", gl.M.Contacts.Where(x => x.PaymentTerms == code).Select(x => x.Name))),
+            NamesView.Of(gl)));
 }
+
+/// 付款条件 / 银行账户过账组页（界面只读）：银行过账组、银行账户、付款 / 催款 / 财务费用条件、付款容差 % 和最大金额、
+/// 客户 / 供应商过账组、按付款条件代码的往来方名、名称表。
+public sealed record TermsPageData(List<PartyGroup> BankGroups, List<BankAccount> BankAccounts, List<PaymentTerms> PaymentTerms,
+    List<ReminderTerms> ReminderTerms, List<FinChargeTerms> FinChargeTerms, decimal PaymentTolerancePct, decimal MaxPaymentTolerance,
+    List<PartyGroup> CustomerGroups, List<PartyGroup> VendorGroups, IReadOnlyDictionary<string, string> TermsUsers, NamesView Names);
+
+/// 一般过账设置页（界面只读）：设置行、一般业务 / 产品过账组、名称表。
+public sealed record GeneralSetupListData(List<GeneralSetup> Rows, List<GroupCode> GenBusGroups, List<GroupCode> GenProdGroups, NamesView Names);
+
+/// 过账组页（界面只读）：过账组、按科目系统号的科目名、按组代码的成员名。
+public sealed record PartyGroupListData(IReadOnlyList<PartyGroup> Groups, IReadOnlyDictionary<int, string> Accounts, IReadOnlyDictionary<string, string> Members);

@@ -66,6 +66,74 @@ public sealed record CompanyView(string Code, string Name, string Country, strin
     int ReturnCurrencyDecimals, string? ReturnRateSource);
 public sealed record CompanyRowView(string Code, string Name, string Country, string Currency, int AmountDecimals, bool Open, bool Created);
 
+/// 界面表格上用的名称对照：科目、往来方、仓库、商品、税种按系统号查名称（读时抄下的整本账的对照）。
+public sealed record NamesView(IReadOnlyDictionary<int, string> AccountLabels, IReadOnlyDictionary<int, string> AccountCodes,
+    IReadOnlyDictionary<int, string> Contacts, IReadOnlyDictionary<int, string> Locations, IReadOnlyDictionary<int, string> Items,
+    IReadOnlyDictionary<int, string> TaxCodes, IReadOnlyDictionary<int, string> TaxNames)
+{
+    /// 科目的「代码 名称」；没有这个科目时是「（未设）」。
+    public string Acc(int id) => AccountLabels.GetValueOrDefault(id) ?? "（未设）";
+    public string? Contact(int id) => Contacts.GetValueOrDefault(id);
+    /// 仓库名称；没有时为空。
+    public string Loc(int id) => Locations.GetValueOrDefault(id) ?? "";
+    public string? Item(int id) => Items.GetValueOrDefault(id);
+    public string? TaxCode(int id) => TaxCodes.GetValueOrDefault(id);
+    public string? TaxName(int id) => TaxNames.GetValueOrDefault(id);
+
+    public static NamesView Of(GlBook gl) => new(
+        gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Label), gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Code),
+        gl.M.Contacts.ToDictionary(x => (int)x.Id, x => x.Name), gl.M.Locations.ToDictionary(x => (int)x.Id, x => x.Name),
+        gl.M.Items.ToDictionary(x => (int)x.Id, x => x.Name),
+        gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Code), gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Name));
+}
+
+/// 总账分录表上的链接：调整成本改的原单据（单号 → 系统号），冲销关系里另一条分录的单据号（分录号 → 单号）。
+public sealed record EntryLinksView(IReadOnlyDictionary<string, int> AdjustedDocs, IReadOnlyDictionary<int, string> EntryDocs);
+
+/// 已过账单据卡片（界面只读）：单据、往来方、冲的单据号、冲它的单据、录入的行（凭证）、收货行已开票数量（按商品分类账分录号）、
+/// 收货行开票的发票号、用到的商品分类账分录、商品、附加费描述（按编号）、每行税种标签、单价是否含税、金额小数位、本单据的总账分录。
+public sealed record DocCardData(GlDoc Doc, Contact? Contact, string? AppliesToNo, GlDoc? CorrectedBy, IReadOnlyList<EnteredLine> EnteredLines,
+    Dictionary<int, decimal> InvoicedQtys, IReadOnlyDictionary<int, string> ReceiptInvoices, IReadOnlyDictionary<int, Ile> Iles,
+    IReadOnlyDictionary<int, Item> Items, IReadOnlyDictionary<string, string> ChargeDescriptions, IReadOnlyDictionary<GlLine, string> TaxLabels,
+    bool PriceIncluded, int Decimals, IReadOnlyList<GlEntry> Entries);
+
+/// 账套概况（界面只读）：科目数、已过账单据数、总账分录数。
+public sealed record BookCountsView(int Accounts, int PostedDocs, int Entries);
+/// 已过账单据列表（界面只读）：单据、按单据系统号的往来方名、冲的单据号、冲它的单据号。
+public sealed record DocListData(IReadOnlyList<GlDoc> Docs, IReadOnlyDictionary<int, string> Contacts, IReadOnlyDictionary<int, string?> AppliesTo,
+    IReadOnlyDictionary<int, string> CorrectedBy);
+/// 过账记录列表（界面只读）：记录、按记录号的借方合计和冲销说明。
+public sealed record RegisterListData(IReadOnlyList<GlRegister> Registers, IReadOnlyDictionary<int, decimal> Debit, IReadOnlyDictionary<int, string> Reversal);
+
+/// 来源代码 / 原因代码页（界面只读）：代码、按代码的总账分录条数。
+public sealed record CodeUsageView(IReadOnlyList<GroupCode> Codes, IReadOnlyDictionary<string, int> Counts);
+
+/// 总账分录列表页的筛选：科目（1122 / 6000..6999 / 1122|2202）、日期、单据号、部门 / 项目（「（空）」= 没有）、来源代码、原因代码、过账记录、结转。
+public sealed record EntryFilter(string? Account, DateTime? From, DateTime? To, string? Doc, string? Dept, string? Project, string? SourceCode,
+    string? ReasonCode, int? Register, bool? Closing);
+/// 总账分录列表页：筛出的分录（界面只读）、分析模式字段、来源代码和原因代码的下拉选项。
+public sealed record EntryListView(IReadOnlyList<GlEntry> Rows, AnaSet Analysis, IReadOnlyList<GroupCode> SourceCodes, IReadOnlyList<GroupCode> ReasonCodes);
+
+/// 单据链接用：有哪些单据系统号，单号（大小写不论）→ 系统号。
+public sealed record DocRefsView(IReadOnlySet<int> Ids, IReadOnlyDictionary<string, int> IdsByNo)
+{
+    /// 一条分录的单据：有系统号且单据还在就用它，否则按单号找；都没有为 null。
+    public int? Find(string docNo, int docId = 0) =>
+        docId != 0 && Ids.Contains(docId) ? docId : IdsByNo.TryGetValue(docNo, out var x) ? x : null;
+}
+
+/// 查找分录：输入框的候选单号（已过账单据，加上只有分录的单号：调整成本、结转），和最近过账的 10 张单据。
+public sealed record DocCandView(string No, string Kind, DateTime Date, string Party);
+public sealed record DocCandidatesView(IReadOnlyList<DocCandView> Recent, IReadOnlyList<DocCandView> All);
+
+/// 查找分录：一个单号（可限过账日期）在每张表里的分录（界面只读）。
+public sealed record DocEntriesView(string DocNo, int? DocId, string? DocKind, DateTime? DocDate, string DocParty, decimal DocAmount, string DocCurrency,
+    int AdjustmentCount, int? OriginalDocId, string? OriginalDocNo, IReadOnlyList<DateTime> Dates,
+    IReadOnlyList<GlEntry> GlEntries, IReadOnlyList<CvEntry> CustomerEntries, IReadOnlyList<CvEntry> VendorEntries,
+    IReadOnlyList<DtlEntry> CustomerDetails, IReadOnlyList<DtlEntry> VendorDetails, IReadOnlyList<BankEntry> BankEntries,
+    IReadOnlyList<VatEntry> VatEntries, IReadOnlyList<WhtEntry> WhtEntries, IReadOnlyList<Ile> Iles, IReadOnlyList<ValueEntry> Values,
+    IReadOnlyDictionary<int, string> BankCodes, IReadOnlyDictionary<int, decimal> IleCost);
+
 public static class LedgerViews
 {
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");

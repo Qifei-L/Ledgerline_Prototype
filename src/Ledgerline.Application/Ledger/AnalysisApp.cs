@@ -1,3 +1,4 @@
+using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Prototypes.GeneralLedger;
@@ -31,6 +32,21 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "analysis.view.deleted",
             gl => new DeletedView<int>(gl.Views.RemoveAll(v => v.Page == page && v.Name == name)), _ => $"{page} / {name}");
 
+    // ---------- 列表的列选择、行高（界面表格记在账本里） ----------
+
+    /// 一个列表记住的列（或行高）；没记过为 null。
+    public IReadOnlyList<string>? ColumnPrefs(Caller c, string key) =>
+        exec.Read(c, Permissions.ReportsRead, gl => gl.ColumnPrefs.TryGetValue(key, out var v) ? v.ToList() : null);
+
+    /// 记下一个列表的列（或行高）；keys 为 null 时忘掉，回到默认。
+    public string SetColumnPrefs(Caller c, string key, List<string>? keys) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), "analysis.columns.saved", gl =>
+        {
+            if (keys == null) gl.ColumnPrefs.Remove(key);
+            else gl.ColumnPrefs[key] = keys.ToList();
+            return key;
+        }, v => v);
+
     // ---------- 分析模式 ----------
 
     public IReadOnlyList<AnaFieldView> Fields(Caller c, string page) =>
@@ -53,6 +69,19 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
                     res.ColumnKeys.ToDictionary(k => k, k => Cells(n.Cells.GetValueOrDefault(k))),
                     Cells(n.Cells.GetValueOrDefault("")))).ToList());
         });
+
+    /// 给界面的分析字段：每个字段对这些行的文字和数值在锁里先算好，交出去的字段不再碰账本。
+    internal static AnaSet Materialized(AnaSet set, IReadOnlyCollection<object> rows) => new()
+    {
+        Page = set.Page,
+        Fields = set.Fields.Select(f =>
+        {
+            var distinct = rows.Distinct(ReferenceEqualityComparer.Instance).ToList();
+            var text = distinct.ToDictionary(r => r!, f.Text, ReferenceEqualityComparer.Instance);
+            var num = f.Number == null ? null : distinct.ToDictionary(r => r!, f.Number, ReferenceEqualityComparer.Instance);
+            return new AnaField(f.Name, r => text[r], num == null ? null : r => num[r]);
+        }).ToList()
+    };
 
     public IReadOnlyList<SavedAnalysis> Analyses(Caller c, string? page) =>
         exec.Read(c, Permissions.ReportsRead, gl => Snapshot.CopyAll(gl.Analyses.Where(a => page == null || a.Page == page)));

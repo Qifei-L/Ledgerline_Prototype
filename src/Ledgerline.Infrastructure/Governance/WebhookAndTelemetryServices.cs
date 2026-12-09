@@ -6,9 +6,6 @@ using System.Text;
 using System.Text.Json;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 
 namespace Ledgerline.Infrastructure.Governance;
@@ -339,7 +336,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
                 EventType = ev.EventType,
                 TargetUrl = sub.TargetUrl,
                 RequestSignature = signature,
-                StatusCode = StatusCodes.Status200OK,
+                StatusCode = (int)HttpStatusCode.OK,
                 Success = true,
                 DurationMs = 0,
                 Error = null,
@@ -816,59 +813,4 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
             return values[lower] + (values[upper] - values[lower]) * weight;
         }
     }
-}
-
-// ============================================================
-// 3. ASP.NET Core Telemetry Middleware
-// ============================================================
-
-/// ASP.NET Core middleware measuring every HTTP request with Stopwatch, maintaining in-flight gauge,
-/// and feeding normalized route metrics into ITelemetryCollector.
-public sealed class TelemetryMiddleware(RequestDelegate next, ITelemetryCollector telemetry)
-{
-    public async Task InvokeAsync(HttpContext context)
-    {
-        telemetry.IncrementInFlight();
-        var startTs = Stopwatch.GetTimestamp();
-        var statusCode = StatusCodes.Status200OK;
-        string? errorDetail = null;
-
-        try
-        {
-            await next(context);
-            statusCode = context.Response.StatusCode;
-        }
-        catch (Exception ex)
-        {
-            statusCode = StatusCodes.Status500InternalServerError;
-            errorDetail = $"{ex.GetType().Name}: {ex.Message}";
-            throw;
-        }
-        finally
-        {
-            var elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
-            telemetry.DecrementInFlight();
-            var route = ResolveRouteTemplate(context);
-            telemetry.RecordRequest(context.Request.Method, route, statusCode, elapsedMs, errorDetail);
-        }
-    }
-
-    static string ResolveRouteTemplate(HttpContext context)
-    {
-        if (context.GetEndpoint() is RouteEndpoint routeEndpoint
-            && !string.IsNullOrWhiteSpace(routeEndpoint.RoutePattern.RawText))
-        {
-            return "/" + routeEndpoint.RoutePattern.RawText.TrimStart('/');
-        }
-
-        var path = context.Request.Path.Value;
-        return string.IsNullOrWhiteSpace(path) ? "/" : path;
-    }
-}
-
-/// Extension method for registering TelemetryMiddleware in the ASP.NET Core request pipeline.
-public static class TelemetryMiddlewareExtensions
-{
-    public static IApplicationBuilder UseLedgerlineTelemetry(this IApplicationBuilder app) =>
-        app.UseMiddleware<TelemetryMiddleware>();
 }

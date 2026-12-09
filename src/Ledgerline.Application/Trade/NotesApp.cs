@@ -1,3 +1,5 @@
+using Ledgerline.Application.Governance;
+using Ledgerline.Application.Ledger;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Platform;
@@ -127,6 +129,51 @@ public sealed class NotesApp(BookCommandExecutor exec)
                     gl.M.ItemById(r.Ile.ItemId)?.Name, r.Ile.No, r.QtyReturned, r.QtyCredited, r.Open, r.ExpectedOpen)).ToList(),
                 rows.Where(r => r.Side == "SalesReturn").Sum(r => r.ExpectedOpen),
                 rows.Where(r => r.Side == "PurchaseReturn").Sum(r => r.ExpectedOpen));
+        });
+
+    // ---------- 界面 ----------
+
+    /// 贷项 / 借项通知单页（界面只读）：草稿（还没过账的）、已过账的通知单、每张已过账单据的往来分录和冲的单据号（按单据系统号），
+    /// 往来方、已过账的销售 / 采购发票（新的在前）、有入库数量的采购收货单 / 发票（新的在前）、明细科目（按代码排）、
+    /// 未冻结的商品和税种、仓库、默认仓库名、商品附加费、未结清的发票 / 借项往来分录、名称表、公司名。
+    public NotePageData NotePage(Caller c, bool isDebitNote) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
+        {
+            var drafts = gl.M.NoteDrafts.Where(n => n.Kind.IsDebitNote() == isDebitNote && n.Status == NoteStatus.Draft).ToList();
+            var posted = gl.Docs.Where(d => d.Posted && (isDebitNote
+                ? d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote
+                : d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo)).ToList();
+            var cv = new Dictionary<int, CvEntry>();
+            foreach (var d in posted)
+                if (gl.CvEntries.FirstOrDefault(e => e.DocId == d.Id && e.DocNo == d.No) is { } e) cv[d.Id] = e;
+            var appliesTo = posted.Where(d => d.AppliesToDocId != 0).ToDictionary(d => (int)d.Id, d => gl.Doc(d.AppliesToDocId)?.No);
+            var invoices = gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
+                .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
+            var inbound = gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice
+                    && gl.Iles.Any(e => e.DocId == d.Id && e.Qty > 0m))
+                .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
+            var accounts = gl.M.Accounts.Where(a => gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal).ToList();
+            var open = gl.CvEntries.Where(e => e.Open && !e.Reversed && e.DocType is CvDocType.Invoice or CvDocType.DebitNote && e.Remaining != 0m).ToList();
+            return new NotePageData(gl.Company.Name, drafts, posted, cv, appliesTo, gl.M.Contacts.ToList(), invoices, inbound, accounts,
+                gl.M.Items.Where(i => !i.Blocked).ToList(), gl.M.Taxes.Where(t => !t.Blocked).ToList(), gl.M.Locations.ToList(),
+                gl.M.InvSetup.DefaultLocationId != 0 ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId) : gl.M.Locations.FirstOrDefault()?.Name,
+                gl.M.ItemCharges.ToList(), open, NamesView.Of(gl));
+        });
+
+    /// 退货订单页（界面只读）：退货订单（新的在前）、已退未开票的截止日期（asOf 空时取最晚的已过账单据日期和默认过账日期中较晚的）
+    /// 和那天的已退未开票行、往来方、已过账单据（新的在前）、未冻结的存货商品（按编号）、仓库、默认仓库名、名称表、公司名。
+    public ReturnPageData ReturnPage(Caller c, DateTime? asOf) =>
+        exec.Read(c, Permissions.TradeRead, gl =>
+        {
+            var def = LedgerApp.DefaultPostDateOf(gl);
+            var maxDoc = gl.Docs.Where(d => d.Posted).Select(d => d.Date).DefaultIfEmpty(def).Max();
+            var date = asOf ?? (maxDoc > def ? maxDoc : def);
+            return new ReturnPageData(gl.Company.Name, gl.M.ReturnOrders.OrderByDescending(o => o.Date).ThenByDescending(o => o.Id).ToList(),
+                date, gl.ReturnedNotCredited(date), gl.M.Contacts.ToList(),
+                gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList(),
+                gl.M.Items.Where(i => i.Type == ItemType.Inventory && !i.Blocked).OrderBy(i => i.No).ToList(), gl.M.Locations.ToList(),
+                gl.M.InvSetup.DefaultLocationId != 0 ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId) : gl.M.Locations.FirstOrDefault()?.Name ?? "",
+                NamesView.Of(gl), gl.M.Items.ToDictionary(i => (int)i.Id, i => i.No));
         });
 
     // ---------- 权限、审批 ----------

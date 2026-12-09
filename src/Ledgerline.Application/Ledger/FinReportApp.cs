@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Prototypes.GeneralLedger;
@@ -16,6 +17,23 @@ public record FrColDefReq(string? Description, List<FrColLineReq> Lines);
 public record FrReportReq(string? Description, string RowDefinition, string ColumnDefinition, string? DateFilter, string? DeptFilter, string? ProjectFilter);
 public record FrCopyReq(string NewName, bool CopyDefinitions = false);
 
+/// 报表一格的钻取（界面只读）：钻取结果、这一列的舍入因子。
+public sealed record FrCellDrill(FrDrill Drill, FrRounding Rounding);
+/// 财务报表页的抬头（界面只读）：报表、全部报表名、部门、项目、今天、工作日期。
+public sealed record FinReportHeadData(FinancialReport? Report, List<string> ReportNames, List<string> Depts, List<string> Projects, DateTime Today, DateTime WorkDate);
+/// 财务报表页的结果（界面只读，已算好）：行 / 列定义、显示的列、每行显不显示、按（行, 列）的格、按列序号的日期范围文字。
+public sealed record FinReportResult(FrRowDef Rows, FrColDef Cols, List<int> VisibleCols, IReadOnlyList<bool> ShowRows,
+    IReadOnlyDictionary<(int, int), FrCell> Cells, IReadOnlyDictionary<int, string> ColRanges)
+{
+    public FrCell Cell(int r, int c) => Cells[(r, c)];
+    public bool ShowRow(int r) => ShowRows[r];
+}
+/// 按维度科目分析表页（界面只读）：部门 / 项目值、按（科目系统号, 列）的金额、科目表、按合计科目代码的明细科目系统号。
+public sealed record DimAnalysisData(List<string> Values, IReadOnlyDictionary<(int, string), decimal> Cells,
+    List<(Account Acc, AccInfo Info, int Indent)> Chart, IReadOnlyDictionary<string, List<int>> TotalingAccounts);
+/// 预算执行矩阵页（界面只读）：按（科目系统号, 月）的实际发生额、这一年的预算行、要列的科目、可选年份、可选部门。
+public sealed record BudgetMatrixData(IReadOnlyDictionary<(int, int), decimal> Actual, List<BudgetEntry> Budgets, List<Account> Accounts,
+    List<int> Years, List<string?> Depts);
 public sealed record FinReportView(string Name, string Description, string RowDefinition, string ColumnDefinition, string DateFilter, string DeptFilter,
     string ProjectFilter);
 public sealed record FrRowLineView(string RowNo, string Description, string TotalingType, string Totaling, string RowType, string AmountType, string Show,
@@ -163,6 +181,104 @@ public sealed class FinReportApp(BookCommandExecutor exec)
         catch (FrError e) { throw new ArgumentException($"列 {c.ColumnNo}：{e.Message}"); }
         return c;
     }
+
+    // ---------- 界面 ----------
+
+    /// 钻取页：报表一格（按行、列的位置）背后的筛选和分录 / 预算 / 公式引用，和这一列的舍入因子（界面只读）。没有这一格时报「没有这一格」。
+    public FrCellDrill DrillCell(Caller c, string name, FrFilters f, int row, int col) =>
+        exec.Read(c, Permissions.ReportsRead, gl =>
+        {
+            var calc = FrCalc.For(gl, name, f);
+            if (row < 0 || row >= calc.Rows.Lines.Count || col < 0 || col >= calc.Cols.Lines.Count) throw new ArgumentException("没有这一格");
+            return new FrCellDrill(calc.Drill(row, col), calc.Cols.Lines[col].RoundingFactor);
+        });
+
+    /// 预算执行矩阵页（界面只读）：这一年按（科目, 月）的实际发生额（借 − 贷，不含结账分录，dept 有值时只要这个部门）、这一年的预算行、
+    /// 要列的明细科目（损益类或有预算的，按科目表顺序）、可选的年份（分录、预算、工作日期、今天，新的在前）和部门。
+    public BudgetMatrixData BudgetMatrix(Caller c, int year, string? dept) =>
+        exec.Read(c, Permissions.ReportsRead, gl =>
+        {
+            var actual = gl.Entries
+                .Where(e => e.Date.Year == year && !e.Closing && (dept == null || e.Dept == dept))
+                .GroupBy(e => (e.AccountId.Value, e.Date.Month))
+                .ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
+            var budgets = gl.Budget.Where(b => b.Month.Year == year).ToList();
+            var accounts = gl.Chart()
+                .Where(x => x.Info.Type == AccType.Posting && (x.Info.IncomeStatement || budgets.Any(b => b.AccountId == x.Acc.Id)))
+                .Select(x => x.Acc).ToList();
+            var years = gl.Entries.Select(e => e.Date.Year).Concat(gl.Budget.Select(b => b.Month.Year))
+                .Append(gl.WorkDate.Year).Append(DateTime.Today.Year).Distinct().OrderByDescending(y => y).ToList();
+            var depts = gl.Entries.Select(e => e.Dept).Concat(gl.Budget.Select(b => b.Dept)).Where(v => v != null).Distinct().OrderBy(v => v).ToList();
+            return new BudgetMatrixData(actual, budgets, accounts, years, depts);
+        });
+
+    /// 财务报表页的抬头（界面只读）：这张报表（没有时为 null）、全部报表名、用过的部门（分录和预算里的）和项目（按名称排）、今天、工作日期。
+    public FinReportHeadData FinReportHead(Caller c, string name) =>
+        exec.Read(c, Permissions.ReportsRead, gl => new FinReportHeadData(gl.M.FinReports.FirstOrDefault(r => r.Name == name),
+            gl.M.FinReports.Select(r => r.Name).ToList(),
+            gl.Entries.Select(e => e.Dept).Concat(gl.Budget.Select(b => b.Dept)).OfType<string>().Distinct().Order().ToList(),
+            gl.Entries.Select(e => e.Project).OfType<string>().Distinct().Order().ToList(),
+            gl.Today(), gl.WorkDate));
+
+    /// 财务报表页的结果（界面只读）：在读里把每一格、每行显不显示、每列的日期范围都算好。
+    /// 行 / 列定义找不到时报 ArgumentException（页面照旧显示这条错误）。
+    public FinReportResult FinReportRun(Caller c, string name, FrFilters f) =>
+        exec.Read(c, Permissions.ReportsRead, gl =>
+        {
+            var calc = FrCalc.For(gl, name, f);
+            var visible = calc.VisibleCols.ToList();
+            var cells = new Dictionary<(int, int), FrCell>();
+            for (var r = 0; r < calc.Rows.Lines.Count; r++)
+                foreach (var col in visible) cells[(r, col)] = calc.Cell(r, col);
+            var show = Enumerable.Range(0, calc.Rows.Lines.Count).Select(calc.ShowRow).ToList();
+            var ranges = Enumerable.Range(0, calc.Cols.Lines.Count).ToDictionary(i => i, i => calc.ColRange(calc.Cols.Lines[i]).Text);
+            return new FinReportResult(calc.Rows, calc.Cols, visible, show, cells, ranges);
+        });
+
+    /// 按维度科目分析表页（界面只读）。dim 是「部门」「项目」或「期间」；months 是「期间」的各列（yyyy-MM）。
+    /// 给出：用过的部门 / 项目值（按名称排）、按（科目系统号, 列）的金额（发生额不含结账分录，余额算到截止日或那个月末；
+    /// 部门 / 项目为空的记在「（空）」）、科目表（带类型和缩进）、每个合计科目包含的明细科目系统号（按科目代码）。
+    public DimAnalysisData DimensionAnalysis(Caller c, string dim, bool balance, DateTime from, DateTime to, IReadOnlyList<string> months) =>
+        exec.Read(c, Permissions.ReportsRead, gl =>
+        {
+            var values = dim == "期间" ? [] : gl.Entries.Select(e => dim == "部门" ? e.Dept : e.Project)
+                .Where(v => v != null).Distinct().OrderBy(v => v).Select(v => v!).ToList();
+            var d = new Dictionary<(int, string), decimal>();
+            foreach (var e in gl.Entries)
+            {
+                string key;
+                if (dim == "期间")
+                {
+                    var m = new DateTime(e.Date.Year, e.Date.Month, 1);
+                    if (balance)
+                    {
+                        foreach (var k in months)
+                        {
+                            var end = DateTime.ParseExact(k, "yyyy-MM", null).AddMonths(1).AddDays(-1);
+                            if (e.Date <= end) d[(e.AccountId, k)] = d.GetValueOrDefault((e.AccountId, k)) + e.Debit - e.Credit;
+                        }
+                        continue;
+                    }
+                    if (e.Date < from || e.Date > to || e.Closing) continue;
+                    key = $"{m:yyyy-MM}";
+                }
+                else
+                {
+                    if (balance ? e.Date > to : (e.Date < from || e.Date > to || e.Closing)) continue;
+                    key = (dim == "部门" ? e.Dept : e.Project) ?? "（空）";
+                }
+                d[(e.AccountId, key)] = d.GetValueOrDefault((e.AccountId, key)) + e.Debit - e.Credit;
+            }
+            var chart = gl.Chart();
+            var totals = chart.Where(x => x.Info.Type is not (AccType.Heading or AccType.BeginTotal or AccType.Posting))
+                .Select(x => x.Acc.Code).Distinct()
+                .ToDictionary(code => code, code =>
+                {
+                    var info = chart.First(x => x.Acc.Code == code).Info;
+                    return gl.M.Accounts.Where(x => gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, info.Totaling)).Select(x => (int)x.Id).ToList();
+                });
+            return new DimAnalysisData(values, d, chart, totals);
+        });
 
     static FinReportView ReportOf(FinancialReport r) =>
         new(r.Name, r.Description, r.RowDefinition, r.ColumnDefinition, r.DateFilter, r.DeptFilter, r.ProjectFilter);

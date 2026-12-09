@@ -11,6 +11,8 @@ public sealed record OrderLineView(int LineNo, string Item, decimal Qty, decimal
     decimal PrepaidGross, decimal PrepaidDeducted);
 
 public sealed record PriceView(int Id, string Type, string Item, string? Contact, string? Currency, decimal MinQty, decimal UnitPrice, string? StartDate, string? EndDate);
+/// 价格表页（界面只读）：价格行、往来方（按名称排）、币种、按系统号的商品。
+public sealed record PriceListPageData(List<PriceLine> Lines, List<Contact> Contacts, List<Currency> Currencies, IReadOnlyDictionary<int, Item> Items);
 /// 过账后得到的单据：单号、类型、日期。
 public sealed record DocRefView(string No, string Type, string Date);
 public sealed record CorrectView(DocRefView CreditMemo, DocReq NewInvoice);

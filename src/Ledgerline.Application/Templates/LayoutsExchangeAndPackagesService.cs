@@ -3,7 +3,7 @@ using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Prototypes.GeneralLedger;
 
-namespace Ledgerline.Infrastructure.Templates;
+namespace Ledgerline.Application.Templates;
 
 /// RapidStart Configuration Package service: exports a book's master configuration
 /// (Accounts, Taxes, FiscalPositions, PaymentTerms, Locations) and idempotently applies it to any target book with dry-run support.

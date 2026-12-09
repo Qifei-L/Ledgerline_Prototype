@@ -3,28 +3,27 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Ledgerline.Application.Ai;
 using Ledgerline.Domain.Ai;
 using Microsoft.Extensions.Configuration;
 
 namespace Ledgerline.Infrastructure.Ai;
 
 /// Configurable LLM client adapter (ported from Rust crates/infra/llm).
-/// Reads optional Ai:Endpoint / Ai:ApiKey / Ai:Model / Ai:Provider from IConfiguration.
-/// When unconfigured in local development, returns a deterministic, structured local assistant response
-/// referencing loaded accounting skills so all AI endpoints work out-of-the-box without external API keys.
+/// Reads Ai:Endpoint / Ai:ApiKey / Ai:Model / Ai:Provider from IConfiguration.
+/// 只在配了 Ai:Endpoint 和 Ai:ApiKey 时注册；没配时用应用层的 LocalDevLlmClient。
 public sealed class ConfigurableLlmClient : ILlmClient, IDisposable
 {
     readonly string? _endpoint;
     readonly string? _apiKey;
     readonly string? _defaultModel;
     readonly string? _configuredProvider;
-    readonly AccountingSkillsService _skills;
     readonly HttpClient _http;
 
-    public ConfigurableLlmClient(IConfiguration configuration, AccountingSkillsService skills)
+    public static bool IsConfiguredIn(IConfiguration configuration) =>
+        TrimOrNull(configuration["Ai:Endpoint"]) != null && TrimOrNull(configuration["Ai:ApiKey"]) != null;
+
+    public ConfigurableLlmClient(IConfiguration configuration)
     {
-        _skills = skills;
         _endpoint = TrimOrNull(configuration["Ai:Endpoint"]);
         _apiKey = TrimOrNull(configuration["Ai:ApiKey"]);
         _defaultModel = TrimOrNull(configuration["Ai:Model"]);
@@ -39,67 +38,19 @@ public sealed class ConfigurableLlmClient : ILlmClient, IDisposable
         || (_endpoint != null && _endpoint.Contains("anthropic", StringComparison.OrdinalIgnoreCase));
 
     public string ProviderName =>
-        !IsConfigured ? "local-dev"
-        : IsAnthropic ? "anthropic"
-        : _configuredProvider ?? "openai-compatible";
+        IsAnthropic ? "anthropic" : _configuredProvider ?? "openai-compatible";
 
     public async Task<LlmResponse> CompleteAsync(LlmRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Messages.Count == 0)
             throw new ArgumentException("LLM 请求必须至少包含一条消息");
-
         if (!IsConfigured)
-            return BuildLocalDevResponse(request);
+            throw new InvalidOperationException("没有配置 Ai:Endpoint / Ai:ApiKey");
 
         return IsAnthropic
             ? await CompleteAnthropicAsync(request, ct)
             : await CompleteOpenAiCompatibleAsync(request, ct);
-    }
-
-    LlmResponse BuildLocalDevResponse(LlmRequest request)
-    {
-        var model = TrimOrNull(request.Model) ?? _defaultModel ?? "local-dev-assistant";
-        var loadedSkills = _skills.ListSkills();
-        var lastUser = request.Messages.LastOrDefault(m => m.Role.Equals("user", StringComparison.OrdinalIgnoreCase))?.Content ?? "";
-        var systemText = string.Join("\n", request.Messages
-            .Where(m => m.Role.Equals("system", StringComparison.OrdinalIgnoreCase))
-            .Select(m => m.Content));
-
-        var matchedSkills = loadedSkills
-            .Where(s => !s.Id.Equals("system", StringComparison.OrdinalIgnoreCase))
-            .Where(s => MatchesPrompt(s, lastUser) || systemText.Contains(s.Id, StringComparison.OrdinalIgnoreCase))
-            .Take(4)
-            .ToList();
-
-        if (matchedSkills.Count == 0)
-            matchedSkills = loadedSkills.Where(s => !s.Id.Equals("system", StringComparison.OrdinalIgnoreCase)).Take(4).ToList();
-
-        var sb = new StringBuilder();
-        sb.AppendLine("[Local Dev Assistant — Ai:Endpoint / Ai:ApiKey not configured]");
-        sb.AppendLine();
-        sb.AppendLine($"Received prompt: {Truncate(lastUser.Trim(), 280)}");
-        sb.AppendLine();
-        sb.AppendLine($"Loaded accounting skills: {loadedSkills.Count} playbook(s).");
-        if (matchedSkills.Count > 0)
-        {
-            sb.AppendLine("Relevant skills:");
-            foreach (var s in matchedSkills)
-                sb.AppendLine($"- `{s.Id}` ({s.Category}): {s.Title} [{s.CharCount} chars]");
-        }
-        sb.AppendLine();
-        sb.Append("Tip: Use `GET /api/mcp/tools` and `POST /api/books/{bookId}/mcp/invoke` to query live ledger data or preview/confirm postings, or configure `Ai:Endpoint`, `Ai:ApiKey`, and `Ai:Model` to connect an external LLM provider.");
-
-        var content = sb.ToString();
-        var promptTokens = EstimateTokens(string.Join("\n", request.Messages.Select(m => m.Content)));
-        var completionTokens = EstimateTokens(content);
-
-        return new LlmResponse(
-            Provider: ProviderName,
-            Model: model,
-            Content: content,
-            PromptTokens: promptTokens,
-            CompletionTokens: completionTokens);
     }
 
     async Task<LlmResponse> CompleteOpenAiCompatibleAsync(LlmRequest request, CancellationToken ct)
@@ -215,15 +166,6 @@ public sealed class ConfigurableLlmClient : ILlmClient, IDisposable
         }
 
         return new LlmResponse(ProviderName, model, sb.ToString(), promptTokens, completionTokens);
-    }
-
-    static bool MatchesPrompt(AccountingSkillSummary skill, string prompt)
-    {
-        if (string.IsNullOrWhiteSpace(prompt)) return false;
-        var p = prompt.ToLowerInvariant();
-        var tokens = skill.Id.Split(['/', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
-        return tokens.Any(t => t.Length >= 3 && p.Contains(t.ToLowerInvariant()))
-               || (!string.IsNullOrWhiteSpace(skill.Title) && p.Contains(skill.Title.ToLowerInvariant()));
     }
 
     static string ExtractErrorMessage(string raw)

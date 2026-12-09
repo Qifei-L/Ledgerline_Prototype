@@ -1,3 +1,4 @@
+using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Platform;
@@ -68,6 +69,11 @@ public sealed class TradeApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl => gl.M.PriceLines
             .Where(p => (type == null || p.Side == OrderText.ParseSide(type)) && (item == null || p.ItemId == GlOps.FindItem(gl.M, item).Id))
             .Select(p => Price(gl, p)).ToList());
+
+    /// 价格表页（界面只读）：价格行、往来方（按名称排）、币种、用到的商品（按系统号）。
+    public PriceListPageData PriceListPage(Caller c) =>
+        exec.Read(c, Permissions.TradeRead, gl => new PriceListPageData(gl.M.PriceLines.ToList(), gl.M.Contacts.OrderBy(x => x.Name).ToList(),
+            gl.M.Currencies.ToList(), gl.M.Items.ToDictionary(i => (int)i.Id)));
 
     public PriceView AddPrice(Caller c, PriceLineReq r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), "trade.price.created",

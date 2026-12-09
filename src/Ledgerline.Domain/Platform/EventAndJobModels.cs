@@ -47,6 +47,12 @@ public enum JobStatus
     Cancelled = 5
 }
 
+/// 执行一条到期任务：基础设施的工作线程只认这个接口，任务内容由应用层实现。
+public interface IJobRunner
+{
+    Task<BackgroundJob> ExecuteJobNow(long jobId, CancellationToken ct = default);
+}
+
 /// Scheduled or one-off background job entry with retry tracking and optional cron recurrence.
 public sealed class BackgroundJob
 {
@@ -84,14 +90,4 @@ public sealed class BackgroundJob
         CronExpression = CronExpression,
         CreatedByUserId = CreatedByUserId
     };
-}
-
-/// Storage port for persistent/in-memory background job queue entries.
-public interface IJobQueueStore
-{
-    BackgroundJob Add(BackgroundJob job);
-    BackgroundJob? FindById(long id);
-    BackgroundJob Update(BackgroundJob job);
-    IReadOnlyList<BackgroundJob> List(int? bookId = null, JobStatus? status = null, int limit = 100);
-    IReadOnlyList<BackgroundJob> DequeueReady(DateTime nowUtc, int maxCount = 10);
 }

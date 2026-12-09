@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Ledgerline.Prototypes.GeneralLedger;
 
 namespace Ledgerline.Application.Trade;
 
@@ -50,3 +51,17 @@ public sealed record ReturnDocView(string No, string Kind, string Type, string D
 public sealed record ReturnedNotCreditedView(string AsOf, IReadOnlyList<ReturnedNotCreditedLine> Lines, decimal TotalSalesReturnExpected, decimal TotalPurchaseReturnExpected);
 public sealed record ReturnedNotCreditedLine(string Side, string DocNo, string DocType, string Date, string? Contact, string? Item, int ItemLedgerEntryNo,
     decimal QtyReturned, decimal QtyCredited, decimal QtyNotCredited, decimal ExpectedCostOpen);
+
+/// 贷项 / 借项通知单页（界面只读）：公司名、草稿、已过账通知单、按单据系统号的往来分录和冲的单据号、往来方、已过账发票、
+/// 有入库数量的采购收货单 / 发票、明细科目、未冻结的商品和税种、仓库、默认仓库名、商品附加费、未结清的发票 / 借项往来分录、名称表。
+public sealed record NotePageData(string CompanyName, IReadOnlyList<NoteDraft> Drafts, IReadOnlyList<GlDoc> Posted,
+    IReadOnlyDictionary<int, CvEntry> Cv, IReadOnlyDictionary<int, string?> AppliesTo, IReadOnlyList<Contact> Contacts,
+    IReadOnlyList<GlDoc> Invoices, IReadOnlyList<GlDoc> InboundDocs, IReadOnlyList<Account> PostingAccounts, IReadOnlyList<Item> Items,
+    IReadOnlyList<Tax> Taxes, IReadOnlyList<Location> Locations, string? DefaultLocation, IReadOnlyList<ItemCharge> ItemCharges,
+    IReadOnlyList<CvEntry> OpenEntries, Ledgerline.Application.Ledger.NamesView Names);
+
+/// 退货订单页（界面只读）：公司名、退货订单、已退未开票的截止日期和行、往来方、已过账单据、未冻结的存货商品、仓库、默认仓库名、名称表、
+/// 按商品系统号的商品编号。
+public sealed record ReturnPageData(string CompanyName, IReadOnlyList<ReturnOrder> Orders, DateTime RncAsOf, List<RncRow> RncRows,
+    IReadOnlyList<Contact> Contacts, IReadOnlyList<GlDoc> PostedDocs, IReadOnlyList<Item> InventoryItems, IReadOnlyList<Location> Locations,
+    string DefaultLocation, Ledgerline.Application.Ledger.NamesView Names, IReadOnlyDictionary<int, string> ItemNos);

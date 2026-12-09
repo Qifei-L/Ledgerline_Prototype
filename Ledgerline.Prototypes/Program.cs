@@ -1,5 +1,5 @@
 using Ledgerline.Api;
-using Ledgerline.Infrastructure;
+using Ledgerline.Prototypes.Composition;
 using Ledgerline.Prototypes.Components;
 using MudBlazor.Services;
 

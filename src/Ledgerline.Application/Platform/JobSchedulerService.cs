@@ -29,7 +29,7 @@ public sealed class JobSchedulerService(
     FixedAssetService fixedAssets,
     IDomainEventBus eventBus,
     AccessControlService access,
-    BookCommandExecutor exec)
+    BookCommandExecutor exec) : IJobRunner
 {
     public const string JobFxAdjustPreview = "fx-adjust-preview";
     public const string JobAdjustCost = "adjust-cost";
