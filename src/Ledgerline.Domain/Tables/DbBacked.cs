@@ -10,4 +10,8 @@ public interface IDbBacked
 public sealed class GlTableSet
 {
     public IRegisterTable? Registers { get; init; }
+    public IExchAdjTable? ExchAdjRegisters { get; init; }
+    public IWhtTable? WhtEntries { get; init; }
+    public IVatTable? VatEntries { get; init; }
+    public IBankEntryTable? BankEntries { get; init; }
 }

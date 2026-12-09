@@ -43,7 +43,7 @@ public static class WhtText
 
 public partial class GlBook
 {
-    public Ledgerline.Domain.Tables.IWhtTable WhtEntries { get; } = new Ledgerline.Domain.Tables.MemWhtTable();
+    public Ledgerline.Domain.Tables.IWhtTable WhtEntries { get; private set; } = new Ledgerline.Domain.Tables.MemWhtTable();
 
     static string PayOrigin(GlDoc inv) => $"{(inv.Kind == GlKind.SalesInvoice || IsCustomerBill(inv) ? "收款" : "付款")} {inv.No}";
 

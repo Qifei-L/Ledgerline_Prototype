@@ -64,7 +64,7 @@ public record ExchAdjPending(int Slot, string AccountType, string Group, string 
 
 public partial class GlBook
 {
-    public Ledgerline.Domain.Tables.IExchAdjTable ExchAdjRegisters { get; } = new Ledgerline.Domain.Tables.MemExchAdjTable();
+    public Ledgerline.Domain.Tables.IExchAdjTable ExchAdjRegisters { get; private set; } = new Ledgerline.Domain.Tables.MemExchAdjTable();
 
     const string BankType = "银行账户";
 

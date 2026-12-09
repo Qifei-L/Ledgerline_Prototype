@@ -138,7 +138,7 @@ public record TaxPaymentReq(string Form, DateTime From, DateTime To, DateTime Da
 
 public partial class GlBook
 {
-    public Ledgerline.Domain.Tables.IVatTable VatEntries { get; } = new Ledgerline.Domain.Tables.MemVatTable();
+    public Ledgerline.Domain.Tables.IVatTable VatEntries { get; private set; } = new Ledgerline.Domain.Tables.MemVatTable();
     public List<VatReturnPeriod> VatPeriods { get; } = new();
     public Tables.IVatReturnTable VatReturns { get; } = new Tables.MemVatReturnTable();
 

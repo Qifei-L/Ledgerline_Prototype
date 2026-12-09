@@ -141,10 +141,17 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
     }
 
     /// 带条件的查询：先 Flush，再 select，每一行换成身份表里的对象（没载入过的新造并登记）。order 缺省按 no。
-    protected List<T> Query(string where, string? order = null, params (string Name, object? Value)[] args)
+    protected List<T> Query(string where, string? order = null, params (string Name, object? Value)[] args) =>
+        QueryCore(where, order, null, args);
+
+    /// 只要第一行（order 要给）：limit 1。
+    protected T? QueryOne(string where, string order, params (string Name, object? Value)[] args) =>
+        QueryCore(where, order, 1, args).FirstOrDefault();
+
+    List<T> QueryCore(string where, string? order, int? limit, (string Name, object? Value)[] args)
     {
         Flush();
-        var sql = $"select {Info.ColumnList} from {Q} {where} order by {order ?? "no"}";
+        var sql = $"select {Info.ColumnList} from {Q} {where} order by {order ?? "no"}" + (limit is { } lim ? $" limit {lim}" : "");
         var rows = new List<object?[]>();
         using (var cmd = new NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx))
         {
@@ -170,6 +177,20 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         _rows[no] = row;
         return obj;
     }
+
+    /// 一个属性值换成这一列的数据库值（查询参数）。
+    protected object? Db(string column, object? value) => Map.ToDb(column, value);
+
+    protected decimal ScalarDecimal(string sql, params (string Name, object? Value)[] args) =>
+        Scalar(sql, args) is { } v ? Convert.ToDecimal(v) : 0m;
+
+    protected int ScalarInt(string sql, params (string Name, object? Value)[] args) =>
+        Scalar(sql, args) is { } v ? Convert.ToInt32(v) : 0;
+
+    protected bool Exists(string where, params (string Name, object? Value)[] args) =>
+        Scalar($"select exists (select 1 from {Q} {where})", args) is true;
+
+    protected string Table => Q;
 
     /// 一个标量查询（聚合）：先 Flush。
     protected object? Scalar(string sql, params (string Name, object? Value)[] args)

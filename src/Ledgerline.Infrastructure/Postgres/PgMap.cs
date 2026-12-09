@@ -195,6 +195,14 @@ public sealed class PgMap<T> where T : class
             Expression.Assign(Expression.Property(o, p), Expression.Convert(v, p.PropertyType)), o, v).Compile();
     }
 
+    /// 一个属性值换成这一列在数据库里的值（查询参数用：枚举存代码 / 名字等）。
+    public object? ToDb(string column, object? value)
+    {
+        var i = Table.Index(column);
+        var b = _bind[i] ?? throw new InvalidOperationException($"表 {Table.Name} 的列 {column} 没有对应的属性");
+        return PgConv.ForWrite(b.To(value), Table.Columns[i]);
+    }
+
     /// 把对象的属性填进行里对应的列（其余列不动）。
     public void FillRow(T obj, object?[] row)
     {

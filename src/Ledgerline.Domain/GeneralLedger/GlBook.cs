@@ -18,12 +18,20 @@ public partial class GlBook
     public void UseTables(Ledgerline.Domain.Tables.GlTableSet set)
     {
         if (set.Registers != null) Registers = set.Registers;
+        if (set.ExchAdjRegisters != null) ExchAdjRegisters = set.ExchAdjRegisters;
+        if (set.WhtEntries != null) WhtEntries = set.WhtEntries;
+        if (set.VatEntries != null) VatEntries = set.VatEntries;
+        if (set.BankEntries != null) BankEntries = set.BankEntries;
     }
 
     /// 换回内存实现（空表）：换公司时离开的公司的数据留在库里，新公司没有数据时按起始数据重建用。
     public void UnbindTables()
     {
         if (Registers is Ledgerline.Domain.Tables.IDbBacked) Registers = new Ledgerline.Domain.Tables.MemRegisterTable();
+        if (ExchAdjRegisters is Ledgerline.Domain.Tables.IDbBacked) ExchAdjRegisters = new Ledgerline.Domain.Tables.MemExchAdjTable();
+        if (WhtEntries is Ledgerline.Domain.Tables.IDbBacked) WhtEntries = new Ledgerline.Domain.Tables.MemWhtTable();
+        if (VatEntries is Ledgerline.Domain.Tables.IDbBacked) VatEntries = new Ledgerline.Domain.Tables.MemVatTable();
+        if (BankEntries is Ledgerline.Domain.Tables.IDbBacked) BankEntries = new Ledgerline.Domain.Tables.MemBankEntryTable();
     }
 
     /// 载入快照时：数据库实现的表不灌行（它的行在库里，按需查）。

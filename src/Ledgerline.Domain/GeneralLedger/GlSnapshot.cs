@@ -51,9 +51,9 @@ public partial class GlBook
         ContactDims = ContactDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
-        VatEntries = VatEntries.ScanAll().ToList(), VatPeriods = VatPeriods, VatReturns = VatReturns.ScanAll().ToList(), WhtEntries = WhtEntries.ScanAll().ToList(),
-        CvEntries = CvEntries.ScanAll().ToList(), DtlEntries = DtlEntries.ScanAll().ToList(), BankEntries = BankEntries.ScanAll().ToList(), BankRecs = BankRecs.ScanAll().ToList(), Reminders = Reminders.ScanAll().ToList(),
-        FinChargeMemos = FinChargeMemos.ScanAll().ToList(), ExchAdjRegisters = ExchAdjRegisters.ScanAll().ToList(), Format = GlSnapshot.CurrentFormat
+        VatEntries = Rows(VatEntries, skipDbBacked), VatPeriods = VatPeriods, VatReturns = VatReturns.ScanAll().ToList(), WhtEntries = Rows(WhtEntries, skipDbBacked),
+        CvEntries = CvEntries.ScanAll().ToList(), DtlEntries = DtlEntries.ScanAll().ToList(), BankEntries = Rows(BankEntries, skipDbBacked), BankRecs = BankRecs.ScanAll().ToList(), Reminders = Reminders.ScanAll().ToList(),
+        FinChargeMemos = FinChargeMemos.ScanAll().ToList(), ExchAdjRegisters = Rows(ExchAdjRegisters, skipDbBacked), Format = GlSnapshot.CurrentFormat
     };
 
     public void FromSnapshot(GlSnapshot s)
@@ -79,17 +79,17 @@ public partial class GlBook
         Views.Clear(); Views.AddRange(s.Views ?? []);
         Analyses.Clear(); Analyses.AddRange(s.Analyses ?? []);
         ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs ?? new()) ColumnPrefs[k] = v;
-        VatEntries.ReplaceAll(s.VatEntries ?? []);
+        Load(VatEntries, s.VatEntries ?? []);
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
         VatReturns.ReplaceAll(s.VatReturns ?? []);
-        WhtEntries.ReplaceAll(s.WhtEntries ?? []);
+        Load(WhtEntries, s.WhtEntries ?? []);
         CvEntries.ReplaceAll(s.CvEntries ?? []);
         DtlEntries.ReplaceAll(s.DtlEntries ?? []);
-        BankEntries.ReplaceAll(s.BankEntries ?? []);
+        Load(BankEntries, s.BankEntries ?? []);
         BankRecs.ReplaceAll(s.BankRecs ?? []);
         Reminders.ReplaceAll(s.Reminders ?? []);
         FinChargeMemos.ReplaceAll(s.FinChargeMemos ?? []);
-        ExchAdjRegisters.ReplaceAll(s.ExchAdjRegisters ?? []);
+        Load(ExchAdjRegisters, s.ExchAdjRegisters ?? []);
         _undo.Clear();
         using var _ = Money.Scope(M.Company.AmountDecimals);
         RestoreCounters();
