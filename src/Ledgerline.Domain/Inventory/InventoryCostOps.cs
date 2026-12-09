@@ -58,7 +58,7 @@ public static class InventoryCostOps
         var used = new List<string>();
         used.AddRange(gl.Docs.Where(d => d.Lines.Any(l => l.ChargeId == id || l.ChargeNo == c.No)).Select(d => $"单据 {d.No}"));
         if (gl.Values.AnyOfCharge(c.No)) used.Add("价值分录");
-        used.AddRange(m.NoteDrafts.Where(d => d.Lines.Any(l => l.ChargeNo == c.No)).Select(d => $"通知单草稿 {d.No}"));
+        used.AddRange(m.NoteDrafts.ScanAll().Where(d => d.Lines.Any(l => l.ChargeNo == c.No)).Select(d => $"通知单草稿 {d.No}"));
         if (used.Count > 0)
             throw new ArgumentException($"商品附加费 {c.No} 已经用过，不能删除：{string.Join("；", used.Take(10))}{(used.Count > 10 ? $" 等 {used.Count} 处" : "")}");
         m.ItemCharges.Remove(c);
@@ -121,7 +121,7 @@ public static class InventoryCostOps
             var id = string.IsNullOrWhiteSpace(r.InTransitLocation) ? 0 : m.RequireLocationId(r.InTransitLocation, "存货设置在途仓库").Value;
             if (id != s.InTransitLocationId)
             {
-                if (id != 0 && m.Transfers.Any(t => t.Status == TransferStatus.Open && (t.FromLocationId == id || t.ToLocationId == id)))
+                if (id != 0 && m.Transfers.AnyOpenAtLocation(id))
                     throw new ArgumentException($"{m.LocName(id)} 还用在未过账的调拨单上，不能设为在途仓库");
                 m.Log("存货设置", "存货设置", "在途仓库", m.LocName(s.InTransitLocationId), m.LocName(id));
                 s.InTransitLocationId = id;
@@ -131,7 +131,7 @@ public static class InventoryCostOps
         {
             if (steps is not (1 or 2)) throw new ArgumentException("调拨步数只能是 1 或 2");
             if (steps == 2 && s.InTransitLocationId == 0) throw new ArgumentException("两步调拨要先选在途仓库");
-            if (m.Transfers.Any(t => t.Status == TransferStatus.Shipped))
+            if (m.Transfers.AnyShipped())
                 throw new ArgumentException("还有已发货未收货的调拨单，收完货再改调拨步数");
             m.Log("存货设置", "存货设置", "调拨步数", s.TransferSteps.ToString(), steps.ToString());
             s.TransferSteps = steps;

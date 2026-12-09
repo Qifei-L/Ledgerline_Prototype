@@ -153,7 +153,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
     // ---------- 发票草稿（销售发票 / 采购发票：草稿 → 过账） ----------
 
     public IReadOnlyList<InvoiceDraftView> InvoiceDrafts(Caller c, string? side) =>
-        exec.Read(c, Permissions.TradeRead, gl => gl.M.InvoiceDrafts
+        exec.Read(c, Permissions.TradeRead, gl => gl.M.InvoiceDrafts.ScanAll()
             .Where(d => side == null || d.Side == OrderText.ParseSide(side)).Select(d => TradeViews.InvoiceDraft(gl, d)).ToList());
 
     public InvoiceDraftView InvoiceDraft(Caller c, string no) =>

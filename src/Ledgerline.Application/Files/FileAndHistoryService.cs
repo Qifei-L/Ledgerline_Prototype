@@ -290,18 +290,18 @@ public sealed class FileCenterService(
         var m = gl.M;
         return type switch
         {
-            DocFileKinds.Voucher => m.Vouchers.Any(x => x.No == no),
-            DocFileKinds.Invoice => m.InvoiceDrafts.Any(x => x.No == no),
+            DocFileKinds.Voucher => m.Vouchers.HasNo(no),
+            DocFileKinds.Invoice => m.InvoiceDrafts.HasNo(no),
             DocFileKinds.Order => m.Orders.Any(x => x.No == no),
-            DocFileKinds.Note => m.NoteDrafts.Any(x => x.No == no),
+            DocFileKinds.Note => m.NoteDrafts.HasNo(no),
             DocFileKinds.ReturnOrder => m.ReturnOrders.Any(x => x.No == no),
-            DocFileKinds.BankDoc => m.PaymentDocs.Any(x => x.No == no),
-            DocFileKinds.BankTransfer => m.TransferDocs.Any(x => x.No == no),
-            DocFileKinds.Application => m.ApplicationDocs.Any(x => x.No == no),
-            DocFileKinds.InvDoc => m.InvDocs.Any(x => x.No == no),
-            DocFileKinds.Transfer => m.Transfers.Any(x => x.No == no),
-            DocFileKinds.PhysCount => m.PhysCounts.Any(x => x.No == no),
-            DocFileKinds.Revaluation => m.RevalDrafts.Any(x => x.No == no),
+            DocFileKinds.BankDoc => m.PaymentDocs.HasNo(no),
+            DocFileKinds.BankTransfer => m.TransferDocs.HasNo(no),
+            DocFileKinds.Application => m.ApplicationDocs.HasNo(no),
+            DocFileKinds.InvDoc => m.InvDocs.HasNo(no),
+            DocFileKinds.Transfer => m.Transfers.HasNo(no),
+            DocFileKinds.PhysCount => m.PhysCounts.HasNo(no),
+            DocFileKinds.Revaluation => m.RevalDrafts.HasNo(no),
             DocFileKinds.Posted => gl.Doc(no) != null,
             _ => false
         };
@@ -315,18 +315,18 @@ public sealed class FileCenterService(
         var m = gl.M;
         return type.ToUpperInvariant() switch
         {
-            DocFileKinds.Voucher => m.Vouchers.Any(x => x.No == no && x.Status != VoucherStatus.Open),
-            DocFileKinds.Invoice => m.InvoiceDrafts.Any(x => x.No == no && x.Status != InvoiceDraftStatus.Open),
+            DocFileKinds.Voucher => m.Vouchers.HasNoNotOpen(no),
+            DocFileKinds.Invoice => m.InvoiceDrafts.HasNoNotOpen(no),
             DocFileKinds.Order => m.Orders.Any(x => x.No == no && x.PostedDocs.Count > 0),
-            DocFileKinds.Note => m.NoteDrafts.Any(x => x.No == no && x.Status != NoteStatus.Draft),
+            DocFileKinds.Note => m.NoteDrafts.HasNoNotOpen(no),
             DocFileKinds.ReturnOrder => m.ReturnOrders.Any(x => x.No == no && x.PostedDocs.Count > 0),
-            DocFileKinds.BankDoc => m.PaymentDocs.Any(x => x.No == no && x.Status != BankDocStatus.Open),
-            DocFileKinds.BankTransfer => m.TransferDocs.Any(x => x.No == no && x.Status != BankDocStatus.Open),
-            DocFileKinds.Application => m.ApplicationDocs.Any(x => x.No == no && x.Status != ApplicationDocStatus.Open),
-            DocFileKinds.InvDoc => m.InvDocs.Any(x => x.No == no && x.Status != InvDocStatus.Open),
-            DocFileKinds.Transfer => m.Transfers.Any(x => x.No == no && x.Status != TransferStatus.Open),
-            DocFileKinds.PhysCount => m.PhysCounts.Any(x => x.No == no && x.Status != PhysCountStatus.Open),
-            DocFileKinds.Revaluation => m.RevalDrafts.Any(x => x.No == no && x.Status != RevalDraftStatus.Open),
+            DocFileKinds.BankDoc => m.PaymentDocs.HasNoNotOpen(no),
+            DocFileKinds.BankTransfer => m.TransferDocs.HasNoNotOpen(no),
+            DocFileKinds.Application => m.ApplicationDocs.HasNoNotOpen(no),
+            DocFileKinds.InvDoc => m.InvDocs.HasNoNotOpen(no),
+            DocFileKinds.Transfer => m.Transfers.HasNoNotOpen(no),
+            DocFileKinds.PhysCount => m.PhysCounts.HasNoNotOpen(no),
+            DocFileKinds.Revaluation => m.RevalDrafts.HasNoNotOpen(no),
             DocFileKinds.Posted => gl.Doc(no) != null,
             _ => false
         };
@@ -354,27 +354,27 @@ public sealed class FileCenterService(
     /// 过出这张已过账单据的草稿、订单（按草稿上记的过账单号找）。
     static IEnumerable<(string Type, string Code, string Label)> Sources(BcMaster m, string docNo)
     {
-        foreach (var x in m.Vouchers.Where(x => x.PostedDocNo == docNo))
+        foreach (var x in m.Vouchers.OfPostedDocNo(docNo))
             yield return (DocFileKinds.Voucher, x.No, $"凭证单 {x.No}");
-        foreach (var x in m.InvoiceDrafts.Where(x => x.PostedDocNo == docNo))
+        foreach (var x in m.InvoiceDrafts.OfPostedDocNo(docNo))
             yield return (DocFileKinds.Invoice, x.No, $"{(x.Side == OrderSide.Sales ? "销售发票" : "采购发票")} {x.No}");
         foreach (var x in m.Orders.Where(x => x.PostedDocs.Contains(docNo)))
             yield return (DocFileKinds.Order, x.No, $"{(x.Side == OrderSide.Sales ? "销售订单" : "采购订单")} {x.No}");
-        foreach (var x in m.NoteDrafts.Where(x => x.PostedDocNo == docNo))
+        foreach (var x in m.NoteDrafts.OfPostedDocNo(docNo))
             yield return (DocFileKinds.Note, x.No, $"{x.Kind.Text()} {x.No}");
         foreach (var x in m.ReturnOrders.Where(x => x.PostedDocs.Contains(docNo)))
             yield return (DocFileKinds.ReturnOrder, x.No, $"退货订单 {x.No}");
-        foreach (var x in m.PaymentDocs.Where(x => x.PostedDocNo == docNo))
+        foreach (var x in m.PaymentDocs.OfPostedDocNo(docNo))
             yield return (DocFileKinds.BankDoc, x.No, $"{(x.Direction == PaymentDirection.Receipt ? "收款单" : "付款单")} {x.No}");
-        foreach (var x in m.TransferDocs.Where(x => x.PostedDocNo == docNo))
+        foreach (var x in m.TransferDocs.OfPostedDocNo(docNo))
             yield return (DocFileKinds.BankTransfer, x.No, $"转账单 {x.No}");
-        foreach (var x in m.InvDocs.Where(x => x.PostedDocNo == docNo))
+        foreach (var x in m.InvDocs.OfPostedDocNo(docNo))
             yield return (DocFileKinds.InvDoc, x.No, $"{x.Kind.KindText()} {x.No}");
-        foreach (var x in m.Transfers.Where(x => x.ShipDocNo == docNo || x.ReceiveDocNo == docNo))
+        foreach (var x in m.Transfers.OfShipOrReceiveDocNo(docNo))
             yield return (DocFileKinds.Transfer, x.No, $"调拨单 {x.No}");
-        foreach (var x in m.PhysCounts.Where(x => x.PostedDocNo == docNo))
+        foreach (var x in m.PhysCounts.OfPostedDocNo(docNo))
             yield return (DocFileKinds.PhysCount, x.No, $"实物盘点 {x.No}");
-        foreach (var x in m.RevalDrafts.Where(x => x.PostedDocNos.Contains(docNo)))
+        foreach (var x in m.RevalDrafts.OfPostedDocNo(docNo))
             yield return (DocFileKinds.Revaluation, x.No, $"存货重估 {x.No}");
     }
 

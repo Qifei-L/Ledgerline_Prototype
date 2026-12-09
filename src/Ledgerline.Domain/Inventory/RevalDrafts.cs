@@ -42,7 +42,8 @@ public class RevalDraftLine
 
 public partial class BcMaster
 {
-    public List<RevalDraft> RevalDrafts { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IRevalDraftTable RevalDrafts { get; set; } = new Ledgerline.Domain.Tables.MemRevalDraftTable();
 }
 
 public record RevalDraftLineReq(string Item, decimal NewUnitCost, int? ApplyToIleNo = null);
@@ -83,7 +84,7 @@ public static class RevalDraftOps
         Dictionary<string, string?>? before = null;
         if (string.IsNullOrWhiteSpace(no))
         {
-            d = new RevalDraft { Id = m.NextId(), No = $"{Prefix}-{NextNo(m.RevalDrafts.Select(x => x.No), Prefix):000}" };
+            d = new RevalDraft { Id = m.NextId(), No = $"{Prefix}-{m.RevalDrafts.NextSeq(Prefix):000}" };
             m.RevalDrafts.Add(d);
         }
         else
@@ -107,7 +108,7 @@ public static class RevalDraftOps
 
     static RevalDraft OpenDraft(BcMaster m, string no)
     {
-        var d = m.RevalDrafts.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到存货重估：{no}");
+        var d = m.RevalDrafts.ByNo(no) ?? throw new ArgumentException($"找不到存货重估：{no}");
         if (d.Status != RevalDraftStatus.Open) throw new ArgumentException($"{no} 已过账");
         return d;
     }

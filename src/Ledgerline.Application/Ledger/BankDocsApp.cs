@@ -64,11 +64,11 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
     // ---------- 收款单 / 付款单 ----------
 
     public IReadOnlyList<PaymentDocView> PaymentDocs(Caller c, PaymentDirection dir) =>
-        exec.Read(c, ReadPerm(dir), gl => gl.M.PaymentDocs.Where(d => d.Direction == dir).Select(d => Payment(gl, d)).ToList());
+        exec.Read(c, ReadPerm(dir), gl => gl.M.PaymentDocs.ScanAll().Where(d => d.Direction == dir).Select(d => Payment(gl, d)).ToList());
 
     public PaymentDocView PaymentDoc(Caller c, string no) =>
         exec.Read(c, ReadPerm(DirectionOf(no)), gl =>
-            Payment(gl, gl.M.PaymentDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到收付款单：{no}")));
+            Payment(gl, gl.M.PaymentDocs.ByNo(no) ?? throw new ArgumentException($"找不到收付款单：{no}")));
 
     public PaymentDocView SavePaymentDoc(Caller c, PaymentDirection dir, string? no, PaymentDocReq r) =>
         exec.Write(c, WritePerm(dir), ApprovalRequirement.Exempt("收付款单草稿"), AuditAction.FinancePaymentDocSaved, gl =>
@@ -109,7 +109,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
         {
             var p = gl.DryRun($"{BankDocOps.TableOf(DirectionOf(no))} {no}", () => gl.PostPaymentVoucher(BankDocOps.PaymentReq(gl.M, no)));
             if (p.Error != null) return new PaymentPostPreview(p, [], []);
-            var d = gl.M.PaymentDocs.First(x => x.No == no);
+            var d = gl.M.PaymentDocs.ByNo(no) ?? throw new InvalidOperationException("Sequence contains no matching element");
             // The posting writes one payment entry per party line, in line order.
             var partyLines = BankDocOps.LinesOf(d).Where(l => l.Kind != PaymentLineKind.Account).ToList();
             var paid = p.Cv.Where(e => e.DocType == CvDocType.Payment).ToList();
@@ -141,11 +141,11 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
     // ---------- 转账单 ----------
 
     public IReadOnlyList<TransferDocView> TransferDocs(Caller c) =>
-        exec.Read(c, Permissions.BankRead, gl => gl.M.TransferDocs.Select(d => Transfer(gl, d)).ToList());
+        exec.Read(c, Permissions.BankRead, gl => gl.M.TransferDocs.ScanAll().Select(d => Transfer(gl, d)).ToList());
 
     public TransferDocView TransferDoc(Caller c, string no) =>
         exec.Read(c, Permissions.BankRead, gl =>
-            Transfer(gl, gl.M.TransferDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到转账单：{no}")));
+            Transfer(gl, gl.M.TransferDocs.ByNo(no) ?? throw new ArgumentException($"找不到转账单：{no}")));
 
     public TransferDocView SaveTransferDoc(Caller c, string? no, TransferDocReq r) =>
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("转账单草稿"), AuditAction.FinanceBankTransferSaved,

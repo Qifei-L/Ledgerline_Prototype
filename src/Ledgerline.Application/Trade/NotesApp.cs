@@ -231,7 +231,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
     public NotePageData NotePage(Caller c, bool isDebitNote) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
-            var drafts = gl.M.NoteDrafts.Where(n => n.Kind.IsDebitNote() == isDebitNote && n.Status == NoteStatus.Draft).ToList();
+            var drafts = gl.M.NoteDrafts.ScanAll().Where(n => n.Kind.IsDebitNote() == isDebitNote && n.Status == NoteStatus.Draft).ToList();
             var posted = gl.Docs.Where(d => d.Posted && (isDebitNote
                 ? d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote
                 : d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo)).ToList();
@@ -351,7 +351,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         var result = new List<NoteView>();
         if (includeDrafts)
         {
-            var drafts = gl.M.NoteDrafts
+            var drafts = gl.M.NoteDrafts.ScanAll()
                 .Where(n => n.Kind.IsDebitNote() == isDebitNote
                     && n.Status == NoteStatus.Draft
                     && (wantSales == null || n.Kind.IsSales() == wantSales.Value))
@@ -374,7 +374,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
 
     static NoteView GetNote(GlBook gl, bool isDebitNote, string no)
     {
-        var draft = gl.M.NoteDrafts.FirstOrDefault(x => x.No.Equals(no, StringComparison.OrdinalIgnoreCase) && x.Kind.IsDebitNote() == isDebitNote);
+        var draft = gl.M.NoteDrafts.ByNo(no, true) is { } nd0 && nd0.Kind.IsDebitNote() == isDebitNote ? nd0 : null;
         if (draft != null)
         {
             if (draft.Status == NoteStatus.Posted && !string.IsNullOrWhiteSpace(draft.PostedDocNo) && gl.Doc(draft.PostedDocNo) is { } postedDoc)
@@ -425,7 +425,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
 
     static PostedNoteView PostedOf(GlBook gl, GlDoc d)
     {
-        var draft = gl.M.NoteDrafts.FirstOrDefault(x => x.PostedDocNo.Equals(d.No, StringComparison.OrdinalIgnoreCase));
+        var draft = gl.M.NoteDrafts.ByPostedDocNo(d.No, true);
         var isSales = d.Kind is GlKind.SalesCreditMemo or GlKind.SalesDebitNote;
         var cv = gl.CvEntries.OfDoc(d.Id, d.No).FirstOrDefault();
         return new PostedNoteView(d.Id, d.No, draft?.No, d.Kind.ToString(), d.Kind.Text(), isSales ? "sales" : "purchase", "Posted", "已过账", false,

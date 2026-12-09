@@ -239,11 +239,11 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     // ---------- 凭证单（草稿 → 过账成普通凭证） ----------
 
     public IReadOnlyList<VoucherView> Vouchers(Caller c) =>
-        exec.Read(c, Permissions.GlRead, gl => gl.M.Vouchers.Select(d => Voucher(gl, d)).ToList());
+        exec.Read(c, Permissions.GlRead, gl => gl.M.Vouchers.ScanAll().Select(d => Voucher(gl, d)).ToList());
 
     public VoucherView Voucher(Caller c, string no) =>
         exec.Read(c, Permissions.GlRead, gl =>
-            Voucher(gl, gl.M.Vouchers.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到凭证单：{no}")));
+            Voucher(gl, gl.M.Vouchers.ByNo(no) ?? throw new ArgumentException($"找不到凭证单：{no}")));
 
     /// no = null 新建；否则改这张未过账的凭证单。借贷可以先不平，过账时才查。
     public VoucherView SaveVoucher(Caller c, string? no, VoucherReq r) =>
@@ -652,11 +652,11 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     {
         if (d.Kind == GlKind.Adjustment)
         {
-            if (gl.M.PhysCounts.FirstOrDefault(x => x.PostedDocNo == d.No) is { } count)
+            if (gl.M.PhysCounts.ByPostedDocNo(d.No) is { } count)
                 return new($"盘点 {count.No}", $"/items/counts/{count.No}");
-            if (gl.M.Assemblies.FirstOrDefault(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No) is { } asm)
+            if (gl.M.Assemblies.ByDocNo(d.No) is { } asm)
                 return new($"组装 {asm.No}", "/items/assembly");
-            if (gl.M.InvDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } inv)
+            if (gl.M.InvDocs.ByPostedDocNo(d.No) is { } inv)
                 return inv.Kind == InvDocKind.Receipt
                     ? new($"收货单 {inv.No}", $"/items/receipts/{inv.No}")
                     : new($"发货单 {inv.No}", $"/items/shipments/{inv.No}");

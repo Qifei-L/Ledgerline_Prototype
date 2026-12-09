@@ -251,7 +251,8 @@ public class ReturnOrder
 
 public partial class BcMaster
 {
-    public List<NoteDraft> NoteDrafts { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.INoteDraftTable NoteDrafts { get; set; } = new Ledgerline.Domain.Tables.MemNoteDraftTable();
     public List<ReturnOrder> ReturnOrders { get; set; } = new();
 }
 
@@ -383,11 +384,7 @@ public static class NoteOps
 {
     static int NextDraftNo(BcMaster m, NoteDocKind kind)
     {
-        var prefix = kind.DraftPrefix() + "-";
-        return m.NoteDrafts
-            .Where(x => x.No.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            .Select(x => int.TryParse(x.No[prefix.Length..], out var n) ? n : 0)
-            .DefaultIfEmpty(0).Max() + 1;
+        return m.NoteDrafts.NextSeq(kind.DraftPrefix(), true);
     }
 
     /// 更正 of a posted note: a new draft copied from the draft it was posted from (same kind, party, date, invoice and lines).
@@ -405,7 +402,7 @@ public static class NoteOps
     }
 
     public static NoteDraft Draft(BcMaster m, string no) =>
-        m.NoteDrafts.FirstOrDefault(x => x.No.Equals(no, StringComparison.OrdinalIgnoreCase))
+        m.NoteDrafts.ByNo(no, true)
         ?? throw new NotFoundDomainException($"找不到单据草稿：{no}");
 
     /// 原因代码要是账套里有的（空 = 不填），和其他单据一样。
@@ -1202,7 +1199,7 @@ public static class NoteOps
 
         // Allow passing either the posted SCM/PCM number or the draft SCMD/PCMD number once posted.
         var resolvedNo = docNo.Trim();
-        var maybeDraft = gl.M.NoteDrafts.FirstOrDefault(x => x.No.Equals(resolvedNo, StringComparison.OrdinalIgnoreCase));
+        var maybeDraft = gl.M.NoteDrafts.ByNo(resolvedNo, true);
         if (maybeDraft != null)
         {
             if (maybeDraft.Status != NoteStatus.Posted || string.IsNullOrWhiteSpace(maybeDraft.PostedDocNo))

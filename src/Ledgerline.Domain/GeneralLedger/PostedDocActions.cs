@@ -60,11 +60,11 @@ public static class PostedDocOps
     /// accountant entered as a 贷项通知单, which is a document of its own).
     public static bool IsReversal(GlDoc d, BcMaster? m = null) =>
         d.AppliesToDocId.Value != 0 && d.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)
-        && !(m != null && m.NoteDrafts.Any(x => x.PostedDocNo == d.No));
+        && !(m != null && m.NoteDrafts.HasPostedDocNo(d.No));
 
     /// An assembly (组装) posts two adjustments: the components out, then the parent in made from them.
     static AssemblyRecord? AssemblyOf(BcMaster m, GlDoc d) =>
-        d.Kind == GlKind.Adjustment ? m.Assemblies.FirstOrDefault(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No) : null;
+        d.Kind == GlKind.Adjustment ? m.Assemblies.ByDocNo(d.No) : null;
 
     /// The document that reversed this one in full (No and DocId; DocId 0 when a transaction reversal did it), or null.
     public static (string No, int DocId)? ReversedBy(GlBook gl, GlDoc d)
@@ -109,7 +109,7 @@ public static class PostedDocOps
     /// allowed posting period (as the reversal preview on the document card).
     public static DateTime DefaultDate(GlBook gl, GlDoc d) => gl.InRange(d.Date) ? d.Date : gl.FirstOpenDate();
 
-    static ApplicationDoc? AppDoc(BcMaster m, string no) => m.ApplicationDocs.FirstOrDefault(x => x.No == no);
+    static ApplicationDoc? AppDoc(BcMaster m, string no) => m.ApplicationDocs.ByNo(no);
 
     // ---------- the plan ----------
 
@@ -227,7 +227,7 @@ public static class PostedDocOps
         }
 
         // Two-step transfer: the receipt leg goes before its shipment leg.
-        if (d.Kind == GlKind.Transfer && gl.M.Transfers.FirstOrDefault(t => t.ShipDocNo == d.No && t.ReceiveDocNo != d.No) is { } tr)
+        if (d.Kind == GlKind.Transfer && gl.M.Transfers.ShippedBy(d.No) is { } tr)
         {
             if (tr.Status == TransferStatus.Shipped) throw new ArgumentException($"调拨单 {tr.No} 还在途：冲销发货后它就收不了货了");
             if (gl.Doc(tr.ReceiveDocNo) is { } rcv) Doc(gl, ch, rcv, $"调拨单 {tr.No} 的收货", false);
@@ -462,31 +462,31 @@ public static class PostedDocOps
 
     static IEnumerable<CorrectionDraftRef> AllCorrections(BcMaster m)
     {
-        foreach (var x in m.Vouchers.Where(x => x.CorrectsDocNo != null))
+        foreach (var x in m.Vouchers.Corrections())
             yield return new(CorrectionDraftKind.Voucher, "凭证单", x.No, x.CorrectsDocNo!, x.Status == VoucherStatus.Open);
-        foreach (var x in m.PaymentDocs.Where(x => x.CorrectsDocNo != null))
+        foreach (var x in m.PaymentDocs.Corrections())
             yield return new(x.Direction == PaymentDirection.Receipt ? CorrectionDraftKind.Receipt : CorrectionDraftKind.Payment,
                 BankDocOps.TableOf(x.Direction), x.No, x.CorrectsDocNo!, x.Status == BankDocStatus.Open);
-        foreach (var x in m.TransferDocs.Where(x => x.CorrectsDocNo != null))
+        foreach (var x in m.TransferDocs.Corrections())
             yield return new(CorrectionDraftKind.BankTransfer, "转账单", x.No, x.CorrectsDocNo!, x.Status == BankDocStatus.Open);
-        foreach (var x in m.InvoiceDrafts.Where(x => x.CorrectsDocNo != null))
+        foreach (var x in m.InvoiceDrafts.Corrections())
             yield return new(x.Side == OrderSide.Sales ? CorrectionDraftKind.SalesInvoice : CorrectionDraftKind.PurchaseInvoice,
                 InvoiceDraftOps.InvoiceText(x.Side), x.No, x.CorrectsDocNo!, x.Status == InvoiceDraftStatus.Open);
-        foreach (var x in m.InvDocs.Where(x => x.CorrectsDocNo != null))
+        foreach (var x in m.InvDocs.Corrections())
             yield return new(x.Kind == InvDocKind.Receipt ? CorrectionDraftKind.InvReceipt : CorrectionDraftKind.InvShipment,
                 x.Kind.KindText(), x.No, x.CorrectsDocNo!, x.Status == InvDocStatus.Open);
-        foreach (var x in m.Transfers.Where(x => x.CorrectsDocNo != null))
+        foreach (var x in m.Transfers.Corrections())
             yield return new(CorrectionDraftKind.Transfer, "调拨单", x.No, x.CorrectsDocNo!, x.Status == TransferStatus.Open);
-        foreach (var x in m.ApplicationDocs.Where(x => x.CorrectsDocNo != null))
+        foreach (var x in m.ApplicationDocs.Corrections())
             yield return new(CorrectionDraftKind.Application, "核销单", x.No, x.CorrectsDocNo!, x.Status == ApplicationDocStatus.Open);
-        foreach (var x in m.NoteDrafts.Where(x => x.CorrectsDocNo != null))
+        foreach (var x in m.NoteDrafts.Corrections())
             yield return new(x.Kind.IsDebitNote() ? CorrectionDraftKind.DebitNote : CorrectionDraftKind.CreditMemo, x.Kind.Text(), x.No, x.CorrectsDocNo!,
                 x.Status == NoteStatus.Draft);
     }
 
     /// The posted document a 更正 on this one corrects: a two-step transfer is corrected as a whole, from its shipment leg.
     public static string CorrectionTarget(GlBook gl, string no) =>
-        gl.Doc(no) is { Kind: GlKind.Transfer } d && gl.M.Transfers.FirstOrDefault(t => t.ReceiveDocNo == d.No && t.ShipDocNo != d.No) is { } t
+        gl.Doc(no) is { Kind: GlKind.Transfer } d && gl.M.Transfers.ReceivedBy(d.No) is { } t
             ? t.ShipDocNo : no;
 
     /// Why 更正 has no draft for this document (shown in the 更正 dialog), or null when StartCorrection can copy it.
@@ -500,9 +500,9 @@ public static class PostedDocOps
             return $"{t} 是从{od.Side.Text()} {od.No} 过账的：订单没有更正草稿，冲销后在订单上重新过账";
         if (d.Lines.Any(l => l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0))
             return $"{t} 是从收货 / 发货行开的票：发票草稿记不下这种行，冲销后重新从收货 / 发货行开票";
-        if (m.Vouchers.Any(x => x.PostedDocNo == d.No) || m.PaymentDocs.Any(x => x.PostedDocNo == d.No) || m.TransferDocs.Any(x => x.PostedDocNo == d.No)
-            || m.InvoiceDrafts.Any(x => x.PostedDocNo == d.No) || m.NoteDrafts.Any(x => x.PostedDocNo == d.No) || m.InvDocs.Any(x => x.PostedDocNo == d.No)
-            || m.Transfers.Any(x => x.ShipDocNo == d.No))
+        if (m.Vouchers.HasPostedDocNo(d.No) || m.PaymentDocs.HasPostedDocNo(d.No) || m.TransferDocs.HasPostedDocNo(d.No)
+            || m.InvoiceDrafts.HasPostedDocNo(d.No) || m.NoteDrafts.HasPostedDocNo(d.No) || m.InvDocs.HasPostedDocNo(d.No)
+            || m.Transfers.AnyShipDocNo(d.No))
             return null;
         if (d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
             return d.Lines.FirstOrDefault(l => l.ChargeNo != null && l.AssignMethod == ChargeAssignMethod.Manual) is { } manual
@@ -547,7 +547,7 @@ public static class PostedDocOps
         if (d.Lines.Any(l => l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0))
             throw new ArgumentException($"{Title(d)} {d.No} 是从收货 / 发货行开的票：发票草稿记不下这种行，冲销后重新从收货 / 发货行开票");
         string? draftNo = null;
-        if (m.Vouchers.FirstOrDefault(x => x.PostedDocNo == d.No) is { } vd)
+        if (m.Vouchers.ByPostedDocNo(d.No) is { } vd)
         {
             var x = VoucherOps.SaveVoucher(m, null, new VoucherReq(vd.Date, vd.Memo, vd.ReasonCode,
                 vd.Lines.Select(l => new VoucherLineReq(l.BankAccountId != 0 ? "" : m.Code(l.AccountId) ?? "", l.Debit, l.Credit, l.Description, l.Dept, l.Project,
@@ -558,7 +558,7 @@ public static class PostedDocOps
                 vd.VatDate, vd.Dept, vd.Project, vd.DocumentDate));
             x.CorrectsDocNo = no; draftNo = x.No;
         }
-        else if (m.PaymentDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } pd)
+        else if (m.PaymentDocs.ByPostedDocNo(d.No) is { } pd)
         {
             var x = BankDocOps.SavePayment(m, pd.Direction, null, new PaymentDocReq(pd.Date, m.BankById(pd.BankAccountId)?.Code, pd.Currency, pd.Description,
                 pd.ExtDocNo, pd.ReasonCode, BankDocOps.LinesOf(pd).Select(l => new PaymentLineReq(l.Kind.KindCode(),
@@ -568,13 +568,13 @@ public static class PostedDocOps
                 DocumentDate: pd.DocumentDate, CurrencyRate: pd.CurrencyRate));
             x.CorrectsDocNo = no; draftNo = x.No;
         }
-        else if (m.TransferDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } bt)
+        else if (m.TransferDocs.ByPostedDocNo(d.No) is { } bt)
         {
             var x = BankDocOps.SaveTransfer(m, null, new TransferDocReq(bt.Date, m.BankById(bt.FromBankAccountId)?.Code, m.BankById(bt.ToBankAccountId)?.Code,
                 bt.Amount, bt.AmountIn, bt.Description, bt.ReasonCode, bt.Dept, bt.Project, DocumentDate: bt.DocumentDate));
             x.CorrectsDocNo = no; draftNo = x.No;
         }
-        else if (m.InvoiceDrafts.FirstOrDefault(x => x.PostedDocNo == d.No) is { } idr)
+        else if (m.InvoiceDrafts.ByPostedDocNo(d.No) is { } idr)
         {
             var x = InvoiceDraftOps.SaveDraft(gl, null, new InvoiceDraftReq(idr.Side == OrderSide.Sales ? "sales" : "purchase",
                 m.ContactById(idr.ContactId)?.Name, idr.Date, idr.DueDate, idr.LocationId == 0 ? null : m.LocName(idr.LocationId), idr.Currency,
@@ -586,7 +586,7 @@ public static class PostedDocOps
                 PricesIncludeTax: idr.PricesIncludeTax, Salesperson: idr.Salesperson, ShipTo: idr.ShipTo, BillTo: idr.BillTo));
             x.CorrectsDocNo = no; draftNo = x.No;
         }
-        else if (m.InvDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } iv)
+        else if (m.InvDocs.ByPostedDocNo(d.No) is { } iv)
         {
             var x = InvDocOps.SaveDoc(m, null, new InvDocReq(iv.Kind == InvDocKind.Receipt ? "receipt" : "shipment", iv.Date, m.LocName(iv.LocationId),
                 iv.GenBus == "" ? null : iv.GenBus, iv.ReasonCode, iv.Memo,
@@ -594,11 +594,11 @@ public static class PostedDocOps
                 iv.Dept, iv.Project, iv.DocumentDate));
             x.CorrectsDocNo = no; draftNo = x.No;
         }
-        else if (m.NoteDrafts.FirstOrDefault(x => x.PostedDocNo == d.No) is { } nd)
+        else if (m.NoteDrafts.ByPostedDocNo(d.No) is { } nd)
         {
             draftNo = NoteOps.CopyForCorrection(m, nd, no).No;
         }
-        else if (m.Transfers.FirstOrDefault(x => x.ShipDocNo == d.No) is { } to)
+        else if (m.Transfers.ByShipDocNo(d.No) is { } to)
         {
             var x = InvDocOps.SaveTransfer(m, null, new TransferReq(to.Date, m.LocName(to.FromLocationId), m.LocName(to.ToLocationId), to.Memo,
                 to.Lines.Select(l => new TransferLineReq(ItemKey(m, l.ItemId) ?? "", l.Qty, l.LotNo, l.SerialNo, l.Dept, l.Project)).ToList(),

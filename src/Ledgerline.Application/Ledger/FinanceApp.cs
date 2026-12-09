@@ -328,7 +328,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     /// 这一边的核销单（新的在前）。
     public IReadOnlyList<ApplicationDocView> ApplicationDocs(Caller c, CvSide side) =>
-        exec.Read(c, ReadPerm(side), gl => gl.M.ApplicationDocs.Where(d => d.Side == side)
+        exec.Read(c, ReadPerm(side), gl => gl.M.ApplicationDocs.OfSide(side)
             .OrderByDescending(d => d.Date).ThenByDescending(d => d.No).Select(d => AppDoc(gl, d)).ToList());
 
     /// 一张核销单；读之前先看它是哪一边的，再按那一边的权限读。
@@ -384,7 +384,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     /// 这一边由核销单过账的核销：核销号 → 核销单编号（分录卡片上显示单号用）。
     public IReadOnlyDictionary<int, string> ApplicationDocNos(Caller c, CvSide side) =>
-        exec.Read(c, ReadPerm(side), gl => (IReadOnlyDictionary<int, string>)gl.M.ApplicationDocs
+        exec.Read(c, ReadPerm(side), gl => (IReadOnlyDictionary<int, string>)gl.M.ApplicationDocs.ScanAll()
             .Where(d => d.Side == side && d.Status != ApplicationDocStatus.Open && d.ApplicationNo != 0)
             .GroupBy(d => d.ApplicationNo).ToDictionary(g => g.Key, g => g.First().No));
 

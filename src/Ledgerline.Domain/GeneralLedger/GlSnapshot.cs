@@ -59,7 +59,7 @@ public partial class GlBook
     public void FromSnapshot(GlSnapshot s)
     {
         M = s.M;
-        M.NoteDrafts ??= new();
+        M.NoteDrafts ??= new Tables.MemNoteDraftTable();
         M.ReturnOrders ??= new();
         M.WriteSetupDefaults();
         Docs.Clear(); Docs.AddRange(s.Docs);

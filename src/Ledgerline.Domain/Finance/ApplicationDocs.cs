@@ -41,7 +41,8 @@ public class ApplicationDocLine
 
 public partial class BcMaster
 {
-    public List<ApplicationDoc> ApplicationDocs { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IApplicationDocTable ApplicationDocs { get; set; } = new Ledgerline.Domain.Tables.MemApplicationDocTable();
 }
 
 public record ApplicationDocLineReq(int EntryNo, decimal? Amount = null);
@@ -67,7 +68,7 @@ public static class ApplicationDocOps
     static string SideKey(CvSide s) => s == CvSide.Customer ? "customer" : "vendor";
 
     public static ApplicationDoc Find(BcMaster m, string no) =>
-        m.ApplicationDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到核销单：{no}");
+        m.ApplicationDocs.ByNo(no) ?? throw new ArgumentException($"找不到核销单：{no}");
 
     static ApplicationDoc OpenDoc(BcMaster m, string no)
     {
@@ -96,7 +97,7 @@ public static class ApplicationDocOps
         Dictionary<string, string?>? before = null;
         if (string.IsNullOrWhiteSpace(no))
         {
-            d = new ApplicationDoc { Id = m.NextId(), No = $"{Prefix}-{NextNo(m.ApplicationDocs.Select(x => x.No), Prefix):000}", Side = side };
+            d = new ApplicationDoc { Id = m.NextId(), No = $"{Prefix}-{m.ApplicationDocs.NextSeq(Prefix):000}", Side = side };
             m.ApplicationDocs.Add(d);
         }
         else
@@ -189,5 +190,5 @@ public static class ApplicationDocOps
     /// The posted 核销单 that produced an application, if any.
     public static ApplicationDoc? ByApplication(BcMaster m, CvSide side, int applicationNo) =>
         applicationNo == 0 ? null
-            : m.ApplicationDocs.FirstOrDefault(x => x.Side == side && x.ApplicationNo == applicationNo && x.Status != ApplicationDocStatus.Open);
+            : m.ApplicationDocs.PostedOfApplication(side, applicationNo);
 }

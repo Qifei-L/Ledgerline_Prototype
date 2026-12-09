@@ -103,8 +103,10 @@ public class BankTransferDoc
 
 public partial class BcMaster
 {
-    public List<PaymentDoc> PaymentDocs { get; set; } = new();
-    public List<BankTransferDoc> TransferDocs { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IPaymentDocTable PaymentDocs { get; set; } = new Ledgerline.Domain.Tables.MemPaymentDocTable();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.ITransferDocTable TransferDocs { get; set; } = new Ledgerline.Domain.Tables.MemTransferDocTable();
 }
 
 /// A line to save: Type "customer" / "vendor" / "account" (客户 / 供应商 / 科目; blank = account when Account is given, else
@@ -192,7 +194,7 @@ public static class BankDocOps
 
     /// Whether a saved draft has a G/L account line (posting it also needs the right to post to the general ledger).
     public static bool HasAccountLines(BcMaster m, string no) =>
-        m.PaymentDocs.FirstOrDefault(x => x.No == no) is { } d && LinesOf(d).Any(l => l.Kind == PaymentLineKind.Account);
+        m.PaymentDocs.ByNo(no) is { } d && LinesOf(d).Any(l => l.Kind == PaymentLineKind.Account);
 
     static List<PaymentLine> PaymentLines(BcMaster m, PaymentDirection dir, List<PaymentLineReq> req)
     {
@@ -255,7 +257,7 @@ public static class BankDocOps
         if (string.IsNullOrWhiteSpace(no))
         {
             var prefix = dir == PaymentDirection.Receipt ? ReceiptPrefix : PaymentPrefix;
-            d = new PaymentDoc { Id = m.NextId(), Direction = dir, No = $"{prefix}-{NextNo(m.PaymentDocs.Select(x => x.No), prefix):000}" };
+            d = new PaymentDoc { Id = m.NextId(), Direction = dir, No = $"{prefix}-{m.PaymentDocs.NextSeq(prefix):000}" };
             m.PaymentDocs.Add(d);
         }
         else
@@ -282,7 +284,7 @@ public static class BankDocOps
 
     static PaymentDoc OpenPayment(BcMaster m, string no)
     {
-        var d = m.PaymentDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到收付款单：{no}");
+        var d = m.PaymentDocs.ByNo(no) ?? throw new ArgumentException($"找不到收付款单：{no}");
         if (d.Status != BankDocStatus.Open) throw new ArgumentException($"{no} 已过账");
         return d;
     }
@@ -362,7 +364,7 @@ public static class BankDocOps
         Dictionary<string, string?>? before = null;
         if (string.IsNullOrWhiteSpace(no))
         {
-            d = new BankTransferDoc { Id = m.NextId(), No = $"{TransferPrefix}-{NextNo(m.TransferDocs.Select(x => x.No), TransferPrefix):000}" };
+            d = new BankTransferDoc { Id = m.NextId(), No = $"{TransferPrefix}-{m.TransferDocs.NextSeq(TransferPrefix):000}" };
             m.TransferDocs.Add(d);
         }
         else
@@ -388,7 +390,7 @@ public static class BankDocOps
 
     static BankTransferDoc OpenTransfer(BcMaster m, string no)
     {
-        var d = m.TransferDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到转账单：{no}");
+        var d = m.TransferDocs.ByNo(no) ?? throw new ArgumentException($"找不到转账单：{no}");
         if (d.Status != BankDocStatus.Open) throw new ArgumentException($"{no} 已过账");
         return d;
     }

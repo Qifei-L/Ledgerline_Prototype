@@ -95,7 +95,8 @@ public class InvoiceDraftLine
 
 public partial class BcMaster
 {
-    public List<InvoiceDraft> InvoiceDrafts { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IInvoiceDraftTable InvoiceDrafts { get; set; } = new Ledgerline.Domain.Tables.MemInvoiceDraftTable();
 }
 
 /// SourceDoc / SourceLine：从已过账收货单 / 发货单的第几行带入；VatBaseAmount：全额税行的税基；Assignments：附加费逐条分摊。
@@ -123,13 +124,11 @@ public static class InvoiceDraftOps
 
     static int NextNo(BcMaster m, OrderSide side)
     {
-        var prefix = DraftPrefix(side) + "-";
-        return m.InvoiceDrafts.Where(x => x.No.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            .Select(x => int.TryParse(x.No[prefix.Length..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
+        return m.InvoiceDrafts.NextSeq(DraftPrefix(side), true);
     }
 
     public static InvoiceDraft Draft(BcMaster m, string no) =>
-        m.InvoiceDrafts.FirstOrDefault(x => x.No.Equals(no, StringComparison.OrdinalIgnoreCase))
+        m.InvoiceDrafts.ByNo(no, true)
         ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到发票草稿：{no}");
 
     static InvoiceDraft OpenDraft(BcMaster m, string no)
@@ -292,7 +291,7 @@ public static class InvoiceDraftOps
     {
         var kind = side == OrderSide.Purchase ? GlKind.PurchaseReceipt : GlKind.SalesShipment;
         var invoiced = gl.InvoicedQtys();
-        var taken = gl.M.InvoiceDrafts.Where(x => x.Status == InvoiceDraftStatus.Open && x.Side == side && x.No != exceptDraftNo)
+        var taken = gl.M.InvoiceDrafts.OpenOfSide(side).Where(x => x.No != exceptDraftNo)
             .SelectMany(x => x.Lines).Where(x => x.SourceDocNo != null)
             .GroupBy(x => (x.SourceDocNo!, x.SourceLineNo ?? 1)).ToDictionary(g => g.Key, g => g.Sum(x => x.Qty));
         var list = new List<(GlDoc, int, GlLine, decimal)>();

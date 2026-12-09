@@ -89,7 +89,7 @@ public partial class GlBook
             InvFeature.CostingMethods => few(m.Items.Where(i => i.Costing != CostingMethod.Average).Select(i => $"商品 {i.Name}（{i.Costing.Text()}）")
                 .Concat(m.Templates.Where(t => t.Costing != CostingMethod.Average).Select(t => $"商品模板 {t.Code}（{t.Costing.Text()}）"))
                 .Concat(m.InvSetup.DefaultCostingMethod != CostingMethod.Average ? [$"存货设置默认成本核算方法（{m.InvSetup.DefaultCostingMethod.Text()}）"] : [])),
-            InvFeature.PhysCount => few(m.PhysCounts.Where(c => c.Status == PhysCountStatus.Open).Select(c => $"未过账的盘点单 {c.No}")),
+            InvFeature.PhysCount => few(m.PhysCounts.ScanAll().Where(c => c.Status == PhysCountStatus.Open).Select(c => $"未过账的盘点单 {c.No}")),
             _ => []
         };
     }

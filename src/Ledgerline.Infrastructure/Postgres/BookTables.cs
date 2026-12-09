@@ -89,6 +89,14 @@ public sealed class BookTables
         return node;
     }
 
+    /// 表对象（M 里的单据、草稿、主数据）：读时复制成 List，写回时整表替换。
+    BookList<T> Top<T>(string table, Func<GlSnapshot, Ledgerline.Domain.Tables.IRowTable<T>> sel) where T : class
+    {
+        var node = new BookList<T>(table, s => sel(s).ScanAll().ToList(), (s, l) => sel(s).ReplaceAll(l));
+        _roots.Add(node);
+        return node;
+    }
+
     void One<T>(string table, Expression<Func<GlSnapshot, T>> obj) where T : class
     {
         var (get, set) = BookList<T>.Accessors(obj);

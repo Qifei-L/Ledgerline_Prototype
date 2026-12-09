@@ -389,7 +389,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             gl.M.RequireModule(BookModule.Inventory);
-            return RevalDraft(gl, gl.M.RevalDrafts.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到存货重估：{no}"));
+            return RevalDraft(gl, gl.M.RevalDrafts.ByNo(no) ?? throw new ArgumentException($"找不到存货重估：{no}"));
         });
 
     /// no = null 新建；否则改这张未过账的存货重估。
@@ -412,13 +412,13 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     // ---------- 实物盘点 ----------
 
     public IReadOnlyList<PhysCountView> PhysCounts(Caller c) =>
-        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.M.PhysCounts.Select(x => Count(gl, x)).ToList(); });
+        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.M.PhysCounts.ScanAll().Select(x => Count(gl, x)).ToList(); });
 
     public PhysCountView PhysCount(Caller c, string no) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             gl.M.RequireModule(BookModule.Inventory);
-            return Count(gl, gl.M.PhysCounts.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到盘点单：{no}"));
+            return Count(gl, gl.M.PhysCounts.ByNo(no) ?? throw new ArgumentException($"找不到盘点单：{no}"));
         });
 
     public PhysCountView NewPhysCount(Caller c, PhysCountReq r) =>
@@ -472,14 +472,14 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         {
             gl.M.RequireModule(BookModule.Inventory);
             var k = kind == null ? (InvDocKind?)null : InvDocOps.ParseKind(kind);
-            return gl.M.InvDocs.Where(d => k == null || d.Kind == k).Select(d => InvDoc(gl, d)).ToList();
+            return gl.M.InvDocs.ScanAll().Where(d => k == null || d.Kind == k).Select(d => InvDoc(gl, d)).ToList();
         });
 
     public InvDocView InvDoc(Caller c, string no) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             gl.M.RequireModule(BookModule.Inventory);
-            return InvDoc(gl, gl.M.InvDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到单据：{no}"));
+            return InvDoc(gl, gl.M.InvDocs.ByNo(no) ?? throw new ArgumentException($"找不到单据：{no}"));
         });
 
     /// no = null 新建；否则改这张未过账的单据。
@@ -498,13 +498,13 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     // ---------- 调拨单 ----------
 
     public IReadOnlyList<TransferView> Transfers(Caller c) =>
-        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.M.Transfers.Select(t => Transfer(gl, t)).ToList(); });
+        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.M.Transfers.ScanAll().Select(t => Transfer(gl, t)).ToList(); });
 
     public TransferView Transfer(Caller c, string no) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             gl.M.RequireModule(BookModule.Inventory);
-            return Transfer(gl, gl.M.Transfers.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到调拨单：{no}"));
+            return Transfer(gl, gl.M.Transfers.ByNo(no) ?? throw new ArgumentException($"找不到调拨单：{no}"));
         });
 
     /// no = null 新建；否则改这张未过账的调拨单。
@@ -551,7 +551,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         }, v => v.Deleted.ToString());
 
     public IReadOnlyList<AssemblyView> Assemblies(Caller c) =>
-        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Manufacturing); return gl.M.Assemblies.Select(a => Assembly(gl, a)).ToList(); });
+        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Manufacturing); return gl.M.Assemblies.ScanAll().Select(a => Assembly(gl, a)).ToList(); });
 
     public AssemblyView Assemble(Caller c, AssemblyReq r) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存组装"), AuditAction.InventoryAssemblyPosted, gl =>
@@ -816,7 +816,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     public PhysCountPrintData? PhysCountPrint(Caller c, string no) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
-            if (gl.M.PhysCounts.FirstOrDefault(x => x.No == no) is not { } count) return null;
+            if (gl.M.PhysCounts.ByNo(no) is not { } count) return null;
             var items = new Dictionary<int, Item>();
             foreach (var l in count.Lines) if (gl.M.ItemById(l.ItemId) is { } it) items[it.Id] = it;
             return new PhysCountPrintData(count, items, gl.M.LocName(count.LocationId));
@@ -957,15 +957,15 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             var posted = new Dictionary<(string, int), decimal>();
-            foreach (var pc in gl.M.PhysCounts.Where(x => x.Status == PhysCountStatus.Posted && x.PostedDocNo != ""))
+            foreach (var pc in gl.M.PhysCounts.ScanAll().Where(x => x.Status == PhysCountStatus.Posted && x.PostedDocNo != ""))
                 foreach (var id in pc.Lines.Select(l => (int)l.ItemId).Distinct())
                     posted[(pc.No, id)] = gl.Values.OfDocNo(pc.PostedDocNo).Where(v => v.ItemId == id).Sum(v => v.Amount);
-            return new PhysCountPageData(gl.M.PhysCounts.OrderByDescending(x => x.Date).ThenByDescending(x => x.No).ToList(),
+            return new PhysCountPageData(gl.M.PhysCounts.ScanAll().OrderByDescending(x => x.Date).ThenByDescending(x => x.No).ToList(),
                 gl.M.Locations.Select(l => l.Name).ToList(),
                 gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name,
                 gl.M.CategoryTree(), gl.M.Categories.ToDictionary(x => x.Code, x => gl.M.CategoryPath(x.Code)),
                 gl.M.Items.ToDictionary(i => (int)i.Id), gl.M.Items.ToDictionary(i => (int)i.Id, gl.UnitCost), posted,
-                gl.M.PhysCounts.Any(x => x.Lines.Any(l => l.LotNo != null)), gl.M.PhysCounts.Any(x => x.Lines.Any(l => l.SerialNo != null)),
+                gl.M.PhysCounts.ScanAll().Any(x => x.Lines.Any(l => l.LotNo != null)), gl.M.PhysCounts.ScanAll().Any(x => x.Lines.Any(l => l.SerialNo != null)),
                 Ledger.NamesView.Of(gl));
         });
 
@@ -977,9 +977,9 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             var docs = gl.Docs.Where(d => d.Kind == GlKind.Adjustment && d.Posted).OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
             var rows = docs.Select(d =>
             {
-                var count = gl.M.PhysCounts.FirstOrDefault(x => x.PostedDocNo == d.No);
-                var asm = gl.M.Assemblies.FirstOrDefault(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No);
-                var inv = gl.M.InvDocs.FirstOrDefault(x => x.PostedDocNo == d.No);
+                var count = gl.M.PhysCounts.ByPostedDocNo(d.No);
+                var asm = gl.M.Assemblies.ByDocNo(d.No);
+                var inv = gl.M.InvDocs.ByPostedDocNo(d.No);
                 var source = count != null ? $"盘点 {count.No}" : asm != null ? $"组装 {asm.No}"
                     : inv != null ? $"{(inv.Kind == InvDocKind.Receipt ? "收货单" : "发货单")} {inv.No}"
                     : d.AppliesToDocId != 0 ? "冲销" : "手工";
@@ -1047,7 +1047,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             };
             foreach (var l in gl.M.Locations)
                 stock.TryAdd(l.Name, gl.Iles.QtyByItem(l.Id));
-            return new AssemblyPageData(gl.M.Boms.ToList(), gl.M.Assemblies.OrderByDescending(a => a.Date).ThenByDescending(a => a.No).ToList(),
+            return new AssemblyPageData(gl.M.Boms.ToList(), gl.M.Assemblies.ScanAll().OrderByDescending(a => a.Date).ThenByDescending(a => a.No).ToList(),
                 gl.M.Locations.Select(l => l.Name).ToList(),
                 gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name,
                 stock, gl.M.Items.ToDictionary(i => (int)i.Id), Ledger.NamesView.Of(gl));
@@ -1114,7 +1114,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             string ItemText(int id) => gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : "";
             var rows = new List<RevalListRow>();
             var fromDrafts = new HashSet<string>();
-            foreach (var d in gl.M.RevalDrafts)
+            foreach (var d in gl.M.RevalDrafts.ScanAll())
             {
                 var ids = d.Lines.Select(l => l.ItemId).Where(id => id != 0).Distinct().ToList();
                 var vals = gl.Values.OfDocNos(d.PostedDocNos).ToList();

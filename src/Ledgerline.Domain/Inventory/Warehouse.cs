@@ -92,9 +92,11 @@ public class ItemPlanning
 
 public partial class BcMaster
 {
-    public List<PhysCount> PhysCounts { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IPhysCountTable PhysCounts { get; set; } = new Ledgerline.Domain.Tables.MemPhysCountTable();
     public List<Bom> Boms { get; set; } = new();
-    public List<AssemblyRecord> Assemblies { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IAssemblyTable Assemblies { get; set; } = new Ledgerline.Domain.Tables.MemAssemblyTable();
     public List<ItemPlanning> Plannings { get; set; } = new();
 }
 
@@ -140,7 +142,7 @@ public static class WarehouseOps
         var loc = Loc(m, r.Location);
         var only = r.Items?.Select(i => GlOps.FindItem(m, i).Id).ToHashSet();
         var stock = StockAt(gl, loc.Id, r.Date);
-        var c = new PhysCount { Id = m.NextId(), No = $"PHYS-{NextNo(m.PhysCounts, x => x.No, "PHYS"):000}", Date = r.Date, LocationId = loc.Id };
+        var c = new PhysCount { Id = m.NextId(), No = $"PHYS-{m.PhysCounts.NextSeq("PHYS"):000}", Date = r.Date, LocationId = loc.Id };
         foreach (var item in m.Items.Where(i => i.Type == ItemType.Inventory && (only == null || only.Contains(i.Id))))
         {
             var rows = stock.Where(kv => kv.Key.Item == item.Id && kv.Value != 0).OrderBy(kv => kv.Key.Lot).ThenBy(kv => kv.Key.Serial).ToList();
@@ -157,7 +159,7 @@ public static class WarehouseOps
 
     static PhysCount OpenCount(BcMaster m, string no)
     {
-        var c = m.PhysCounts.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到盘点单：{no}");
+        var c = m.PhysCounts.ByNo(no) ?? throw new ArgumentException($"找不到盘点单：{no}");
         if (c.Status != PhysCountStatus.Open) throw new ArgumentException($"{no} 已过账");
         return c;
     }
@@ -273,7 +275,7 @@ public static class WarehouseOps
         if (r.Qty <= 0) throw new ArgumentException("组装数量要大于 0");
         var locId = m.RequireLocationId(r.Location, $"组装 {parent.Name}");
         var location = m.LocName(locId.Value);
-        var no = $"ASM-{NextNo(m.Assemblies, x => x.No, "ASM"):000}";
+        var no = $"ASM-{m.Assemblies.NextSeq("ASM"):000}";
         var compTrackByItemId = (r.ComponentTracking ?? [])
             .ToDictionary(t => GlOps.FindItem(m, t.Item).Id);
         var (consumed, output, cost) = gl.Atomic(() =>

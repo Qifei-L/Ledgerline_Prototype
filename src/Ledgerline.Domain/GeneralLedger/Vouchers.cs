@@ -62,7 +62,8 @@ public class VoucherAlloc
 
 public partial class BcMaster
 {
-    public List<VoucherDoc> Vouchers { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IVoucherTable Vouchers { get; set; } = new Ledgerline.Domain.Tables.MemVoucherTable();
 }
 
 /// Bank = 银行账户代码（填了就是银行账户行，Account 不用）；TaxType = purchase / sale（进项 / 销项）带税；Taxes = 税种代码；
@@ -95,7 +96,7 @@ public static class VoucherOps
         Dictionary<string, string?>? before = null;
         if (string.IsNullOrWhiteSpace(no))
         {
-            d = new VoucherDoc { Id = m.NextId(), No = $"{Prefix}-{NextNo(m.Vouchers.Select(x => x.No), Prefix):000}" };
+            d = new VoucherDoc { Id = m.NextId(), No = $"{Prefix}-{m.Vouchers.NextSeq(Prefix):000}" };
             m.Vouchers.Add(d);
         }
         else
@@ -154,7 +155,7 @@ public static class VoucherOps
 
     static VoucherDoc OpenVoucher(BcMaster m, string no)
     {
-        var d = m.Vouchers.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到凭证单：{no}");
+        var d = m.Vouchers.ByNo(no) ?? throw new ArgumentException($"找不到凭证单：{no}");
         if (d.Status != VoucherStatus.Open) throw new ArgumentException($"{no} 已过账");
         return d;
     }
