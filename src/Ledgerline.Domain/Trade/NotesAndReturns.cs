@@ -1,8 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Reporting;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 // Credit Memos (Sales & Purchase), strictly symmetric Debit Notes (Sales & Purchase),
 // and Sales & Purchase Return Orders (SRO -> SRR -> SCM, PRO -> PRS -> PCM) with full/partial Undo.
@@ -544,6 +545,7 @@ public static class NoteOps
             Lines = lines
         };
         m.NoteDrafts.Add(draft);
+        DraftLog.Created(m, draft.Kind.Text(), draft.No);
         return draft;
     }
 
@@ -646,6 +648,7 @@ public static class NoteOps
             }).ToList()
         };
         m.NoteDrafts.Add(draft);
+        DraftLog.Created(m, draft.Kind.Text(), draft.No);
         return draft;
     }
 
@@ -670,6 +673,7 @@ public static class NoteOps
         var lines = BuildLines(gl, draft.Kind, contact, date, currency, reqLines);
         var locId = ResolveNoteLocation(m, draft.Kind, r.Location, lines);
 
+        var before = DraftLog.Snap(m, draft);
         draft.ContactId = ContactId.From(contact.Id);
         draft.Date = date;
         draft.LocationId = locId;
@@ -679,6 +683,7 @@ public static class NoteOps
         draft.ReasonCode = r.ReasonCode?.Trim() ?? "";
         draft.ExactCostReversing = r.ExactCostReversing;
         draft.Lines = lines;
+        DraftLog.Changed(m, draft.Kind.Text(), draft.No, before, draft);
         return draft;
     }
 
@@ -688,6 +693,7 @@ public static class NoteOps
         if (draft.Status != NoteStatus.Draft)
             throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}，仅草稿可以删除");
         gl.M.NoteDrafts.Remove(draft);
+        DraftLog.Deleted(gl.M, draft.Kind.Text(), draft.No);
     }
 
     public static (NoteDraft Draft, GlDoc Doc) PostNoteDraft(GlBook gl, string no, PostNoteReq? r = null)
@@ -1138,6 +1144,7 @@ public static class ReturnOrderOps
             Lines = orderLines
         };
         m.ReturnOrders.Add(order);
+        DraftLog.Created(m, "退货订单", order.No);
         return order;
     }
 

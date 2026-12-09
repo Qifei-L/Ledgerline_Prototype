@@ -9,7 +9,7 @@
 </ActionBar>
 @{
     var s = _search?.Trim();
-    var view = Book.Read(Permissions.InventoryRead, gl => Load(gl, s));
+    var view = Load(s);
     _view = view;
     var (direct, total, kids, show) = (view.Direct, view.Total, view.Kids, view.Show);
 }
@@ -69,20 +69,21 @@
     View _view = new([], [], [], [], null, 0, 0, 0);
 
     /// 在账套锁里抄出类别树、商品数和搜索命中。
-    static View Load(GlBook gl, string? s)
+    View Load(string? s)
     {
-        var (direct, total) = gl.M.CategoryCounts();
-        var tree = gl.M.CategoryTree().Select(x => (new Cat(x.Cat.Id, x.Cat.Code, x.Cat.Description, x.Cat.Parent), x.Depth)).ToList();
-        var kids = gl.M.Categories.Where(c => c.Parent != null).Select(c => c.Parent!).ToHashSet();
+        var d = Inventory.CategoryPage(Book.Me);
+        var (direct, total) = (d.Direct, d.Total);
+        var tree = d.Tree.Select(x => (new Cat(x.Cat.Id, x.Cat.Code, x.Cat.Description, x.Cat.Parent), x.Depth)).ToList();
+        var kids = d.Categories.Where(c => c.Parent != null).Select(c => c.Parent!).ToHashSet();
         // Searching: matching categories plus their ancestors, all open.
         HashSet<string>? show = null;
         if (!string.IsNullOrEmpty(s))
         {
             show = new();
-            foreach (var c in gl.M.Categories.Where(c => c.Code.Contains(s, StringComparison.OrdinalIgnoreCase) || c.Description.Contains(s, StringComparison.OrdinalIgnoreCase)))
-                foreach (var p in gl.M.CategoryPath(c.Code)) show.Add(p);
+            foreach (var c in d.Categories.Where(c => c.Code.Contains(s, StringComparison.OrdinalIgnoreCase) || c.Description.Contains(s, StringComparison.OrdinalIgnoreCase)))
+                foreach (var p in d.Paths[c.Code]) show.Add(p);
         }
-        return new(tree, direct, total, kids, show, gl.M.Categories.Count, gl.M.Items.Count, gl.M.Items.Count(i => i.Category == null));
+        return new(tree, direct, total, kids, show, d.Categories.Count, d.ItemCount, d.NoCategory);
     }
 
     /// Table toolbar: search (matches plus their parents, all open), expand / collapse, and the counts;

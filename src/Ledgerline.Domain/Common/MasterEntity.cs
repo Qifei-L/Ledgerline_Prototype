@@ -1,4 +1,4 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// Every master record has an immutable system-generated primary key (Id)
 /// distinct from the user-editable business Code, so renaming Code never breaks

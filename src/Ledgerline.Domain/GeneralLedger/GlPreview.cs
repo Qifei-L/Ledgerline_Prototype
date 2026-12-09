@@ -1,4 +1,4 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// What a posting would append, without keeping it (预览过账).
 public record PostingPreview(List<GlEntry> Entries, List<VatEntry> Vat, List<Ile> Iles, string? Error, string What)

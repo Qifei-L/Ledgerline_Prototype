@@ -1,6 +1,7 @@
 @* 查找分录: one document's entries in every ledger table, one tab per table. Used by the /gl/navigate page and the 查找分录 popup. *@
 @using Ledgerline.Prototypes.Components.Pages.Finance
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <div class="ll-nav-search" @onkeyup="@(async e => { if (e.Key == "Enter") await Find(); })">
     <MudAutocomplete T="string" Value="_doc" SearchFunc="Suggest" ValueChanged="Picked" TextChanged="@(t => _doc = t)" CoerceText="false"
@@ -17,7 +18,7 @@
     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Find">查找</MudButton>
 </div>
 
-@{ var m = Book.Read(Permissions.GlRead, Load); }
+@{ var m = Load(); }
 @if (string.IsNullOrWhiteSpace(Doc))
 {
     <MudText Typo="Typo.body2" Class="ll-nav-hint">输入单据号，看这张单据在每张表里记了哪些分录。最近过账：</MudText>
@@ -60,7 +61,7 @@ else
                 <MudLink Href="@($"/gl/doc/{doc.Id}")" Class="ll-nav-no">@doc.No</MudLink>
                 <span class="ll-nav-tag">@doc.Kind</span>
                 <span>@Ui.D(doc.Date)</span>
-                @if (doc.ContactId != 0) { <span>@doc.Party</span> }
+                @if (doc.Party != "") { <span>@doc.Party</span> }
                 <span class="ll-nav-amt">@Ui.Amt(doc.Amount)@(doc.Currency == "" ? "" : " " + doc.Currency)</span>
                 <MudSpacer />
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Href="@($"/gl/doc/{doc.Id}")">打开单据</MudButton>
@@ -124,14 +125,10 @@ else
         if (!string.IsNullOrWhiteSpace(v)) await Find();
     }
 
-    static decimal Amount(GlDoc d) => d.Kind == GlKind.Journal
-        ? d.Lines.Sum(l => l.Debit)
-        : d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price));
-
-    // ---- What the panel shows, read in the book lock ----
+    // ---- What the panel shows, read through LedgerApp ----
 
     record RecentDoc(string No, string Kind, string Party);
-    record DocInfo(int Id, string No, string Kind, DateTime Date, int ContactId, string Party, decimal Amount, string Currency);
+    record DocInfo(int Id, string No, string Kind, DateTime Date, string Party, decimal Amount, string Currency);
 
     /// Each tab's entries, plus the names its columns show (party, item, location, bank code, cost of an item ledger entry).
     record Tables(
@@ -145,50 +142,46 @@ else
 
     record Model(List<RecentDoc> Recent, string DocNo, DocInfo? Doc, List<NavRow> Related, int AdjCount, (int Id, string No)? Orig, List<DateTime> Dates, Tables Tables);
 
-    Model Load(GlBook gl)
+    Model Load()
     {
-        string Party(int id) => id == 0 ? "" : gl.M.ContactById(id)?.Name ?? "";
-        _cands ??= Cands(gl, Party);
-
         if (string.IsNullOrWhiteSpace(Doc))
-            return new Model(gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.RegisterNo).Take(10).Select(d => new RecentDoc(d.No, d.Kind.Text(), Party(d.ContactId))).ToList(),
-                "", null, [], 0, null, [], Tables.Empty);
+        {
+            var cands = Ledger.DocCandidates(Book.Me);
+            _cands ??= Map(cands);
+            return new Model(cands.Recent.Select(d => new RecentDoc(d.No, d.Kind, d.Party)).ToList(), "", null, [], 0, null, [], Tables.Empty);
+        }
 
-        var docNo = gl.Doc(Doc)?.No ?? gl.Entries.FirstOrDefault(e => e.DocNo.Equals(Doc, StringComparison.OrdinalIgnoreCase))?.DocNo ?? Doc.Trim();
-        var doc = gl.Doc(docNo);
-        var related = DocNav.Rows(gl, docNo, Date);
+        var v = Ledger.DocEntries(Book.Me, Doc, Date);
+        var docNo = v.DocNo;
+        var related = DocNav.Rows(v, Date);
         if (related.Count == 0) return new Model([], docNo, null, related, 0, null, [], Tables.Empty);
 
-        var adj = AdjPrefix + docNo;
-        var adjCount = doc == null ? 0 : gl.Entries.Count(e => e.DocNo == adj);
-        var orig = doc == null && docNo.StartsWith(AdjPrefix) ? gl.Doc(docNo[AdjPrefix.Length..]) : null;
-        var dates = gl.Entries.Where(e => e.DocNo == docNo && (Date == null || e.Date == Date)).Select(e => e.Date).Distinct().OrderBy(x => x).ToList();
-        var info = doc == null ? null : new DocInfo(doc.Id, doc.No, doc.Kind.Text(), doc.Date, doc.ContactId, Party(doc.ContactId), Amount(doc), doc.Currency);
-
-        var iles = gl.Iles.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
-        var ileNos = iles.Select(e => e.No).ToHashSet();
-        var bank = gl.BankEntries.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
-        var cv = gl.CvEntries.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
-        var dtl = gl.DtlEntries.Where(e => e.DocNo == docNo && On(e.Date)).ToList();
-        var wht = gl.WhtEntries.Where(w => w.DocNo == docNo && On(w.Date)).ToList();
-        var partyIds = cv.Select(e => e.ContactId).Concat(dtl.Select(x => x.ContactId)).Concat(wht.Select(w => w.ContactId)).Distinct();
+        var names = Ledger.Names(Book.Me);
+        string Party(int id) => id == 0 ? "" : names.Contact(id) ?? "";
+        var info = v.DocId is int docId
+            ? new DocInfo(docId, docNo, v.DocKind ?? "", v.DocDate ?? default, v.DocParty, v.DocAmount, v.DocCurrency)
+            : null;
+        var cv = v.CustomerEntries.Concat(v.VendorEntries);
+        var dtl = v.CustomerDetails.Concat(v.VendorDetails);
+        var partyIds = cv.Select(e => e.ContactId).Concat(dtl.Select(x => x.ContactId)).Concat(v.WhtEntries.Select(w => w.ContactId)).Distinct();
         var tables = new Tables(
-            gl.Entries.Where(e => e.DocNo == docNo && On(e.Date)).ToList(),
-            cv.Where(e => e.Side == CvSide.Customer).ToList(),
-            cv.Where(e => e.Side == CvSide.Vendor).ToList(),
-            dtl.Where(e => e.Side == CvSide.Customer).ToList(),
-            dtl.Where(e => e.Side == CvSide.Vendor).ToList(),
-            bank,
-            gl.VatEntries.Where(v => v.DocNo == docNo && On(v.PostingDate)).ToList(),
-            wht,
-            iles,
-            gl.Values.Where(v => ileNos.Contains(v.IleNo) || (v.DocNo == docNo && On(v.Date))).ToList(),
+            v.GlEntries.ToList(),
+            v.CustomerEntries.ToList(),
+            v.VendorEntries.ToList(),
+            v.CustomerDetails.ToList(),
+            v.VendorDetails.ToList(),
+            v.BankEntries.ToList(),
+            v.VatEntries.ToList(),
+            v.WhtEntries.ToList(),
+            v.Iles.ToList(),
+            v.Values.ToList(),
             partyIds.ToDictionary(id => id, Party),
-            iles.Select(e => e.ItemId).Distinct().ToDictionary(id => id, id => gl.M.ItemById(id)?.Name ?? ""),
-            iles.Select(e => e.LocationId).Distinct().ToDictionary(id => id, id => gl.M.LocName(id)),
-            bank.ToDictionary(e => e, e => gl.BankCodeOf(e), (IEqualityComparer<BankEntry>)ReferenceEqualityComparer.Instance),
-            ileNos.ToDictionary(no => no, no => gl.Values.Where(v => v.IleNo == no).Sum(v => v.Amount)));
-        return new Model([], docNo, info, related, adjCount, orig == null ? null : (orig.Id, orig.No), dates, tables);
+            v.Iles.Select(e => e.ItemId).Distinct().ToDictionary(id => id, id => names.Item(id) ?? ""),
+            v.Iles.Select(e => e.LocationId).Distinct().ToDictionary(id => id, id => names.Loc(id)),
+            v.BankEntries.ToDictionary(e => e, e => v.BankCodes[e.No], (IEqualityComparer<BankEntry>)ReferenceEqualityComparer.Instance),
+            v.IleCost.ToDictionary(x => x.Key, x => x.Value));
+        return new Model([], docNo, info, related, v.AdjustmentCount,
+            v.OriginalDocId is int oid ? (oid, v.OriginalDocNo ?? "") : null, v.Dates.ToList(), tables);
     }
 
     // ---- Suggestions: posted documents, plus entry-only numbers (adjust cost, closing) ----
@@ -196,17 +189,14 @@ else
     record DocCand(string No, string Kind, DateTime Date, string Party);
 
     Dictionary<string, DocCand>? _cands;
-    static Dictionary<string, DocCand> Cands(GlBook gl, Func<int, string> party)
+    static Dictionary<string, DocCand> Map(Ledgerline.Application.Ledger.DocCandidatesView v)
     {
         var map = new Dictionary<string, DocCand>(StringComparer.OrdinalIgnoreCase);
-        foreach (var d in gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.RegisterNo))
-            map.TryAdd(d.No, new(d.No, d.Kind.Text(), d.Date, party(d.ContactId)));
-        foreach (var e in gl.Entries.Where(e => e.DocId == 0).Reverse())
-            map.TryAdd(e.DocNo, new(e.DocNo, e.DocNo.StartsWith(AdjPrefix) ? "调整成本" : "结转", e.Date, ""));
+        foreach (var c in v.All) map.TryAdd(c.No, new(c.No, c.Kind, c.Date, c.Party));
         return map;
     }
 
-    Dictionary<string, DocCand> Cands() => _cands ??= Book.Read(Permissions.GlRead, gl => Cands(gl, id => id == 0 ? "" : gl.M.ContactById(id)?.Name ?? ""));
+    Dictionary<string, DocCand> Cands() => _cands ??= Map(Ledger.DocCandidates(Book.Me));
 
     DocCand Cand(string no) => Cands().TryGetValue(no, out var c) ? c : new(no, "", default, "");
 
@@ -240,8 +230,6 @@ else
     }
 
     // ---- One tab per table: the entries themselves ----
-
-    bool On(DateTime d) => Date == null || d.Date == Date.Value.Date;
 
     /// The names the current tabs' columns show (set by Body, read by the columns when the tables render).
     Tables _t = Tables.Empty;

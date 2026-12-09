@@ -1,4 +1,6 @@
-namespace Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Platform;
+
+namespace Ledgerline.Domain.Abstractions.ManagementStore;
 
 // 管理库：组织、个人 API 令牌、同步设备、后台任务队列。
 

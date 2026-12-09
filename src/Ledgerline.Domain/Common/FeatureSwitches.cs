@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// 档位: one click for a group of feature switches (存货, 往来与购销). 自定义 = the switches match no level.
 public enum FeatureLevel { Simple, Standard, Full, Custom }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
 using Microsoft.Extensions.Logging;
+using Ledgerline.Domain.Abstractions.ManagementStore;
 
 namespace Ledgerline.Infrastructure.Governance;
 

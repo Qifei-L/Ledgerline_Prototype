@@ -1,6 +1,7 @@
 using Ledgerline.Domain.BcConfig;
+using Ledgerline.Domain.Reporting;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 // Sales and purchase orders (BC: Sales Order / Purchase Order) and price lists (BC: Sales / Purchase Price Lists).
 // An order posts nothing itself: receiving and invoicing post ordinary receipts and invoices through GlOps.Post,
@@ -177,6 +178,7 @@ public static class OrderOps
             });
         }
         m.Orders.Add(o);
+        DraftLog.Created(m, "订单", o.No);
         return o;
     }
 

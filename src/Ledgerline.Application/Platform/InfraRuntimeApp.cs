@@ -1,6 +1,6 @@
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Platform;
 
@@ -172,7 +172,16 @@ public sealed class InfraRuntimeApp(
             targetGl.M.Company.AmountDecimals = created.AmountDecimals;
             targetGl.M.Company.VatDueDay = created.VatDueDay;
             targetGl.M.Company.ReturnCurrency = created.ReturnCurrency;
-            targetGl.Save();
+            // 变更日志随账套原样带过来；再加一行：谁、何时、从哪个备份恢复。
+            var prevActor = targetGl.M.Actor;
+            targetGl.M.Actor = new BookActor(actor.Id, actor.DisplayName != "" ? actor.DisplayName : actor.Username, ActorChannel.Api);
+            try
+            {
+                targetGl.M.AppendChange("账套", created.Code, "从备份恢复", null,
+                    $"备份 {meta.BackupId}（源账套 {meta.SourceBookCode}，备份于 {meta.CreatedAtUtc:yyyy-MM-dd HH:mm} UTC）", "新增");
+            }
+            finally { targetGl.M.Actor = prevActor; }
+            books.Save(created.Id, targetGl);
 
             postedDocs = targetGl.Docs.Count(d => d.Posted);
             entries = targetGl.Entries.Count;
@@ -287,7 +296,7 @@ public sealed class InfraRuntimeApp(
         }
 
         var rec = books.ResolveBook(req?.BookId ?? routeBookId, bookCode).Record;
-        var snap = exec.Read(new Caller(userId, rec.Id, ip), Permissions.SettingsManage, gl => gl.ToSnapshot());
+        var snap = exec.Read(new Caller(userId, rec.Id, ActorChannel.Api, ip), Permissions.SettingsManage, gl => gl.ToSnapshot());
 
         if (req?.SimulatedFormat is int targetSimFmt)
             snap.Format = targetSimFmt;

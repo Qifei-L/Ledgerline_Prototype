@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 // 费用单 (vendor bill / customer non-item invoice) with several G/L lines and taxes, its cancellation, and Update Document
 // for posted invoices (BC: Purchase Invoice with G/L Account lines, Cancel / Correct, Update Document).

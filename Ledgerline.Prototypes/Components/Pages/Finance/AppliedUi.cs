@@ -1,11 +1,12 @@
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 
 namespace Ledgerline.Prototypes.Components.Pages.Finance;
 
 /// 核销情况: what a customer / vendor ledger entry was applied to (or paid by), shown in lists without opening cards.
-/// 先在账套锁里用 Of 取出来（单据链接、金额都算好），再用 Cell 画；画的时候不再碰账本。
+/// 先用 Of 把应用层取出的核销情况整理好（单据链接、金额都算好），再用 Cell 画；画的时候不再碰账本。
 public static class AppliedUi
 {
     /// How many counterparts a cell shows before "等 N 笔" (the full list is in the tooltip).
@@ -25,14 +26,16 @@ public static class AppliedUi
 
     static string NoOf(AppliedPart p) => p.Other.DocNo != "" ? p.Other.DocNo : $"#{p.Other.No}";
 
-    /// Call inside UiBook.Read: the counterparts, their links and amounts (in the entry's currency).
-    public static Applied Of(GlBook gl, CvEntry e)
+    /// The counterparts, their links and amounts (in the entry's currency). The applied parts come from FinanceApp,
+    /// the document links from LedgerApp.DocRefs, the currency decimals from FinanceApp.CurrencyDecimals.
+    public static Applied Of(IReadOnlyList<AppliedPart> applied, CvEntry e, Ledgerline.Application.Ledger.DocRefsView refs,
+        IReadOnlyDictionary<string, int> decimals)
     {
-        var parts = gl.AppliedOf(e).Select(p => new Part(
-            Ui.DocHref(gl, p.Other.DocNo, p.Other.DocId) ?? Ui.EntryLink(p.Other.Side, p.Other.No),
+        var parts = applied.Select(p => new Part(
+            Ui.DocHref(refs, p.Other.DocNo, p.Other.DocId) ?? Ui.EntryLink(p.Other.Side, p.Other.No),
             NoOf(p),
-            Ui.Amt(gl, e.Currency, p.Amount))).ToList();
-        var unapplied = IsPaying(e) && e.Remaining != 0 ? $"未核销 {Ui.Amt(gl, e.Currency, Math.Abs(e.Remaining))}" : null;
+            Ui.Amt(decimals, e.Currency, p.Amount))).ToList();
+        var unapplied = IsPaying(e) && e.Remaining != 0 ? $"未核销 {Ui.Amt(decimals, e.Currency, Math.Abs(e.Remaining))}" : null;
         var items = parts.Select(p => $"{p.No} {p.Amount}").ToList();
         if (unapplied != null) items.Add(unapplied);
         return new Applied(parts, unapplied, string.Join("; ", items));

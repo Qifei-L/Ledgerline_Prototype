@@ -1,6 +1,6 @@
 using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -34,6 +34,7 @@ public static class ApiExecutor
             var exec = http.RequestServices.GetRequiredService<BookCommandExecutor>();
             var userId = PlatformHttp.RequireUserId(http);
             var bookId = exec.ResolveBookId(PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http));
-            return exec.Write(userId, bookId, requiredPermission, approval, command, auditAction, auditTarget, PlatformHttp.ClientIp(http));
+            return exec.Write(userId, bookId, requiredPermission, approval, Ledgerline.Domain.GeneralLedger.ActorChannel.Api, command, auditAction, auditTarget,
+                PlatformHttp.ClientIp(http));
         });
 }

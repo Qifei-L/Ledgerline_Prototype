@@ -8,7 +8,8 @@ using Ledgerline.Application.Service;
 using Ledgerline.Application.TradeExt;
 using Ledgerline.Application.Wms;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Ledger;
 

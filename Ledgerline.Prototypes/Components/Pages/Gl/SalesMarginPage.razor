@@ -1,17 +1,17 @@
 @page "/gl/sales-margin"
 @inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
 
 @* 商品销售毛利: per item over a period, invoiced sales (excluding tax, LCY) net of credit memos, against the cost of the goods
    those sales took out, adjust cost included (GlBook.SalesMargin). *@
 @{
     var co = _co = Book.Company();
-    var (from, to, rows) = Book.Read(Permissions.InventoryRead, gl =>
-    {
-        var f = _from ?? new DateTime(gl.WorkDate.Year, gl.WorkDate.Month, 1);
-        var t = _to ?? gl.WorkDate;
-        return (f, t, gl.SalesMargin(f, t));
-    });
+    var work = Book.WorkDate();
+    var from = _from ?? new DateTime(work.Year, work.Month, 1);
+    var to = _to ?? work;
+    var rows = Inventory.SalesMargin(Book.Me, from, to);
     var sumRev = rows.Sum(r => r.Revenue);
     var sumCost = rows.Sum(r => r.Cost);
     var sumMargin = sumRev - sumCost;
@@ -113,7 +113,11 @@
     DateTime? _from, _to;
     UiBook.CompanyHead _co = new("", "", "", "");
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, "商品销售毛利表");
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(List<SalesMarginRow> rows, DateTime from, DateTime to)
     {
@@ -126,6 +130,7 @@
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bytes);
         var fileName = $"SalesMargin_{_co.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, "商品销售毛利表", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

@@ -2,13 +2,14 @@
 @using Ledgerline.Application.Inventory
 @inject UiBook Book
 @inject InventoryApp Inventory
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @inject ISnackbar Snackbar
 
 <PageTitle>存货过账设置</PageTitle>
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建</MudButton>
 </ActionBar>
-@{ var view = Book.Read(Permissions.SettingsRead, Load); _view = view; }
+@{ var view = Load(); _view = view; }
 <DataTable T="Row" Items="view.Rows" Columns="Cols" PageKey="inventory-setup" Style="max-width:880px" />
 <GroupLists Lists="@([("存货过账组", view.Groups)])" />
 
@@ -49,14 +50,16 @@
 
     View _view = new([], [], []);
 
-    /// 在账套锁里抄出所有行、科目名称和仓库。
-    static View Load(GlBook gl)
+    /// 经应用层抄出所有行、科目名称和仓库。
+    View Load()
     {
-        Acc A(int id) => new(id == 0 ? "" : gl.M.AccLabel(id), id == 0 ? null : gl.M.Code(id));
-        var rows = gl.M.InventorySetups
-            .Select(s => new Row(s.LocationId != 0 ? gl.M.LocName(s.LocationId) : s.Location, s.InvGroup, A(s.InventoryAccountId), A(s.InterimAccountId)))
+        var d = Inventory.InventorySetupList(Book.Me);
+        var n = Ledger.Names(Book.Me, Permissions.SettingsRead);
+        Acc A(int id) => new(id == 0 ? "" : n.Acc(id), id == 0 ? null : n.AccountCodes.GetValueOrDefault(id));
+        var rows = d.Rows
+            .Select(s => new Row(s.LocationId != 0 ? n.Loc(s.LocationId) : s.Location, s.InvGroup, A(s.InventoryAccountId), A(s.InterimAccountId)))
             .OrderBy(x => x.Location).ThenBy(x => x.Group).ToList();
-        return new(rows, gl.M.InvGroups.ToList(), gl.M.Locations.Select(l => l.Name).ToList());
+        return new(rows, d.InvGroups, n.Locations.Values.ToList());
     }
 
     List<DataCol<Row>> Cols => _cols ??=

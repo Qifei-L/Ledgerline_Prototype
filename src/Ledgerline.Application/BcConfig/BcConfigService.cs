@@ -5,7 +5,9 @@ using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.BcConfig;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Abstractions.ManagementStore;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.BcConfig;
 

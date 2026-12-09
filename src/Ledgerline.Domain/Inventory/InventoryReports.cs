@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// 收发存汇总 row: one item's opening, receipts, issues and closing over a period. Quantity by item ledger entry date, value by
 /// value entry posting date, variance excluded: the same basis as 存货估值, so the closing here equals that report on the end date.

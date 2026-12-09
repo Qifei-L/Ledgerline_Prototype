@@ -1,6 +1,7 @@
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Abstractions.ManagementStore;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Platform;
 
@@ -13,7 +14,7 @@ public sealed class PlatformSeeder(
     IPasswordHasher passwordHasher,
     ICompanyCatalog companies,
     MultiBookManager bookManager,
-    GlBook legacyDefaultBook)
+    OrgAndTokenService orgService)
 {
     int _seeded;
 
@@ -30,6 +31,7 @@ public sealed class PlatformSeeder(
 
         // 2. Seed starter books from ICompanyCatalog (DEMO shares the default GlBook instance for seamless interop)
         var seededBooks = new Dictionary<string, BookRecord>(StringComparer.OrdinalIgnoreCase);
+        var legacyDefaultBook = bookManager.LoadDefaultBook();
         foreach (var company in companies.All)
         {
             var existingGl = company.Code.Equals(legacyDefaultBook.Company.Code, StringComparison.OrdinalIgnoreCase)
@@ -65,6 +67,9 @@ public sealed class PlatformSeeder(
             EnsureMembership(accountant.Id, thBook.Id, acctRole.Id, isDefault: false, assignedBy: admin.Id);
         if (seededBooks.TryGetValue("VN", out var vnBook))
             EnsureMembership(accountant.Id, vnBook.Id, viewerRole.Id, isDefault: false, assignedBy: admin.Id);
+
+        // 5. 默认组织：拥有全部初始账套；超级管理员是它的 Owner（组织管理员），其他演示账号是普通成员。登录要落在组织里。
+        orgService.EnsureDefaultOrgSeeded();
     }
 
     UserAccount EnsureUser(string username, string email, string displayName, string password, bool isSuperAdmin)

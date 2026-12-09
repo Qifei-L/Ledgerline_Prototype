@@ -59,20 +59,7 @@ public static class FilesAndReportsApi
         bookGroup.MapPost("/history/archives", (HttpContext http, DocumentHistoryService history, CreateArchiveReq req) =>
             ApiExecutor.App(http, c => history.ArchiveDocument(c, req), StatusCodes.Status201Created));
 
-        bookGroup.MapGet("/history/changes", (
-            HttpContext http,
-            DocumentHistoryService history,
-            string? entityType,
-            int? entityId,
-            string? entityCode,
-            string? fieldName,
-            DateTime? from,
-            DateTime? to,
-            int? limit) =>
-            ApiExecutor.App(http, c => history.QueryChanges(c, entityType, entityId, entityCode, fieldName, from, to, limit ?? 200)));
-
-        bookGroup.MapPost("/history/changes", (HttpContext http, DocumentHistoryService history, RecordFieldChangesReq req) =>
-            ApiExecutor.App(http, c => history.RecordDiff(c, req), StatusCodes.Status201Created));
+        // 字段变更不再在这里记：账本自己的变更日志（总账接口的 change-log）是唯一的修改日志。
 
         // ============================================================
         // 3. Standard Reports & Export Engine (/api/books/{bookId}/standard-reports)
@@ -93,6 +80,7 @@ public static class FilesAndReportsApi
         bookGroup.MapGet("/standard-reports/{code}/export", (
             HttpContext http,
             StandardReportService reports,
+            OutputAuditApp output,
             string code,
             string? format,
             DateTime? from,
@@ -101,11 +89,12 @@ public static class FilesAndReportsApi
             string? party) =>
             RunResult(() =>
             {
-                var report = reports.Run(PlatformHttp.CallerOf(http), code, from, to, asOf, party, forExport: true);
+                var caller = PlatformHttp.CallerOf(http);
+                var report = reports.Run(caller, code, from, to, asOf, party, forExport: true);
                 var fmt = (format ?? "csv").Trim().ToLowerInvariant();
                 var stamp = DateTime.UtcNow.ToString("yyyyMMdd");
 
-                return fmt switch
+                var result = fmt switch
                 {
                     "csv" => Results.File(
                         reports.ExportCsv(report),
@@ -120,6 +109,9 @@ public static class FilesAndReportsApi
                         "text/html; charset=utf-8"),
                     _ => throw new ArgumentException($"不支持的导出格式：{format}（支持：csv / excel / html）")
                 };
+                if (fmt is "html" or "print") output.Printed(caller, report.Title);
+                else output.Exported(caller, report.Title, $"{report.Code}-{stamp}.{(fmt == "csv" ? "csv" : "xls")}");
+                return result;
             }));
     }
 

@@ -1,4 +1,6 @@
-namespace Ledgerline.Domain.FixedAssets;
+using Ledgerline.Domain.FixedAssets;
+
+namespace Ledgerline.Domain.Abstractions.BookStore;
 
 // 账套库：固定资产。
 

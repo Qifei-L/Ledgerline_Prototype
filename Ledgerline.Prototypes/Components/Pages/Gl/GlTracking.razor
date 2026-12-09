@@ -1,7 +1,8 @@
 @page "/gl/tracking/{Id:int}"
 @inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
-@if (Book.Read(Permissions.InventoryRead, Load) is { } v)
+@if (Load() is { } v)
 {
     var item = v.Item;
     <PageTitle>批号/序列号 · @item.Name</PageTitle>
@@ -27,16 +28,13 @@
     record Lot(string Key, int Location, decimal Qty, DateTime? Expiry, decimal Cost);
     sealed record View(Item Item, List<Lot> Lots, List<Ile> Rows);
 
-    View? Load(GlBook gl)
+    View? Load()
     {
-        if (gl.M.ItemById(Id) is not { } item) return null;
-        var onHand = gl.OnHand(Id);
-        var costByKey = gl.Values.Where(v => v.ItemId == Id).GroupBy(v => (gl.Iles[v.IleNo - 1].SerialNo ?? gl.Iles[v.IleNo - 1].LotNo, gl.Iles[v.IleNo - 1].LocationId.Value)).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
-        var lots = onHand.Select(x => new Lot(x.Serial ?? x.Lot ?? "", x.Location, x.Qty, x.Expiry, costByKey.GetValueOrDefault((x.Serial ?? x.Lot, x.Location)))).ToList();
-        var rows = gl.ItemIles(Id).Where(e => e.LotNo != null || e.SerialNo != null).ToList();
-        _cost = gl.Values.Where(v => v.ItemId == Id).GroupBy(v => v.IleNo.Value).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
-        _loc = lots.Select(x => x.Location).Concat(rows.Select(e => e.LocationId.Value)).Distinct().ToDictionary(id => id, id => gl.M.LocName(id));
-        return new View(item, lots, rows);
+        if (Inventory.Tracking(Book.Me, Id) is not { } d) return null;
+        var lots = d.Lots.Select(x => new Lot(x.Key, x.Location, x.Qty, x.Expiry, x.Cost)).ToList();
+        _cost = d.Cost.ToDictionary(kv => kv.Key, kv => kv.Value);
+        _loc = d.Locations.ToDictionary(kv => kv.Key, kv => kv.Value);
+        return new View(d.Item, lots, d.Entries.ToList());
     }
 
     List<DataCol<Lot>>? _lotCols;

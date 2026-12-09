@@ -1,7 +1,7 @@
 using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Ledger;
 

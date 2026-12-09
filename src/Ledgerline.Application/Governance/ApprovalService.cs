@@ -1,6 +1,7 @@
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Abstractions.BookStore;
 
 namespace Ledgerline.Application.Governance;
 

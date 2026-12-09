@@ -3,6 +3,7 @@
 @using Ledgerline.Application.Ai
 @using Ledgerline.Domain.Ai
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @inject ILlmClient Llm
 @inject AccountingSkillsService Skills
 @inject NavigationManager Nav
@@ -255,16 +256,14 @@
 
     System.Text.RegularExpressions.Regex? DocNos()
     {
-        return Book.Read(Permissions.BooksRead, gl =>
+        var nos = Ledger.DocNumbers(Book.Me);
+        var key = BookCode + "|" + nos.Count;
+        if (key != _docRxKey)
         {
-            var key = BookCode + "|" + gl.Docs.Count;
-            if (key != _docRxKey)
-            {
-                _docRx = AiMarkdown.DocPattern(gl.Docs.Select(d => d.No).ToList());
-                _docRxKey = key;
-            }
-            return _docRx;
-        });
+            _docRx = AiMarkdown.DocPattern(nos.ToList());
+            _docRxKey = key;
+        }
+        return _docRx;
     }
 
     // The open conversation is in the address (?c=…), so going to a document and back returns to it.
@@ -384,23 +383,10 @@
 
     List<MentionItem> FindMentions(string q)
     {
-        bool Hit(string s) => q == "" || s.Contains(q, StringComparison.OrdinalIgnoreCase);
         // A bare "@" shows a few of each kind (newest documents first); typed text gives each kind more room.
         var (nDoc, nParty, nItem) = q == "" ? (3, 2, 3) : (5, 4, 5);
-        return Book.Read(Permissions.BooksRead, gl =>
-        {
-            var list = new List<MentionItem>();
-            list.AddRange(gl.Docs.Where(d => d.No != "" && Hit(d.No))
-                .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).Take(nDoc)
-                .Select(d => new MentionItem(d.Kind.Text(), d.No, d.Date.ToString("yyyy-MM-dd"), d.No)));
-            list.AddRange(gl.M.Contacts.Where(c => c.IsCustomer && (Hit(c.Code) || Hit(c.Name))).Take(nParty)
-                .Select(c => new MentionItem("客户", c.Code, c.Name, $"{c.Code} {c.Name}")));
-            list.AddRange(gl.M.Contacts.Where(c => c.IsVendor && (Hit(c.Code) || Hit(c.Name))).Take(nParty)
-                .Select(c => new MentionItem("供应商", c.Code, c.Name, $"{c.Code} {c.Name}")));
-            list.AddRange(gl.M.Items.Where(i => Hit(i.No) || Hit(i.Name)).Take(nItem)
-                .Select(i => new MentionItem("商品", i.No, i.Name, $"{i.No} {i.Name}")));
-            return list;
-        });
+        return Ledger.Mentions(Book.Me, q, nDoc, nParty, nItem)
+            .Select(m => new MentionItem(m.Kind, m.Code, m.Name, m.Insert)).ToList();
     }
 
     // ---- change a sent question: the answers after it go, the new wording is asked ----
@@ -529,8 +515,8 @@
         var sb = new System.Text.StringBuilder(string.IsNullOrWhiteSpace(baseSystem)
             ? "You are the Ledgerline AI accounting assistant. Answer concisely, in the user's language."
             : baseSystem);
-        var (name, work, accounts, docs, entries) = Book.Read(Permissions.BooksRead,
-            gl => (gl.Company.Name, gl.WorkDate, gl.M.Accounts.Count, gl.Docs.Count(d => d.Posted), gl.Entries.Count));
+        var counts = Ledger.BookCounts(Book.Me);
+        var (name, work, accounts, docs, entries) = (Book.Company().Name, Book.WorkDate(), counts.Accounts, counts.PostedDocs, counts.Entries);
         sb.AppendLine();
         sb.AppendLine($"Company: {name} | Work date: {work:yyyy-MM-dd}");
         sb.AppendLine($"Accounts: {accounts}, posted documents: {docs}, G/L entries: {entries}");

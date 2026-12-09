@@ -1,5 +1,6 @@
 @page "/gl/tracking"
 @inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
 @* 批号/序列号: the items that track lots or serial numbers, with what is in stock; a row opens that item's lots. *@
 <PageTitle>批号/序列号</PageTitle>
@@ -10,14 +11,9 @@
 @code {
     record Row(Item Item, int Keys, decimal Qty, DateTime? NextExpiry);
 
-    List<Row> Rows() => Book.Read(Permissions.InventoryRead, gl => gl.M.Items
-        .Where(i => i.Tracking != TrackingCode.None)
-        .Select(i =>
-        {
-            var on = gl.OnHand(i.Id).Where(x => x.Qty > 0).ToList();
-            return new Row(i, on.Select(x => x.Serial ?? x.Lot).Distinct().Count(), on.Sum(x => x.Qty), on.Where(x => x.Expiry != null).Min(x => x.Expiry));
-        })
-        .OrderBy(r => r.Item.No).ToList());
+    List<Row> Rows() => Inventory.TrackingList(Book.Me)
+        .Select(r => new Row(r.Item, r.Keys, r.Qty, r.NextExpiry))
+        .OrderBy(r => r.Item.No).ToList();
 
     List<DataCol<Row>> Cols => _cols ??=
     [

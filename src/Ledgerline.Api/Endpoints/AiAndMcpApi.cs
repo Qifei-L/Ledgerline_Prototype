@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Ledgerline.Application.Ai;
+using Ledgerline.Domain.GeneralLedger;
 using Ledgerline.Application.Files;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Ai;
@@ -96,7 +97,7 @@ public static class AiAndMcpApi
                 {
                     var rec = books.FindRecord(bid)
                         ?? throw new NotFoundDomainException($"账套不存在：#{bid}");
-                    exec.Read(new Caller(uid, bid, PlatformHttp.ClientIp(http)), Permissions.BooksRead, gl =>
+                    exec.Read(new Caller(uid, bid, ActorChannel.Ai, PlatformHttp.ClientIp(http)), Permissions.BooksRead, gl =>
                     {
                         systemBuilder.AppendLine();
                         systemBuilder.AppendLine($"--- Active Book Context (#{rec.Id} {rec.Code}) ---");
@@ -149,7 +150,7 @@ public static class AiAndMcpApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return mcp.Invoke(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), req.Tool, req.Args);
+                return mcp.Invoke(new Caller(uid, bookId, ActorChannel.Mcp, PlatformHttp.ClientIp(http)), req.Tool, req.Args);
             }));
 
         app.MapPost("/api/books/{bookId:int}/mcp/confirm/{token}", (
@@ -160,7 +161,7 @@ public static class AiAndMcpApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return mcp.ConfirmAndExecute(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), token);
+                return mcp.ConfirmAndExecute(new Caller(uid, bookId, ActorChannel.Mcp, PlatformHttp.ClientIp(http)), token);
             }));
 
         // ============================================================
@@ -175,7 +176,7 @@ public static class AiAndMcpApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                var (meta, bytes) = files.Download(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), fileId);
+                var (meta, bytes) = files.Download(new Caller(uid, bookId, ActorChannel.Api, PlatformHttp.ClientIp(http)), fileId);
                 return extractor.Extract(meta.FileName, meta.ContentType, bytes);
             }));
     }

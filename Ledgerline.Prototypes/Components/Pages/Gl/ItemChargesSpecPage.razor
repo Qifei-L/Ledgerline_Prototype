@@ -1,12 +1,14 @@
 @page "/gl/item-charges-spec"
 @inject UiBook Book
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
 @* BC report 5806 Item Charges - Specification: posted item charge value entries, by inventory posting group and item;
    each row also shows the receipt it went to, the charge vendor, and the assignment method and base, so the split can be read off. *@
 @{
     var co = Book.Company();
-    var view = Book.Read(Permissions.InventoryRead, Load);
+    var view = Load();
     var rows = view.Rows;
 
     var groups = rows
@@ -245,75 +247,41 @@
 
     record View(List<ChargeRow> Rows, DateTime AllowFrom, DateTime AllowTo);
 
-    View Load(GlBook gl)
+    View Load()
     {
-        var values = gl.Values
-            .Where(v => v.ChargeNo != null && !v.IsAdjustment && (_from == null || v.Date >= _from) && (_to == null || v.Date <= _to))
+        var d = Inventory.ItemChargesSpec(Book.Me, _from, _to);
+        var values = d.Rows
             .OrderBy(v => v.Date).ThenBy(v => v.No)
             .ToList();
         if (_sales) values.Clear();   // sales item charges are not posted in this prototype
 
         var rows = values.Select(v =>
         {
-            var item = gl.M.ItemById(v.ItemId)!;
-            var inv = gl.Doc(v.DocNo);
-            var ile = gl.Iles[v.IleNo - 1];
-            var line = inv?.Lines.FirstOrDefault(l => l.ChargeNo == v.ChargeNo && l.Assign.Any(a => a.IleNo == v.IleNo));
+            var item = d.Items[v.ItemId];
+            var x = d.Details[v.No];
             return new ChargeRow(
-                gl.M.ItemById(v.ItemId)?.InvGroup ?? "",
+                item.InvGroup ?? "",
                 item.Id, item.No, item.Name, v.Date, v.DocNo,
-                inv == null ? null : $"/gl/doc/{inv.Id}",
-                inv == null ? "" : gl.M.ContactById(inv.ContactId)?.Name ?? "",
-                v.ChargeNo, Desc(gl, v.ChargeNo!),
-                ile.DocNo, $"/gl/doc/{ile.DocId}",
-                line == null ? "" : Method(line.AssignMethod),
-                line == null ? "" : BaseText(gl, line, ile),
+                x.DocId is { } docId ? $"/gl/doc/{docId}" : null,
+                x.DocId == null ? "" : x.Vendor ?? "",
+                v.ChargeNo, d.Descriptions.GetValueOrDefault(v.ChargeNo!) ?? "",
+                x.TargetDocNo, $"/gl/doc/{x.TargetDocId}",
+                x.Method,
+                x.BaseText,
                 v.Amount);
         }).ToList();
-        return new View(rows, gl.AllowFrom, gl.AllowTo);
+        var (allowFrom, allowTo) = Inventory.PostingWindow(Book.Me);
+        return new View(rows, allowFrom, allowTo);
     }
 
     static IEnumerable<IGrouping<int, ChargeRow>> ByItem(IEnumerable<ChargeRow> rows) =>
         rows.GroupBy(v => v.ItemId).OrderBy(x => x.First().ItemNo, StringComparer.Ordinal);
 
-    static string Desc(GlBook gl, string no) => gl.M.ItemCharges.FirstOrDefault(c => c.No == no)?.Description ?? "";
-
-    static string Method(ChargeAssignMethod m) => m switch
+    async Task PrintReport()
     {
-        ChargeAssignMethod.Equally => "平均",
-        ChargeAssignMethod.Amount  => "按金额",
-        ChargeAssignMethod.Weight  => "按重量",
-        ChargeAssignMethod.Volume  => "按体积",
-        ChargeAssignMethod.Manual  => "手动",
-        _                          => ""
-    };
-
-    /// What this entry counted for in the split: its quantity × weight / volume, or its goods amount; with its share of the charge line.
-    static string BaseText(GlBook gl, GlLine line, Ile ile)
-    {
-        var item = gl.M.ItemById(ile.ItemId)!;
-        decimal Weight(Ile e) => line.AssignMethod switch
-        {
-            ChargeAssignMethod.Amount => e.FixedAmount ?? 0,
-            ChargeAssignMethod.Weight => e.Qty * (gl.M.ItemById(e.ItemId)?.GrossWeight ?? 0),
-            ChargeAssignMethod.Volume => e.Qty * (gl.M.ItemById(e.ItemId)?.UnitVolume ?? 0),
-            _                         => 1
-        };
-        var own = Weight(ile);
-        var text = line.AssignMethod switch
-        {
-            ChargeAssignMethod.Amount  => $"{own:N2}（货款）",
-            ChargeAssignMethod.Weight  => $"{ile.Qty:#,0.###} {item.Unit} × 毛重 {item.GrossWeight:#,0.###} kg = {own:#,0.###} kg",
-            ChargeAssignMethod.Volume  => $"{ile.Qty:#,0.###} {item.Unit} × 单位体积 {item.UnitVolume:#,0.#####} m³ = {own:#,0.###} m³",
-            ChargeAssignMethod.Equally => $"1 份（共 {line.Assign.Count} 份）",
-            _                          => $"分配数量 {line.Assign.First(a => a.IleNo == ile.No).Qty:0.#####}"
-        };
-        if (line.AssignMethod is ChargeAssignMethod.Manual or ChargeAssignMethod.Equally) return text;
-        var total = line.Assign.Sum(a => Weight(gl.Iles[a.IleNo - 1]));
-        return total == 0 ? text : $"{text}，占 {own / total:0.##%}";
+        Output.Printed(Book.Me, "商品附加费分配明细表");
+        await JS.InvokeVoidAsync("window.print");
     }
-
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
 
     async Task ExportCsv(List<ChargeRow> rows, List<IGrouping<string, ChargeRow>> groups, string companyCode)
     {
@@ -328,6 +296,7 @@
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
         var fileName = $"ItemChargesSpec_{companyCode}_{DateTime.Today:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, "商品附加费分配明细表", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

@@ -6,7 +6,8 @@ using Ledgerline.Application.FixedAssets;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Domain.Query;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Query;
 

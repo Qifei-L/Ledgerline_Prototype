@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
+using Ledgerline.Domain.Reporting;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 // Purely configurable tax engine:
 // 1. Tax is a first-class master entity (immutable Id, editable Code): defines rate, amount type (Percent / Division / Fixed / FullTax),

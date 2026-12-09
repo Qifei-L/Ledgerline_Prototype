@@ -1,11 +1,10 @@
 @* The field FastTabs of a customer / vendor card, as on BC's Customer Card / Vendor Card:
    常规, 地址和联系方式, 开票, 付款, 发货 (customer) / 收货 (vendor). Less-used fields are Additional (显示更多). *@
-@inject UiBook Book
 
 @{
     var c = C; var cust = Side == CvSide.Customer; var s = cust ? c.Cust : c.Vend;
     var groupCode = cust ? c.CustomerGroup : c.VendorGroup;
-    var k = Book.Read(Ui.ReadPerm(Side), gl => Load(gl, c, cust));
+    var k = Load(D, cust);
     var group = k.Group; var terms = k.Terms; var person = k.Person; var billTo = k.BillTo; var method = k.Method;
     var agent = k.Agent; var service = k.Service; var reminder = k.Reminder; var finCharge = k.FinCharge; var shipment = k.Shipment; var fp = k.Fp;
     var primary = c.People.FirstOrDefault(p => p.No == c.PrimaryContactNo);
@@ -16,10 +15,10 @@
     <Field Label="名称" Value="@c.Name" Importance="Importance.Promoted" />
     <Field Label="名称 2" Value="@c.Name2" Importance="Importance.Additional" />
     <Field Label="搜索名称" Value="@(c.SearchName == "" ? c.Name.ToUpperInvariant() : c.SearchName)" Importance="Importance.Additional" />
-    <Field Label="余额（本位币）" Numeric="true" Importance="Importance.Promoted" Summary="@Ui.Amt(S.Balance)">
-        <MudLink Href="@($"{Ui.Root(Side)}/entries?contact={c.Id}")" Typo="Typo.inherit">@Ui.Amt(S.Balance)</MudLink>
+    <Field Label="余额（本位币）" Numeric="true" Importance="Importance.Promoted" Summary="@Ui.Amt(Balance)">
+        <MudLink Href="@($"{Ui.Root(Side)}/entries?contact={c.Id}")" Typo="Typo.inherit">@Ui.Amt(Balance)</MudLink>
     </Field>
-    <Field Label="逾期余额（本位币）" Value="@Ui.Amt(S.BalanceDue)" Numeric="true" Tip="到期日早于工作日期的剩余金额" />
+    <Field Label="逾期余额（本位币）" Value="@Ui.Amt(BalanceDue)" Numeric="true" Tip="到期日早于工作日期的剩余金额" />
     @if (cust)
     {
         <Field Label="信用额度（本位币）" Value="@(c.CreditLimit == 0 ? "（不限）" : Ui.Amt(c.CreditLimit))" Numeric="true" Tip="只显示，不拦截过账" />
@@ -154,44 +153,40 @@
 </FastTab>
 
 @code {
-    [Parameter, EditorRequired] public Contact C { get; set; } = null!;
+    /// 卡片的数据：FinanceApp.PartyCardDetail 一次取出（往来方、统计、过账组、条件、各代码表的「代码 说明」）。
+    [Parameter, EditorRequired] public Ledgerline.Application.Ledger.PartyCardData D { get; set; } = null!;
     [Parameter] public CvSide Side { get; set; }
-    [Parameter, EditorRequired] public GlBook.CvStats S { get; set; } = null!;
+
+    Contact C => D.Contact;
+    decimal Balance => D.Stats.Balance;
+    decimal BalanceDue => D.Stats.BalanceDue;
 
     static string YesNo(bool b) => b ? "是" : "否";
 
-    /// 卡片上要从账本查的：在账套锁里一次查完。
+    /// 卡片上要显示的查找结果，从卡片数据里整理出来。
     sealed record Look(PartyGroup? Group, PaymentTerms? Terms, Salesperson? Person, Contact? BillTo, PaymentMethod? Method,
         ShippingAgent? Agent, AgentService? Service, ReminderTerms? Reminder, FinChargeTerms? FinCharge, GroupCode? Shipment, FiscalPosition? Fp,
         string CompanyCurrency, string GroupAccount, string PmtDiscAccounts, string PmtTolAccounts, string InterestFeeAccounts,
         string ResponsibilityCenter, string ServiceZone, string DocSendingProfile, string Country, string Language,
         string PriceGroup, string DiscGroup, string BaseCalendar);
 
-    static Look Load(GlBook gl, Contact c, bool cust)
+    static Look Load(Ledgerline.Application.Ledger.PartyCardData d, bool cust)
     {
-        var m = gl.M; var s = cust ? c.Cust : c.Vend;
-        var groupCode = cust ? c.CustomerGroup : c.VendorGroup;
-        var group = (cust ? m.CustomerGroups : m.VendorGroups).FirstOrDefault(g => g.Code == groupCode);
-        var agent = m.ShippingAgents.FirstOrDefault(a => a.Code == s.ShippingAgent);
-        string Cd(int id) => m.Code(id) ?? "（未设）";
-        return new Look(group,
-            m.PaymentTermsList.FirstOrDefault(t => t.Code == c.PaymentTerms),
-            m.Salespeople.FirstOrDefault(p => p.Code == s.PersonCode),
-            s.BillPayToNo == "" ? null : m.Contacts.FirstOrDefault(x => (cust ? x.Cust.No : x.Vend.No) == s.BillPayToNo),
-            m.PaymentMethods.FirstOrDefault(p => p.Code == s.PaymentMethod),
+        var c = d.Contact; var s = cust ? c.Cust : c.Vend;
+        var group = d.Group;
+        var agent = d.Agent;
+        string Cd(int id) => d.AccountCodes.GetValueOrDefault(id) ?? "（未设）";
+        return new Look(group, d.Terms, d.Person, d.BillTo, d.Method,
             agent, agent?.Services.FirstOrDefault(x => x.Code == s.ShippingAgentService),
-            m.ReminderTermsList.FirstOrDefault(t => t.Code == c.ReminderTerms),
-            m.FinChargeTermsList.FirstOrDefault(t => t.Code == c.FinChargeTerms),
-            m.ShipmentMethods.FirstOrDefault(g => g.Code == s.ShipmentMethod),
-            m.FiscalPositionById(c.FiscalPositionId),
-            gl.Company.Currency,
-            group == null ? "" : m.AccLabel(group.AccountId),
+            d.Reminder, d.FinCharge, d.Shipment, d.FiscalPosition,
+            d.CompanyCurrency,
+            d.GroupAccount,
             group == null ? "" : $"借 {Cd(group.PmtDiscDebitAccId)} / 贷 {Cd(group.PmtDiscCreditAccId)}",
             group == null ? "" : $"借 {Cd(group.PmtTolDebitAccId)} / 贷 {Cd(group.PmtTolCreditAccId)}",
             group == null ? "" : $"{Cd(group.InterestAccId)} / {Cd(group.AddFeeAccId)}",
-            Lk(m.ResponsibilityCenters, s.ResponsibilityCenter), Lk(m.ServiceZones, s.ServiceZone), Lk(m.DocSendingProfiles, s.DocSendingProfile),
-            Lk(m.Countries, c.Country), Lk(m.Languages, c.Language),
-            Lk(m.CustomerPriceGroups, s.PriceGroup), Lk(m.CustomerDiscGroups, s.DiscGroup), Lk(m.BaseCalendars, s.BaseCalendar));
+            d.Lookups["责任中心"], d.Lookups["服务区域"], d.Lookups["单据发送方式"],
+            d.Lookups["国家/地区"], d.Lookups["语言"],
+            d.Lookups["客户价格组"], d.Lookups["客户折扣组"], d.Lookups["基础日历"]);
     }
 
     // The card shows the code; the full terms go in the value's tooltip.

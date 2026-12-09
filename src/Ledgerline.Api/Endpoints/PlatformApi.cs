@@ -1,4 +1,5 @@
 using Ledgerline.Application.Platform;
+using Ledgerline.Domain.GeneralLedger;
 using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -36,14 +37,14 @@ public static class PlatformApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return svc.ChangePassword(uid, req, http.Request.Headers.UserAgent.ToString(), PlatformHttp.ClientIp(http));
+                return svc.ChangePassword(uid, PlatformHttp.RequireOrgId(http), req, http.Request.Headers.UserAgent.ToString(), PlatformHttp.ClientIp(http));
             }));
 
         auth.MapGet("/me", (HttpContext http, AuthService svc) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return svc.GetMe(uid, PlatformHttp.ReadBookId(http));
+                return svc.GetMe(uid, PlatformHttp.RequireOrgId(http), PlatformHttp.ReadBookId(http));
             }));
 
         // ============================================================
@@ -145,7 +146,7 @@ public static class PlatformApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return exec.Read(new Caller(uid, id, PlatformHttp.ClientIp(http)), Permissions.GlRead, gl =>
+                return exec.Read(new Caller(uid, id, ActorChannel.Api, PlatformHttp.ClientIp(http)), Permissions.GlRead, gl =>
                 {
                     var rec = mgr.ResolveBook(id, null).Record;
                     return new
@@ -236,32 +237,33 @@ public static class PlatformApi
 
         var users = app.MapGroup("/api/users");
 
+        // 用户管理凭组织管理员身份，组织是登录时进的那个
         users.MapGet("", (HttpContext http, AccessControlService access) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return access.ListUsers(uid, PlatformHttp.ReadBookId(http));
+                return access.ListOrgUsers(uid, PlatformHttp.RequireOrgId(http));
             }));
 
         users.MapPost("", (HttpContext http, AccessControlService access, CreateUserReq req) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return access.CreateUser(uid, PlatformHttp.ReadBookId(http), req, PlatformHttp.ClientIp(http));
+                return access.CreateUser(uid, PlatformHttp.RequireOrgId(http), req, PlatformHttp.ClientIp(http));
             }, StatusCodes.Status201Created));
 
         users.MapPut("/{id:int}", (HttpContext http, AccessControlService access, int id, UpdateUserReq req) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return access.UpdateUser(uid, PlatformHttp.ReadBookId(http), id, req, PlatformHttp.ClientIp(http));
+                return access.UpdateUser(uid, PlatformHttp.RequireOrgId(http), id, req, PlatformHttp.ClientIp(http));
             }));
 
         users.MapPost("/{id:int}/reset-password", (HttpContext http, AccessControlService access, int id, AdminResetPasswordReq req) =>
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                access.AdminResetPassword(uid, PlatformHttp.ReadBookId(http), id, req.NewPassword, PlatformHttp.ClientIp(http));
+                access.AdminResetPassword(uid, PlatformHttp.RequireOrgId(http), id, req.NewPassword, PlatformHttp.ClientIp(http));
                 return new { ok = true };
             }));
 

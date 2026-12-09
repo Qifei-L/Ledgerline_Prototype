@@ -2,7 +2,6 @@ using Ledgerline.Api.Platform;
 using Ledgerline.Application.Ai;
 using Ledgerline.Application.Banking;
 using Ledgerline.Application.BcConfig;
-using Ledgerline.Application.Books;
 using Ledgerline.Application.Bulk;
 using Ledgerline.Application.Files;
 using Ledgerline.Application.FixedAssets;
@@ -23,8 +22,8 @@ using Ledgerline.Domain.Platform;
 using Ledgerline.Infrastructure;
 using Ledgerline.Infrastructure.Ai;
 using Ledgerline.Infrastructure.Platform;
-using Ledgerline.Prototypes.Demo;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Application.Seeding;
+using Ledgerline.Domain.GeneralLedger;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 
@@ -62,8 +61,6 @@ public static class DependencyInjection
 
         // Book & accounting core
         services.AddSingleton<ICompanyCatalog, BuiltInCompanyCatalog>();
-        services.AddSingleton<GlBook>();
-        services.AddSingleton<IBookSession, BookSession>();
 
         // Platform application services
         services.AddSingleton<AccessControlService>();
@@ -101,6 +98,7 @@ public static class DependencyInjection
         services.AddSingleton<InfraGovernanceApp>();
         services.AddSingleton<InfraIoApp>();
         services.AddSingleton<Ledgerline.Application.Reporting.PrintApp>();
+        services.AddSingleton<Ledgerline.Application.Reporting.OutputAuditApp>();
         services.AddSingleton<DomainEventsApp>();
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<InfraRuntimeApp>(
             sp, sp.GetRequiredService<IOptions<LedgerlineRuntimeOptions>>().Value));

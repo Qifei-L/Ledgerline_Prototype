@@ -1,22 +1,23 @@
 @page "/setup/party-lookups"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.PartyCardApp PartyCards
 
 <PageTitle>客户 / 供应商代码表</PageTitle>
 <ActionBar />
-@{ var k = Book.Read(Permissions.SettingsRead, Load); }
+@{ var k = Load(); }
 <LookupBook Pages="Pages(k)" />
 
 @code {
-    /// 各张代码表，在账套锁里抄出。
+    /// 各张代码表，经应用层抄出。
     sealed record Lists(List<Salesperson> Salespeople, List<PaymentMethod> PaymentMethods, List<ShippingAgent> ShippingAgents, (string, List<GroupCode>)[] Simple);
 
-    static Lists Load(GlBook gl)
+    Lists Load()
     {
-        var m = gl.M;
+        var m = PartyCards.Lookups(Book.Me);
         return new(m.Salespeople.ToList(), m.PaymentMethods.ToList(), m.ShippingAgents.ToList(),
         [
             ("运输方式", m.ShipmentMethods.ToList()), ("客户价格组", m.CustomerPriceGroups.ToList()), ("客户折扣组", m.CustomerDiscGroups.ToList()),
-            ("责任中心", m.ResponsibilityCenters.ToList()), ("服务区域", m.ServiceZones.ToList()), ("单据发送方式", m.DocSendingProfiles.ToList()),
+            ("责任中心", m.ResponsibilityCenters.ToList()), ("服务区域", m.ServiceZones.ToList()), ("单据发送方式", m.DocumentSendingProfiles.ToList()),
             ("语言", m.Languages.ToList()), ("国家/地区", m.Countries.ToList()), ("基础日历", m.BaseCalendars.ToList()),
         ]);
     }

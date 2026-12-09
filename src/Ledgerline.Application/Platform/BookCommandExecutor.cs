@@ -1,6 +1,6 @@
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Platform;
 
@@ -43,6 +43,18 @@ public sealed class BookCommandExecutor(
 
     public DateTime TodayInBook(int bookId) => clock.TodayInBook(bookId);
 
+    /// 一个 UTC 时刻在这本账的时区里是几点（页面显示变更时间、过账时间用）。
+    public DateTime ToBookTime(int bookId, DateTime utc)
+    {
+        var ctx = clock.GetContext(bookId);
+        var u = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        try { return TimeZoneInfo.ConvertTimeFromUtc(u, TimeZoneInfo.FindSystemTimeZoneById(ctx.TimeZoneId)); }
+        catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)
+        {
+            return DateTime.SpecifyKind(u.AddMinutes(ctx.UtcOffsetMinutes), DateTimeKind.Unspecified);
+        }
+    }
+
     public int ResolveBookId(int? bookId, string? bookCode) =>
         books.ResolveBook(bookId, bookCode).Record.Id;
 
@@ -72,22 +84,30 @@ public sealed class BookCommandExecutor(
         int bookId,
         string requiredPermission,
         PreWriteContext context,
+        ActorChannel channel,
         Func<GlBook, T> command,
         AuditAction? auditAction = null,
         string? auditTarget = null,
-        string? ip = null)
+        string? ip = null,
+        string? jobName = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, requiredPermission);
         var gl = books.GetLiveBook(bookId);
         var userWindow = userPostingWindows?.GetWindow(bookId, actorUserId);
+        // 交给账本的操作人：有人点的写当时的名称；后台任务记「系统」加任务名。
+        var bookActor = channel == ActorChannel.Job
+            ? new BookActor(null, string.IsNullOrWhiteSpace(jobName) ? "系统" : $"系统 · {jobName}", channel)
+            : new BookActor(actor.Id, actor.DisplayName != "" ? actor.DisplayName : actor.Username, channel);
 
         T result;
         lock (gl)
         {
             var prevClock = gl.M.Clock;
+            var prevActor = gl.M.Actor;
             gl.M.Clock = clock.NowInBook(bookId);
+            gl.M.Actor = bookActor;
             try
             {
                 using var _ = Money.Scope(gl.M.Company.AmountDecimals);
@@ -103,11 +123,12 @@ public sealed class BookCommandExecutor(
                     hook.BeforeWrite(bookId, gl, context);
 
                 result = command(gl);
-                gl.Save();
+                books.Save(bookId, gl);
             }
             finally
             {
                 gl.M.Clock = prevClock;
+                gl.M.Actor = prevActor;
             }
         }
 
@@ -126,7 +147,7 @@ public sealed class BookCommandExecutor(
         Func<GlBook, T> command, Func<T, string>? target = null)
     {
         if (auditAction == AuditAction.None) throw new ArgumentException("写操作要给审计动作", nameof(auditAction));
-        var result = Write(c.UserId, c.BookId, requiredPermission, context, command, null, null, c.Ip);
+        var result = Write(c.UserId, c.BookId, requiredPermission, context, c.Channel, command, null, null, c.Ip, c.JobName);
         var actor = access.RequireActiveUser(c.UserId);
         var what = target?.Invoke(result) ?? "";
         access.Log(actor, c.BookId, auditAction, what, $"{auditAction.Code()} {what}".Trim(), true, c.Ip);

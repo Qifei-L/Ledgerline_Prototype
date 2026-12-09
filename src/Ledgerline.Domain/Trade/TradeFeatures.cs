@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// 往来与购销功能开关 (应收应付 + 销售采购): parts a book can leave off, from simple use (local currency, invoices straight
 /// away, credit memos straight away) to the full set. Off = new use is refused; data already there stays.

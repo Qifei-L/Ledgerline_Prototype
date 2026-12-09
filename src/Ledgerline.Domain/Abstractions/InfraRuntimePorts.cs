@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Abstractions;
 

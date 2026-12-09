@@ -3,11 +3,14 @@
 @inject UiBook Book
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 @{
     var side = Ui.SideOf(Nav.Uri);
     var isAr = side == CvSide.Customer;
-    var v = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side, _asOf ?? gl.WorkDate, _days));
+    var v = Load(side, _asOf ?? Book.WorkDate(), _days);
     var asOf = v.AsOf;
     var rows = v.Rows;
     string[] heads =
@@ -280,20 +283,22 @@
     sealed record ControlAcc(string Label, decimal Balance);
     sealed record View(string CompanyName, string CompanyCode, string Currency, DateTime AsOf, List<PartyRow> Rows, List<ControlAcc> Control);
 
-    /// 账龄行、单据链接、原币金额和统驭科目余额，都在账套锁里一次取完。
-    static View Load(GlBook gl, CvSide side, DateTime asOf, int days)
+    /// 账龄行、单据链接、原币金额和统驭科目余额，经应用层取出。
+    View Load(CvSide side, DateTime asOf, int days)
     {
-        var rows = gl.Aging(side, asOf, days).Select(r => new PartyRow(r, Ui.Amt(gl, r.Currency, r.TotalFcy),
-            r.Items.Select(i => new ItemRow(i, Ui.DocHref(gl, i.Entry.DocNo, i.Entry.DocId), Ui.Amt(gl, i.Entry.Currency, i.Remaining))).ToList())).ToList();
-        var groups = side == CvSide.Customer ? gl.M.CustomerGroups : gl.M.VendorGroups;
-        var control = groups.Select(g => g.AccountId).Distinct()
-            .Select(a => new ControlAcc(gl.M.AccLabel(a), gl.Entries.Where(e => e.AccountId == a && e.Date <= asOf).Sum(e => e.Debit - e.Credit))).ToList();
-        return new View(gl.Company.Name, gl.Company.Code, gl.Company.Currency, asOf, rows, control);
+        var d = Finance.AgingDetail(Book.Me, side, asOf, days);
+        var refs = Ledger.DocRefs(Book.Me, Ui.ReadPerm(side));
+        var decimals = Finance.CurrencyDecimals(Book.Me);
+        var rows = d.Rows.Select(r => new PartyRow(r, Ui.Amt(decimals, r.Currency, r.TotalFcy),
+            r.Items.Select(i => new ItemRow(i, Ui.DocHref(refs, i.Entry.DocNo, i.Entry.DocId), Ui.Amt(decimals, i.Entry.Currency, i.Remaining))).ToList())).ToList();
+        var control = d.ControlAccounts.Select(a => new ControlAcc(a.Account, a.Balance)).ToList();
+        var co = Book.Company();
+        return new View(co.Name, co.Code, co.Currency, asOf, rows, control);
     }
 
-    protected override void OnInitialized() => _asOf = Book.Read(Permissions.BooksRead, gl => gl.WorkDate);
+    protected override void OnInitialized() => _asOf = Book.WorkDate();
 
-    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Book.Read(Permissions.BooksRead, gl => gl.WorkDate);
+    void OnAsOfChanged(DateTime? d) => _asOf = d ?? _asOf ?? Book.WorkDate();
 
     void ToggleParty(int contactId)
     {
@@ -313,7 +318,11 @@
         return string.IsNullOrWhiteSpace(no) ? c.Code : no;
     }
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, Ui.SideOf(Nav.Uri) == CvSide.Customer ? "应收账款账龄分析表" : "应付账款账龄分析表");
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(CvSide side, View v, string[] heads, bool hasFcy)
     {
@@ -352,6 +361,7 @@
         var b64 = Convert.ToBase64String(bomBytes);
         var prefix = side == CvSide.Customer ? "AR_Aging" : "AP_Aging";
         var fileName = $"{prefix}_{v.CompanyCode}_{asOf:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, side == CvSide.Customer ? "应收账款账龄分析表" : "应付账款账龄分析表", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

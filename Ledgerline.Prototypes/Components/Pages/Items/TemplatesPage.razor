@@ -7,7 +7,7 @@
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建模板</MudButton>
 </ActionBar>
-@{ _view = Book.Read(Permissions.InventoryRead, Load); }
+@{ _view = Load(); }
 <DataTable T="ItemTemplate" Items="_view.Rows" Columns="Cols" PageKey="item-templates" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
@@ -58,14 +58,15 @@
 
     View _view = new([], [], [], [], [], [], CostingMethod.Average);
 
-    static View Load(GlBook gl)
+    View Load()
     {
-        List<string> Codes(IEnumerable<int> ids) => ids.Select(id => gl.M.Taxes.FirstOrDefault(t => t.Id == id)?.Code).OfType<string>().ToList();
-        var rows = gl.M.Templates.ToList();
-        var x = rows.ToDictionary(t => t, t => new Extra(gl.M.TaxLabels(t.SalesTaxIds), gl.M.TaxLabels(t.PurchaseTaxIds), Codes(t.SalesTaxIds), Codes(t.PurchaseTaxIds)),
+        var d = Inventory.TemplatePage(Book.Me);
+        List<string> Codes(IEnumerable<int> ids) => ids.Select(id => d.Taxes.FirstOrDefault(t => t.Id == id)?.Code).OfType<string>().ToList();
+        var rows = d.Templates;
+        var x = rows.ToDictionary(t => t, t => new Extra(d.TaxLabels[t.Code].Sales, d.TaxLabels[t.Code].Purchase, Codes(t.SalesTaxIds), Codes(t.PurchaseTaxIds)),
             (IEqualityComparer<ItemTemplate>)ReferenceEqualityComparer.Instance);
-        return new(rows, x, gl.M.CategoryTree(), gl.M.GenProdGroups.ToList(), gl.M.InvGroups.ToList(), gl.M.Taxes.Select(t => t.Code).ToList(),
-            gl.M.InvSetup.DefaultCostingMethod);
+        return new(rows, x, d.CategoryTree, d.GenProdGroups, d.InvGroups, d.Taxes.Select(t => t.Code).ToList(),
+            d.DefaultCosting);
     }
 
     bool _dlg;
@@ -110,7 +111,7 @@
     {
         _err = null;
         var code = _code.Trim();
-        if (_edit == null && Book.Read(Permissions.InventoryRead, gl => gl.M.Templates.Any(t => t.Code == code))) { _err = $"商品模板 {code} 已有"; return; }
+        if (_edit == null && Inventory.TemplatePage(Book.Me).Templates.Any(t => t.Code == code)) { _err = $"商品模板 {code} 已有"; return; }
         var r = new TemplateReq(code, Category: _category ?? (_edit?.Category != null ? "" : null), CostingMethod: _costing,
             GenProdPostingGroup: _genProd, InventoryPostingGroup: _invGroup,
             SalesTaxes: _salesTaxes.ToList(), PurchaseTaxes: _purchaseTaxes.ToList());

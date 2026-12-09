@@ -1,11 +1,12 @@
 @page "/gl/entries"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <PageTitle>总账分录</PageTitle>
 <ActionBar Title="总账分录" En="General Ledger Entries"><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
 <ListViews Page="gl-entries" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
-    var (set, rows) = Book.Read(Permissions.GlRead, Load);
+    var (set, rows) = Load();
 }
 <DrillBar Drill="_drill" OnChange="StateHasChanged" />
 @if (_analysis)
@@ -33,13 +34,13 @@ else
     List<GroupCode> _sourceCodes = [], _reasonCodes = [];
 
     /// 在账套锁里筛好行，连同筛选面板用的代码表。
-    (AnaSet, List<GlEntry>) Load(GlBook gl)
+    (AnaSet, List<GlEntry>) Load()
     {
-        var cancelled = gl.CancelledDocs();
-        var set = Analysis.For(gl, "gl-entries");
-        var rows = Analysis.Drill(gl.Entries.Where(e => Match(gl, e)).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)), set, _drill);
-        _sourceCodes = gl.M.SourceCodes.ToList();
-        _reasonCodes = gl.M.ReasonCodes.ToList();
+        var d = Ledger.EntryList(Book.Me, new(Account, From, To, Doc, Dept, Project, SourceCode, ReasonCode, Register, Closing));
+        var set = d.Analysis;
+        var rows = Analysis.Drill(d.Rows, set, _drill);
+        _sourceCodes = d.SourceCodes.ToList();
+        _reasonCodes = d.ReasonCodes.ToList();
         return (set, rows);
     }
     static readonly AnaLayout DefaultLayout = new()
@@ -124,17 +125,4 @@ else
         if (Closing == false) l.Add(("不含结转分录", () => Closing = null));
         return l;
     }
-
-    /// "（空）" filters for entries without that dimension.
-    static bool DimMatch(string? value, string? filter) =>
-        string.IsNullOrWhiteSpace(filter) || (filter.Trim() == "（空）" ? value == null : value == filter.Trim());
-
-    bool Match(GlBook gl, GlEntry e) =>
-        (string.IsNullOrWhiteSpace(Account) || gl.AccountMatches(e, Account.Trim())) &&
-        (From == null || e.Date >= From) && (To == null || e.Date <= To) &&
-        (string.IsNullOrWhiteSpace(Doc) || e.DocNo.Equals(Doc.Trim(), StringComparison.OrdinalIgnoreCase)) &&
-        DimMatch(e.Dept, Dept) && DimMatch(e.Project, Project) &&
-        (SourceCode == null || e.SourceCode == SourceCode) && (ReasonCode == null || e.ReasonCode == ReasonCode) &&
-        (Register == null || e.RegisterNo == Register) &&
-        (Closing != false || !e.Closing);
 }

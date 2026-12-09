@@ -4,7 +4,7 @@
 @inject ISnackbar Snackbar
 
 <PageTitle>补货计划</PageTitle>
-@{ _view = Book.Read(Permissions.InventoryRead, Load); var Suggestions = _view.Suggestions; }
+@{ _view = Load(); var Suggestions = _view.Suggestions; }
 <ActionBar>
     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">设置商品补货参数</MudButton>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.ShoppingCart" OnClick="OpenCarry" Disabled="@(Suggestions.Count == 0)">生成采购订单</MudButton>
@@ -91,18 +91,19 @@
 
     View _view = new([], [], [], [], [], [], null);
 
-    static View Load(GlBook gl)
+    View Load()
     {
-        var sug = WarehouseOps.Suggest(gl);
-        var plans = gl.M.Plannings.ToList();
+        var d = Inventory.PlanningPage(Book.Me);
+        var sug = d.Suggestions;
+        var plans = d.Plannings;
         var itemIds = sug.Select(s => s.ItemId).Concat(plans.Select(p => p.ItemId)).Distinct();
         var vendorIds = sug.Select(s => s.VendorId).Concat(plans.Select(p => p.VendorId)).Where(id => id != 0).Distinct();
         return new(sug, plans,
-            itemIds.ToDictionary(id => id, id => gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : $"#{id}"),
-            vendorIds.ToDictionary(id => id, id => gl.M.ContactById(id)?.Name ?? $"#{id}"),
-            gl.M.Contacts.Where(c => c.IsVendor).OrderBy(c => c.Name).Select(c => c.Name).ToList(),
-            gl.M.Locations.Select(l => l.Name).ToList(),
-            gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name);
+            itemIds.ToDictionary(id => id, id => d.Items.GetValueOrDefault(id) is { } i ? $"{i.No} {i.Name}" : $"#{id}"),
+            vendorIds.ToDictionary(id => id, id => d.Contacts.GetValueOrDefault(id) ?? $"#{id}"),
+            d.Vendors,
+            d.Locations,
+            d.DefaultLocation);
     }
 
     string ItemText(int id) => _view.ItemTexts.GetValueOrDefault(id) ?? $"#{id}";
@@ -143,7 +144,7 @@
     void Open(ItemPlanning? p)
     {
         _err = null; _editing = p != null;
-        _item = p == null ? null : Book.Read(Permissions.InventoryRead, gl => gl.M.ItemById(p.ItemId));
+        _item = p == null ? null : Inventory.PlanningPage(Book.Me).Items.GetValueOrDefault(p.ItemId);
         _policy = p?.Policy == ReorderPolicy.MaximumQty ? "max" : "fixed";
         _point = p?.ReorderPoint ?? 0; _qty = p?.ReorderQty ?? 0; _max = p?.MaxInventory ?? 0;
         _vendor = p == null || p.VendorId == 0 ? null : VendorText(p.VendorId);
@@ -172,11 +173,10 @@
     {
         _err = null;
         List<string> orders;
-        // 全部订单一起生成：有一张出错就都不生成（和 InventoryApp.CarryOutPlanning 同一权限、同一审计动作）。
+        // 全部订单一起生成：有一张出错就都不生成。
         try
         {
-            orders = Book.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("补货计划"), AuditAction.InventoryPlanningCarriedOut,
-                gl => gl.Atomic(() => WarehouseOps.CarryOut(gl, _carryDate!.Value, _carryLoc)).Select(o => o.No).ToList(), v => string.Join(",", v));
+            orders = Inventory.CarryOutPlanningAll(Book.Me, _carryDate!.Value, _carryLoc);
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _carryDlg = false;

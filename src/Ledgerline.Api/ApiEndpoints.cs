@@ -1,5 +1,4 @@
 using Ledgerline.Api.Endpoints;
-using Ledgerline.Prototypes.GeneralLedger;
 using Microsoft.AspNetCore.Builder;
 
 namespace Ledgerline.Api;

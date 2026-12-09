@@ -1,7 +1,8 @@
 using Ledgerline.Domain.Platform;
 using Ledgerline.Domain.Projects;
+using Ledgerline.Domain.Abstractions.BookStore;
 
-namespace Ledgerline.Infrastructure.Projects;
+namespace Ledgerline.Infrastructure.BookStore;
 
 /// Thread-safe in-memory implementation of <see cref="IProjectAndResourceStore"/> returning defensive clones.
 public sealed class InMemoryProjectAndResourceStore : IProjectAndResourceStore

@@ -2,8 +2,9 @@
 @page "/ap/vendors"
 @inject UiBook Book
 @inject NavigationManager Nav
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
 
-@{ var side = Ui.SideOf(Nav.Uri); var (asOf, all) = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side)); }
+@{ var side = Ui.SideOf(Nav.Uri); var (asOf, all) = Load(side); }
 <PageTitle>@(side == CvSide.Customer ? "客户" : "供应商")</PageTitle>
 <ActionBar />
 <ListViews Page="@($"{side}-list")" Presets="Presets" Current="ToDict()" OnUse="UseView" />
@@ -15,13 +16,15 @@
            Toolbar="@Bar(side, all, asOf)" />
 
 @code {
-    record Row(Contact C, GlBook.CvStats S);
+    /// 列表用到的统计（截至工作日期，本位币）。
+    record Stat(decimal Balance, decimal BalanceDue, int OpenInvoices, int OverdueInvoices);
+    record Row(Contact C, Stat S);
 
-    static (DateTime AsOf, List<Row> All) Load(GlBook gl, CvSide side)
+    (DateTime AsOf, List<Row> All) Load(CvSide side)
     {
-        var asOf = gl.WorkDate;
-        return (asOf, gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor)
-            .Select(c => new Row(c, gl.Stats(side, c.Id, asOf))).ToList());
+        var d = Finance.PartyList(Book.Me, side);
+        return (d.AsOf, d.Rows.Select(x => new Row(x.Contact,
+            new Stat(x.Stats.Balance, x.Stats.BalanceDue, x.Stats.OpenInvoices, x.Stats.OverdueInvoices))).ToList());
     }
 
     string? _cur, _group;

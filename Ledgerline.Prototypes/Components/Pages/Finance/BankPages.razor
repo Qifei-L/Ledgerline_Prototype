@@ -2,11 +2,13 @@
 @page "/bank/entries"
 @inject UiBook Book
 @inject NavigationManager Nav
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 @{ var entries = new Uri(Nav.Uri).AbsolutePath.EndsWith("entries"); }
 @if (!entries)
 {
-    var accs = Book.Read(Permissions.BankRead, LoadAccounts);
+    var accs = LoadAccounts();
     <PageTitle>银行账户</PageTitle>
     <ActionBar />
     <ListViews Page="bank-accounts" Presets="AccPresets" Current="AccDict()" OnUse="@(d => _cur = ViewDict.Str(d, "currency"))" />
@@ -21,7 +23,7 @@ else
     <PageTitle>银行账户分类账分录</PageTitle>
     <ActionBar />
     <ListViews Page="bank-entries" Presets="EntryPresets" Current="EntryDict()" OnUse="UseEntryView" />
-    var rows = Book.Read(Permissions.BankRead, LoadEntries);
+    var rows = LoadEntries();
     <DataTable T="BankEntry" Items="rows" Columns="EntryCols" PageKey="bank-entries" RowClass="@(e => e.Reversed ? "ll-rev" : null)" Toolbar="EntryBar" />
 }
 
@@ -33,7 +35,7 @@ else
     DateTime? _from, _to;
     string? _cur;
 
-    // ---- 在账套锁里取出：行，以及列里要查账本的东西 ----
+    // ---- 经应用层取出：行，以及列里要查账本的东西 ----
     sealed record AccExtra(string Account, decimal Balance, decimal BalanceLcy);
     sealed record AccCheck(string Account, decimal GlBalance, decimal BankLcy);
     Dictionary<BankAccount, AccExtra> _ax = new(ReferenceEqualityComparer.Instance);
@@ -41,13 +43,14 @@ else
     List<string> _currencies = [];
     List<string> _bankCodes = [];
 
-    List<BankAccount> LoadAccounts(GlBook gl)
+    List<BankAccount> LoadAccounts()
     {
-        var accs = gl.M.BankAccounts.ToList();
-        _ax = accs.ToDictionary(b => b, b => new AccExtra(gl.M.AccLabel(b.AccountId), gl.BankBalance(b.Id), gl.BankBalanceLcy(b.Id)),
+        var d = Finance.BankList(Book.Me);
+        var names = Ledger.Names(Book.Me, Permissions.BankRead);
+        var accs = d.Accounts.ToList();
+        _ax = accs.ToDictionary(b => b, b => new AccExtra(names.Acc(b.AccountId), d.Balance[b.Id], d.BalanceLcy[b.Id]),
             (IEqualityComparer<BankAccount>)ReferenceEqualityComparer.Instance);
-        _check = accs.GroupBy(b => b.AccountId).Select(g => new AccCheck(gl.M.AccLabel(g.Key),
-            gl.Entries.Where(e => e.AccountId == g.Key).Sum(e => e.Debit - e.Credit), g.Sum(b => gl.BankBalanceLcy(b.Id)))).ToList();
+        _check = d.Check.Select(c => new AccCheck(c.Account, c.GlBalance, c.BankLcy)).ToList();
         _currencies = accs.Select(b => b.Currency).Distinct().ToList();
         return accs;
     }
@@ -55,22 +58,24 @@ else
     sealed record EntryExtra(string BankCode, string? DocHref, string Party, string? PartyHref, List<AppliedUi.Applied> Applied);
     Dictionary<BankEntry, EntryExtra> _ex = new(ReferenceEqualityComparer.Instance);
 
-    List<BankEntry> LoadEntries(GlBook gl)
+    List<BankEntry> LoadEntries()
     {
-        var bankFilterId = Bank == null ? (int?)null : gl.M.BankAccounts.FirstOrDefault(b => b.Code == Bank || b.Id.ToString() == Bank)?.Id;
-        var rows = gl.BankEntries.Where(e => (bankFilterId == null || e.BankAccountId == bankFilterId) && (!_openOnly || e.Open) && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to)
-                && (DocNo == null || e.DocNo == DocNo) && (DocDate == null || e.Date == DocDate))
-                .OrderByDescending(e => e.No).ToList();
-        string ContactName(int id) => gl.M.ContactById(id) is { } c ? c.Name : "";
+        var d = Finance.BankEntryList(Book.Me, Bank, _openOnly, _from, _to, DocNo, DocDate);
+        var names = Ledger.Names(Book.Me, Permissions.BankRead);
+        var refs = Ledger.DocRefs(Book.Me, Permissions.BankRead);
+        var decimals = Finance.CurrencyDecimals(Book.Me);
+        var rows = d.Rows.ToList();
+        string ContactName(int id) => names.Contact(id) ?? "";
         _ex = rows.ToDictionary(e => e, e =>
         {
             // A bank entry posted with a customer / vendor payment: the contact from that ledger entry, and what the payment was applied to.
-            var cv = gl.CvOfBank(e);
+            var cv = d.CvOf[e.No];
             var party = cv.Count > 0 ? string.Join("；", cv.Select(x => ContactName(x.ContactId)).Distinct()) : ContactName(e.ContactId);
             var partyHref = cv.Count > 0 && cv.Select(x => (x.Side, x.ContactId)).Distinct().Count() == 1 ? $"{Ui.PartyPath(cv[0].Side)}/{cv[0].ContactId}" : null;
-            return new EntryExtra(gl.BankCodeOf(e), Ui.DocHref(gl, e.DocNo, e.DocId), party, partyHref, cv.Select(x => AppliedUi.Of(gl, x)).ToList());
+            return new EntryExtra(d.BankOf[e.No], Ui.DocHref(refs, e.DocNo, e.DocId), party, partyHref,
+                cv.Select(x => AppliedUi.Of(d.Applied[(x.Side, x.No)], x, refs, decimals)).ToList());
         }, (IEqualityComparer<BankEntry>)ReferenceEqualityComparer.Instance);
-        _bankCodes = gl.M.BankAccounts.Select(b => b.Code).ToList();
+        _bankCodes = d.BankCodes.ToList();
         return rows;
     }
 

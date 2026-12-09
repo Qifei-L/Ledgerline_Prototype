@@ -1,11 +1,12 @@
 @page "/gl/values"
 @inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
 <PageTitle>价值分录</PageTitle>
 <ActionBar><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
 <ListViews Page="values" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
-    var view = Book.Read(Permissions.InventoryRead, Load);
+    var view = Load();
     var set = view.Set;
     var rows = view.Rows;
 }
@@ -48,20 +49,15 @@ else
     record View(AnaSet Set, List<ValueEntry> Rows, IleHead? Head);
 
     /// 在账套锁里筛好行，连同分录抬头和筛选面板用的商品表。
-    View Load(GlBook gl)
+    View Load()
     {
-        var iles = Ile != null ? new HashSet<int> { Ile.Value } : Doc == null ? null : gl.Iles.Where(e => e.DocNo == Doc).Select(e => e.No).ToHashSet();
-        var cancelled = gl.CancelledDocs();
-        var set = Analysis.For(gl, "values");
-        var rows = Analysis.Drill(gl.Values.Where(v => (iles == null || iles.Contains(v.IleNo) || (Ile == null && v.DocNo == Doc)) && (Item == null || v.ItemId == Item) && (Charge == null || v.ChargeNo == Charge) && (From == null || v.Date >= From) && (To == null || v.Date <= To)).OrderByDescending(v => v.Date).ThenByDescending(v => v.No).Where(v => gl.ShowReversed || !gl.Hidden(v, cancelled)), set, _drill);
-        IleHead? head = null;
-        if (Ile is int ileNo && ileNo >= 1 && ileNo <= gl.Iles.Count)
-        {
-            var e = gl.Iles[ileNo - 1];
-            head = new IleHead(e, gl.M.ItemById(e.ItemId)?.Name, gl.Values.Where(v => v.IleNo == ileNo).ToList());
-        }
-        _items = gl.M.Items.Where(x => x.Type == ItemType.Inventory).Select(x => ((int)x.Id, x.No, x.Name)).ToList();
-        _itemFilterName = Item is { } i ? gl.M.ItemById(i)?.Name : null;
+        var d = Inventory.ValueList(Book.Me, Doc, Item, Ile, Charge, From, To);
+        var set = d.Analysis;
+        var rows = Analysis.Drill(d.Rows, set, _drill);
+        IleHead? head = d.Ile is { } e ? new IleHead(e, d.IleItem, d.IleValues) : null;
+        var all = Inventory.ItemChoices(Book.Me);
+        _items = all.Where(x => x.Type == ItemType.Inventory).Select(x => ((int)x.Id, x.No, x.Name)).ToList();
+        _itemFilterName = Item is { } i ? all.FirstOrDefault(x => x.Id == i)?.Name : null;
         return new View(set, rows, head);
     }
 

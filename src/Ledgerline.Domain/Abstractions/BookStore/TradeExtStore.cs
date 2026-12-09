@@ -1,4 +1,6 @@
-namespace Ledgerline.Domain.TradeExt;
+using Ledgerline.Domain.TradeExt;
+
+namespace Ledgerline.Domain.Abstractions.BookStore;
 
 // 账套库：高级购销（框架订单、请购、直运、阶梯价、撤销记录）。
 

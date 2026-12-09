@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 public enum LineAccountType { GL, Customer, Vendor, Bank }
 
@@ -182,6 +184,10 @@ public class GlDoc
     public LocationId ToLocationId { get; set; }
     public List<GlLine> Lines { get; set; } = new();
     public bool Posted { get; set; }
+    /// 实际过账的时刻（UTC）和过账人（用户号、当时的名称），过账时盖上；早先过账的单据没有。过账日期、单据日期不受影响。
+    public DateTime? PostedAtUtc { get; set; }
+    public int? PostedByUserId { get; set; }
+    public string PostedBy { get; set; } = "";
     /// The posted document this one corrects (credit memo, reversal).
     public DocId AppliesToDocId { get; set; }
     public int RegisterNo { get; set; }
@@ -270,6 +276,10 @@ public class GlRegister
     public int From { get; set; }
     public int To { get; set; }
     public string SourceCode { get; set; } = "";
+    /// 实际过账的时刻（UTC）和过账人（用户号、当时的名称）；早先的登记没有。
+    public DateTime? PostedAtUtc { get; set; }
+    public int? PostedByUserId { get; set; }
+    public string PostedBy { get; set; } = "";
 }
 
 /// One item charge assignment line: which item ledger entry, 分配数量 (Qty. to Assign) and, once posted, 分配金额 (Amount to Assign, LCY).

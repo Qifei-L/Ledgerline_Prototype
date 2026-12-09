@@ -3,11 +3,14 @@
 @inject UiBook Book
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 @{
     var side = Ui.SideOf(Nav.Uri);
     var isAr = side == CvSide.Customer;
-    var v = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side));
+    var v = Load(side);
     var parties = v.Parties;
     var id = v.Id;
     var contact = v.Contact;
@@ -325,28 +328,33 @@ else
     sealed record View(Co Co, List<Contact> Parties, int Id, Contact? Contact, DateTime From, DateTime To, List<GlBook.Statement> Statements,
         Dictionary<string, int> Decimals, Dictionary<string, string> DocHrefs);
 
-    View Load(GlBook gl, CvSide side)
+    View Load(CvSide side)
     {
-        var parties = gl.M.Contacts
-            .Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor)
+        var perm = Ui.ReadPerm(side);
+        var parties = Finance.PartyContacts(Book.Me, side)
             .OrderBy(c => PartyCode(c, side), StringComparer.Ordinal)
             .ToList();
         var id = _contact ?? Contact ?? parties.FirstOrDefault()?.Id ?? 0;
-        var contact = id != 0 ? gl.M.ContactById(id) : null;
 
-        var from = _from ?? new DateTime(gl.WorkDate.Year, 1, 1);
-        var to   = _to   ?? new DateTime(gl.WorkDate.Year, 12, 31);
+        var work = WorkDate();
+        var from = _from ?? new DateTime(work.Year, 1, 1);
+        var to   = _to   ?? new DateTime(work.Year, 12, 31);
         if (from > to) (from, to) = (to, from);
 
-        var statements = contact != null ? gl.Statements(side, id, from, to) : new List<GlBook.Statement>();
+        var d = Finance.StatementDetail(Book.Me, side, id, from, to);
+        var contact = d.Contact;
+        var statements = d.Statements;
+        var refs = Ledger.DocRefs(Book.Me, perm);
+        var decimals = Finance.CurrencyDecimals(Book.Me);
         var hrefs = new Dictionary<string, string>();
         foreach (var l in statements.SelectMany(s => s.Lines))
-            if (!hrefs.ContainsKey(l.DocNo) && Ui.DocHref(gl, l.DocNo) is { } h) hrefs[l.DocNo] = h;
-        return new View(new Co(gl.Company.Name, gl.Company.Code, gl.Company.Country, gl.Company.Currency), parties, id, contact, from, to, statements,
-            statements.Select(s => s.Currency).Distinct().ToDictionary(c => c, gl.DecimalsOf), hrefs);
+            if (!hrefs.ContainsKey(l.DocNo) && Ui.DocHref(refs, l.DocNo) is { } h) hrefs[l.DocNo] = h;
+        var co = Book.Company();
+        return new View(new Co(co.Name, co.Code, co.Country, co.Currency), parties, id, contact, from, to, statements,
+            statements.Select(s => s.Currency).Distinct().ToDictionary(c => c, c => decimals[c]), hrefs);
     }
 
-    DateTime WorkDate() => Book.Read(Permissions.BooksRead, gl => gl.WorkDate);
+    DateTime WorkDate() => Book.WorkDate();
 
     protected override void OnInitialized() => SetPreset("thisYear");
 
@@ -404,7 +412,11 @@ else
         _     => "90天以上"
     };
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, Ui.SideOf(Nav.Uri) == CvSide.Customer ? "客户往来对账单" : "供应商往来对账单");
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(CvSide side, Contact? c, List<GlBook.Statement> list, DateTime from, DateTime to)
     {
@@ -429,6 +441,7 @@ else
         var safeCode = new string(rawCode.Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_').ToArray());
         if (string.IsNullOrWhiteSpace(safeCode)) safeCode = c.Id.ToString();
         var fileName = $"{prefix}_{_co.Code}_{safeCode}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, side == CvSide.Customer ? "客户往来对账单" : "供应商往来对账单", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

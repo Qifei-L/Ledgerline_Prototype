@@ -1,7 +1,8 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Ledgerline.Domain.GeneralLedger;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.Reporting;
 
 // ---------- BC Financial Reports (formerly Account Schedules): a report = row definition × column definition ----------
 

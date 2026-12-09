@@ -3,6 +3,9 @@
 @inject DocNavPopup DocNavPopup
 @inject NavigationManager Nav
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
+@inject Ledgerline.Application.Ledger.SetupApp Setup
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
 <MudThemeProvider Theme="_theme" />
 <MudPopoverProvider />
@@ -151,15 +154,22 @@ else
     }
 
     /// Breadcrumb label of a detail page keyed by an internal id: the record's No. and name, as on its card.
-    string? CrumbName(string prefix, int id) => Book.Read(Permissions.BooksRead, gl => prefix switch
+    /// 没有读这类记录的权限时不显示名字（页面本身会说没有权限）。
+    string? CrumbName(string prefix, int id)
     {
-        "/ar/customers/" => gl.M.ContactById(id) is { } c ? $"{c.Cust.No} {c.Name}".Trim() : null,
-        "/ap/vendors/" => gl.M.ContactById(id) is { } v ? $"{v.Vend.No} {v.Name}".Trim() : null,
-        "/gl/items/" => gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}".Trim() : null,
-        "/gl/tracking/" => gl.M.ItemById(id) is { } t ? $"{t.No} {t.Name}".Trim() : null,
-        "/gl/doc/" => gl.Doc(id) is { } d ? $"{d.Kind.Text()} {d.No}" : null,
-        _ => null,
-    });
+        try
+        {
+            return prefix switch
+            {
+                "/ar/customers/" => Setup.ContactTitle(Book.Me, id, CvSide.Customer),
+                "/ap/vendors/" => Setup.ContactTitle(Book.Me, id, CvSide.Vendor),
+                "/gl/items/" or "/gl/tracking/" => Inventory.ItemTitle(Book.Me, id),
+                "/gl/doc/" => Ledger.DocTitle(Book.Me, id),
+                _ => null,
+            };
+        }
+        catch (ForbiddenDomainException) { return null; }
+    }
 
     void Changed(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
         InvokeAsync(StateHasChanged);

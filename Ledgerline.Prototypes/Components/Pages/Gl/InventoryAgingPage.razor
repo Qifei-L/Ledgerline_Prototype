@@ -1,12 +1,14 @@
 @page "/gl/inventory-aging"
 @inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
 
 @* 库龄分析: stock on hand as of a date split by how long it has been in (GlBook.InventoryAging). Ages are worked out
    first-in-first-out from the receipts; values are at the item's unit cost on that date, so the total equals 存货估值. *@
 @{
     var co = _co = Book.Company();
-    var (asOf, rows) = Book.Read(Permissions.InventoryRead, gl => { var a = _asOf ?? gl.WorkDate; return (a, gl.InventoryAging(a)); });
+    var (asOf, rows) = Inventory.InventoryAging(Book.Me, _asOf);
     var labels = BucketLabels();
     var n = labels.Count;
     var totalValue = rows.Sum(r => r.Value);
@@ -139,7 +141,11 @@
         return list;
     }
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, "库龄分析表");
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(List<StockAgingRow> rows, List<string> labels, DateTime asOf)
     {
@@ -153,6 +159,7 @@
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bytes);
         var fileName = $"InventoryAging_{_co.Code}_{asOf:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, "库龄分析表", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

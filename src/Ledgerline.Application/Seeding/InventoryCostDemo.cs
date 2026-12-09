@@ -1,6 +1,6 @@
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
-namespace Ledgerline.Prototypes.Demo;
+namespace Ledgerline.Application.Seeding;
 
 /// DEMO: item charges (商品附加费) on an imported steel batch, and a receipt invoiced in the next month (货到票未到).
 /// VAT is placed so that the tax amounts of the existing returns stay the same: the goods vendor is foreign (0%, the import VAT

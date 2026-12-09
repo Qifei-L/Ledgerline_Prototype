@@ -4,8 +4,10 @@
    totals for Sum columns, paging (client, or server through ServerData), row click to a card or a detail panel. *@
 @typeparam T
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
 
 <MudDataGrid @ref="_grid" T="T" Items="@(ServerData == null ? _items : null)" ServerData="@(ServerData == null ? null : LoadServer)"
              Dense="true" Hover="true" FixedHeader="@(MaxHeight != "none")" FixedFooter="@(MaxHeight != "none")" HorizontalScrollbar="true" Elevation="0"
@@ -254,7 +256,8 @@
         sb.AppendLine(string.Join(",", visibleCols.Select(c => Esc(c.Title))));
         foreach (var r in rows)
             sb.AppendLine(string.Join(",", visibleCols.Select(c => Esc(c.Text(r)))));
-        var name = $"{(string.IsNullOrWhiteSpace(PageKey) ? "export" : PageKey)}_{Book.Read(Permissions.BooksRead, gl => gl.Today()):yyyyMMdd}.csv";
+        var name = $"{(string.IsNullOrWhiteSpace(PageKey) ? "export" : PageKey)}_{Ledger.Today(Book.Me):yyyyMMdd}.csv";
+        Output.Exported(Book.Me, PageMap.Page(PageMap.KeyOf(Nav.Uri))?.Name ?? "清单", name);
         await JS.InvokeVoidAsync("llDownloadCsv", name, sb.ToString());
     }
 

@@ -3,7 +3,9 @@ using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Application.Trade;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Application.Bulk;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Inventory;
 
@@ -38,6 +40,14 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     // ---------- 存货设置、存货功能开关 ----------
 
     public InventorySettingsView InventorySettings(Caller c) => exec.Read(c, Permissions.InventoryRead, Settings);
+
+    /// 存货报表页的页脚：账簿允许过账的起止日期（界面只读，按存货读取权限）。
+    public (DateTime From, DateTime To) PostingWindow(Caller c) =>
+        exec.Read(c, Permissions.InventoryRead, gl => (gl.AllowFrom, gl.AllowTo));
+
+    /// 系统设置页的存货部分（界面只读，按设置读取权限）：存货设置、全部仓库、全部商品。
+    public SettingsInventoryData SettingsInventory(Caller c) =>
+        exec.Read(c, Permissions.SettingsRead, gl => new SettingsInventoryData(Settings(gl), gl.M.Locations.ToList(), gl.M.Items.ToList()));
 
     public InventorySettingsView SetInventorySettings(Caller c, InventorySettingsReq r) =>
         exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt("设置变更"), AuditAction.InventorySettingsChanged, gl =>
@@ -553,6 +563,11 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             gl => WarehouseOps.CarryOut(gl, date, location).Select(o => TradeViews.Order(gl, o)).ToList(),
             v => string.Join(",", v.Select(o => o.No)));
 
+    /// 补货计划页的「生成采购订单」：全部订单一起生成，有一张出错就都不生成；返回订单号。
+    public List<string> CarryOutPlanningAll(Caller c, DateTime date, string? location) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("补货计划"), AuditAction.InventoryPlanningCarriedOut,
+            gl => gl.Atomic(() => WarehouseOps.CarryOut(gl, date, location)).Select(o => o.No).ToList(), v => string.Join(",", v));
+
     // ---------- 仓库 ----------
 
     public LocationView AddLocation(Caller c, LocationReq r) =>
@@ -649,7 +664,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     /// 新建 / 编辑商品页的「保存」：新建（id 为空）或按系统号改商品，再存或删它的补货参数（planning 为空且 removePlanning 时删掉已有的）；
     /// 一起成功或一起不做。
     public ItemView SaveItemCard(Caller c, int? id, ItemReq r, PlanningReq? planning, bool removePlanning) =>
-        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.InventoryItemSaved, gl => gl.Atomic(() =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("主数据维护"),
+            id == null ? AuditAction.InventoryItemCreated : AuditAction.InventoryItemSaved, gl => gl.Atomic(() =>
         {
             Item i;
             if (id is { } x)
@@ -709,7 +725,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     /// 批量生成示例商品和进出（演示、压测用）。
     public object BulkItems(Caller c, BulkItemsReq? r) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("批量导入"), AuditAction.InventoryItemsBulkGenerated,
-            gl => Ledgerline.Prototypes.GeneralLedger.BulkItems.Run(gl, r ?? new BulkItemsReq()), _ => $"{(r ?? new BulkItemsReq()).Count}");
+            gl => Ledgerline.Application.Bulk.BulkItems.Run(gl, r ?? new BulkItemsReq()), _ => $"{(r ?? new BulkItemsReq()).Count}");
 
     /// 商品台账：一个商品的数量、价值和每条商品分录（含价值分录）。
     public ItemLedgerView ItemLedger(Caller c, string item) =>
@@ -756,6 +772,11 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             var n = gl.AdjustCost(r?.Items is { Count: > 0 } its ? its.Select(x => GlOps.FindItem(gl.M, x).Id).ToHashSet() : null);
             return new AdjustCostView(sw.ElapsedMilliseconds, n, gl.Entries.Count - e0, n == 0 ? null : gl.Registers.Last().No);
         }, v => v.Register?.ToString() ?? "");
+
+    /// 库存调整单页的「过账」：调整单不走审批；整张单一处出错整笔退回。返回单号。
+    public string PostAdjustment(Caller c, DocReq r) =>
+        exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存调整"), AuditAction.LedgerDocumentPosted,
+            gl => gl.Atomic(() => GlOps.Post(gl, r)).No, v => v);
 
     // ---------- 界面 ----------
 
@@ -932,7 +953,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         });
 
     /// 库存调整单页（界面只读）：已过账的调整单（日期新的在前）和每张单的仓库、来源和来源链接、增加 / 减少金额、冲销文字；
-    /// 新建时用的仓库、原因代码、默认仓库、每个仓库（"" = 全部）每个商品的现有数量、每个存货商品的当前单位成本。
+    /// 新建时用的仓库、原因代码、默认仓库、每个仓库（"" = 全部）每个商品的现有数量、每个商品的当前单位成本。
     public AdjustmentPageData AdjustmentPage(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -941,8 +962,12 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             {
                 var count = gl.M.PhysCounts.FirstOrDefault(x => x.PostedDocNo == d.No);
                 var asm = gl.M.Assemblies.FirstOrDefault(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No);
-                var source = count != null ? $"盘点 {count.No}" : asm != null ? $"组装 {asm.No}" : d.AppliesToDocId != 0 ? "冲销" : "手工";
-                var href = count != null ? $"/items/counts/{count.No}" : asm != null ? "/items/assembly" : null;
+                var inv = gl.M.InvDocs.FirstOrDefault(x => x.PostedDocNo == d.No);
+                var source = count != null ? $"盘点 {count.No}" : asm != null ? $"组装 {asm.No}"
+                    : inv != null ? $"{(inv.Kind == InvDocKind.Receipt ? "收货单" : "发货单")} {inv.No}"
+                    : d.AppliesToDocId != 0 ? "冲销" : "手工";
+                var href = count != null ? $"/items/counts/{count.No}" : asm != null ? "/items/assembly"
+                    : inv != null ? $"/items/{(inv.Kind == InvDocKind.Receipt ? "receipts" : "shipments")}/{inv.No}" : null;
                 var corr = d.AppliesToDocId != 0 ? "冲销单" : gl.CorrectedBy(d) is { } by ? $"已被 {by.No} 冲销" : "";
                 return new AdjustmentListRow(d, gl.M.LocName(d.LocationId), source, href,
                     gl.Values.Where(v => v.DocNo == d.No && v.Amount > 0).Sum(v => v.Amount),
@@ -956,8 +981,43 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 stock.TryAdd(l.Name, gl.Iles.Where(e => e.LocationId == l.Id).GroupBy(e => (int)e.ItemId.Value).ToDictionary(g => g.Key, g => g.Sum(e => e.Qty)));
             return new AdjustmentPageData(rows, gl.M.Locations.Select(l => l.Name).ToList(), gl.M.ReasonCodes.ToList(),
                 gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name, stock,
-                gl.M.Items.Where(i => i.Type == ItemType.Inventory).ToDictionary(i => (int)i.Id, gl.UnitCost));
+                gl.M.Items.ToDictionary(i => (int)i.Id, gl.UnitCost));
         });
+
+    /// 库存收货单 / 发货单页（界面只读）：仓库名称、一般业务过账组、原因代码、默认仓库（库存设置的默认仓库，没有时为第一个）、
+    /// 商品（按系统号）的「编号 名称」。
+    public InvDocPageData InvDocPage(Caller c) =>
+        exec.Read(c, Permissions.InventoryRead, gl => new InvDocPageData(gl.M.Locations.Select(l => l.Name).ToList(),
+            gl.M.GenBusGroups.ToList(), gl.M.ReasonCodes.ToList(),
+            gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name,
+            gl.M.Items.ToDictionary(i => (int)i.Id, i => $"{i.No} {i.Name}")));
+
+    /// 调拨单页（界面只读）：多仓库功能开没开、调拨步数、在途仓库名称、仓库名称、默认仓库（库存设置的，没有时为空）、
+    /// 商品（按系统号）的「编号 名称」。
+    public TransferPageData TransferPage(Caller c) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var s = gl.M.InvSetup;
+            return new TransferPageData(gl.M.InvFeatureOn(InvFeature.MultiLocation), s.TransferSteps,
+                s.InTransitLocationId == 0 ? null : gl.M.LocName(s.InTransitLocationId),
+                gl.M.Locations.Select(l => l.Name).ToList(),
+                gl.M.LocationById(s.DefaultLocationId)?.Name, gl.M.Items.ToDictionary(i => (int)i.Id, i => $"{i.No} {i.Name}"));
+        });
+
+    /// 一个商品在某仓库（名称找不到或为空时 = 全部仓库）的现有数量，和它的当前单位成本（找不到商品时为 0）。
+    public (decimal OnHand, decimal UnitCost) ItemStock(Caller c, int itemId, string? location) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var loc = gl.M.Locations.FirstOrDefault(l => l.Name == location)?.Id;
+            var item = gl.M.ItemById(itemId);
+            return (gl.Iles.Where(e => e.ItemId.Value == itemId && (loc == null || e.LocationId == loc.Value)).Sum(e => e.Qty),
+                item == null ? 0m : gl.UnitCost(item));
+        });
+
+    /// 一张已过账单据按商品记的价值金额（取正数）。
+    public Dictionary<int, decimal> DocValueAmounts(Caller c, string? docNo) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+            gl.Values.Where(v => v.DocNo == docNo).GroupBy(v => v.ItemId.Value).ToDictionary(g => g.Key, g => Math.Abs(g.Sum(v => v.Amount))));
 
     /// 物料清单与组装页（界面只读）：物料清单、组装记录（日期新的在前）、仓库、默认仓库（库存设置的默认仓库，没有时为第一个）、
     /// 每个仓库（键为仓库名，"" 为全部）每个商品的现有数量、商品（按系统号）、名称表。

@@ -1,7 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
+using Ledgerline.Domain.Reporting;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 // 银行 (Cash Management). Every G/L entry on a bank account's G/L account writes a bank account ledger entry (in the
 // bank's currency); a foreign-currency bank can only be posted through bank lines that carry that currency.

@@ -1,5 +1,6 @@
 using Ledgerline.Application.Trade;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Ledger;
 
@@ -95,15 +96,19 @@ public sealed record EntryLinksView(IReadOnlyDictionary<string, int> AdjustedDoc
 public sealed record DocCardData(GlDoc Doc, Contact? Contact, string? AppliesToNo, GlDoc? CorrectedBy, IReadOnlyList<EnteredLine> EnteredLines,
     Dictionary<int, decimal> InvoicedQtys, IReadOnlyDictionary<int, string> ReceiptInvoices, IReadOnlyDictionary<int, Ile> Iles,
     IReadOnlyDictionary<int, Item> Items, IReadOnlyDictionary<string, string> ChargeDescriptions, IReadOnlyDictionary<GlLine, string> TaxLabels,
-    bool PriceIncluded, int Decimals, IReadOnlyList<GlEntry> Entries);
+    bool PriceIncluded, int Decimals, IReadOnlyList<GlEntry> Entries,
+    string PostedBy = "—", string PostedAt = "—");
 
 /// 账套概况（界面只读）：科目数、已过账单据数、总账分录数。
 public sealed record BookCountsView(int Accounts, int PostedDocs, int Entries);
+/// 首页 AI 助手「@」提示的一条：类别、编号、名称（单据为日期）、插入的文字。
+public sealed record MentionView(string Kind, string Code, string Name, string Insert);
 /// 已过账单据列表（界面只读）：单据、按单据系统号的往来方名、冲的单据号、冲它的单据号。
 public sealed record DocListData(IReadOnlyList<GlDoc> Docs, IReadOnlyDictionary<int, string> Contacts, IReadOnlyDictionary<int, string?> AppliesTo,
     IReadOnlyDictionary<int, string> CorrectedBy);
-/// 过账记录列表（界面只读）：记录、按记录号的借方合计和冲销说明。
-public sealed record RegisterListData(IReadOnlyList<GlRegister> Registers, IReadOnlyDictionary<int, decimal> Debit, IReadOnlyDictionary<int, string> Reversal);
+/// 过账记录列表（界面只读）：记录、按记录号的借方合计和冲销说明，以及过账时间（账套时区，旧记录没有的是「—」）。
+public sealed record RegisterListData(IReadOnlyList<GlRegister> Registers, IReadOnlyDictionary<int, decimal> Debit, IReadOnlyDictionary<int, string> Reversal,
+    IReadOnlyDictionary<int, string> PostedAt);
 
 /// 来源代码 / 原因代码页（界面只读）：代码、按代码的总账分录条数。
 public sealed record CodeUsageView(IReadOnlyList<GroupCode> Codes, IReadOnlyDictionary<string, int> Counts);

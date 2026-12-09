@@ -1,7 +1,6 @@
 @page "/settings/users"
 @inject UiBook Book
 @inject AccessControlService Access
-@inject MultiBookManager Books
 @inject ISnackbar Snackbar
 
 <PageTitle>用户</PageTitle>
@@ -20,8 +19,8 @@ else
     <DataTable T="Row" Items="_rows" Columns="Cols" PageKey="users" />
 }
 
-@* One user: account fields, and the role in each company (none = can't open it). Saved through AccessControlService, which checks
-   the permission in each company and writes the security log. *@
+@* One user: account fields, and the role in each of the organization's companies (none = can't open it). Saved through
+   AccessControlService, which checks the organization administrator standing and writes the security log. *@
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? "新建用户" : $"用户 {_row.U.Username}")</MudText></TitleContent>
     <DialogContent>
@@ -81,31 +80,24 @@ else
     void Load()
     {
         var me = Book.Me;
-        _canManage = Access.HasPermission(me.UserId, me.BookId, Permissions.UsersManage);
+        // 管用户凭组织管理员身份：本组织的成员和本组织的公司
+        _canManage = Book.IsOrgAdmin;
         _iAmSuper = Access.FindUser(me.UserId)?.IsSuperAdmin == true;
         _roles = Access.ListRoles().OrderBy(r => r.Id).ToList();
         try
         {
-            var users = Access.ListUsers(me.UserId, me.BookId);
-            _books = Books.ListBooks(me.UserId).Select(b => new BookItem(b.Id, b.Code, b.Name)).ToList();
-            var roles = new Dictionary<int, Dictionary<int, (string Code, string Name)>>();
-            foreach (var b in _books)
+            var users = Access.ListOrgUsers(me.UserId, Book.Org);
+            _books = Access.OrgBooks(me.UserId, Book.Org).Select(b => new BookItem(b.Id, b.Code, b.Name)).ToList();
+            _rows = users.Select(x =>
             {
-                // a company where I may not see the members is left out of everyone's list
-                if (!Access.HasPermission(me.UserId, b.Id, Permissions.UsersRead)) continue;
-                foreach (var m in Access.ListBookMembers(me.UserId, b.Id))
-                    (roles.TryGetValue(m.UserId, out var d) ? d : roles[m.UserId] = new())[b.Id] = (m.RoleCode, m.RoleName);
-            }
-            _books = _books.Where(b => Access.HasPermission(me.UserId, b.Id, Permissions.UsersRead)).ToList();
-            _rows = users.OrderBy(u => u.Id).Select(u =>
-            {
-                var r = roles.GetValueOrDefault(u.Id) ?? new();
+                var u = x.User;
+                var r = x.Roles.ToDictionary(b => b.BookId, b => (Code: b.RoleCode, Name: b.RoleName));
                 var here = u.IsSuperAdmin ? "超级管理员" : r.TryGetValue(me.BookId, out var h) ? h.Name : "";
                 var others = string.Join("；", _books.Where(b => b.Id != me.BookId && r.ContainsKey(b.Id)).Select(b => $"{b.Code} {r[b.Id].Name}"));
                 return new Row(u, r, here, others);
             }).ToList();
         }
-        catch (ForbiddenDomainException) { _denied = "你没有查看用户的权限。"; }
+        catch (ForbiddenDomainException) { _denied = "只有组织管理员可以管理用户。"; }
     }
 
     List<DataCol<Row>> Cols => _cols ??=
@@ -160,14 +152,14 @@ else
         {
             if (_row == null)
             {
-                id = Access.CreateUser(me.UserId, me.BookId, new CreateUserReq(_f.Username, _f.Email, _f.Password,
+                id = Access.CreateUser(me.UserId, Book.Org, new CreateUserReq(_f.Username, _f.Email, _f.Password,
                     string.IsNullOrWhiteSpace(_f.Name) ? null : _f.Name, IsSuperAdmin: _iAmSuper && _f.Super)).Id;
             }
             else
             {
                 id = _row.U.Id;
-                Access.UpdateUser(me.UserId, me.BookId, id, new UpdateUserReq(_f.Name, _f.Email, _f.Active, _iAmSuper ? _f.Super : null));
-                if (_f.Password != "") Access.AdminResetPassword(me.UserId, me.BookId, id, _f.Password);
+                Access.UpdateUser(me.UserId, Book.Org, id, new UpdateUserReq(_f.Name, _f.Email, _f.Active, _iAmSuper ? _f.Super : null));
+                if (_f.Password != "") Access.AdminResetPassword(me.UserId, Book.Org, id, _f.Password);
             }
             // roles: only the companies whose choice changed
             var old = _row?.Roles ?? new();

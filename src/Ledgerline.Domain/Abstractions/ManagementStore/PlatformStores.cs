@@ -1,6 +1,7 @@
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Abstractions;
 
-namespace Ledgerline.Domain.Abstractions;
+namespace Ledgerline.Domain.Abstractions.ManagementStore;
 
 // 管理库：账套登记、用户、角色、成员、刷新令牌、偏好、登录审计。
 

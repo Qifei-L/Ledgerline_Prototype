@@ -2,12 +2,13 @@
 @page "/gl/doc/{DocNo}"
 @inject DocNavPopup DocNavPopup
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @using Ledgerline.Prototypes.Components.Pages.Finance
 
 @* A posted document, as BC shows it: the header FastTabs and the lines as entered. What posting wrote is not stacked here:
    the 过账 FactBox counts the entries per table (查找分录 / Navigate) and each count opens the list filtered to this document. *@
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
-@if (Book.Read(Permissions.GlRead, Load) is { } v)
+@if (Load() is { } v)
 {
     var d = v.D;
     var trade = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote;
@@ -90,6 +91,8 @@
                 <FactRow Label="过账记录"><MudLink Href="@($"/gl/entries?register={d.RegisterNo}")" Typo="Typo.inherit">#@d.RegisterNo</MudLink></FactRow>
                 <FactRow Label="分录" Value="@v.EntryRange" />
                 <FactRow Label="借贷合计" Value="@v.DebitSum.ToString("N2")" />
+                <FactRow Label="过账人" Value="@v.PostedBy" />
+                <FactRow Label="过账时间" Value="@v.PostedAt" />
                 <div class="ll-fb-note mt-2">查找分录</div>
                 @foreach (var r in v.Nav)
                 {
@@ -101,7 +104,7 @@
                 @if (d.AppliesToDocId == 0 && v.CorrectedBy == null && d.Origin == "" && !receipt && d.Lines.All(l => l.ChargeNo == null && l.ReceiptIleNo == 0))
                 {
                     <div class="mt-2">
-                        <MudButton OnClick="@(() => Preview(d.No))" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">
+                        <MudButton OnClick="@(() => Preview(d.Id))" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility">
                             预览@(d.Kind switch { GlKind.SalesInvoice => "销售贷项", GlKind.PurchaseInvoice => "采购贷项", _ => "冲销" })过账
                         </MudButton>
                     </div>
@@ -128,39 +131,42 @@ else
     public record ReceiptRow(GlLine L, string ItemName, decimal Invoiced, string Invoices);
     record View(GlDoc D, string? ContactName, bool ContactIsVendor, string Location, string ToLocation, string? AppliesToNo, GlDoc? CorrectedBy,
         string BaseCurrency, List<JRow> Journal, List<ItemRow> Items, bool PriceIncluded, int AmountDecimals,
-        List<AssignRow> Assigns, List<ReceiptRow> Receipts, List<NavRow> Nav, string EntryRange, decimal DebitSum);
+        List<AssignRow> Assigns, List<ReceiptRow> Receipts, List<NavRow> Nav, string EntryRange, decimal DebitSum,
+        string PostedBy, string PostedAt);
 
-    View? Load(GlBook gl)
+    View? Load()
     {
-        var d = !string.IsNullOrWhiteSpace(DocNo) ? gl.Doc(DocNo) : gl.Doc(Id);
-        if (d == null) return null;
-        Item? ItemOf(int id) => gl.M.ItemById(id);
+        if (Ledger.DocCard(Book.Me, Id, DocNo) is not { } card) return null;
+        var d = card.Doc;
+        var names = Ledger.Names(Book.Me);
+        var refs = Ledger.DocRefs(Book.Me);
+        Item? ItemOf(int id) => card.Items.GetValueOrDefault(id);
         string IName(int id) => ItemOf(id)?.Name ?? "";
-        var contact = gl.M.ContactById(d.ContactId);
+        var contact = card.Contact;
 
         List<JRow> journal = d.Kind == GlKind.Journal
-            ? gl.EnteredLines(d).Select(l => new JRow(l, l.AppliesTo == "" || l.AppliesTo.Contains('、') ? null : Ui.DocHref(gl, l.AppliesTo))).ToList()
+            ? card.EnteredLines.Select(l => new JRow(l, l.AppliesTo == "" || l.AppliesTo.Contains('、') ? null : Ui.DocHref(refs, l.AppliesTo))).ToList()
             : [];
 
         List<ItemRow> items = d.Kind == GlKind.Journal ? [] : d.Lines.Select(l => new ItemRow(l,
             l.ChargeNo != null ? "附加费（商品）" : l.ItemId != 0 ? "商品" : "总账科目",
-            l.ChargeNo ?? (l.ItemId != 0 ? ItemOf(l.ItemId)?.No : gl.M.Code(l.AccountId)) ?? "",
+            l.ChargeNo ?? (l.ItemId != 0 ? ItemOf(l.ItemId)?.No : names.AccountCodes.GetValueOrDefault(l.AccountId)) ?? "",
             l.ChargeNo != null ? "/items/charges" : l.ItemId != 0 ? $"/gl/items/{l.ItemId}" : null,
             l.ChargeNo != null
-                ? (gl.M.ItemCharges.FirstOrDefault(c => c.No == l.ChargeNo)?.Description ?? l.Memo)
+                ? (card.ChargeDescriptions.GetValueOrDefault(l.ChargeNo) ?? l.Memo)
                 : l.ItemId != 0 ? IName(l.ItemId)
-                : (string.IsNullOrWhiteSpace(l.Memo) ? gl.M.AccLabel(l.AccountId) : $"{gl.M.AccLabel(l.AccountId)} · {l.Memo}"),
+                : (string.IsNullOrWhiteSpace(l.Memo) ? names.Acc(l.AccountId) : $"{names.Acc(l.AccountId)} · {l.Memo}"),
             ItemOf(l.ItemId)?.Unit ?? "",
-            l.ReceiptIleNo == 0 ? "" : gl.Iles[l.ReceiptIleNo - 1].DocNo,
-            l.ReceiptIleNo == 0 ? null : $"/gl/doc/{gl.Iles[l.ReceiptIleNo - 1].DocId}",
-            gl.M.TaxLabels(l.TaxIds),
-            l.SalesAccountId == 0 ? "" : gl.M.AccLabel(l.SalesAccountId),
-            l.CogsAccountId == 0 ? "" : gl.M.AccLabel(l.CogsAccountId))).ToList();
+            l.ReceiptIleNo == 0 ? "" : card.Iles[l.ReceiptIleNo].DocNo,
+            l.ReceiptIleNo == 0 ? null : $"/gl/doc/{card.Iles[l.ReceiptIleNo].DocId}",
+            card.TaxLabels[l],
+            l.SalesAccountId == 0 ? "" : names.Acc(l.SalesAccountId),
+            l.CogsAccountId == 0 ? "" : names.Acc(l.CogsAccountId))).ToList();
 
         var chargeLines = d.Lines.Where(l => l.ChargeNo != null).ToList();
         var assigns = chargeLines.SelectMany(l => l.Assign.Select(a =>
         {
-            var ile = gl.Iles[a.IleNo - 1];
+            var ile = card.Iles[a.IleNo];
             var b = l.AssignMethod switch
             {
                 ChargeAssignMethod.Amount => ile.FixedAmount ?? 0, ChargeAssignMethod.Weight => ile.Qty * (ItemOf(ile.ItemId)?.GrossWeight ?? 0),
@@ -172,22 +178,23 @@ else
         List<ReceiptRow> receipts = [];
         if (d.Kind == GlKind.PurchaseReceipt)
         {
-            var invq = gl.InvoicedQtys();
+            var invq = card.InvoicedQtys;
             receipts = d.Lines.Select(l => new ReceiptRow(l, IName(l.ItemId), invq.GetValueOrDefault(l.IleNo),
-                string.Join("、", gl.Docs.Where(x => x.Posted && x.Lines.Any(y => y.ReceiptIleNo == l.IleNo)).Select(x => x.No)))).ToList();
+                card.ReceiptInvoices.GetValueOrDefault(l.IleNo) ?? "")).ToList();
         }
 
-        var es = gl.Entries.Where(e => e.DocId == d.Id).ToList();
-        return new View(d, contact?.Name, contact?.IsVendor == true, gl.M.LocName(d.LocationId), gl.M.LocName(d.ToLocationId),
-            d.AppliesToDocId != 0 ? gl.Doc(d.AppliesToDocId)?.No : null, gl.CorrectedBy(d), gl.Company.Currency,
-            journal, items, d.Lines.Any(l => l.TaxIds.Any(id => gl.M.Tax(id)?.PriceIncluded == true)), gl.DecimalsOf(d.Currency),
-            assigns, receipts, DocNav.Rows(gl, d.No, d.Date),
-            $"{es.FirstOrDefault()?.No} – {es.LastOrDefault()?.No}", es.Sum(e => e.Debit));
+        var es = card.Entries;
+        return new View(d, contact?.Name, contact?.IsVendor == true, names.Loc(d.LocationId), names.Loc(d.ToLocationId),
+            card.AppliesToNo, card.CorrectedBy, Book.Company().Currency,
+            journal, items, card.PriceIncluded, card.Decimals,
+            assigns, receipts, DocNav.Rows(Ledger.DocEntries(Book.Me, d.No, d.Date), d.Date),
+            $"{es.FirstOrDefault()?.No} – {es.LastOrDefault()?.No}", es.Sum(e => e.Debit),
+            card.PostedBy, card.PostedAt);
     }
 
     /// 冲销预览：试过账一遍再全部退回，不保存。
-    void Preview(string docNo) =>
-        _preview = Book.Read(Permissions.GlRead, gl => gl.Doc(docNo) is { } d ? gl.PreviewCorrection(d) : null);
+    void Preview(int docId) =>
+        _preview = Ledger.CorrectionPreview(Book.Me, docId);
 
     static string En(GlKind k) => k switch
     {

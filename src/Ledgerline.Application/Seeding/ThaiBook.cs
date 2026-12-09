@@ -1,7 +1,8 @@
-using Ledgerline.Prototypes.GeneralLedger;
-using static Ledgerline.Prototypes.Demo.Kit;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+using static Ledgerline.Application.Seeding.Kit;
 
-namespace Ledgerline.Prototypes.Demo;
+namespace Ledgerline.Application.Seeding;
 
 /// Thailand (THB): a small trading and service company, VAT 7%, export 0%, exempt sales, PP36 on an imported licence,
 /// WHT on PND3 / PND53 / PND54 and WHT withheld by a customer. October 2026 posted; the PP36 VAT paid on 7 November, which

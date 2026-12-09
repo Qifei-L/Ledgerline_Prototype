@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 // The rest of BC's Customer Card / Vendor Card: address and contact, invoicing, payments, shipping / receiving, and the
 // related lists (ship-to / order addresses, bank accounts, contact persons, default dimension rules).

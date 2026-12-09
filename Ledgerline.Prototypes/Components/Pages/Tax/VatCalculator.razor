@@ -1,10 +1,12 @@
 @page "/tax/calculator"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.TaxApp TaxApp
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <PageTitle>税额试算</PageTitle>
 <ActionBar />
 @{
-    var (taxes, s, c, err) = Book.Read(Permissions.TaxRead, Load);
+    var (taxes, s, c, err) = Load();
 }
 <MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
     <MudSelect T="int" @bind-Value="_taxId" Label="税种" Dense="true" Margin="Margin.Dense" Style="min-width:260px">
@@ -53,15 +55,17 @@
     /// 科目名称，在账套锁里和试算结果一起取出。
     Dictionary<int, string> _acc = new();
 
-    (List<Tax> Taxes, Tax? S, TaxCalc? C, string? Err) Load(GlBook gl)
+    (List<Tax> Taxes, Tax? S, TaxCalc? C, string? Err) Load()
     {
-        var taxes = gl.M.Taxes.Where(t => !t.IsWithholding).ToList();
-        var s = gl.M.Tax(_taxId) ?? taxes.FirstOrDefault();
+        var all = TaxApp.TaxList(Book.Me).Taxes;
+        var names = Ledger.Names(Book.Me, Permissions.TaxRead);
+        var taxes = all.Where(t => !t.IsWithholding).ToList();
+        var s = all.FirstOrDefault(t => t.Id == _taxId) ?? taxes.FirstOrDefault();
         TaxCalc? c = null; string? err = null;
         if (s != null) { try { c = TaxEngine.Compute(s, _use, _doc, Money.Round(_amount), 1m, _incl); } catch (ArgumentException e) { err = e.Message; } }
         _acc = (c?.Parts.Select(p => p.Rep.AccountId) ?? [])
             .Concat(s == null ? [] : [s.UnrealizedSalesAccountId, s.UnrealizedPurchAccountId])
-            .Where(id => id != 0).Distinct().ToDictionary(id => id, id => gl.M.AccLabel(id));
+            .Where(id => id != 0).Distinct().ToDictionary(id => id, id => names.Acc(id));
         return (taxes, s, c, err);
     }
 
@@ -83,5 +87,5 @@
     ];
     List<DataCol<TaxPart>>? _partCols;
 
-    protected override void OnInitialized() => _taxId = Book.Read(Permissions.TaxRead, gl => gl.M.Taxes.FirstOrDefault(t => !t.IsWithholding)?.Id ?? 0);
+    protected override void OnInitialized() => _taxId = TaxApp.TaxList(Book.Me).Taxes.FirstOrDefault(t => !t.IsWithholding)?.Id ?? 0;
 }

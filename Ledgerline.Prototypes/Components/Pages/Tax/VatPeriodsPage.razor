@@ -1,23 +1,23 @@
 @page "/tax/periods"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.TaxApp Tax
 
 <PageTitle>增值税申报期间</PageTitle>
 <ActionBar />
-<DataTable T="VatReturnPeriod" Items="@Book.Read(Permissions.TaxRead, Load)" Columns="Cols" PageKey="vat-periods" Style="max-width:900px" />
+<DataTable T="VatReturnPeriod" Items="@Load()" Columns="Cols" PageKey="vat-periods" Style="max-width:900px" />
 
 @code {
-    /// 每个期间的未结分录数，和期间一起在账套锁里数好。
-    Dictionary<VatReturnPeriod, int> _open = new(ReferenceEqualityComparer.Instance);
+    /// 每个期间的未结分录数，和期间一起取出（按期间编号）。
+    IReadOnlyDictionary<string, int> _open = new Dictionary<string, int>();
 
-    List<VatReturnPeriod> Load(GlBook gl)
+    List<VatReturnPeriod> Load()
     {
-        var periods = gl.VatPeriods.OrderByDescending(p => p.Start).ToList();
-        _open = periods.ToDictionary(p => p, p => gl.VatEntries.Count(v => !v.Closed && v.Type != VatEntryType.Settlement && v.VatDate >= p.Start && v.VatDate <= p.End),
-            (IEqualityComparer<VatReturnPeriod>)ReferenceEqualityComparer.Instance);
-        return periods;
+        var v = Tax.PeriodList(Book.Me);
+        _open = v.OpenCounts;
+        return v.Periods.ToList();
     }
 
-    int OpenCount(VatReturnPeriod p) => _open[p];
+    int OpenCount(VatReturnPeriod p) => _open[p.No];
 
     static RenderFragment Status(VatReturnPeriod p) => __builder =>
     {

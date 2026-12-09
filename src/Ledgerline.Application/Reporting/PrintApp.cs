@@ -27,12 +27,14 @@ public sealed class PrintApp(
     StandardReportService reports,
     IPdfRenderer pdfRenderer,
     MultiBookManager books,
-    BookCommandExecutor exec)
+    BookCommandExecutor exec,
+    OutputAuditApp output)
 {
     public async Task<RenderedPrintFile> RenderPdfAsync(Caller c, RenderPdfReq req, CancellationToken ct)
     {
         string html;
         string fileBase;
+        string what;
         bool defaultLandscape = false;
 
         if (!string.IsNullOrWhiteSpace(req.ReportCode))
@@ -40,6 +42,7 @@ public sealed class PrintApp(
             var report = reports.Run(c, req.ReportCode.Trim(), req.From, req.To, req.AsOf, req.Party, forExport: true);
             html = reports.ExportPrintHtml(report);
             fileBase = $"{report.Code}-{DateTime.UtcNow:yyyyMMdd}";
+            what = report.Title;
             defaultLandscape = report.Columns.Count > 6;
         }
         else if (!string.IsNullOrWhiteSpace(req.Html))
@@ -50,6 +53,7 @@ public sealed class PrintApp(
             exec.Read(c, Permissions.ReportsExport, _ => 0);
             html = req.Html;
             fileBase = $"document-{c.BookId}-{DateTime.UtcNow:yyyyMMdd}";
+            what = string.IsNullOrWhiteSpace(req.HeaderText) ? "单据" : req.HeaderText.Trim();
         }
         else
         {
@@ -63,6 +67,7 @@ public sealed class PrintApp(
             FooterText: req.FooterText ?? "");
 
         var rendered = await pdfRenderer.RenderHtmlAsync(html, opts, ct);
+        output.Printed(c, $"{what}（PDF {fileBase}.pdf）");
         return new RenderedPrintFile(rendered, fileBase);
     }
 }

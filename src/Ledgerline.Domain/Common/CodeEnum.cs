@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ledgerline.Domain.Platform;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// 读的时候也认的别名（旧写法、中文写法），写出去只用代码。
 [AttributeUsage(AttributeTargets.Field)]

@@ -12,7 +12,7 @@
    (调出 → 调入 on the shipment date); two steps = 发货 (调出 → 在途仓库) then 收货 (在途仓库 → 调入 on the receipt date).
    Every write goes through InventoryApp; the 调拨设置 dialog edits the two 存货设置 fields. *@
 @{
-    var ctx = Book.Read(Permissions.InventoryRead, Load);
+    var ctx = Load();
 }
 @if (!ctx.MultiLocation)
 {
@@ -222,13 +222,11 @@ else
     }
 
     /// 存货设置的调拨项、仓库、商品名，在账套锁内取好。
-    static Ctx Load(GlBook gl)
+    Ctx Load()
     {
-        var s = gl.M.InvSetup;
-        return new(gl.M.InvFeatureOn(InvFeature.MultiLocation), s.TransferSteps,
-            s.InTransitLocationId == 0 ? null : gl.M.LocName(s.InTransitLocationId),
-            gl.M.Locations.Select(l => l.Name).ToList(),
-            gl.M.LocationById(s.DefaultLocationId)?.Name, gl.M.Items.ToDictionary(i => i.Id, i => $"{i.No} {i.Name}"));
+        var d = Inventory.TransferPage(Book.Me);
+        return new(d.MultiLocation, d.TransferSteps, d.InTransitLocation, d.Locations, d.DefaultLocation,
+            d.Items.ToDictionary(kv => kv.Key, kv => kv.Value));
     }
 
     TransferView? Find()
@@ -238,11 +236,7 @@ else
         catch (ArgumentException) { return null; }
     }
 
-    decimal OnHand(int itemId, string? location) => Book.Read(Permissions.InventoryRead, gl =>
-    {
-        var loc = gl.M.Locations.FirstOrDefault(l => l.Name == location)?.Id;
-        return gl.Iles.Where(e => e.ItemId.Value == itemId && (loc == null || e.LocationId == loc.Value)).Sum(e => e.Qty);
-    });
+    decimal OnHand(int itemId, string? location) => Inventory.ItemStock(Book.Me, itemId, location).OnHand;
 
     class LineEdit
     {
@@ -266,15 +260,16 @@ else
         if (Find() is { } t)
         {
             _date = DateTime.Parse(t.ShipmentDate); _from = t.From; _to = t.To; _memo = t.Memo;
-            _lines = Book.Read(Permissions.InventoryRead, gl => t.Lines.Select(l => new LineEdit
+            var items = Inventory.ItemChoices(Book.Me);
+            _lines = t.Lines.Select(l => new LineEdit
             {
-                Item = gl.M.ItemById(l.ItemId), Track = l.Lot ?? l.Serial ?? "", Qty = l.Qty
-            }).Append(new LineEdit()).ToList());
+                Item = items.FirstOrDefault(i => i.Id == l.ItemId), Track = l.Lot ?? l.Serial ?? "", Qty = l.Qty
+            }).Append(new LineEdit()).ToList();
         }
         else
         {
             _date = DateTime.Today; _memo = null; _lines = [new()];
-            var ctx = Book.Read(Permissions.InventoryRead, Load);
+            var ctx = Load();
             _from = ctx.Picks.Contains(ctx.DefaultLocation ?? "") ? ctx.DefaultLocation : ctx.Picks.FirstOrDefault();
             _to = ctx.Picks.FirstOrDefault(l => l != _from);
         }
@@ -337,7 +332,7 @@ else
 
     RenderFragment ListBar => __builder =>
     {
-        var locations = Book.Read(Permissions.InventoryRead, Load).Locations;
+        var locations = Load().Locations;
         <FilterButton Active="ListActive()" OnChange="StateHasChanged">
             <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">

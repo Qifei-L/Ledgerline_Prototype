@@ -1,4 +1,5 @@
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @* 预览过账: a side panel over the page with the entries a posting would create. Nothing is posted. *@
 @if (Preview != null)
 {
@@ -37,7 +38,7 @@
                 <MudSimpleTable Dense="true" Hover="true">
                     <thead><tr><th></th><th>分录</th><th>类型</th><th>单据号</th><th>币种</th><th style="text-align:right">金额</th><th style="text-align:right">金额（本位币）</th><th>核销到</th><th>科目</th></tr></thead>
                     <tbody>
-                        @{ var accLabels = Book.Read(Permissions.BooksRead, gl => Preview.Dtl.Select(d => d.OffsetAccountId).Distinct().Where(id => id != 0).ToDictionary(id => id, id => gl.M.AccLabel(id))); }
+                        @{ var names = Ledger.Names(Book.Me, Permissions.BooksRead); var accLabels = Preview.Dtl.Select(d => d.OffsetAccountId).Distinct().Where(id => id != 0).ToDictionary(id => id, id => names.Acc(id)); }
                         @foreach (var x in Preview.Dtl)
                         {
                             <tr><td>@x.Side.Text()</td><td>#@x.EntryNo</td><td>@x.Type.Text()@(x.Unapplied ? "（撤销）" : "")</td><td>@x.DocNo</td><td>@x.Currency</td>

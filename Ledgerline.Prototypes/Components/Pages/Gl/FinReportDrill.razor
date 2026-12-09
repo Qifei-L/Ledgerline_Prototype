@@ -1,18 +1,20 @@
 @page "/gl/fr-drill/{Name}"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.FinReportApp FinReports
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <PageTitle>钻取 · @Name</PageTitle>
 @{
-    var (calc, d, err) = Book.Read(Permissions.GlRead, Load);
+    var (cell, d, err) = Load();
 }
 <div class="ll-cardhead">
     <span class="ll-cardtitle">@Name · 钻取</span>
     <MudLink Href="@ReportHref" Typo="Typo.body2" Class="ml-3">← 回到报表</MudLink>
 </div>
 @if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
-@if (calc != null && d != null)
+@if (cell != null && d != null)
 {
-    var rf = calc.Cols.Lines[Col].RoundingFactor;
+    var rf = cell.Rounding;
     <div class="ll-chips">
         @foreach (var (label, value) in d.Filters)
         {
@@ -100,15 +102,15 @@
     /// 科目名称，和钻取结果一起在账套锁里取出。
     Dictionary<int, string> _acc = new();
 
-    (FrCalc? Calc, FrDrill? Drill, string? Error) Load(GlBook gl)
+    (Ledgerline.Application.Ledger.FrCellDrill? Cell, FrDrill? Drill, string? Error) Load()
     {
         try
         {
-            var calc = FrCalc.For(gl, Name, new(From ?? DateTime.Today, To ?? DateTime.Today, ToC ?? false, Dept, Project));
-            if (Row < 0 || Row >= calc.Rows.Lines.Count || Col < 0 || Col >= calc.Cols.Lines.Count) throw new ArgumentException("没有这一格");
-            var d = calc.Drill(Row, Col);
-            _acc = d.Lines.Select(l => l.Entry?.AccountId ?? l.Budget?.AccountId ?? 0).Distinct().ToDictionary(id => id, id => gl.M.AccLabel(id));
-            return (calc, d, null);
+            var cell = FinReports.DrillCell(Book.Me, Name, new(From ?? DateTime.Today, To ?? DateTime.Today, ToC ?? false, Dept, Project), Row, Col);
+            var d = cell.Drill;
+            var names = Ledger.Names(Book.Me);
+            _acc = d.Lines.Select(l => l.Entry?.AccountId ?? l.Budget?.AccountId ?? 0).Distinct().ToDictionary(id => id, id => names.Acc(id));
+            return (cell, d, null);
         }
         catch (ArgumentException e) { return (null, null, e.Message); }
     }

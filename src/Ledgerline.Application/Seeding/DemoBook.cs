@@ -1,6 +1,7 @@
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 
-namespace Ledgerline.Prototypes.Demo;
+namespace Ledgerline.Application.Seeding;
 
 /// The demo book that POST /api/reset loads: three fiscal years (2024 and 2025 closed, 2026 open).
 /// Change it freely; it only calls the same operations as the API.

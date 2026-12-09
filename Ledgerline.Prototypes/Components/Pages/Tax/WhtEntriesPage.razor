@@ -1,10 +1,11 @@
 @page "/tax/wht"
 @inject UiBook Book
 @inject NavigationManager Nav
+@inject Ledgerline.Application.Ledger.TaxApp TaxApp
 
 <PageTitle>预扣税分录</PageTitle>
 <ActionBar />
-@{ var (lines, rows, taxes) = Book.Read(Permissions.TaxRead, Load); }
+@{ var (lines, rows, taxes) = Load(); }
 <div class="ll-filters">
     <DateRangeFilter @bind-From="_from" @bind-To="_to" />
     <MudSelect T="string" @bind-Value="_form" Label="申报表" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:140px">
@@ -28,17 +29,18 @@
     Dictionary<int, string> _contact = new();
     Dictionary<int, string> _acc = new();
 
-    (List<WhtFormLine>, List<WhtEntry>, List<Tax>) Load(GlBook gl)
+    (List<WhtFormLine>, List<WhtEntry>, List<Tax>) Load()
     {
         DateTime from = _from ?? DateTime.MinValue, to = _to ?? DateTime.MaxValue;
-        var lines = gl.WhtReport(_form, from, to).ToList();
-        var rows = gl.WhtIn(_form, from, to).Where(w => DocNo == null || w.DocNo == DocNo).ToList();
-        var taxes = gl.M.Taxes.Where(t => t.IsWithholding).ToList();
+        var d = TaxApp.WhtPage(Book.Me, _form, from, to, DocNo);
+        var lines = d.Lines.ToList();
+        var rows = d.Rows;
+        var taxes = d.Taxes;
         _docHref = rows.SelectMany(w => new[] { w.DocNo, w.InvoiceNo }).Where(n => !string.IsNullOrEmpty(n)).Distinct()
-            .Select(n => (n, d: gl.Doc(n))).Where(x => x.d != null).ToDictionary(x => x.n, x => $"/gl/doc/{x.d!.Id}");
-        _contact = rows.Select(w => w.ContactId).Distinct().ToDictionary(id => id, id => gl.M.ContactById(id)?.Name ?? "");
+            .Where(n => d.Docs.ContainsKey(n)).ToDictionary(n => n, n => $"/gl/doc/{d.Docs[n]}");
+        _contact = rows.Select(w => w.ContactId).Distinct().ToDictionary(id => id, id => d.Names.Contact(id) ?? "");
         _acc = rows.Select(w => w.AccountId).Concat(taxes.SelectMany(t => new[] { t.PayableAccountId, t.PrepaidAccountId })).Distinct()
-            .ToDictionary(id => id, id => id == 0 ? "" : gl.M.AccLabel(id));
+            .ToDictionary(id => id, id => id == 0 ? "" : d.Names.Acc(id));
         return (lines, rows, taxes);
     }
 
@@ -93,7 +95,7 @@
 
     protected override void OnInitialized()
     {
-        var last = Book.Read(Permissions.TaxRead, gl => gl.WhtEntries.Select(w => (DateTime?)w.Date).Max() ?? gl.AllowFrom);
+        var last = TaxApp.WhtLastDate(Book.Me);
         _from = new DateTime(last.Year, last.Month, 1);
         _to = _from.Value.AddMonths(1).AddDays(-1);
     }

@@ -2,21 +2,22 @@
 @page "/ap/vendors/{Id:int}"
 @inject UiBook Book
 @inject NavigationManager Nav
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
 
-@{ var side = Ui.SideOf(Nav.Uri); var v = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side, Id)); }
+@{ var side = Ui.SideOf(Nav.Uri); var v = Finance.PartyCardDetail(Book.Me, side, Id); }
 @if (v != null)
 {
-    var c = v.C; var asOf = v.AsOf;
+    var c = v.Contact; var asOf = v.AsOf;
     var cust = side == CvSide.Customer;
-    var s = v.S;
+    var s = v.Stats;
     var openCount = v.OpenCount;
     var root = Ui.Root(side);
     var aging = v.Aging;
     <PageTitle>@c.Name</PageTitle>
     <CardPage Title="@($"{(cust ? c.Cust.No : c.Vend.No)} · {c.Name}")" En="@(cust ? "Customer Card" : "Vendor Card")">
         <ChildContent>
-            <PartyCardFields C="c" Side="side" S="s" />
-            <PartyCardLists C="c" Side="side" />
+            <PartyCardFields D="v" Side="side" />
+            <PartyCardLists C="c" Side="side" Dept="@v.Dept" Project="@v.Project" />
         </ChildContent>
         <FactBoxes>
             <CardFactBox Title="@(cust ? "客户统计" : "供应商统计")" Tip="@($"本位币，截至工作日期 {asOf:yyyy-MM-dd}")">
@@ -50,8 +51,8 @@
                 <FactRow Label="逾期发票" Value="@s.OverdueInvoices.ToString()" />
                 @if (cust)
                 {
-                    <FactRow Label="已发出催款单" Value="@v.Reminders.ToString()" />
-                    <FactRow Label="已发出财务费用通知单" Value="@v.FinChargeMemos.ToString()" />
+                    <FactRow Label="已发出催款单" Value="@v.RemindersIssued.ToString()" />
+                    <FactRow Label="已发出财务费用通知单" Value="@v.FinChargesIssued.ToString()" />
                 }
             </CardFactBox>
         </FactBoxes>
@@ -65,16 +66,5 @@ else
 @code {
     [Parameter] public int Id { get; set; }
 
-    sealed record View(Contact C, DateTime AsOf, GlBook.CvStats S, GlBook.AgingRow? Aging, int EntryCount, int OpenCount, int DtlCount, int Reminders, int FinChargeMemos);
-
-    static View? Load(GlBook gl, CvSide side, int id)
-    {
-        if (gl.M.ContactById(id) is not { } c) return null;
-        var asOf = gl.WorkDate;
-        // BC's card has no entries table: the 分录 FactBox counts them and links to the ledger pages, filtered to this contact.
-        var entries = gl.CvOf(side).Where(e => e.ContactId == c.Id).ToList();
-        return new View(c, asOf, gl.Stats(side, c.Id, asOf), gl.Aging(side, asOf).FirstOrDefault(r => r.Contact.Id == c.Id),
-            entries.Count, entries.Count(e => e.Open), gl.DtlEntries.Count(x => x.Side == side && x.ContactId == c.Id),
-            gl.Reminders.Count(r => r.Issued && r.ContactId == c.Id), gl.FinChargeMemos.Count(r => r.Issued && r.ContactId == c.Id));
-    }
+    // BC's card has no entries table: the 分录 FactBox counts them and links to the ledger pages, filtered to this contact.
 }

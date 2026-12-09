@@ -3,7 +3,9 @@ using Ledgerline.Application.Inventory;
 using Ledgerline.Application.Ledger;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Application.Bulk;
+using Ledgerline.Domain.GeneralLedger;
+namespace Ledgerline.Api.Endpoints;
 
 /// Local JSON API for the append-only G/L: only forwards to the app layer (LedgerApp, SetupApp, TaxApp, AnalysisApp, InventoryApp).
 public static class GlApi

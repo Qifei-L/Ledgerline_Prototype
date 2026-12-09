@@ -21,6 +21,16 @@ public static class PlatformHttp
         return id;
     }
 
+    /// 这个请求所在的组织（登录时进的那个，令牌里带着）。
+    public static int RequireOrgId(HttpContext http)
+    {
+        RequireUserId(http);
+        var raw = http.User.FindFirstValue("org");
+        if (!int.TryParse(raw, out var id) || id <= 0)
+            throw new UnauthorizedDomainException("请求没有组织：请重新登录；用个人令牌时在请求头 X-Org 写明组织代码");
+        return id;
+    }
+
     public static int? ReadBookId(HttpContext http)
     {
         if (http.Request.Headers.TryGetValue("X-Book-Id", out var hv) && int.TryParse(hv.ToString(), out var hid) && hid > 0)
@@ -47,7 +57,7 @@ public static class PlatformHttp
         var bookId = RouteBookId(http) is int rid
             ? exec.ResolveBookId(rid, null)
             : exec.ResolveBookId(ReadBookId(http), ReadBookCode(http));
-        return new Caller(userId, bookId, ClientIp(http));
+        return new Caller(userId, bookId, Ledgerline.Domain.GeneralLedger.ActorChannel.Api, ClientIp(http));
     }
 
     static int? RouteBookId(HttpContext http) =>

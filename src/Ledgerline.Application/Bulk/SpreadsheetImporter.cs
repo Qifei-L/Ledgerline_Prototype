@@ -6,7 +6,7 @@ using System.Xml.Linq;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 using Microsoft.Extensions.Configuration;
 
 namespace Ledgerline.Application.Bulk;
@@ -50,7 +50,7 @@ public sealed class SpreadsheetImporter(
             };
 
             if (!dryRun && result.ImportedCount > 0)
-                gl.Save();
+                books.Save(bookId, gl);
         }
 
         return result;

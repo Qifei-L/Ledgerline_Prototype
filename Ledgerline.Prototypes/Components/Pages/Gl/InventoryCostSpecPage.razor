@@ -1,11 +1,13 @@
 @page "/gl/inventory-cost-spec"
 @inject UiBook Book
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
 @* BC report Invt. Valuation - Cost Spec.: inventory at a valuation date, cost split by value entry type. *@
 @{
     var co = Book.Company();
-    var view = Book.Read(Permissions.InventoryRead, Load);
+    var view = Load();
     var asOf = view.AsOf;
     var rows = view.Rows;
     var glInv = view.GlInv;
@@ -228,18 +230,21 @@
     record InvAcc(string Label, string Href, decimal Balance);
     record View(DateTime AsOf, List<CostSpecRow> Rows, decimal GlInv, List<InvAcc> Accounts, DateTime AllowFrom, DateTime AllowTo);
 
-    View Load(GlBook gl)
+    View Load()
     {
-        var asOf = _asOf ?? gl.WorkDate;
-        var rows = BuildRows(gl, asOf, gl.InvoicedQtys(asOf));
-        var (inv, _) = gl.InventoryAccounts();
-        var accs = inv.Select(a =>
+        var asOf = _asOf ?? Book.WorkDate();
+        var d = Inventory.InventoryCostSpec(Book.Me, asOf, _byValuation, _group == InvGroupBy.Location);
+        var rows = d.Rows.Select(r => new CostSpecRow(
+                r.Item.Id, r.Item.No, r.Item.Name, r.Item.Unit, r.Item.Category, d.LocNames.GetValueOrDefault(r.Loc) ?? "",
+                r.Qty, r.Invoiced, r.Direct, r.Indirect, r.Revaluation, r.Rounding, r.Variance, r.Loc))
+            .ToList();
+        var accs = d.InventoryAccounts.Select(a =>
         {
-            var acc = gl.M.Acc(a);
-            var href = acc == null ? "/gl/entries" : $"/gl/entries?account={Uri.EscapeDataString(acc.Code)}&to={asOf:yyyy-MM-dd}";
-            return new InvAcc(gl.M.AccLabel(a), href, gl.BalanceAt(a, asOf));
+            var href = a.Code == null ? "/gl/entries" : $"/gl/entries?account={Uri.EscapeDataString(a.Code)}&to={asOf:yyyy-MM-dd}";
+            return new InvAcc(a.Label, href, a.Balance);
         }).ToList();
-        return new View(asOf, rows, accs.Sum(a => a.Balance), accs, gl.AllowFrom, gl.AllowTo);
+        var (allowFrom, allowTo) = Inventory.PostingWindow(Book.Me);
+        return new View(asOf, rows, accs.Sum(a => a.Balance), accs, allowFrom, allowTo);
     }
 
     record CostSpecRow(
@@ -261,92 +266,11 @@
         public decimal InventoryTotal => Direct + Indirect + Revaluation + Rounding;
     }
 
-    List<CostSpecRow> BuildRows(GlBook gl, DateTime asOf, Dictionary<int, decimal> invq)
+    async Task PrintReport()
     {
-        var qty = new Dictionary<(int, int), decimal>();
-        var invoiced = new Dictionary<(int, int), decimal>();
-        var byLoc = _group == InvGroupBy.Location;
-        var locOf = gl.Iles.ToDictionary(e => e.No, e => (int)e.LocationId);
-        (int, int) K(int item, int loc) => (item, byLoc ? loc : 0);
-        foreach (var e in gl.Iles.Where(e => e.Date <= asOf))
-        {
-            var ek = K(e.ItemId, e.LocationId);
-            qty[ek] = qty.GetValueOrDefault(ek) + e.Qty;
-            invoiced[ek] = invoiced.GetValueOrDefault(ek)
-                + (e.FromReceipt || e.FromShipment || e.FromReturnReceipt || e.FromReturnShipment
-                    ? invq.GetValueOrDefault(e.No)
-                    : e.Qty);
-        }
-
-        var direct = new Dictionary<(int, int), decimal>();
-        var indirect = new Dictionary<(int, int), decimal>();
-        var inbInd = new Dictionary<(int, int), decimal>();
-        var inbCost = new Dictionary<(int, int), decimal>();
-        var reval = new Dictionary<(int, int), decimal>();
-        var rounding = new Dictionary<(int, int), decimal>();
-        var variance = new Dictionary<(int, int), decimal>();
-        var touched = new HashSet<(int, int)>(qty.Keys);
-
-        foreach (var v in gl.Values.Where(v => (_byValuation ? v.ValuationDate : v.Date) <= asOf))
-        {
-            var vk = K(v.ItemId, locOf.GetValueOrDefault(v.IleNo.Value));
-            touched.Add(vk);
-            switch (v.EntryType)
-            {
-                case ValueEntryType.Revaluation:
-                    reval[vk] = reval.GetValueOrDefault(vk) + v.ActualAmount;
-                    break;
-                case ValueEntryType.Rounding:
-                    rounding[vk] = rounding.GetValueOrDefault(vk) + v.ActualAmount;
-                    break;
-                case ValueEntryType.Variance:
-                    variance[vk] = variance.GetValueOrDefault(vk) + v.ActualAmount;
-                    break;
-                case ValueEntryType.IndirectCost:
-                    direct[vk] = direct.GetValueOrDefault(vk) + v.ActualAmount;
-                    inbInd[vk] = inbInd.GetValueOrDefault(vk) + v.ActualAmount;
-                    inbCost[vk] = inbCost.GetValueOrDefault(vk) + v.ActualAmount;
-                    break;
-                default:
-                    direct[vk] = direct.GetValueOrDefault(vk) + v.ActualAmount;
-                    if (!v.IsAdjustment && v.IleNo.Value >= 1 && gl.Iles[v.IleNo.Value - 1].Qty > 0)
-                        inbCost[vk] = inbCost.GetValueOrDefault(vk) + v.ActualAmount;
-                    break;
-            }
-        }
-        // Outbound entries take cost out as one amount, so the cumulative 间接成本 entries overstate what is still in stock.
-        // The stock on hand carries indirect cost in the share the purchases did (indirect ÷ (direct + indirect) of what came in).
-        foreach (var (k, ind) in inbInd)
-        {
-            var basis = inbCost.GetValueOrDefault(k);
-            var share = basis == 0 ? 0 : Money.Round(direct.GetValueOrDefault(k) * ind / basis);
-            indirect[k] = share;
-            direct[k] = direct.GetValueOrDefault(k) - share;
-        }
-
-        CostSpecRow Row((int, int) k)
-        {
-            var it = gl.M.ItemById(k.Item1)!;
-            return new CostSpecRow(
-                it.Id, it.No, it.Name, it.Unit, it.Category, gl.M.LocName(k.Item2),
-                qty.GetValueOrDefault(k),
-                invoiced.GetValueOrDefault(k),
-                direct.GetValueOrDefault(k),
-                indirect.GetValueOrDefault(k),
-                reval.GetValueOrDefault(k),
-                rounding.GetValueOrDefault(k),
-                variance.GetValueOrDefault(k),
-                k.Item2);
-        }
-
-        return touched
-            .Select(Row)
-            .Where(r => r.Qty != 0m || r.InventoryTotal != 0m || r.Variance != 0m)
-            .OrderBy(r => r.ItemNo, StringComparer.Ordinal)
-            .ToList();
+        Output.Printed(Book.Me, "存货估值—成本构成表");
+        await JS.InvokeVoidAsync("window.print");
     }
-
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
 
     async Task ExportCsv(List<CostSpecRow> rows, DateTime asOf, decimal glInv, decimal diff, string companyCode)
     {
@@ -365,6 +289,7 @@
         var b64 = Convert.ToBase64String(bomBytes);
         var mode = _byValuation ? "ValDate" : "PostDate";
         var fileName = $"InventoryCostSpec_{companyCode}_{asOf:yyyyMMdd}_{mode}.csv";
+        Output.Exported(Book.Me, "存货估值—成本构成表", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

@@ -1,6 +1,7 @@
 using Ledgerline.Application.Platform;
 using Ledgerline.Application.Reporting;
 using Ledgerline.Domain.Abstractions;
+using Ledgerline.Domain.GeneralLedger;
 using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -159,7 +160,7 @@ public static class InfraIoAndTemplatesApi
             RunResultAsync(async () =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                var file = await print.RenderPdfAsync(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), req, ct);
+                var file = await print.RenderPdfAsync(new Caller(uid, bookId, ActorChannel.Api, PlatformHttp.ClientIp(http)), req, ct);
                 http.Response.Headers["X-Pdf-Engine"] = file.Result.EngineName;
                 http.Response.Headers["X-Pdf-Native"] = file.Result.NativePdfUsed ? "true" : "false";
                 return Results.File(file.Result.Bytes, file.Result.ContentType, file.FileName);

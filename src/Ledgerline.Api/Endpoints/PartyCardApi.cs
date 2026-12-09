@@ -2,7 +2,8 @@ using Ledgerline.Api;
 using Ledgerline.Application.Ledger;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+namespace Ledgerline.Api.Endpoints;
 
 /// The full customer / vendor card and its lookup tables: only forwards to PartyCardApp.
 public static partial class FinanceApi

@@ -1,4 +1,4 @@
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Inventory;
 
@@ -134,6 +134,12 @@ public sealed record AdjustmentListRow(GlDoc Doc, string Location, string Source
 /// 库存调整单页（界面只读）：列表行、仓库名称、原因代码、默认仓库、按仓库名（"" = 全部）再按商品系统号的现有数量、按商品系统号的存货单位成本。
 public sealed record AdjustmentPageData(List<AdjustmentListRow> Rows, List<string> Locations, List<GroupCode> ReasonCodes, string? DefaultLocation,
     IReadOnlyDictionary<string, IReadOnlyDictionary<int, decimal>> Stock, IReadOnlyDictionary<int, decimal> UnitCosts);
+/// 库存收货单 / 发货单页（界面只读）：仓库名称、一般业务过账组、原因代码、默认仓库、按商品系统号的「编号 名称」。
+public sealed record InvDocPageData(List<string> Locations, List<GroupCode> GenBusGroups, List<GroupCode> ReasonCodes, string? DefaultLocation,
+    IReadOnlyDictionary<int, string> Items);
+/// 调拨单页（界面只读）：多仓库功能开没开、调拨步数、在途仓库、仓库名称、默认仓库、按商品系统号的「编号 名称」。
+public sealed record TransferPageData(bool MultiLocation, int TransferSteps, string? InTransitLocation, List<string> Locations, string? DefaultLocation,
+    IReadOnlyDictionary<int, string> Items);
 /// 物料清单与组装页（界面只读）：物料清单、组装记录、仓库名称、默认仓库、按仓库名（"" = 全部）再按商品系统号的现有数量、商品、名称表。
 public sealed record AssemblyPageData(List<Bom> Boms, List<AssemblyRecord> Assemblies, List<string> Locations, string? DefaultLocation,
     IReadOnlyDictionary<string, IReadOnlyDictionary<int, decimal>> Stock, IReadOnlyDictionary<int, Item> Items, Ledgerline.Application.Ledger.NamesView Names);
@@ -165,6 +171,8 @@ public sealed record InventoryAgingData(DateTime AsOf, List<StockAgingRow> Rows)
 /// 批号/序列号列表的一行（界面只读）：商品、在库批号 / 序列号个数、在库数量、最近到期日。
 public sealed record TrackingItemRow(Item Item, int Keys, decimal Qty, DateTime? NextExpiry);
 /// 批号/序列号页的一批在库：批号或序列号、仓库系统号、剩余数量、到期日、成本。
+/// 系统设置页的存货部分（界面只读）：存货设置、全部仓库、全部商品。
+public sealed record SettingsInventoryData(InventorySettingsView Settings, IReadOnlyList<Location> Locations, IReadOnlyList<Item> Items);
 public sealed record TrackingLot(string Key, int Location, decimal Qty, DateTime? Expiry, decimal Cost);
 /// 批号/序列号页（界面只读）：商品、在库批、追踪分录、按分录号的成本、按仓库系统号的仓库名。
 public sealed record TrackingData(Item Item, IReadOnlyList<TrackingLot> Lots, IReadOnlyList<Ile> Entries, IReadOnlyDictionary<int, decimal> Cost,

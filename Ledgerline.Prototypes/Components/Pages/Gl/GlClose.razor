@@ -1,11 +1,11 @@
 @page "/gl/close"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <PageTitle>结转损益</PageTitle>
 <ActionBar />
 @{
-    var regs = Book.Read(Permissions.GlRead, gl => gl.Registers.Where(r => r.What.StartsWith("结转损益"))
-        .Select(r => (R: r, Entries: gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList())).ToList());
+    var regs = Ledger.CloseRuns(Book.Me);
 }
 @if (regs.Count == 0)
 {

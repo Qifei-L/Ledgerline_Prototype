@@ -4,6 +4,8 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 @* 库存调整单: a document of item lines, plus = 盘盈 / 入库, minus = 盘亏 / 出库. Posting goes through GlOps.Post
    ("adjustment"), the same document kind 实物盘点 and 组装 post; the list shows all of them with where each came from. *@
@@ -154,9 +156,10 @@ else
 
     protected override void OnInitialized()
     {
-        (_look, _location) = Book.Read(Permissions.InventoryRead, gl => (
-            new Look(gl.M.Locations.Select(l => ((int)l.Id, l.Name)).ToList(), gl.M.ReasonCodes.Select(r => (r.Code, r.Description)).ToList()),
-            gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name));
+        var d = Inventory.AdjustmentPage(Book.Me);
+        var n = Ledger.Names(Book.Me, Permissions.InventoryRead);
+        _look = new Look(n.Locations.Select(l => (l.Key, l.Value)).ToList(), d.ReasonCodes.Select(r => (r.Code, r.Description)).ToList());
+        _location = d.DefaultLocation;
     }
 
     string LocName(int id) => _look.Locations.FirstOrDefault(l => l.Id == id).Name ?? "";
@@ -166,15 +169,11 @@ else
     public record AdjRow(string No, DateTime Date, string Location, string Source, string? SourceHref, string? ReasonCode, int Lines,
         decimal In, decimal Out, string Corr);
 
-    List<AdjRow> ListRows() => Book.Read(Permissions.InventoryRead, gl => gl.Docs.Where(d => d.Kind == GlKind.Adjustment && d.Posted
-            && (_fLoc == null || d.LocationId == _fLoc) && (_fReason == null || d.ReasonCode == _fReason)
-            && (_fFrom == null || d.Date >= _fFrom) && (_fTo == null || d.Date <= _fTo))
-        .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
-        .Select(d => new AdjRow(d.No, d.Date, gl.M.LocName(d.LocationId), Source(gl, d), SourceHref(gl, d), d.ReasonCode, d.Lines.Count,
-            gl.Values.Where(v => v.DocNo == d.No && v.Amount > 0).Sum(v => v.Amount),
-            gl.Values.Where(v => v.DocNo == d.No && v.Amount < 0).Sum(v => v.Amount),
-            CorrText(gl, d)))
-        .ToList());
+    List<AdjRow> ListRows() => Inventory.AdjustmentPage(Book.Me).Rows.Where(r => (_fLoc == null || r.Doc.LocationId == _fLoc)
+            && (_fReason == null || r.Doc.ReasonCode == _fReason)
+            && (_fFrom == null || r.Doc.Date >= _fFrom) && (_fTo == null || r.Doc.Date <= _fTo))
+        .Select(r => new AdjRow(r.Doc.No, r.Doc.Date, r.Location, r.Source, r.SourceHref, r.Doc.ReasonCode, r.Doc.Lines.Count, r.In, r.Out, r.Corr))
+        .ToList();
 
     // ---- list: views and 筛选 ----
     int? _fLoc;
@@ -241,18 +240,6 @@ else
     ];
     List<DataCol<AdjRow>>? _listCols;
 
-    static string CorrText(GlBook gl, GlDoc d) => d.AppliesToDocId != 0 ? "冲销单" : gl.CorrectedBy(d) is { } by ? $"已被 {by.No} 冲销" : "";
-
-    static string Source(GlBook gl, GlDoc d) =>
-        gl.M.PhysCounts.FirstOrDefault(c => c.PostedDocNo == d.No) is { } c ? $"盘点 {c.No}"
-        : gl.M.Assemblies.FirstOrDefault(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No) is { } a ? $"组装 {a.No}"
-        : gl.M.InvDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } x ? $"{(x.Kind == InvDocKind.Receipt ? "收货单" : "发货单")} {x.No}"
-        : d.AppliesToDocId != 0 ? "冲销" : "手工";
-
-    static string? SourceHref(GlBook gl, GlDoc d) =>
-        gl.M.PhysCounts.FirstOrDefault(c => c.PostedDocNo == d.No) is { } c ? $"/items/counts/{c.No}"
-        : gl.M.Assemblies.Any(a => a.ConsumptionDocNo == d.No || a.OutputDocNo == d.No) ? "/items/assembly"
-        : gl.M.InvDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } x ? $"/items/{(x.Kind == InvDocKind.Receipt ? "receipts" : "shipments")}/{x.No}" : null;
 
     // ---------- new ----------
     IEnumerable<LineEdit> Lines() => _lines.Where(l => l.Item != null && l.Qty != 0);
@@ -269,13 +256,9 @@ else
     void RefreshStock()
     {
         var items = _lines.Where(l => l.Item != null).Select(l => (int)l.Item!.Id).Distinct().ToList();
-        _stock = Book.Read(Permissions.InventoryRead, gl =>
-        {
-            var loc = gl.M.Locations.FirstOrDefault(l => l.Name == _location)?.Id;
-            return items.ToDictionary(id => id, id => (
-                gl.Iles.Where(e => e.ItemId.Value == id && (loc == null || e.LocationId == loc.Value)).Sum(e => e.Qty),
-                gl.M.ItemById(id) is { } it ? gl.UnitCost(it) : 0m));
-        });
+        var d = Inventory.AdjustmentPage(Book.Me);
+        var qty = _location != null && d.Stock.TryGetValue(_location, out var at) ? at : d.Stock[""];
+        _stock = items.ToDictionary(id => id, id => (qty.GetValueOrDefault(id), d.UnitCosts.GetValueOrDefault(id)));
     }
 
     decimal OnHand(Item i) => _stock.GetValueOrDefault(i.Id).OnHand;
@@ -332,10 +315,8 @@ else
         string no;
         try
         {
-            // 权限、审计动作与 LedgerApp.Post 过账库存调整单相同（调整单不走审批）；整张单一处出错整笔退回。
-            no = Book.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存调整"), AuditAction.LedgerDocumentPosted,
-                gl => gl.Atomic(() => GlOps.Post(gl, new DocReq("adjustment", _date!.Value, null, _location, null, lines, ReasonCode: _reason))).No,
-                v => v);
+            // 调整单不走审批；整张单一处出错整笔退回。
+            no = Inventory.PostAdjustment(Book.Me, new DocReq("adjustment", _date!.Value, null, _location, null, lines, ReasonCode: _reason));
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _posted = true;

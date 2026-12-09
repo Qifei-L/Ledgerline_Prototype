@@ -1,16 +1,18 @@
 @page "/bank/reconciliations"
 @page "/bank/reconciliations/{Bank}/{No}"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 @if (Bank == null)
 {
     <PageTitle>银行对账</PageTitle>
     <ActionBar />
-    var recs = Book.Read(Permissions.BankRead, LoadList);
+    var recs = LoadList();
     <DataTable T="BankRec" Items="recs" Columns="Cols" PageKey="bank-recs" RowHref="@(r => Href(r))" Paging="false" />
 }
-else if (Book.Read(Permissions.BankRead, gl => Load(gl, Bank, No)) is { } v)
+else if (Load(Bank, No) is { } v)
 {
     var rec = v.Rec;
     var b = v.B;
@@ -74,7 +76,7 @@ else if (Book.Read(Permissions.BankRead, gl => Load(gl, Bank, No)) is { } v)
                 @if (!rec.Posted)
                 {
                     <MudButton Class="mt-2" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility"
-                               OnClick="@(() => _preview = Book.Read(Permissions.BankRead, gl => gl.DryRun($"过账对账单 {rec.Bank} {rec.StatementNo}", () => gl.PostRec(rec.Bank, rec.StatementNo))))">预览过账</MudButton>
+                               OnClick="@(() => _preview = Finance.RecPostingPreview(Book.Me, rec.Bank, rec.StatementNo, $"过账对账单 {rec.Bank} {rec.StatementNo}"))">预览过账</MudButton>
                 }
             </FastTab>
             @if (!rec.Posted && !pay)
@@ -118,14 +120,15 @@ else
     [Parameter] public string? No { get; set; }
     PostingPreview? _preview;
 
-    // ---- 列表：在账套锁里取出行，和列里要查账本的东西 ----
+    // ---- 列表：经应用层取出行，和列里要查账本的东西 ----
     sealed record ListExtra(string BankCode, int Unmatched);
     Dictionary<BankRec, ListExtra> _x = new(ReferenceEqualityComparer.Instance);
 
-    List<BankRec> LoadList(GlBook gl)
+    List<BankRec> LoadList()
     {
-        var recs = gl.BankRecs.OrderBy(r => r.Posted).ThenByDescending(r => r.StatementDate).ToList();
-        _x = recs.ToDictionary(r => r, r => new ListExtra(gl.BankCodeOf(r), r.Lines.Count(l => gl.LineDifference(r, l) != 0)),
+        var d = Finance.BankRecList(Book.Me);
+        var recs = d.Recs.ToList();
+        _x = recs.ToDictionary(r => r, r => new ListExtra(d.BankOf[r], d.Unmatched[r]),
             (IEqualityComparer<BankRec>)ReferenceEqualityComparer.Instance);
         return recs;
     }
@@ -138,26 +141,27 @@ else
     sealed record View(BankRec Rec, BankAccount B, List<string> Errors, List<LineView> Lines, List<(BankEntry E, string? Href)> OpenEntries,
         string CompanyCurrency, int Decimals, decimal BookBalance);
 
-    static View? Load(GlBook gl, string bank, string? no)
+    View? Load(string bank, string? no)
     {
-        if (gl.BankRecs.FirstOrDefault(r => (gl.BankCodeOf(r) == bank || r.BankAccountId.ToString() == bank) && r.StatementNo == no) is not { } rec) return null;
-        var b = gl.BankById(rec.BankAccountId);
+        if (no == null || Finance.BankRecCard(Book.Me, bank, no) is not { } card) return null;
+        var rec = card.Rec;
+        var b = card.Bank;
         var lines = rec.Lines.Select(l =>
         {
             var side = l.AccountType == "vendor" ? CvSide.Vendor : CvSide.Customer;
-            var applies = rec.Type == BankRecType.PaymentRec ? l.AppliesTo.Select(n => new Applied(side, n, gl.Cv(side, n).DocNo)).ToList() : [];
-            var entries = rec.Type == BankRecType.PaymentRec ? [] : l.BankEntryNos.Select(n => gl.BankEntries[n - 1]).ToList();
-            return new LineView(l, gl.LineDifference(rec, l), applies, entries, AccountText(gl, l));
+            var applies = rec.Type == BankRecType.PaymentRec ? l.AppliesTo.Select(n => new Applied(side, n, card.Cv[(side, n)].DocNo)).ToList() : [];
+            var entries = rec.Type == BankRecType.PaymentRec ? [] : l.BankEntryNos.Select(n => card.BankEntries[n]).ToList();
+            return new LineView(l, card.LineDiff[l], applies, entries, AccountText(card, l));
         }).ToList();
-        var open = gl.BankEntries.Where(e => e.BankAccountId == rec.BankAccountId && e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && e.Amount != 0)
-            .Select(e => (e, Ui.DocHref(gl, e.DocNo, e.DocId))).ToList();
-        return new View(rec, b, rec.Posted ? [] : gl.RecErrors(rec).ToList(), lines, open, gl.Company.Currency, gl.DecimalsOf(b.Currency),
-            gl.BankBalance(b.Id, rec.StatementDate));
+        var refs = Ledger.DocRefs(Book.Me, Permissions.BankRead);
+        var open = card.OpenEntries.Select(e => (e, Ui.DocHref(refs, e.DocNo, e.DocId))).ToList();
+        return new View(rec, b, card.Errors.ToList(), lines, open, Book.Company().Currency, Finance.CurrencyDecimals(Book.Me)[b.Currency],
+            card.BookBalance);
     }
 
-    static string AccountText(GlBook gl, BankRecLine l) => l.AccountType switch
+    static string AccountText(Ledgerline.Application.Ledger.BankRecCardData card, BankRecLine l) => l.AccountType switch
     {
-        "customer" => $"客户 {l.AccountNo}", "vendor" => $"供应商 {l.AccountNo}", "gl" => gl.M.Accounts.FirstOrDefault(a => a.Code == l.AccountNo)?.Label ?? l.AccountNo,
+        "customer" => $"客户 {l.AccountNo}", "vendor" => $"供应商 {l.AccountNo}", "gl" => card.GlAccounts.GetValueOrDefault(l.AccountNo) ?? l.AccountNo,
         "bank-entry" => $"已过账的银行分录 #{l.AccountNo}", _ => ""
     };
 

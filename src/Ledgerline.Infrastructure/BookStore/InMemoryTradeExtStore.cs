@@ -1,7 +1,8 @@
 using Ledgerline.Domain.Platform;
 using Ledgerline.Domain.TradeExt;
+using Ledgerline.Domain.Abstractions.BookStore;
 
-namespace Ledgerline.Infrastructure.TradeExt;
+namespace Ledgerline.Infrastructure.BookStore;
 
 /// Thread-safe in-memory implementation of <see cref="ITradeExtStore"/> returning defensive clones.
 public sealed class InMemoryTradeExtStore : ITradeExtStore

@@ -1,12 +1,14 @@
 @page "/tax/statement"
 @inject UiBook Book
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
+@inject Ledgerline.Application.Ledger.TaxApp TaxApp
 
 @{
     var from = _from ?? DateTime.Today;
     var to = _to ?? DateTime.Today;
     if (from > to) (from, to) = (to, from);
-    var view = Book.Read(Permissions.TaxRead, gl => Load(gl, from, to));
+    var view = Load(from, to);
     _periods = view.Periods;
     _companyCode = view.Co.Code;
     var names = view.Names;
@@ -296,9 +298,10 @@
     record View(List<VatStatementName> Names, VatStatementName? Cur, List<VatStmtRow>? Rows, string? Err, ReturnConv? Conv,
         UiBook.CompanyHead Co, string ReturnCurrency, List<VatReturnPeriod> Periods);
 
-    View Load(GlBook gl, DateTime from, DateTime to)
+    View Load(DateTime from, DateTime to)
     {
-        var names = gl.M.VatStatementNames.ToList();
+        var head = TaxApp.StatementPageHead(Book.Me);
+        var names = head.Names;
         var cur = names.FirstOrDefault(n => n.Template == _template && n.Name == _name) ?? names.FirstOrDefault();
         List<VatStmtRow>? rows = null;
         string? err = null;
@@ -307,25 +310,22 @@
         {
             try
             {
-                conv = _fx ? gl.ReturnConversion(to) : null;
-                rows = gl.CalcStatement(cur.Template, cur.Name, from, to, _sel, conv);
+                (conv, rows) = TaxApp.StatementPageRun(Book.Me, cur.Template, cur.Name, from, to, _sel, _fx);
             }
             catch (ArgumentException e)
             {
                 err = e.Message;
             }
         }
-        var c = gl.Company;
-        return new(names, cur, rows, err, conv, new UiBook.CompanyHead(c.Name, c.Code, c.Country, c.Currency), c.ReturnCurrency,
-            gl.VatPeriods.OrderByDescending(p => p.Start).ToList());
+        return new(names, cur, rows, err, conv, Book.Company(), TaxApp.ReturnCurrency(Book.Me).Company.ReturnCurrency,
+            head.Periods.OrderByDescending(p => p.Start).ToList());
     }
 
     protected override void OnInitialized()
     {
         // Default to the first open period that has VAT entries, else the latest period.
-        (_periods, _work, _period) = Book.Read(Permissions.TaxRead, gl => (gl.VatPeriods.ToList(), gl.WorkDate,
-            (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed && gl.VatEntries.Any(v => v.VatDate >= p.Start && v.VatDate <= p.End))
-                ?? gl.VatPeriods.LastOrDefault())?.No ?? gl.WorkDate.Year.ToString()));
+        var head = TaxApp.StatementPageHead(Book.Me);
+        (_periods, _work, _period) = (head.Periods, head.WorkDate, head.DefaultPeriod);
         ApplyPeriodRange(_period);
     }
 
@@ -430,7 +430,11 @@
             : $"/tax/entries?template={Uri.EscapeDataString(l.Template)}&name={Uri.EscapeDataString(l.Statement)}&line={l.LineNo}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&sel={_sel}";
     }
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, "增值税申报报表");
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(VatStatementName cur, List<VatStmtRow> rows, DateTime from, DateTime to, string fmt, string currency)
     {
@@ -448,6 +452,7 @@
         var b64 = Convert.ToBase64String(bomBytes);
         var safeName = $"{cur.Template}_{cur.Name}".Replace(" ", "_");
         var fileName = $"VatStatement_{_companyCode}_{safeName}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, "增值税申报报表", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

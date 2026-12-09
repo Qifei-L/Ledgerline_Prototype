@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 public record ItemChargeReq(string? Description = null, string? GenProdPostingGroup = null, List<string>? Taxes = null);
 public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null, string? DefaultLocation = null, AverageCostCalcType? AverageCostCalcType = null,

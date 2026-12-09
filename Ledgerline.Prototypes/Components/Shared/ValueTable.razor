@@ -1,5 +1,7 @@
 @* Value entries in a DataTable; adjustments are highlighted. *@
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
 <DataTable T="ValueEntry" Items="_rows" Columns="Cols" PageKey="@PageKey" Toolbar="Summary" ShowDetail="true" Groupable="true"
            RowClass="@(v => v.IsAdjustment ? "hl" : null)" PageSize="100" />
@@ -14,24 +16,24 @@
     [Parameter] public string[] Off { get; set; } = [];
 
     IList<ValueEntry> _rows = [];
-    /// 列里要从账本查的，在账套锁里和行一起取出。
+    /// 列里要从账本查的（名称对照、单据链接），经应用层和行一起取出。
     sealed record Extra(string? DocHref, string Item, string InvAccount, string OffsetAccount);
     Dictionary<ValueEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
 
     protected override void OnParametersSet()
     {
         _rows = Values as IList<ValueEntry> ?? Values.ToList();
-        _x = Book.Read(Permissions.InventoryRead, gl => _rows.Distinct<ValueEntry>(ReferenceEqualityComparer.Instance).ToDictionary(v => v, v => new Extra(
-            DocHref(gl, v),
-            gl.M.ItemById(v.ItemId)?.Name ?? "",
-            gl.M.AccLabel(v.InvAccountId),
-            v.OffsetAccountId == 0 ? "（单据上）" : gl.M.AccLabel(v.OffsetAccountId)),
-            (IEqualityComparer<ValueEntry>)ReferenceEqualityComparer.Instance));
+        var distinct = _rows.Distinct<ValueEntry>(ReferenceEqualityComparer.Instance).ToList();
+        var names = Ledger.Names(Book.Me, Permissions.InventoryRead);
+        // An adjustment ("调整成本 SI-033") opens the document it corrects: the one that made its item ledger entry.
+        var docs = Inventory.ValueDocIds(Book.Me, distinct);
+        _x = distinct.ToDictionary(v => v, v => new Extra(
+            docs.TryGetValue(v.No, out var id) ? $"/gl/doc/{id}" : null,
+            names.Item(v.ItemId) ?? "",
+            names.Acc(v.InvAccountId),
+            v.OffsetAccountId == 0 ? "（单据上）" : names.Acc(v.OffsetAccountId)),
+            (IEqualityComparer<ValueEntry>)ReferenceEqualityComparer.Instance);
     }
-
-    static Ile? Src(GlBook gl, ValueEntry v) => gl.Iles.ElementAtOrDefault(v.IleNo - 1);
-    /// An adjustment ("调整成本 SI-033") opens the document it corrects: the one that made its item ledger entry.
-    static string? DocHref(GlBook gl, ValueEntry v) => Src(gl, v) is { } s && (v.DocNo == s.DocNo || v.IsAdjustment) ? $"/gl/doc/{s.DocId}" : !v.IsAdjustment && gl.Doc(v.DocNo) is { } d ? $"/gl/doc/{d.Id}" : null;
 
     List<DataCol<ValueEntry>> Cols => _cols ??= AllCols().Where(c => !Hide.Contains(c.Key)).ToList();
 

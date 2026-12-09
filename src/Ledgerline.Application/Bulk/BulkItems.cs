@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Application.Bulk;
 
 /// count: items to add; movers: share of 库存 items that get a purchase and sales; from/to: posting dates (default: the allowed period up to today).
 public record BulkItemsReq(int Count = 10000, int Seed = 7, decimal Movers = 0.15m, DateTime? From = null, DateTime? To = null);

@@ -5,7 +5,6 @@ using System.Text;
 using System.Xml.Linq;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
 using Microsoft.Extensions.Configuration;
 
 namespace Ledgerline.Infrastructure.IO;

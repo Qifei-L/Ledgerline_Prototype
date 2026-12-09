@@ -2,13 +2,15 @@
 @page "/ap/entries"
 @inject UiBook Book
 @inject NavigationManager Nav
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 @{ var side = Ui.SideOf(Nav.Uri); }
 <PageTitle>@(side == CvSide.Customer ? "客户分类账分录" : "供应商分类账分录")</PageTitle>
 <ActionBar />
 <ListViews Page="@($"{side}-entries")" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
-    var rows = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side));
+    var rows = Load(side);
 }
 <DataTable T="CvEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-entries")" RowHref="@(e => Ui.EntryLink(side, e.No))"
            RowClass="@(e => e.Reversed ? "ll-rev" : null)" Toolbar="@Bar(side)" />
@@ -21,23 +23,32 @@
     DateTime? _from, _to;
     bool _unappliedPay;
 
-    /// 列里要从账本查的（单据链接、往来方名称、核销情况），在账套锁里和行一起取出。
+    /// 列里要从账本查的（单据链接、往来方名称、核销情况），经应用层和行一起取出。
     sealed record Extra(string? DocHref, string Name, AppliedUi.Applied Applied);
     Dictionary<CvEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
     /// 筛选面板用的往来方；选中的那个（可能不在这一边）的名称和标签另存。
     List<(int Id, string Name)> _parties = [];
     (string Name, string Label)? _chosen;
 
-    List<CvEntry> Load(GlBook gl, CvSide side)
+    List<CvEntry> Load(CvSide side)
     {
-        var rows = gl.CvOf(side).Where(e => (Contact == null || e.ContactId == Contact) && (Open == null || e.Open == Open)
+        var perm = Ui.ReadPerm(side);
+        var all = Finance.CvEntryList(Book.Me, side);
+        var names = Ledger.Names(Book.Me, perm);
+        var refs = Ledger.DocRefs(Book.Me, perm);
+        var decimals = Finance.CurrencyDecimals(Book.Me);
+        var rows = all.Rows.Where(e => (Contact == null || e.ContactId == Contact) && (Open == null || e.Open == Open)
             && (!_unappliedPay || (e.DocType is CvDocType.Payment or CvDocType.Refund && e.Remaining != 0))
             && (_from == null || e.Date >= _from) && (_to == null || e.Date <= _to)
-            && (DocNo == null || e.DocNo == DocNo) && (DocDate == null || e.Date == DocDate)).OrderByDescending(e => e.No).ToList();
-        _x = rows.ToDictionary(e => e, e => new Extra(Ui.DocHref(gl, e.DocNo, e.DocId), gl.M.ContactById(e.ContactId)!.Name, AppliedUi.Of(gl, e)),
+            && (DocNo == null || e.DocNo == DocNo) && (DocDate == null || e.Date == DocDate)).ToList();
+        _x = rows.ToDictionary(e => e, e => new Extra(Ui.DocHref(refs, e.DocNo, e.DocId), names.Contact(e.ContactId)!,
+                AppliedUi.Of(all.Applied[(e.Side, e.No)], e, refs, decimals)),
             (IEqualityComparer<CvEntry>)ReferenceEqualityComparer.Instance);
-        _parties = gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor).Select(c => (c.Id, c.Name)).ToList();
-        _chosen = Contact is { } cid && gl.M.ContactById(cid) is { } chosen ? (chosen.Name, Ui.PartyLabel(chosen, side)) : null;
+        _parties = all.Contacts.Select(c => ((int)c.Id, c.Name)).ToList();
+        _chosen = Contact is { } cid
+            ? all.Contacts.FirstOrDefault(c => c.Id == cid) is { } chosen ? (chosen.Name, Ui.PartyLabel(chosen, side))
+              : names.Contact(cid) is { } other ? (other, other) : null
+            : null;
         return rows;
     }
 

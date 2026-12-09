@@ -3,7 +3,8 @@ using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Banking;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Abstractions.BookStore;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Banking;
 

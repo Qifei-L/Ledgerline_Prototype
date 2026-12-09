@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// Type of a tax entry. Settlement entries are written by Calc. and Post VAT Settlement.
 public enum VatEntryType { Purchase, Sale, Settlement }

@@ -1,8 +1,9 @@
 using Ledgerline.Domain.Manufacturing;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Domain.Service;
+using Ledgerline.Domain.Abstractions.BookStore;
 
-namespace Ledgerline.Infrastructure.Operations;
+namespace Ledgerline.Infrastructure.BookStore;
 
 /// Thread-safe in-memory implementation of <see cref="IManufacturingStore"/> returning defensive clones.
 public sealed class InMemoryManufacturingStore : IManufacturingStore

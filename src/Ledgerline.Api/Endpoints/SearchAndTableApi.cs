@@ -1,5 +1,6 @@
 using Ledgerline.Application.Platform;
 using Ledgerline.Application.Query;
+using Ledgerline.Domain.GeneralLedger;
 using Ledgerline.Domain.Query;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -27,7 +28,7 @@ public static class SearchAndTableApi
                 var kindList = string.IsNullOrWhiteSpace(kinds)
                     ? null
                     : kinds.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                return search.Search(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), q, kindList, limit ?? GlobalSearchService.DefaultLimit);
+                return search.Search(new Caller(uid, bookId, ActorChannel.Api, PlatformHttp.ClientIp(http)), q, kindList, limit ?? GlobalSearchService.DefaultLimit);
             }));
 
         // GET /api/books/{bookId}/table/datasets
@@ -38,7 +39,7 @@ public static class SearchAndTableApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return tables.ListDatasets(new Caller(uid, bookId, PlatformHttp.ClientIp(http)));
+                return tables.ListDatasets(new Caller(uid, bookId, ActorChannel.Api, PlatformHttp.ClientIp(http)));
             }));
 
         // POST /api/books/{bookId}/table/{dataset}
@@ -51,7 +52,7 @@ public static class SearchAndTableApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                return tables.Query(new Caller(uid, bookId, PlatformHttp.ClientIp(http)), dataset, req ?? new TableQueryReq());
+                return tables.Query(new Caller(uid, bookId, ActorChannel.Api, PlatformHttp.ClientIp(http)), dataset, req ?? new TableQueryReq());
             }));
     }
 }

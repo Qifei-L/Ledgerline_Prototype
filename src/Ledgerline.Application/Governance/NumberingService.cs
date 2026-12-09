@@ -1,6 +1,7 @@
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Numbering;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Abstractions.BookStore;
 
 namespace Ledgerline.Application.Governance;
 

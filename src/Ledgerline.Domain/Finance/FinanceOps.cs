@@ -1,4 +1,4 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 public record CurrencyReq(string? Description = null, int? Decimals = null, string? UnrealizedGainsAccount = null, string? RealizedGainsAccount = null,
     string? UnrealizedLossesAccount = null, string? RealizedLossesAccount = null);

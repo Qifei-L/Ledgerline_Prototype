@@ -1,7 +1,8 @@
-using Ledgerline.Prototypes.GeneralLedger;
-using static Ledgerline.Prototypes.Demo.Kit;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+using static Ledgerline.Application.Seeding.Kit;
 
-namespace Ledgerline.Prototypes.Demo;
+namespace Ledgerline.Application.Seeding;
 
 /// Cambodia (books in USD, return filed in KHR): VAT 10%, 0% export, non-taxable supplies, entertainment input VAT not creditable,
 /// reverse charge on an imported service (Sub-Decree 49/2024), WHT 10% rent / 15% services to unregistered residents / 14% non-residents.

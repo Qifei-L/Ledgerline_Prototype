@@ -1,6 +1,6 @@
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
-namespace Ledgerline.Prototypes.Demo;
+namespace Ledgerline.Application.Seeding;
 
 /// Starter data of the customer / vendor cards: the lookup tables (salespeople, payment methods, shipment methods, shipping agents,
 /// price / discount groups, responsibility centers, languages, countries, ...) and the card fields of each company's customers and vendors.

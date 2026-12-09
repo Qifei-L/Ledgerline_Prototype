@@ -1,6 +1,7 @@
 @page "/setup/payment-terms"
 @page "/setup/bank-groups"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.SetupApp Setup
 @inject NavigationManager Nav
 
 @if (new Uri(Nav.Uri).AbsolutePath.EndsWith("bank-groups"))
@@ -101,19 +102,20 @@ else
 
     View _v = new([], [], 0, 0, [], [], []);
 
-    protected override void OnInitialized() =>
-        _v = Book.Read(Permissions.SettingsRead, gl =>
-        {
-            var m = gl.M;
-            PartyGroupRow Row(string kind, PartyGroup g) => new(kind, g.Code, m.Code(g.AccountId), m.Code(g.PmtDiscDebitAccId), m.Code(g.PmtDiscCreditAccId),
-                m.Code(g.PmtTolDebitAccId), m.Code(g.PmtTolCreditAccId), m.Code(g.InterestAccId), m.Code(g.AddFeeAccId));
-            return new View(
-                m.BankGroups.Select(g => new BankGroupRow(g.Code, m.AccLabel(g.AccountId),
-                    m.BankAccounts.Where(b => b.PostingGroupId == g.Id || b.PostingGroup == g.Code).Select(b => new BankRef(b.Id, b.Code)).ToList())).ToList(),
-                m.PaymentTermsList.Select(t => (Snapshot.Copy(t), string.Join("、", m.Contacts.Where(c => c.PaymentTerms == t.Code).Select(c => c.Name)))).ToList(),
-                m.PaymentTolerancePct, m.MaxPaymentTolerance,
-                Snapshot.CopyAll(m.ReminderTermsList),
-                Snapshot.CopyAll(m.FinChargeTermsList),
-                m.CustomerGroups.Select(g => Row("客户", g)).Concat(m.VendorGroups.Select(g => Row("供应商", g))).ToList());
-        });
+    protected override void OnInitialized()
+    {
+        var m = Setup.TermsPage(Book.Me);
+        var names = m.Names;
+        string? Code(int id) => names.AccountCodes.GetValueOrDefault(id);
+        PartyGroupRow Row(string kind, PartyGroup g) => new(kind, g.Code, Code(g.AccountId)!, Code(g.PmtDiscDebitAccId)!, Code(g.PmtDiscCreditAccId)!,
+            Code(g.PmtTolDebitAccId)!, Code(g.PmtTolCreditAccId)!, Code(g.InterestAccId)!, Code(g.AddFeeAccId)!);
+        _v = new View(
+            m.BankGroups.Select(g => new BankGroupRow(g.Code, names.Acc(g.AccountId),
+                m.BankAccounts.Where(b => b.PostingGroupId == g.Id || b.PostingGroup == g.Code).Select(b => new BankRef(b.Id, b.Code)).ToList())).ToList(),
+            m.PaymentTerms.Select(t => (t, m.TermsUsers.GetValueOrDefault(t.Code) ?? "")).ToList(),
+            m.PaymentTolerancePct, m.MaxPaymentTolerance,
+            m.ReminderTerms,
+            m.FinChargeTerms,
+            m.CustomerGroups.Select(g => Row("客户", g)).Concat(m.VendorGroups.Select(g => Row("供应商", g))).ToList());
+    }
 }

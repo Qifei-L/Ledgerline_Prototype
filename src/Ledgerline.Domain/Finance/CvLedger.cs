@@ -1,6 +1,7 @@
 using System.Reflection;
+using Ledgerline.Domain.Reporting;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 // 客户分类账 / 供应商分类账 (Customer / Vendor Ledger Entries) and their 明细分录 (Detailed Ledger Entries), BC style.
 // A ledger entry is written once, when its document or journal line posts; what happens to it afterwards (applications,

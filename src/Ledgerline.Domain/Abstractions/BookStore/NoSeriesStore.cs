@@ -1,4 +1,6 @@
-namespace Ledgerline.Domain.Numbering;
+using Ledgerline.Domain.Numbering;
+
+namespace Ledgerline.Domain.Abstractions.BookStore;
 
 // 账套库：编号规则。
 

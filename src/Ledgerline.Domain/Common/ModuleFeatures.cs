@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// 模块功能开关: parts of 总账, 税务, 生产, 服务, 仓储, 固定资产, 项目 and 审批 a book can leave off (存货 and 往来与购销 have
 /// their own groups). Off = new use is refused; data already there stays. A feature that data still uses can't be turned off.

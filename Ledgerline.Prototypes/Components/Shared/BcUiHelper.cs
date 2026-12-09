@@ -1,33 +1,19 @@
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.BcConfig;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Abstractions.ManagementStore;
 
 namespace Ledgerline.Prototypes.Components.Shared;
 
 /// Shared helpers for MudUI Showcase pages calling BcConfigService, NoteOps, and ReturnOrderOps.
 public static class BcUiHelper
 {
-    /// Resolves the active MultiBookManager BookId matching the live GlBook company (falling back to default DEMO book).
-    public static int ResolveBookId(GlBook gl, MultiBookManager books) =>
-        books.FindRecordByCode(gl.Company.Code)?.Id ?? books.GetDefaultBookRecord().Id;
-
     /// Resolves the default active admin user Id so MudUI Showcase works seamlessly without forcing login.
     public static int ResolveAdminUserId(IUserStore users) =>
         users.FindByUsernameOrEmail("admin")?.Id
         ?? users.List().FirstOrDefault(u => u.IsSuperAdmin && u.IsActive)?.Id
         ?? users.List().FirstOrDefault(u => u.IsActive)?.Id
         ?? 1;
-
-    /// Picks a valid open posting date inside the current book's allowed posting range.
-    public static DateTime DefaultPostDate(GlBook gl)
-    {
-        var work = gl.WorkDate.Date;
-        if (gl.InRange(work)) return work;
-        var today = gl.Today();
-        if (gl.InRange(today)) return today;
-        return gl.AllowTo.Date;
-    }
 
     public static string RoleLabel(string roleCode) => roleCode switch
     {

@@ -1,8 +1,9 @@
 @page "/gl/adjust"
 @inject UiBook Book
 @inject ISnackbar Snackbar
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
-@{ var (all, itemName) = Book.Read(Permissions.InventoryRead, gl => (Rows(gl, Item), Item is { } id ? gl.M.ItemById(id)?.Name : null)); }
+@{ var (all, itemName) = Load(); }
 <PageTitle>调整成本</PageTitle>
 <ActionBar Title="总账" Links="ActionBar.Gl">
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.PlayArrow" OnClick="Run"
@@ -37,39 +38,13 @@
     /// 商品名称和科目显示名在账套锁里查好。
     record AdjRow(string Status, DateTime Date, string Doc, string? DocHref, int ItemId, string ItemName, string Reason, string InvAcc, string OffsetAcc, decimal Amount, int IleNo);
 
-    static List<AdjRow> Rows(GlBook gl, int? item)
+    (List<AdjRow> Rows, string? ItemName) Load()
     {
-        string Name(int id) => gl.M.ItemById(id)?.Name ?? "";
-        string Acc(int id) => gl.M.AccLabel(id);
-        var list = new List<AdjRow>();
-        foreach (var p in gl.PendingAdjustments().Where(p => item == null || p.Ile.ItemId == item))
-        {
-            var reason = PendingReason(gl, p.Ile) + (p.Date != p.Ile.Date ? $"；原日期所在期间已关闭，挪到 {p.Date:yyyy-MM-dd} 过账" : "");
-            list.Add(new("待调整", p.Date, p.Ile.DocNo, $"/gl/doc/{p.Ile.DocId}", p.Ile.ItemId, Name(p.Ile.ItemId), reason, Acc(p.Acc),
-                p.Ile.OffsetAccountId == 0 ? "（单据上）" : Acc(p.Ile.OffsetAccountId), p.Diff, p.Ile.No));
-        }
-        foreach (var v in gl.Values.Where(v => v.IsAdjustment && (item == null || v.ItemId == item)))
-        {
-            var src = gl.Iles.ElementAtOrDefault(v.IleNo.Value - 1);
-            list.Add(new("已过账", v.Date, v.DocNo, src != null ? $"/gl/doc/{src.DocId}" : null, v.ItemId, Name(v.ItemId),
-                src != null ? $"{src.DocNo} 的成本已按最新入库成本重算" : "已按最新入库成本重算", Acc(v.InvAccountId),
-                v.OffsetAccountId == 0 ? "（单据上）" : Acc(v.OffsetAccountId), v.Amount, v.IleNo.Value));
-        }
-        return list.OrderBy(r => r.Status == "待调整" ? 0 : 1).ThenByDescending(r => r.Date).ToList();
-    }
-
-    /// Why the entry's cost is out of date: the latest inbound cost change of the item (invoice price, item charge, revaluation)
-    /// posted after the entry's own cost was set, for a date on or before the entry.
-    static string PendingReason(GlBook gl, Ile e)
-    {
-        var own = gl.Values.Where(v => v.IleNo.Value == e.No).Select(v => v.No).DefaultIfEmpty(0).Max();
-        var cause = gl.Values.Where(v => v.ItemId == e.ItemId && !v.IsAdjustment && v.No > own && v.ValuationDate <= e.Date)
-            .OrderByDescending(v => v.No).FirstOrDefault();
-        if (cause == null) return "入库成本有变化";
-        var what = cause.ChargeNo != null ? $"附加费 {cause.ChargeNo}"
-            : cause.EntryType == ValueEntryType.Revaluation ? "存货重估"
-            : "入库成本";
-        return $"{cause.DocNo} 改了{what}（{cause.Amount:N2}）";
+        var d = Inventory.AdjustList(Book.Me, Item);
+        var n = d.Names;
+        var rows = d.Rows.Select(r => new AdjRow(r.Status, r.Date, r.Doc, r.DocHref, r.ItemId, n.Item(r.ItemId) ?? "", r.Reason, n.Acc(r.InvAcc),
+            r.OffsetAcc == 0 ? "（单据上）" : n.Acc(r.OffsetAcc), r.Amount, r.IleNo)).ToList();
+        return (rows, d.ItemName);
     }
 
     /// 调整成本 (BC: Adjust Cost - Item Entries): posts every pending difference, or only this item's when the page is filtered.
@@ -77,11 +52,12 @@
     {
         _err = null;
         int n;
-        // 和 InventoryApp.AdjustCost 同一权限、同一审计动作；这里按商品编号筛选。
+        // 页面按商品筛选时只调整这个商品。
         try
         {
-            n = Book.Write(Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), AuditAction.InventoryCostAdjusted,
-                gl => gl.AdjustCost(Item is { } i ? [i] : null), v => v.ToString());
+            var no = Item != null ? Inventory.AdjustList(Book.Me, Item).ItemNo : null;
+            n = Item != null && no == null ? 0
+                : Inventory.AdjustCost(Book.Me, new AdjustCostReq(no != null ? [no] : null)).ValueEntriesAppended;
         }
         catch (Exception ex) { _err = ex.Message; return; }
         Snackbar.Add(n == 0 ? "没有要调整的成本差额" : $"已调整 {n} 笔成本差额", Severity.Success);

@@ -1,4 +1,4 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 // 预付款 (BC: Prepayments). An order with a prepayment % gets a prepayment invoice: the share of each line to the prepayment
 // account (customer prepayments = liability, vendor prepayments = asset), VAT on it, receivables / payables for the gross.

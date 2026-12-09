@@ -1,6 +1,7 @@
 @page "/gl/items"
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.AnalysisApp AnaApp
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @using Ledgerline.Prototypes.Components.Pages.Items
 @inject NavigationManager Nav
 
@@ -13,7 +14,7 @@
 </ActionBar>
 
 @{
-    var (set, rows, values) = Book.Read(Permissions.InventoryRead, Load);
+    var (set, rows, values) = Load();
 }
 
 @* Views: built-in and saved *@
@@ -91,24 +92,25 @@ else
     string[] _genProds = [], _invGroups = [], _taxCodes = [];
 
     /// 在账套锁里筛好商品，并把列表、筛选面板要的东西一次取好。
-    (AnaSet, List<Item>, Dictionary<int, decimal>) Load(GlBook gl)
+    (AnaSet, List<Item>, Dictionary<int, decimal>) Load()
     {
-        var values = gl.ItemValues();
-        var filtered = _f.Apply(gl);
-        var set = Analysis.For(gl, "items");
+        var d = Inventory.ItemList(Book.Me, _f);
+        var values = new Dictionary<int, decimal>(d.Values);
+        var filtered = d.Rows;
+        var set = d.Analysis;
         var rows = _drill.Count == 0 ? filtered : Analysis.Drill(filtered, set, _drill);
 
-        var plans = gl.M.Plannings.GroupBy(p => p.ItemId).ToDictionary(g => g.Key, g => g.First().ReorderPoint);
-        _x = rows.ToDictionary(i => (int)i.Id, i => new ItemX(gl.M.TaxLabels(i.SalesTaxIds), gl.M.TaxLabels(i.PurchaseTaxIds),
-            gl.UnitCost(i), gl.ItemQty(i.Id), plans.TryGetValue(i.Id, out var rp) ? rp : null));
-        Stock(gl);
-        _locs = gl.M.Locations.Select(l => ((int)l.Id, l.Name)).ToList();
-        _catTree = gl.M.CategoryTree().Select(t => (t.Item1.Code, t.Item2)).ToList();
-        _catCounts = gl.M.CategoryCounts().Total;
-        _noCategory = gl.M.Items.Count(i => i.Category == null);
-        _genProds = gl.M.GenProdGroups.Select(g => g.Code).ToArray();
-        _invGroups = gl.M.InvGroups.Select(g => g.Code).ToArray();
-        _taxCodes = gl.M.Taxes.Select(t => t.Code).ToArray();
+        _x = rows.ToDictionary(i => (int)i.Id, i => new ItemX(d.TaxLabels[i.Id].Sales, d.TaxLabels[i.Id].Purchase,
+            d.UnitCosts[i.Id], d.Qty[i.Id], d.ReorderPoints.TryGetValue(i.Id, out var rp) ? rp : null));
+        _onPo = d.OnPo; _onSo = d.OnSo;
+        _locQty = d.LocQty;
+        _locs = d.Locations;
+        _catTree = d.CategoryTree.Select(t => (t.Item1.Code, t.Item2)).ToList();
+        _catCounts = d.CategoryTotals;
+        _noCategory = d.NoCategory;
+        _genProds = d.GenProdCodes;
+        _invGroups = d.InvGroupCodes;
+        _taxCodes = d.TaxCodes;
         return (set, rows, values);
     }
 
@@ -265,19 +267,6 @@ else
 
     Dictionary<int, decimal> _onPo = new(), _onSo = new();
     Dictionary<(int Item, int Loc), decimal> _locQty = new();
-
-    /// Open order quantities and stock per location, once per render (not per cell).
-    void Stock(GlBook gl)
-    {
-        _onPo = new(); _onSo = new();
-        foreach (var o in gl.M.Orders.Where(o => o.Status == OrderStatus.Open))
-            foreach (var l in o.Lines.Where(l => l.ItemId != 0 && l.OutstandingQty != 0))
-            {
-                var d = o.Side == OrderSide.Purchase ? _onPo : _onSo;
-                d[l.ItemId] = d.GetValueOrDefault(l.ItemId) + l.OutstandingQty;
-            }
-        _locQty = gl.Iles.GroupBy(e => ((int)e.ItemId, (int)e.LocationId)).ToDictionary(g => g.Key, g => g.Sum(e => e.Qty));
-    }
 
     /// 可用量 = 库存 + 采购在途 − 销售待发 (the same figure 补货计划 compares with the reorder point).
     decimal Available(Item i) => i.Type != ItemType.Inventory ? 0 : X(i).Qty + _onPo.GetValueOrDefault(i.Id) - _onSo.GetValueOrDefault(i.Id);

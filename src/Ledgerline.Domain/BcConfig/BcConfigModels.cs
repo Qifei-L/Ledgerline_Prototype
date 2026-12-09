@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.BcConfig;
 

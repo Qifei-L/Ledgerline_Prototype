@@ -1,4 +1,6 @@
-namespace Ledgerline.Domain.Approval;
+using Ledgerline.Domain.Approval;
+
+namespace Ledgerline.Domain.Abstractions.BookStore;
 
 // 账套库：审批规则、代理人、审批请求。
 

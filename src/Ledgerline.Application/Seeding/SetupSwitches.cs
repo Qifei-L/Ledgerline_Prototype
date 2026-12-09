@@ -1,7 +1,7 @@
 using Ledgerline.Domain.BcConfig;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
-namespace Ledgerline.Prototypes.Demo;
+namespace Ledgerline.Application.Seeding;
 
 /// The switch values a company template writes into a new book: 总账 / 销售与应收 / 采购与应付 / 存货设置.
 /// Every switch is written here, so a book never depends on a value appearing later. docs/setup-switches.md lists them.

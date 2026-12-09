@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Abstractions.ManagementStore;
 
 namespace Ledgerline.Application.Platform;
 

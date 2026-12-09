@@ -7,7 +7,7 @@
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建仓库</MudButton>
 </ActionBar>
-@{ var view = Book.Read(Permissions.SettingsRead, Load); _countries = view.Countries; }
+@{ var view = Load(); _countries = view.Countries; }
 <DataTable T="LocRow" Items="view.Locs" Columns="LocCols" PageKey="locations" Class="mb-4" Search="false" Empty="还没有仓库。点右上角「新建仓库」添加。" />
 @if (view.Negative.Count > 0)
 {
@@ -61,15 +61,19 @@
     List<GroupCode> _countries = [];
 
     /// 在账套锁里算好各仓库的数量和负库存行。
-    static View Load(GlBook gl)
+    View Load()
     {
-        // Quantity per (location, item), one pass over the item ledger.
-        var qty = gl.Iles.GroupBy(e => (e.LocationId, e.ItemId)).Select(g => (g.Key.LocationId, g.Key.ItemId, Qty: g.Sum(e => e.Qty))).Where(x => x.Qty != 0).ToList();
+        // Quantity per (location, item), one pass over the item ledger (done in the application layer).
+        var d = Inventory.LocationList(Book.Me);
+        var qty = d.Qty.Select(x => (x.LocationId, x.ItemId, x.Qty)).ToList();
         var negative = qty.Where(x => x.Qty < 0).OrderBy(x => x.LocationId).ToList();
-        var locs = gl.M.Locations.Select(l => new LocRow(l.Id, l.Code, l.Name, l.City, l.Contact, l.Phone, l.Email, string.Join(" ", new[] { l.Address, l.Address2 }.Where(x => x != "")), qty.Count(x => x.LocationId == l.Id && x.Qty > 0), negative.Count(x => x.LocationId == l.Id))).ToList();
-        var neg = negative.Select(x => new NegRow(gl.M.LocName(x.LocationId), x.ItemId, gl.M.ItemById(x.ItemId)?.Name ?? "", x.Qty, gl.M.ItemById(x.ItemId)?.Unit ?? "")).ToList();
-        return new(locs, neg, gl.M.Countries.ToList());
+        var locs = d.Locations.Select(l => new LocRow(l.Id, l.Code, l.Name, l.City, l.Contact, l.Phone, l.Email, string.Join(" ", new[] { l.Address, l.Address2 }.Where(x => x != "")), qty.Count(x => x.LocationId == l.Id && x.Qty > 0), negative.Count(x => x.LocationId == l.Id))).ToList();
+        var neg = negative.Select(x => new NegRow(d.Names.Loc(x.LocationId), x.ItemId, d.Names.Item(x.ItemId) ?? "", x.Qty, d.Units.GetValueOrDefault(x.ItemId) ?? "")).ToList();
+        _locs = d.Locations;
+        return new(locs, neg, d.Countries);
     }
+
+    List<Location> _locs = [];
 
     bool _dlg;
     int? _editId;
@@ -80,7 +84,7 @@
     void Open(int? id)
     {
         _editId = id; _err = null;
-        var l = id is { } i ? Book.Read(Permissions.SettingsRead, gl => gl.M.Locations.First(x => x.Id == i)) : null;
+        var l = id is { } i ? _locs.First(x => x.Id == i) : null;
         _f = l == null ? new() : new()
         {
             Code = l.Code, Name = l.Name, Name2 = l.Name2, Address = l.Address, Address2 = l.Address2, City = l.City, PostCode = l.PostCode,

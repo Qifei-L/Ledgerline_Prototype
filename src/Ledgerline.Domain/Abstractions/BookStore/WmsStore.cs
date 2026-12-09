@@ -1,4 +1,6 @@
-namespace Ledgerline.Domain.Wms;
+using Ledgerline.Domain.Wms;
+
+namespace Ledgerline.Domain.Abstractions.BookStore;
 
 // 账套库：仓库（库位、作业、调拨单、存货重估）。
 

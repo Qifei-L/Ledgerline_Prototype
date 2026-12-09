@@ -1,10 +1,12 @@
 @page "/gl/received-not-invoiced"
 @inject UiBook Book
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
 @{
     var co = Book.Company();
-    var view = Book.Read(Permissions.InventoryRead, Load);
+    var view = Load();
     var asOf = view.AsOf;
     var rows = view.Rows;
     var interim = view.Interim;
@@ -199,39 +201,33 @@
     record View(DateTime AsOf, List<Row> Rows, List<AccRow> Interim, List<AccRow> Accruals, decimal ReceiptAccrualBalance,
         bool ExpectedToGl, DateTime AllowFrom, DateTime AllowTo);
 
-    View Load(GlBook gl)
+    View Load()
     {
-        var asOf = _asOf ?? gl.WorkDate;
-        var rows = gl.ReceivedNotInvoiced(asOf).Select(r =>
+        var asOf = _asOf ?? Book.WorkDate();
+        var d = Inventory.ReceivedNotInvoicedPage(Book.Me, asOf);
+        var rows = d.Rows.Select(r =>
         {
-            var item = gl.M.ItemById(r.Ile.ItemId);
-            return new Row(r, gl.M.ContactById(r.Doc.ContactId)?.Name ?? "", item?.No, item?.Name ?? "");
+            var item = d.Items.GetValueOrDefault(r.Ile.ItemId);
+            return new Row(r, d.Vendors.GetValueOrDefault(r.Doc.ContactId) ?? "", item?.No, item?.Name ?? "");
         }).ToList();
-        var (_, interim) = gl.InventoryAccounts();
-        var accruals = gl.Iles
-            .Select(e => (int)e.AccrualAccountId)
-            .Where(a => a != 0)
-            .Distinct()
-            .OrderBy(a => gl.M.Acc(a)?.Code, StringComparer.Ordinal)
-            .ToList();
-        var receiptAccruals = gl.Iles
-            .Where(e => e.FromReceipt && e.AccrualAccountId != 0)
-            .Select(e => (int)e.AccrualAccountId)
-            .Distinct()
-            .ToList();
-        var checkAccruals = receiptAccruals.Count > 0 ? receiptAccruals : accruals;
+        var accruals = d.Accruals.Select(a => a.Id).ToList();
+        var checkAccruals = d.ReceiptAccrualIds.Count > 0 ? d.ReceiptAccrualIds : accruals;
 
-        AccRow Acc(int a)
+        AccRow Acc(Ledgerline.Application.Inventory.InvAccountRow a)
         {
-            var acc = gl.M.Acc(a);
-            var href = acc == null ? "/gl/entries" : $"/gl/entries?account={Uri.EscapeDataString(acc.Code)}&to={asOf:yyyy-MM-dd}";
-            return new AccRow(acc?.Code ?? $"#{a}", acc?.Name ?? gl.M.AccLabel(a), gl.M.AccLabel(a), gl.BalanceAt(a, asOf), href);
+            var href = a.Code == null ? "/gl/entries" : $"/gl/entries?account={Uri.EscapeDataString(a.Code)}&to={asOf:yyyy-MM-dd}";
+            return new AccRow(a.Code ?? $"#{a.Id}", a.Name ?? a.Label, a.Label, a.Balance, href);
         }
-        return new View(asOf, rows, interim.Select(Acc).ToList(), accruals.Select(Acc).ToList(),
-            checkAccruals.Sum(a => gl.BalanceAt(a, asOf)), gl.M.InvSetup.ExpectedCostPostingToGl, gl.AllowFrom, gl.AllowTo);
+        var (allowFrom, allowTo) = Inventory.PostingWindow(Book.Me);
+        return new View(asOf, rows, d.Interim.Select(Acc).ToList(), d.Accruals.Select(Acc).ToList(),
+            checkAccruals.Sum(a => d.Accruals.First(x => x.Id == a).Balance), d.ExpectedToGl, allowFrom, allowTo);
     }
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, "收货未开票明细表");
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(List<Row> rows, DateTime asOf, List<AccRow> interim, List<AccRow> accruals, string companyCode)
     {
@@ -253,6 +249,7 @@
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
         var fileName = $"ReceivedNotInvoiced_{companyCode}_{asOf:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, "收货未开票明细表", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

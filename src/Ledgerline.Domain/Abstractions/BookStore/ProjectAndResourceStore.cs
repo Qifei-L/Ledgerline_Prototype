@@ -1,4 +1,6 @@
-namespace Ledgerline.Domain.Projects;
+using Ledgerline.Domain.Projects;
+
+namespace Ledgerline.Domain.Abstractions.BookStore;
 
 // 账套库：项目与资源。
 

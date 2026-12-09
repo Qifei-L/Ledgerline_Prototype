@@ -1,10 +1,8 @@
 @* The related lists of a customer / vendor card: 收货地址 / 订单地址, 银行账户, 联系人, 默认维度. *@
-@inject UiBook Book
 
 @{
     var cust = Side == CvSide.Customer; var s = cust ? C.Cust : C.Vend;
-    var dims = Book.Read(Ui.ReadPerm(Side), gl => gl.ContactDims.GetValueOrDefault(C.Id));
-    var dimRows = new[] { ("部门", dims.Dept), ("项目", dims.Project) }
+    var dimRows = new[] { ("部门", Dept), ("项目", Project) }
         .Select(d => new DimRow(d.Item1, d.Item2 ?? "", C.DimRules.FirstOrDefault(r => r.Dimension == d.Item1)?.ValuePosting.Text() ?? ""))
         .Where(d => d.Value != "" || d.Rule != "").ToList();
     var people = C.People.Select(p => new PersonRow(p, p.No == C.PrimaryContactNo)).ToList();
@@ -28,6 +26,9 @@
 @code {
     [Parameter, EditorRequired] public Contact C { get; set; } = null!;
     [Parameter] public CvSide Side { get; set; }
+    /// 这个往来方的默认维度（卡片页随卡片一起取出）。
+    [Parameter] public string? Dept { get; set; }
+    [Parameter] public string? Project { get; set; }
 
     record DimRow(string Dimension, string Value, string Rule);
     record PersonRow(PartyPerson P, bool Primary);

@@ -1,18 +1,19 @@
 @* G/L entries in a DataTable. Defaults: 序号, 过账日期, 单据, 科目, 摘要, 借方, 贷方, 部门; the rest in the column chooser and the detail panel. *@
 @inject DocNavPopup DocNavPopup
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <DataTable T="GlEntry" Items="_rows" Columns="Cols" PageKey="@PageKey" Toolbar="Summary" ShowDetail="true" Detail="DetailOf"
            RowClass="@(e => e.Reversed ? "strike" : null)" Groupable="true" PageSize="100" MaxHeight="@MaxHeight" />
 
 @code {
-    /// 列里要从账本查的，在账套锁里和行一起取出。
+    /// 列里要从账本查的（名称对照、单据链接），经应用层和行一起取出。
     sealed record Extra(string? DocHref, string Account, string Contact, string Location, string? ReversedByDoc, string? ReversalOfDoc);
     Dictionary<GlEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
 
     /// A document's entries open it; an adjust-cost entry ("调整成本 SI-033") opens the document it corrects.
-    static string? DocHref(GlBook gl, GlEntry e) => e.DocId != 0 ? $"/gl/doc/{e.DocId}"
-        : e.DocNo.StartsWith("调整成本 ") && gl.Doc(e.DocNo["调整成本 ".Length..]) is { } d ? $"/gl/doc/{d.Id}" : null;
+    static string? DocHref(Ledgerline.Application.Ledger.EntryLinksView links, GlEntry e) => e.DocId != 0 ? $"/gl/doc/{e.DocId}"
+        : e.DocNo.StartsWith("调整成本 ") && links.AdjustedDocs.TryGetValue(e.DocNo["调整成本 ".Length..], out var d) ? $"/gl/doc/{d}" : null;
     string? DocHref(GlEntry e) => _x[e].DocHref;
 
     [Parameter] public IEnumerable<GlEntry> Entries { get; set; } = [];
@@ -26,14 +27,17 @@
     protected override void OnParametersSet()
     {
         _rows = Entries as IList<GlEntry> ?? Entries.ToList();
-        _x = Book.Read(Permissions.GlRead, gl => _rows.Distinct<GlEntry>(ReferenceEqualityComparer.Instance).ToDictionary(e => e, e => new Extra(
-            DocHref(gl, e),
-            gl.M.AccLabel(e.AccountId),
-            gl.M.ContactById(e.ContactId)?.Name ?? "",
-            e.LocationId == 0 ? "" : gl.M.LocName(e.LocationId),
-            e.ReversedByNo != 0 ? gl.Entries.ElementAtOrDefault(e.ReversedByNo - 1)?.DocNo : null,
-            e.ReversalOfNo != 0 ? gl.Entries.ElementAtOrDefault(e.ReversalOfNo - 1)?.DocNo : null),
-            (IEqualityComparer<GlEntry>)ReferenceEqualityComparer.Instance));
+        var distinct = _rows.Distinct<GlEntry>(ReferenceEqualityComparer.Instance).ToList();
+        var names = Ledger.Names(Book.Me);
+        var links = Ledger.EntryLinks(Book.Me, distinct);
+        _x = distinct.ToDictionary(e => e, e => new Extra(
+            DocHref(links, e),
+            names.Acc(e.AccountId),
+            names.Contact(e.ContactId) ?? "",
+            e.LocationId == 0 ? "" : names.Loc(e.LocationId),
+            e.ReversedByNo != 0 ? links.EntryDocs.GetValueOrDefault(e.ReversedByNo) : null,
+            e.ReversalOfNo != 0 ? links.EntryDocs.GetValueOrDefault(e.ReversalOfNo) : null),
+            (IEqualityComparer<GlEntry>)ReferenceEqualityComparer.Instance);
     }
 
     List<DataCol<GlEntry>> Cols => _cols ??=

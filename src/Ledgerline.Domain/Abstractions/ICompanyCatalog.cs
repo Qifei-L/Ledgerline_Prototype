@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+
+namespace Ledgerline.Domain.Abstractions;
 
 /// Starter definition for a company book (country, currency, chart setup, and seed routine).
 public record CompanyDef(

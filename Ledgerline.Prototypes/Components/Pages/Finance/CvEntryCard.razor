@@ -2,9 +2,11 @@
 @page "/ap/entries/{No:int}"
 @inject UiBook Book
 @inject NavigationManager Nav
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
-@{ var side = Ui.SideOf(Nav.Uri); var v = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side, No)); }
+@{ var side = Ui.SideOf(Nav.Uri); var v = Load(side, No); }
 @if (v != null)
 {
     var e = v.E;
@@ -86,7 +88,7 @@
                 @if (latest != 0)
                 {
                     <MudButton Class="mt-2" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility"
-                               OnClick="@(() => _preview = Book.Read(Ui.ReadPerm(side), gl => gl.DryRun($"撤销核销 #{latest}（分录 #{e.No}）", () => gl.Unapply(side, e.No, null))))">预览撤销核销 #@latest</MudButton>
+                               OnClick="@(() => _preview = Finance.UnapplyPostingPreview(Book.Me, side, e.No, $"撤销核销 #{latest}（分录 #{e.No}）"))">预览撤销核销 #@latest</MudButton>
                 }
             </FastTab>
             @if (e.Open)
@@ -148,26 +150,27 @@ else
     sealed record View(CvEntry E, string ContactName, string? DocHref, string CompanyCurrency, List<DtlEntry> Dtl, List<DtlEntry> Applied,
         List<Other> Candidates, int Latest, Dictionary<int, Other> Others, Dictionary<int, string> Accounts, Dictionary<string, int> Decimals);
 
-    static View? Load(GlBook gl, CvSide side, int no)
+    View? Load(CvSide side, int no)
     {
-        var e = gl.CvOf(side).FirstOrDefault(x => x.No == no);
-        if (e == null) return null;
-        var dtl = gl.DtlOf(e).ToList();
+        var perm = Ui.ReadPerm(side);
+        if (Finance.CvEntryCard(Book.Me, side, no) is not { } card) return null;
+        var names = Ledger.Names(Book.Me, perm);
+        var refs = Ledger.DocRefs(Book.Me, perm);
+        var allDecimals = Finance.CurrencyDecimals(Book.Me);
+        var e = card.Entry;
+        var dtl = card.Dtl.ToList();
         var applied = dtl.Where(x => x.Type == DtlType.Application).ToList();
-        var candidates = gl.CvOf(side).Where(x => x.ContactId == e.ContactId && x.Open && x != e && x.Currency == e.Currency
-            && Math.Sign(x.Remaining) == -Math.Sign(e.Remaining)).OrderBy(x => x.DueDate)
-            .Select(x => new Other(x, Ui.DocHref(gl, x.DocNo, x.DocId))).ToList();
-        var others = dtl.Where(x => x.AppliedEntryNo != 0).Select(x => x.AppliedEntryNo).Distinct()
-            .Select(n => gl.CvOrNull(side, n)).OfType<CvEntry>()
-            .ToDictionary(o => o.No, o => new Other(o, Ui.DocHref(gl, o.DocNo, o.DocId)));
+        var candidates = card.Candidates.Select(x => new Other(x, Ui.DocHref(refs, x.DocNo, x.DocId))).ToList();
+        var others = card.Others.Values.ToDictionary(o => (int)o.No, o => new Other(o, Ui.DocHref(refs, o.DocNo, o.DocId)));
         var accounts = dtl.Select(x => x.OffsetAccountId).Where(id => id != 0).Append(e.AccountId).Distinct()
-            .ToDictionary(id => id, id => gl.M.AccLabel(id));
-        var decimals = candidates.Select(o => o.E.Currency).Append(e.Currency).Distinct().ToDictionary(c => c, gl.DecimalsOf);
-        return new View(e, gl.M.ContactById(e.ContactId)!.Name, Ui.DocHref(gl, e.DocNo, e.DocId), gl.Company.Currency, dtl, applied,
-            candidates, gl.LatestApplication(e), others, accounts, decimals);
+            .ToDictionary(id => id, id => names.Acc(id));
+        var decimals = candidates.Select(o => o.E.Currency).Append(e.Currency).Distinct().ToDictionary(c => c, c => allDecimals[c]);
+        return new View(e, card.Contact.Name, Ui.DocHref(refs, e.DocNo, e.DocId), Book.Company().Currency, dtl, applied,
+            candidates, card.Latest, others, accounts, decimals);
     }
 
     void PreviewApply(CvSide side, CvEntry e, List<int> targets) =>
-        _preview = Book.Read(Ui.ReadPerm(side), gl => gl.DryRun($"核销分录 #{e.No} 到 {targets.Count} 条分录",
-            () => gl.PostApplication(new(side == CvSide.Customer ? "customer" : "vendor", e.No, targets.Select(t => new ApplyEntryReq(t)).ToList()))));
+        _preview = Finance.ApplyPostingPreview(Book.Me,
+            new(side == CvSide.Customer ? "customer" : "vendor", e.No, targets.Select(t => new ApplyEntryReq(t)).ToList()),
+            $"核销分录 #{e.No} 到 {targets.Count} 条分录");
 }

@@ -18,7 +18,7 @@ public sealed class UserSession(AuthService auth, AccessControlService access)
     public int BookId => _bookId > 0 ? _bookId : throw new ValidationDomainException("请先选择账套");
 
     /// 当前调用方；没登录或没选账套时拒绝。
-    public Caller Caller => new(UserId, BookId, _ip);
+    public Caller Caller => new(UserId, BookId, Ledgerline.Domain.GeneralLedger.ActorChannel.Page, _ip);
 
     /// 这个用户能打开的账套。
     public IReadOnlyList<UserBookAccessView> Books => access.GetUserBookAccess(UserId);

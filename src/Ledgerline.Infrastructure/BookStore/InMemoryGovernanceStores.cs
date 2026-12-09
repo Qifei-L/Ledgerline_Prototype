@@ -1,8 +1,10 @@
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Numbering;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Abstractions.BookStore;
+using Ledgerline.Infrastructure.Governance;
 
-namespace Ledgerline.Infrastructure.Governance;
+namespace Ledgerline.Infrastructure.BookStore;
 
 /// Thread-safe in-memory implementation of INoSeriesStore returning defensive clones.
 public sealed class InMemoryNoSeriesStore : INoSeriesStore

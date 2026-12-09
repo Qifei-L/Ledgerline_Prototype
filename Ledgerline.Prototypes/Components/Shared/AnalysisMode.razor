@@ -137,8 +137,8 @@
     {
         _error = null;
         _layout = Layout();
-        // 字段（科目名称、往来方……）要查账本：在账套锁里算。
-        try { _res = Book.Read(Permissions.BooksRead, _ => Analysis.Pivot(_rows, Set, _layout)); }
+        // 字段（科目名称、往来方……）已由应用层在账套锁里对这些行算好，这里不再碰账本。
+        try { _res = Analysis.Pivot(_rows, Set, _layout); }
         catch (ArgumentException e) { _error = e.Message; _res = null; }
     }
 
@@ -180,7 +180,7 @@
     List<string> Distinct(string field)
     {
         var f = Set.F(field);
-        return Book.Read(Permissions.BooksRead, _ => _rows.Select(f.Text).Distinct().OrderBy(x => x, StringComparer.Ordinal).Take(300).ToList());
+        return _rows.Select(f.Text).Distinct().OrderBy(x => x, StringComparer.Ordinal).Take(300).ToList();
     }
 
     void Load(string? name)

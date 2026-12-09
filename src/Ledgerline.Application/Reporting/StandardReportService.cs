@@ -6,14 +6,14 @@ using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Files;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Domain.Reporting;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Abstractions.BookStore;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Reporting;
 
 /// Executes the 27 standard ERP reports live against a book's GlBook and renders CSV, Excel XML, and Print HTML exports.
 /// 读报表经过 BookCommandExecutor（权限、本账套锁）。
 public sealed class StandardReportService(
-    IDocumentHistoryStore historyStore,
     BookCommandExecutor exec)
 {
     /// 这本账能跑的标准报表清单（要有报表查看权限）。
@@ -1669,28 +1669,6 @@ public sealed class StandardReportService(
                 ["protectedEntries"] = prot,
                 ["oldestUtc"] = g.Min(x => x.Time).ToString("yyyy-MM-dd HH:mm"),
                 ["newestUtc"] = g.Max(x => x.Time).ToString("yyyy-MM-dd HH:mm")
-            });
-        }
-
-        var fieldChanges = historyStore.QueryChanges(bookId, limit: 1000);
-        foreach (var g in fieldChanges.GroupBy(c => c.EntityType).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
-        {
-            var isProt = g.Key.Equals("GL_ENTRY", StringComparison.OrdinalIgnoreCase);
-            var all = g.Count();
-            var older = g.Count(x => x.TimestampUtc < cutoff);
-            var purge = isProt ? 0 : older;
-            var prot = isProt ? all : 0;
-            tAll += all; tPurge += purge; tProt += prot;
-
-            rows.Add(new Dictionary<string, object?>
-            {
-                ["source"] = "Field History Log",
-                ["entityType"] = g.Key,
-                ["totalEntries"] = all,
-                ["purgeableEntries"] = purge,
-                ["protectedEntries"] = prot,
-                ["oldestUtc"] = g.Min(x => x.TimestampUtc).ToString("yyyy-MM-dd HH:mm"),
-                ["newestUtc"] = g.Max(x => x.TimestampUtc).ToString("yyyy-MM-dd HH:mm")
             });
         }
 

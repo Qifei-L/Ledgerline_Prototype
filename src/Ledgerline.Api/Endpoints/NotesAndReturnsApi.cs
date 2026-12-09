@@ -1,6 +1,6 @@
 using Ledgerline.Api;
 using Ledgerline.Application.Trade;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 

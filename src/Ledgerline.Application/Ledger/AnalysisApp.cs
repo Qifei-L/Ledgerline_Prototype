@@ -1,7 +1,8 @@
 using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Ledger;
 
@@ -46,6 +47,21 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
             else gl.ColumnPrefs[key] = keys.ToList();
             return key;
         }, v => v);
+
+    // ---------- 界面偏好（页面表格记住的列、行距；不是账务数据，不记审计） ----------
+
+    /// 读一项界面偏好；没有返回 null。
+    public List<string>? UiPref(Caller c, string key) =>
+        exec.Read(c, Permissions.BooksRead, gl => gl.ColumnPrefs.TryGetValue(key, out var v) ? v.ToList() : null);
+
+    /// 改一项界面偏好（null = 删掉）：经统一入口加锁并保存，不记审计。
+    public void SetUiPref(Caller c, string key, List<string>? value) =>
+        exec.Write(c.UserId, c.BookId, Permissions.BooksRead, ApprovalRequirement.Exempt("界面偏好，不过账"), c.Channel, gl =>
+        {
+            if (value == null) gl.ColumnPrefs.Remove(key);
+            else gl.ColumnPrefs[key] = value;
+            return 0;
+        });
 
     // ---------- 分析模式 ----------
 

@@ -2,7 +2,7 @@ using Ledgerline.Api;
 using Ledgerline.Application.Ledger;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Api.Endpoints;
 
 /// Local API for financial reports (definitions are edited here only; the pages are read-only): only forwards to FinReportApp.
 public static class FinReportApi

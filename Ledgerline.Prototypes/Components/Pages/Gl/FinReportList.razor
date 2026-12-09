@@ -1,19 +1,20 @@
 @page "/gl/financial-reports"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.FinReportApp FinReports
 
 <PageTitle>财务报表</PageTitle>
 <ActionBar />
-<DataTable T="FinancialReport" Items="Book.Read(Permissions.GlRead, gl => gl.M.FinReports.ToList())" Columns="Cols" PageKey="fin-reports" Style="max-width:1100px"
+<DataTable T="Ledgerline.Application.Ledger.FinReportView" Items="FinReports.Reports(Book.Me).ToList()" Columns="Cols" PageKey="fin-reports" Style="max-width:1100px"
            RowHref="@(r => $"/gl/financial-reports/{Uri.EscapeDataString(r.Name)}")" />
 
 @code {
-    List<DataCol<FinancialReport>> Cols => _cols ??=
+    List<DataCol<Ledgerline.Application.Ledger.FinReportView>> Cols => _cols ??=
     [
-        DataCol<FinancialReport>.Text("name", "报表名称", r => r.Name, MinWidth: 140),
-        DataCol<FinancialReport>.Text("desc", "说明", r => r.Description, MinWidth: 260),
-        DataCol<FinancialReport>.Text("date", "默认期间", r => r.DateFilter),
-        DataCol<FinancialReport>.Text("dept", "部门范围", r => r.DeptFilter),
-        DataCol<FinancialReport>.Text("project", "项目范围", r => r.ProjectFilter),
+        DataCol<Ledgerline.Application.Ledger.FinReportView>.Text("name", "报表名称", r => r.Name, MinWidth: 140),
+        DataCol<Ledgerline.Application.Ledger.FinReportView>.Text("desc", "说明", r => r.Description, MinWidth: 260),
+        DataCol<Ledgerline.Application.Ledger.FinReportView>.Text("date", "默认期间", r => r.DateFilter),
+        DataCol<Ledgerline.Application.Ledger.FinReportView>.Text("dept", "部门范围", r => r.DeptFilter),
+        DataCol<Ledgerline.Application.Ledger.FinReportView>.Text("project", "项目范围", r => r.ProjectFilter),
     ];
-    List<DataCol<FinancialReport>>? _cols;
+    List<DataCol<Ledgerline.Application.Ledger.FinReportView>>? _cols;
 }

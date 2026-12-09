@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// One line of a posted voucher / payment document as it was entered: 科目类型 + 编号 / 名称,
 /// 借方 / 贷方 in LCY, the amount in the line's currency, 摘要, 核销到, 增值税组 and dimensions.

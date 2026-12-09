@@ -3,7 +3,8 @@ using Ledgerline.Application.Inventory;
 using Ledgerline.Application.Trade;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+namespace Ledgerline.Api.Endpoints;
 
 /// Warehouse (physical count, assembly, replenishment), orders, price lists, prepayments, bills and Update Document.
 /// Every route only forwards to InventoryApp / TradeApp.

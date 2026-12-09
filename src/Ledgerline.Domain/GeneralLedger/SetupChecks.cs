@@ -1,7 +1,8 @@
 using Ledgerline.Domain.BcConfig;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Reporting;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// 设置开关的过账检查 (总账 / 销售与应收 / 采购与应付 / 存货设置, kept in the book's BcMaster).
 /// Post runs them for every document, so the API and the Mud pages get the same checks.

@@ -1,5 +1,5 @@
 using System.Text.Json.Serialization;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Abstractions;
 

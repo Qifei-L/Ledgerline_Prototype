@@ -1,12 +1,13 @@
 @page "/gl"
 @inject UiBook Book
 @inject NavigationManager Nav
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <PageTitle>已过账单据</PageTitle>
 <ActionBar Title="总账" Links="ActionBar.Gl" />
 
 <ListViews Page="docs" Presets="Presets" Current="ToDict()" OnUse="UseView" />
-@{ var rows = Book.Read(Permissions.GlRead, Load); }
+@{ var rows = Load(); }
 <DataTable T="GlDoc" Items="rows" Columns="Cols" PageKey="docs" Groupable="true" RowHref="@(d => $"/gl/doc/{d.Id}")" Toolbar="Bar" />
 
 @code {
@@ -22,21 +23,22 @@
     List<(int Id, string Name)> _contacts = [];
     string? _itemName;
 
-    List<GlDoc> Load(GlBook gl)
+    List<GlDoc> Load()
     {
-        var cancelled = gl.CancelledDocs();
-        var rows = gl.Docs.Where(d => d.Posted && (Item == null || d.Lines.Any(l => l.ItemId == Item)) && (gl.ShowReversed || !cancelled.Contains(d.Id))
-            && (_kind == null || d.Kind.Text() == _kind) && (_contact == null || d.ContactId == _contact) && (_from == null || d.Date >= _from) && (_to == null || d.Date <= _to)).OrderBy(d => d.RegisterNo).ToList();
+        var d0 = Ledger.DocList(Book.Me, Item);
+        var rows = d0.Docs.Where(d => (_kind == null || d.Kind.Text() == _kind) && (_contact == null || d.ContactId == _contact)
+            && (_from == null || d.Date >= _from) && (_to == null || d.Date <= _to)).ToList();
         _x = rows.ToDictionary(d => d, d =>
         {
             var parts = new List<string>();
-            if (d.AppliesToDocId != 0) parts.Add($"冲 {gl.Doc(d.AppliesToDocId)?.No}");
-            if (gl.CorrectedBy(d) is { } by) parts.Add($"已被 {by.No} 冲");
-            return new Extra(gl.M.ContactById(d.ContactId)?.Name ?? "", Amount(d), string.Join("，", parts));
+            if (d.AppliesToDocId != 0) parts.Add($"冲 {d0.AppliesTo.GetValueOrDefault(d.Id)}");
+            if (d0.CorrectedBy.GetValueOrDefault(d.Id) is { } by) parts.Add($"已被 {by} 冲");
+            return new Extra(d0.Contacts.GetValueOrDefault(d.Id) ?? "", Amount(d), string.Join("，", parts));
         }, (IEqualityComparer<GlDoc>)ReferenceEqualityComparer.Instance);
-        _kinds = gl.Docs.Where(d => d.Posted).Select(d => d.Kind.Text()).Distinct().ToList();
-        _contacts = gl.M.Contacts.Select(c => (c.Id, c.Name)).ToList();
-        _itemName = Item is { } i ? gl.M.ItemById(i)?.Name : null;
+        var names = Ledger.Names(Book.Me);
+        _kinds = Ledger.DocList(Book.Me, null).Docs.Select(d => d.Kind.Text()).Distinct().ToList();
+        _contacts = names.Contacts.Select(c => (c.Key, c.Value)).ToList();
+        _itemName = Item is { } i ? names.Item(i) : null;
         return rows;
     }
 

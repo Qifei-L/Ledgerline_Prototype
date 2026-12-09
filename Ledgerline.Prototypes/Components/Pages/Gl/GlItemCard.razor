@@ -5,7 +5,7 @@
 @inject ISnackbar Snackbar
 @using Ledgerline.Prototypes.Components.Pages.Items
 
-@if (Book.Read(Permissions.InventoryRead, Load) is { } v)
+@if (Load() is { } v)
 {
     var item = v.Item;
     var stock = item.Type == ItemType.Inventory;
@@ -270,34 +270,26 @@
         decimal OnPo, decimal OnSo, List<Move> Moves,
         int Year, ItemStats ThisYear, ItemStats All, List<(string Label, decimal Qty)> Tracks);
 
-    View? Load(GlBook gl)
+    View? Load()
     {
-        if (gl.M.ItemById(Id) is not { } item) return null;
-        var iles = gl.ItemIles(Id).ToList();
-        var locQtys = gl.M.Locations
-            .Select(l => (l.Name, Qty: iles.Where(e => e.LocationId == l.Id).Sum(e => e.Qty)))
-            .Where(x => x.Qty != 0)
-            .ToList();
-        var bom = gl.M.Boms.FirstOrDefault(b => b.ParentItemId == Id);
-        var plan = gl.M.Plannings.FirstOrDefault(p => p.ItemId == Id);
         var year = DateTime.Today.Year;
+        if (Inventory.ItemCard(Book.Me, Id, year) is not { } d) return null;
+        var item = d.Item;
+        var plan = d.Plan;
         return new View(
-            item, gl.CostAdjusted(item), gl.ItemQty(Id), gl.ItemValue(Id), gl.UnitCost(item), gl.LastDirectCost(item),
-            gl.ShownProfitPercent(item), gl.EffectivePrice(item),
-            locQtys,
-            gl.ItemValueByAccount(Id).Where(kv => kv.Value != 0).Select(kv => (gl.M.AccLabel(kv.Key), kv.Value)).ToList(),
-            gl.M.TaxLabels(item.SalesTaxIds), gl.M.TaxLabels(item.PurchaseTaxIds),
-            gl.M.PriceLines.Where(p => p.ItemId == Id).OrderBy(p => p.Side).ThenBy(p => p.ContactId).ThenBy(p => p.MinQty)
-                .Select(p => (p, gl.M.ContactById(p.ContactId)?.Name)).ToList(),
-            bom == null ? null : string.Join("、", bom.Lines.Select(l => $"{gl.M.ItemById(l.ItemId)?.Name} × {l.QtyPer:0.###}")),
-            gl.M.Boms.Where(b => b.Lines.Any(l => l.ItemId == Id))
-                .Select(b => $"{gl.M.ItemById(b.ParentItemId)?.Name} 每件用 {b.Lines.First(l => l.ItemId == Id).QtyPer:0.###}").ToList(),
-            plan, plan == null ? null : plan.VendorId == 0 ? "—" : gl.M.ContactById(plan.VendorId)?.Name,
-            OrderOps.Outstanding(gl.M, OrderSide.Purchase, Id), OrderOps.Outstanding(gl.M, OrderSide.Sales, Id),
-            iles.OrderByDescending(e => e.Date).ThenByDescending(e => e.No).Take(5)
-                .Select(e => new Move($"{e.Date:yyyy-MM-dd} {gl.M.LocName(e.LocationId)}", $"/gl/doc/{e.DocId}", e.DocNo, e.Qty)).ToList(),
-            year, gl.Stats(item, new DateTime(year, 1, 1), new DateTime(year, 12, 31)), gl.Stats(item, DateTime.MinValue, DateTime.MaxValue),
-            gl.OnHand(Id).Select(x => (TrackLabel(x.Serial ?? x.Lot, gl.M.LocName(x.Location), x.Expiry), x.Qty)).ToList());
+            item, d.Adjusted, d.Qty, d.Value, d.UnitCost, d.LastDirectCost,
+            d.ShownProfitPercent, d.EffectivePrice,
+            d.LocQty.Where(x => x.Qty != 0).ToList(),
+            d.ValueByAccount.Select(x => (x.Account, x.Amount)).ToList(),
+            d.SalesTax, d.PurchaseTax,
+            d.Prices.Select(p => (p, d.ContactNames.GetValueOrDefault(p.ContactId))).ToList(),
+            d.BomText,
+            d.UsedIn,
+            plan, plan == null ? null : plan.VendorId == 0 ? "—" : d.PlanVendor,
+            d.OnPo, d.OnSo,
+            d.Moves.Select(e => new Move($"{e.Date:yyyy-MM-dd} {e.Loc}", $"/gl/doc/{e.DocId}", e.DocNo, e.Qty)).ToList(),
+            year, d.ThisYear, d.All,
+            d.OnHand.Select(x => (TrackLabel(x.No, x.Loc, x.Expiry), x.Qty)).ToList());
     }
 
     void Rename()

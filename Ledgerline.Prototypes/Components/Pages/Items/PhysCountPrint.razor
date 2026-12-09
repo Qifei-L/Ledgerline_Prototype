@@ -1,9 +1,11 @@
 @page "/items/counts/{No}/print"
 @inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
 
 @* 盘点表 for the warehouse: one sheet to write counted quantities on by hand. 盲盘 leaves the book quantity off. *@
-@if (Book.Read(Permissions.InventoryRead, Load) is { } v)
+@if (Load() is { } v)
 {
     var count = v.Count;
     <PageTitle>盘点表 @count.No</PageTitle>
@@ -80,12 +82,15 @@ else
     [Parameter] public string No { get; set; } = "";
     bool _showBook;
 
-    sealed record View(PhysCount Count, string Company, string Location, Dictionary<int, Item> Items);
+    sealed record View(PhysCount Count, string Company, string Location, IReadOnlyDictionary<int, Item> Items);
 
-    View? Load(GlBook gl) => gl.M.PhysCounts.FirstOrDefault(c => c.No == No) is { } count
-        ? new View(count, gl.Company.Name, gl.M.LocName(count.LocationId),
-            count.Lines.Select(l => l.ItemId).Distinct().Select(id => (id, item: gl.M.ItemById(id))).Where(x => x.item != null).ToDictionary(x => x.id, x => x.item!))
+    View? Load() => Inventory.PhysCountPrint(Book.Me, No) is { } p
+        ? new View(p.Count, Book.Company().Name, p.Location, p.Items)
         : null;
 
-    async Task Print() => await JS.InvokeVoidAsync("window.print");
+    async Task Print()
+    {
+        Output.Printed(Book.Me, $"盘点表 {No}");
+        await JS.InvokeVoidAsync("window.print");
+    }
 }

@@ -4,7 +4,7 @@
 @inject ISnackbar Snackbar
 
 @{
-    var view = Book.Read(Permissions.InventoryRead, Load);
+    var view = Load();
 }
 <PageTitle>物料清单与组装</PageTitle>
 <ActionBar>
@@ -112,26 +112,26 @@
     record View(List<BomRow> Boms, List<AsmRow> Assemblies, List<string> Locations, string? DefaultLocation);
 
     /// 物料清单、组装记录、仓库，在账套锁内取好显示用的文字。
-    static View Load(GlBook gl)
+    View Load()
     {
-        string Text(int id) => ItemText(gl, id);
-        var boms = gl.M.Boms.Select(b => new BomRow(b.Id, b.ParentItemId, Text(b.ParentItemId),
+        var d = Inventory.AssemblyPage(Book.Me);
+        string Text(int id) => ItemText(d.Items, id);
+        var boms = d.Boms.Select(b => new BomRow(b.Id, b.ParentItemId, Text(b.ParentItemId),
             b.Lines.Select(l => new BomLineRow(l.ItemId, Text(l.ItemId), l.QtyPer)).ToList())).ToList();
-        var asms = gl.M.Assemblies.OrderByDescending(a => a.Date).ThenByDescending(a => a.No)
-            .Select(a => new AsmRow(a.No, a.Date, a.ItemId, Text(a.ItemId), a.Qty, gl.M.LocName(a.LocationId), a.Cost, a.ConsumptionDocNo, a.OutputDocNo)).ToList();
-        return new View(boms, asms, gl.M.Locations.Select(l => l.Name).ToList(),
-            gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name);
+        var asms = d.Assemblies
+            .Select(a => new AsmRow(a.No, a.Date, a.ItemId, Text(a.ItemId), a.Qty, d.Names.Loc(a.LocationId), a.Cost, a.ConsumptionDocNo, a.OutputDocNo)).ToList();
+        return new View(boms, asms, d.Locations, d.DefaultLocation);
     }
 
     /// On hand at the warehouse chosen for the assembly (components leave from there).
-    Dictionary<int, decimal> StockAt(IEnumerable<int> itemIds) => Book.Read(Permissions.InventoryRead, gl =>
+    Dictionary<int, decimal> StockAt(IEnumerable<int> itemIds)
     {
-        var loc = gl.M.Locations.FirstOrDefault(l => l.Name == _asmLoc)?.Id;
-        return itemIds.Distinct().ToDictionary(id => id,
-            id => gl.Iles.Where(e => e.ItemId.Value == id && (loc == null || e.LocationId == loc.Value)).Sum(e => e.Qty));
-    });
+        var stock = Inventory.AssemblyPage(Book.Me).Stock;
+        var qty = _asmLoc != null && stock.TryGetValue(_asmLoc, out var at) ? at : stock[""];
+        return itemIds.Distinct().ToDictionary(id => id, id => qty.GetValueOrDefault(id));
+    }
 
-    static string ItemText(GlBook gl, int id) => gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}" : $"#{id}";
+    static string ItemText(IReadOnlyDictionary<int, Item> items, int id) => items.GetValueOrDefault(id) is { } i ? $"{i.No} {i.Name}" : $"#{id}";
 
     List<DataCol<BomRow>> BomCols => _bomCols ??=
     [
@@ -163,9 +163,10 @@
     void OpenBom(BomRow? b)
     {
         _err = null; _bomEdit = b;
-        (_parent, _lines) = Book.Read(Permissions.InventoryRead, gl => (
-            b == null ? null : gl.M.ItemById(b.ParentItemId),
-            b == null ? new List<LineEdit> { new() } : b.Lines.Select(l => new LineEdit { Item = gl.M.ItemById(l.ItemId), QtyPer = l.QtyPer }).ToList()));
+        var items = Inventory.AssemblyPage(Book.Me).Items;
+        (_parent, _lines) = (
+            b == null ? null : items.GetValueOrDefault(b.ParentItemId),
+            b == null ? new List<LineEdit> { new() } : b.Lines.Select(l => new LineEdit { Item = items.GetValueOrDefault(l.ItemId), QtyPer = l.QtyPer }).ToList());
         _bomDlg = true;
     }
 
@@ -182,7 +183,7 @@
     void OpenAssemble()
     {
         _err = null;
-        var view = Book.Read(Permissions.InventoryRead, Load);
+        var view = Load();
         _asmItem = view.Boms.FirstOrDefault()?.ParentItemId ?? 0;
         _asmQty = 1; _asmDate = DateTime.Today;
         _asmLoc = view.DefaultLocation;
@@ -195,14 +196,10 @@
         (string No, string Name, decimal Qty, decimal Cost) rec;
         try
         {
-            // 组装连同消耗、产出两张单据一起过账：一处出错整笔退回。权限、审计动作与 InventoryApp.Assemble 相同。
-            rec = Book.Write(Permissions.InventoryWrite, ApprovalRequirement.Exempt("库存组装"), AuditAction.InventoryAssemblyPosted, gl =>
-            {
-                gl.M.RequireModule(BookModule.Manufacturing);
-                var item = gl.M.ItemById(_asmItem) ?? throw new ArgumentException($"找不到商品 #{_asmItem}");
-                var a = gl.Atomic(() => WarehouseOps.Assemble(gl, new AssemblyReq(item.Name, _asmQty, _asmDate!.Value, _asmLoc)));
-                return (a.No, item.Name, a.Qty, a.Cost);
-            }, v => v.No);
+            // 组装连同消耗、产出两张单据一起过账：一处出错整笔退回。
+            var item = Inventory.AssemblyPage(Book.Me).Items.GetValueOrDefault(_asmItem) ?? throw new ArgumentException($"找不到商品 #{_asmItem}");
+            var a = Inventory.Assemble(Book.Me, new AssemblyReq(item.Name, _asmQty, _asmDate!.Value, _asmLoc));
+            rec = (a.No, item.Name, a.Qty, a.Cost);
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _asmDlg = false; _tab = 1;

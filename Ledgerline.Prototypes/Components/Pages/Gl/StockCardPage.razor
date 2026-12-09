@@ -1,6 +1,8 @@
 @page "/gl/stock-card"
 @inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
 
 @* 存货明细账: items' movements over a period with the running balance (GlBook.StockCard), one section per item. Pick one or
    several items; none picked = every inventory item that has a balance or a movement in the period. Each item ledger entry
@@ -8,18 +10,10 @@
    revaluation) is a line of its own with no quantity. Each item's last balance equals its closing in 收发存汇总表. *@
 @{
     var co = _co = Book.Company();
-    var (items, from, to, cards) = Book.Read(Permissions.InventoryRead, gl =>
-    {
-        var items = gl.M.Items.Where(i => i.Type == ItemType.Inventory).OrderBy(i => i.No, StringComparer.Ordinal).ToList();
-        var from = _from ?? From ?? new DateTime(gl.WorkDate.Year, gl.WorkDate.Month, 1);
-        var to = _to ?? To ?? gl.WorkDate;
-        var picked = _sel.Count > 0 ? items.Where(i => _sel.Contains(i.Id)).ToList() : items;
-        var cards = picked
-            .Select(i => (Item: i, Card: gl.StockCard(i.Id, from, to)))
-            .Where(c => _sel.Count > 0 || c.Card.OpenQty != 0m || c.Card.OpenValue != 0m || c.Card.Lines.Count > 0)
-            .ToList();
-        return (items, from, to, cards);
-    });
+    var work = Book.WorkDate();
+    var from = _from ?? From ?? new DateTime(work.Year, work.Month, 1);
+    var to = _to ?? To ?? work;
+    var (items, cards) = Inventory.StockCards(Book.Me, from, to, _sel);
 }
 <PageTitle>存货明细账 · @co.Name</PageTitle>
 
@@ -176,7 +170,11 @@
         if (ItemParam is int id) _sel = [id];
     }
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, "存货明细账");
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(List<(Item Item, (decimal OpenQty, decimal OpenValue, List<StockCardLine> Lines) Card)> cards, DateTime from, DateTime to)
     {
@@ -193,6 +191,7 @@
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bytes);
         var fileName = $"StockCard_{_co.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, "存货明细账", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

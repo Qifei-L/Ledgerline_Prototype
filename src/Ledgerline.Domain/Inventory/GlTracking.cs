@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// One tracking assignment on a line: a lot (with expiry) or a serial, and its quantity.
 public record TrackReq(string? Lot = null, string? Serial = null, DateTime? Expiry = null, decimal Qty = 1);

@@ -2,7 +2,7 @@ using Ledgerline.Api;
 using Ledgerline.Application.Ledger;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Api.Endpoints;
 
 /// Local API for the 往来与购销功能开关 and 模块功能开关 (one feature, or a level 简单 / 标准 / 完整 for all of them):
 /// only forwards to FeatureSwitchApp.

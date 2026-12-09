@@ -1,4 +1,4 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 public record ItemStats(decimal Sales, decimal Cogs, decimal QtySold, decimal QtyBought)
 {

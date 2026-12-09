@@ -1,6 +1,7 @@
 using Ledgerline.Domain.Banking;
+using Ledgerline.Domain.Abstractions.BookStore;
 
-namespace Ledgerline.Infrastructure.Banking;
+namespace Ledgerline.Infrastructure.BookStore;
 
 /// Thread-safe in-memory store for imported bank statement batches and statement lines.
 /// Returns defensive clones so behavior matches future PostgreSQL repositories.

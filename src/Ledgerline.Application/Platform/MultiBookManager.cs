@@ -1,23 +1,62 @@
 using System.Collections.Concurrent;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Abstractions.BookStore;
+using Ledgerline.Domain.Abstractions.ManagementStore;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Platform;
 
 /// Manages isolated live GlBook instances for all books in memory (no DB persistence yet).
 /// Each book has an immutable integer Id and an editable business Code.
+/// 账本自己不保存：每本账的快照存储由这里持有，统一入口写完后调 Save，其余整本账的操作（建账、复制、重置、恢复、导入）也在这里或经这里保存。
 public sealed class MultiBookManager(
     IBookRegistryStore registry,
     ICompanyCatalog templates,
     IMembershipStore memberships,
     IRoleStore roles,
-    AccessControlService access)
+    AccessControlService access,
+    IBookStore defaultBookStore)
 {
     readonly ConcurrentDictionary<int, GlBook> _liveBooks = new();
+    readonly ConcurrentDictionary<int, IBookStore> _stores = new();
     readonly object _createLock = new();
 
     public IReadOnlyList<CompanyDef> Templates => templates.All;
+
+    /// 保存一本账（调用方已持有这本账的锁）。
+    public void Save(int bookId, GlBook gl) => StoreOf(bookId).Save(gl);
+
+    /// 这本账里有没有存过某个公司的快照（公司列表用）。
+    public bool CompanyStored(int bookId, string companyCode) => StoreOf(bookId).Exists(companyCode);
+
+    /// 账本里切换公司：先存下要离开的公司，再载入另一个公司存过的快照，没有就从它的初始数据开始。切换后的保存由统一入口在写完后做。
+    public void OpenCompany(int bookId, GlBook gl, string code)
+    {
+        var store = StoreOf(bookId);
+        var target = gl.CatalogCode(code);
+        if (target == gl.Company.Code && target == store.CurrentCompany) return;
+        store.Save(gl);
+        store.CurrentCompany = target;
+        gl.UseCompany(target);
+        if (!store.TryLoad(gl)) gl.Reset(false);
+    }
+
+    /// 启动时打开默认账本：账套库里存过就载入，没有就用初始数据并存一份。
+    internal GlBook LoadDefaultBook()
+    {
+        var gl = new GlBook(templates, defaultBookStore.CurrentCompany);
+        if (!defaultBookStore.TryLoad(gl))
+        {
+            gl.Reset(false);
+            defaultBookStore.Save(gl);
+        }
+        return gl;
+    }
+
+    IBookStore StoreOf(int bookId) =>
+        _stores.TryGetValue(bookId, out var store) ? store : throw new NotFoundDomainException($"账套没有加载：#{bookId}");
 
     public BookRecord? FindRecord(int bookId) => registry.FindById(bookId);
 
@@ -293,7 +332,7 @@ public sealed class MultiBookManager(
                     targetBook.FromSnapshot(masterOnly);
                 }
                 ApplyCompanyInfo(targetBook, created);
-                targetBook.Save();
+                Save(created.Id, targetBook);
             }
             _liveBooks[created.Id] = targetBook;
         }
@@ -347,7 +386,7 @@ public sealed class MultiBookManager(
         {
             book.Reset(empty);
             ApplyCompanyInfo(book, rec);
-            book.Save();
+            Save(bookId, book);
         }
 
         access.Log(actor, rec.Id, AuditAction.BookReset, rec.Code, empty ? "清空账套业务数据（仅保留基础科目）" : "重置为模板演示数据", true, ip);
@@ -360,7 +399,7 @@ public sealed class MultiBookManager(
         var existing = registry.FindByCode(def.Code);
         if (existing != null)
         {
-            if (existingInstance != null) _liveBooks[existing.Id] = existingInstance;
+            if (existingInstance != null) Register(existing.Id, existingInstance, defaultBookStore);
             return existing;
         }
 
@@ -383,8 +422,16 @@ public sealed class MultiBookManager(
             UpdatedAtUtc = now
         });
 
-        _liveBooks[created.Id] = existingInstance ?? BuildGlBook(created, seedDemoData: true);
+        if (existingInstance != null) Register(created.Id, existingInstance, defaultBookStore);
+        else _liveBooks[created.Id] = BuildGlBook(created, seedDemoData: true);
         return created;
+    }
+
+    /// 启动时把默认账本登记成某个账套：它的快照存在默认账套库里。
+    void Register(int bookId, GlBook gl, IBookStore store)
+    {
+        _stores[bookId] = store;
+        _liveBooks[bookId] = gl;
     }
 
     GlBook BuildGlBook(BookRecord rec, bool seedDemoData)
@@ -403,12 +450,13 @@ public sealed class MultiBookManager(
             tpl?.AllowFrom ?? new DateTime(2026, 1, 1),
             tpl?.AllowTo ?? new DateTime(2026, 12, 31),
             // The template's switch values; an empty book gets the SME values (docs/setup-switches.md).
-            tpl != null ? tpl.Setups : Ledgerline.Prototypes.Demo.SetupSwitches.Sme()));
+            tpl != null ? tpl.Setups : Ledgerline.Application.Seeding.SetupSwitches.Sme()));
 
         var memStore = new InMemoryBookStore { CurrentCompany = rec.Code };
-        var gl = new GlBook(memStore, singleCatalog);
+        var gl = new GlBook(singleCatalog, rec.Code);
         ApplyCompanyInfo(gl, rec);
-        gl.Save();
+        memStore.Save(gl);
+        _stores[rec.Id] = memStore;
         return gl;
     }
 
@@ -419,7 +467,7 @@ public sealed class MultiBookManager(
             lock (book)
             {
                 ApplyCompanyInfo(book, rec);
-                book.Save();
+                Save(rec.Id, book);
             }
         }
     }

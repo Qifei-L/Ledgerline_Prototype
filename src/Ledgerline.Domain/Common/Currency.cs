@@ -1,4 +1,4 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// 币种 (Currency): amount decimals and the four gains / losses accounts the application and the exchange rate adjustment post to.
 public class Currency : IMasterEntity

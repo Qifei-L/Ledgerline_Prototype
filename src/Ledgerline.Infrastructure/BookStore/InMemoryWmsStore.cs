@@ -1,7 +1,8 @@
 using Ledgerline.Domain.Platform;
 using Ledgerline.Domain.Wms;
+using Ledgerline.Domain.Abstractions.BookStore;
 
-namespace Ledgerline.Infrastructure.Wms;
+namespace Ledgerline.Infrastructure.BookStore;
 
 /// Thread-safe in-memory implementation of <see cref="IWmsStore"/> returning defensive clones.
 public sealed class InMemoryWmsStore : IWmsStore

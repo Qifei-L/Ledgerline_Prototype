@@ -1,4 +1,4 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 // 催款单 (Reminders) and 财务费用通知单 (Finance Charge Memos), BC style.
 // 创建催款单 (Create Reminders) looks at each customer with reminder terms: open invoices past their due date plus the next level's
@@ -93,6 +93,7 @@ public partial class GlBook
                 var fee = g.Key == "" ? lvl.AdditionalFee : RoundIn(g.Key, lvl.AdditionalFee / RateAt(g.Key, r.Date));
                 if (fee != 0) doc.Lines.Add(new ReminderLine { Type = "附加费", Amount = fee, Description = $"催款附加费（第 {level} 级）" });
                 Reminders.Add(doc);
+                DraftLog.Created(M, "催款单", doc.No);
                 made.Add(doc);
             }
         }
@@ -137,6 +138,7 @@ public partial class GlBook
                 var min = g.Key == "" ? t.MinimumAmount : RoundIn(g.Key, t.MinimumAmount / RateAt(g.Key, r.Date));
                 if (doc.Total < min) continue;
                 FinChargeMemos.Add(doc);
+                DraftLog.Created(M, "财务费用通知单", doc.No);
                 made.Add(doc);
             }
         }

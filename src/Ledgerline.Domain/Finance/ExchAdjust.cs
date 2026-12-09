@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 // 期末外币重估 (month-end FX valuation), SAP style (owner 2026-12-08, the Rust version's design of 2026-12-05): a run values the
 // foreign-currency balances on a key date (the end date), posts the difference on the key date and reverses it on the next day, so

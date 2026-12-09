@@ -1,7 +1,8 @@
 using Ledgerline.Domain.Files;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Abstractions.BookStore;
 
-namespace Ledgerline.Infrastructure.Files;
+namespace Ledgerline.Infrastructure.BookStore;
 
 /// Thread-safe in-memory blob storage (swappable to local disk or S3 without touching Application/Domain).
 public sealed class InMemoryBlobStorage : IBlobStorage
@@ -144,14 +145,12 @@ public sealed class InMemoryFileAttachmentStore : IFileAttachmentStore
     }
 }
 
-/// Thread-safe in-memory repository for immutable document archive versions and field-level change logs.
+/// Thread-safe in-memory repository for immutable document archive versions.
 public sealed class InMemoryDocumentHistoryStore : IDocumentHistoryStore
 {
     readonly object _lock = new();
     readonly List<DocumentArchiveVersion> _archives = [];
-    readonly List<FieldChangeEntry> _changes = [];
     int _nextArchiveId = 1;
-    long _nextChangeId = 1;
 
     public DocumentArchiveVersion AddArchive(DocumentArchiveVersion archive)
     {
@@ -204,63 +203,4 @@ public sealed class InMemoryDocumentHistoryStore : IDocumentHistoryStore
             return _archives.FirstOrDefault(a => a.Id == id)?.Clone();
     }
 
-    public IReadOnlyList<FieldChangeEntry> AddChanges(IEnumerable<FieldChangeEntry> entries)
-    {
-        lock (_lock)
-        {
-            var saved = new List<FieldChangeEntry>();
-            foreach (var entry in entries)
-            {
-                var copy = entry.Clone();
-                copy.Id = _nextChangeId++;
-                _changes.Add(copy);
-                saved.Add(copy.Clone());
-            }
-
-            // Keep memory bounded cleanly for long-running sessions
-            if (_changes.Count > 50_000)
-                _changes.RemoveRange(0, _changes.Count - 50_000);
-
-            return saved;
-        }
-    }
-
-    public IReadOnlyList<FieldChangeEntry> QueryChanges(
-        int bookId,
-        string? entityType = null,
-        int? entityId = null,
-        string? entityCode = null,
-        string? fieldName = null,
-        DateTime? fromUtc = null,
-        DateTime? toUtc = null,
-        int limit = 200)
-    {
-        lock (_lock)
-        {
-            IEnumerable<FieldChangeEntry> q = _changes.Where(c => c.BookId == bookId);
-
-            if (!string.IsNullOrWhiteSpace(entityType))
-                q = q.Where(c => c.EntityType.Equals(entityType, StringComparison.OrdinalIgnoreCase));
-
-            if (entityId is int eid)
-                q = q.Where(c => c.EntityId == eid);
-
-            if (!string.IsNullOrWhiteSpace(entityCode))
-                q = q.Where(c => c.EntityCode.Equals(entityCode, StringComparison.OrdinalIgnoreCase));
-
-            if (!string.IsNullOrWhiteSpace(fieldName))
-                q = q.Where(c => c.FieldName.Equals(fieldName, StringComparison.OrdinalIgnoreCase));
-
-            if (fromUtc is DateTime f)
-                q = q.Where(c => c.TimestampUtc >= f);
-
-            if (toUtc is DateTime t)
-                q = q.Where(c => c.TimestampUtc <= t);
-
-            return q.OrderByDescending(c => c.Id)
-                .Take(Math.Clamp(limit, 1, 1000))
-                .Select(c => c.Clone())
-                .ToList();
-        }
-    }
 }

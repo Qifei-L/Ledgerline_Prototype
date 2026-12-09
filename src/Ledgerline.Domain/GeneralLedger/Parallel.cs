@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 // 平行币种 (SAP: the currency types of the ledger; the owner's design of 2026-12-05 for the Rust version).
 // Every G/L line carries its amount in its transaction currency (GlEntry.Currency / AmountFcy), in LCY (Debit / Credit) and in each

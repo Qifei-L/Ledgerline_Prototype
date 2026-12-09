@@ -1,6 +1,6 @@
 using Ledgerline.Domain.Platform;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// Request to preview or post a domain-native inventory revaluation (appends Revaluation ValueEntry + balanced G/L entries).
 public sealed record InventoryRevalReq(
@@ -169,6 +169,7 @@ public partial class GlBook
         }
 
         doc.Posted = true;
+        StampPosted(doc);
         Close();
         _version++;
 

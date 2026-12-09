@@ -1,7 +1,8 @@
 @page "/tax/returns/{No}"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.TaxApp Tax
 
-@if (Book.Read(Permissions.TaxRead, Load) is { } view)
+@if (Load() is { } view)
 {
     var r = view.R;
     var p = view.P;
@@ -62,12 +63,9 @@ else
 
     sealed record View(VatReturn R, VatReturnPeriod? P, List<VatStatementLine> Lines, List<VatEntry> Entries, string CompanyCurrency);
 
-    View? Load(GlBook gl)
-    {
-        if (gl.VatReturns.FirstOrDefault(r => r.No == No) is not { } r) return null;
-        return new View(r, gl.VatPeriods.FirstOrDefault(x => x.No == r.PeriodNo), gl.StatementLines(r.Template, r.Statement).ToList(),
-            gl.VatEntries.Where(e => e.Type != VatEntryType.Settlement && e.VatDate >= r.Start && e.VatDate <= r.End).ToList(), gl.Company.Currency);
-    }
+    View? Load() => Tax.ReturnCard(Book.Me, No) is { } d
+        ? new View(d.Return, d.Period, d.Lines.ToList(), d.PeriodEntries, d.CompanyCurrency)
+        : null;
     string _colSig = "";
     List<DataCol<VatReturnLine>> _cols = [];
 

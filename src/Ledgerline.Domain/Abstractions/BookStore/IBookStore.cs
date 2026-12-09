@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+
+namespace Ledgerline.Domain.Abstractions.BookStore;
 
 /// Persistence port for loading and saving a general ledger book snapshot.
 /// Implemented by JSON snapshot storage today and replaceable by PostgreSQL without touching Domain code.

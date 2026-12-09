@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
@@ -55,7 +56,7 @@ public class DataCol<T>
 
     public string NumberFormat => Kind switch
     {
-        ColKind.Money => "N" + GeneralLedger.Money.Decimals,
+        ColKind.Money => "N" + Ledgerline.Domain.GeneralLedger.Money.Decimals,
         ColKind.Int => Format ?? "0",
         _ => Format ?? "#,0.##########"
     };

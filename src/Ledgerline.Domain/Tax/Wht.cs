@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 // 预扣税 (Withholding Tax) now uses the exact same configurable Tax master entity (TaxCategory.Wht)
 // and FiscalPosition mapping rules as VAT — zero WHT posting group matrices!

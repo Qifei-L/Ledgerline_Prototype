@@ -4,7 +4,20 @@ namespace Ledgerline.Application.Platform;
 
 // ---------- Auth DTOs ----------
 
-public sealed record LoginReq(string Login, string Password, string? DeviceInfo = null);
+/// Org: the organization's code. Needed only when the user is in more than one organization.
+public sealed record LoginReq(string Login, string Password, string? DeviceInfo = null, string? Org = null);
+
+/// The organization a session works in, and whether the user is one of its administrators (Owner / Admin).
+public sealed record OrgSessionView(int Id, string Code, string Name, bool IsAdmin);
+
+/// An organization's book, for the organization administrator's user management.
+public sealed record OrgBookView(int Id, string Code, string Name);
+
+/// A user's role in one of the organization's books.
+public sealed record OrgBookRoleView(int BookId, string RoleCode, string RoleName);
+
+/// An organization member with their roles in the organization's books.
+public sealed record OrgUserView(UserView User, IReadOnlyList<OrgBookRoleView> Roles);
 
 public sealed record RegisterReq(
     string Username,
@@ -51,7 +64,8 @@ public sealed record AuthSessionResponse(
     DateTime RefreshExpiresAtUtc,
     UserView User,
     IReadOnlyList<UserBookAccessView> Books,
-    EffectivePreferencesView Preferences);
+    EffectivePreferencesView Preferences,
+    OrgSessionView Org);
 
 public sealed record MeResponse(
     UserView User,
@@ -59,7 +73,8 @@ public sealed record MeResponse(
     string? ActiveBookCode,
     IReadOnlyList<string> ActivePermissions,
     IReadOnlyList<UserBookAccessView> Books,
-    EffectivePreferencesView Preferences);
+    EffectivePreferencesView Preferences,
+    OrgSessionView Org);
 
 // ---------- Multi-Book DTOs ----------
 

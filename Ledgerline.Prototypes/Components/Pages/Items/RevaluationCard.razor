@@ -10,7 +10,7 @@
    the new unit cost, the difference shows at once, and 过账 posts every line with a difference as one unit (any error
    posts nothing). Only the line differs from the adjustment: a new unit cost instead of a quantity, and a variance account. *@
 <PageTitle>新建重估</PageTitle>
-@{ var k = Book.Read(Permissions.InventoryRead, Lookups); }
+@{ var k = Lookups(); }
 <NavigationLock ConfirmExternalNavigation="@Dirty" OnBeforeInternalNavigation="LeaveCheck" />
 <CardPage Title="新建重估" En="Revaluation Journal">
     <Actions>
@@ -153,8 +153,11 @@
     /// 下拉框的选项，在账套锁里抄出。
     sealed record Look(List<Location> Locations, List<GroupCode> ReasonCodes, List<Account> Accounts, List<string> Categories);
 
-    static Look Lookups(GlBook gl) => new(gl.M.Locations.ToList(), gl.M.ReasonCodes.ToList(), gl.M.Accounts.OrderBy(a => a.Code).ToList(),
-        gl.M.Items.Select(i => i.Category).Where(c => !string.IsNullOrEmpty(c)).Distinct().OrderBy(c => c).ToList()!);
+    Look Lookups()
+    {
+        var d = Inventory.RevaluationForm(Book.Me);
+        return new(d.Locations, d.ReasonCodes, d.Accounts, d.Categories);
+    }
 
     InventoryRevalReq Req(Line l) => new(l.Item!.Name, l.NewCost, _date!.Value, _location, null, null, _variance, ReasonCode: _reason);
 
@@ -187,7 +190,7 @@
         if (_date == null) { _err = "先填过账日期"; return; }
         _lines.RemoveAll(l => l.Item == null);
         var n = 0;
-        var items = Book.Read(Permissions.InventoryRead, gl => gl.M.Items.Where(i => i.Type == ItemType.Inventory && (_category == null || i.Category == _category)).OrderBy(i => i.No, StringComparer.Ordinal).ToList());
+        var items = Inventory.RevaluationForm(Book.Me).InventoryItems.Where(i => _category == null || i.Category == _category).ToList();
         foreach (var i in items)
         {
             if (_lines.Any(l => l.Item?.Id == i.Id)) continue;
@@ -215,7 +218,7 @@
             ls.Count(l => l.Preview!.RevalAmount > 0), ls.Where(l => l.Preview!.RevalAmount > 0).Sum(l => l.Preview!.RevalAmount));
     }
 
-    string AccLabel(string code) => Book.Read(Permissions.InventoryRead, gl => gl.M.Accounts.FirstOrDefault(a => a.Code == code)?.Label ?? code);
+    string AccLabel(string code) => Inventory.RevaluationForm(Book.Me).Accounts.FirstOrDefault(a => a.Code == code)?.Label ?? code;
 
     bool Dirty => !_posted && _lines.Any(l => l.Item != null);
 
@@ -236,12 +239,8 @@
         List<InventoryRevalResult> done;
         try
         {
-            // 全部行一起过账：有一行出错就都不过（和 InventoryApp.PostRevaluation 同一权限、同一审计动作）。
-            done = Book.Write(Permissions.InventoryCost, ApprovalRequirement.Exempt("成本调整"), AuditAction.InventoryRevaluationPosted, gl =>
-            {
-                gl.M.RequireModule(BookModule.Inventory);
-                return gl.Atomic(() => lines.Select(l => gl.PostRevaluation(Req(l))).ToList());
-            }, v => string.Join(", ", v.Select(d => d.DocNo)));
+            // 全部行一起过账：有一行出错就都不过。
+            done = Inventory.PostRevaluations(Book.Me, lines.Select(Req).ToList());
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _posted = true;

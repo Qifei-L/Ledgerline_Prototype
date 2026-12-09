@@ -1,7 +1,8 @@
-using Ledgerline.Prototypes.GeneralLedger;
-using static Ledgerline.Prototypes.Demo.Kit;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+using static Ledgerline.Application.Seeding.Kit;
 
-namespace Ledgerline.Prototypes.Demo;
+namespace Ledgerline.Application.Seeding;
 
 /// Vietnam (VND, no decimals): VAT 10%, the temporary 8% (Resolution 204/2025/QH15, Decree 174/2025, to 31 Dec 2026),
 /// 5%, 0% export, not subject; a cash purchase ≥ 5 million whose input VAT can't be deducted; a foreign contractor (FCT VAT + CIT);

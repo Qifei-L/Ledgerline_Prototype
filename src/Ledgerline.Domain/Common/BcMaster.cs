@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
+using Ledgerline.Domain.Reporting;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// Per-book / per-currency rounding helper (half away from zero).
 /// Uses an AsyncLocal scope instead of a process-wide mutable static so concurrent books never overwrite each other.
@@ -512,12 +513,19 @@ public class PartyGroup : IMasterEntity
     public int InvRoundingAccId { get; set; }
 }
 
-/// 变更日志 row: one changed field of master data or setup.
+/// 变更日志 row: one changed field of master data or setup, or one change of a draft document. Rows are only ever added.
 public class ChangeLogEntry
 {
     public int No { get; set; }
+    /// 账本时钟上的时间（账套时区；演示数据生成时是补的历史时间）。实际发生的时刻看 AtUtc。
     public DateTime Time { get; set; }
-    public string User { get; set; } = "演示用户";
+    /// 实际发生的时刻（UTC）；早先的行没有。
+    public DateTime? AtUtc { get; set; }
+    /// 操作人：用户号和当时的名称；早先的行没有（页面显示「—」）。
+    public int? UserId { get; set; }
+    public string User { get; set; } = "";
+    /// 从哪条路进来；早先的行没有。
+    public ActorChannel? Channel { get; set; }
     public string Table { get; set; } = "";
     public string Record { get; set; } = "";
     public string Field { get; set; } = "";
@@ -629,6 +637,8 @@ public partial class BcMaster
     public List<FinancialReport> FinReports { get; set; } = new();
     /// Demo only: the time stamp to use for change log rows while seeding history.
     public DateTime? Clock { get; set; }
+    /// 这次写入是谁在做：入口在写入期间设上，写完拿走（不存进账本）。没有时记录上的操作人留空。
+    [System.Text.Json.Serialization.JsonIgnore] public BookActor? Actor { get; set; }
     /// Bulk generation: no row per field (one summary row is logged instead).
     [System.Text.Json.Serialization.JsonIgnore] public bool Quiet { get; set; }
 
@@ -637,9 +647,17 @@ public partial class BcMaster
     {
         if (old == @new || Quiet) return;
         if (old == null && type == "修改") type = "新增";
+        AppendChange(table, record, field, old, @new, type);
+    }
+
+    /// 变更日志只追加：加一行，盖上时间和操作人（入口交来的 Actor）。不提供改行、删行的方法。
+    public void AppendChange(string table, string record, string field, string? old, string? @new, string type)
+    {
         ChangeLog.Add(new ChangeLogEntry
         {
-            No = ChangeLog.Count + 1, Time = Clock ?? DateTime.UtcNow, Table = table, Record = record, Field = field, Old = old, New = @new, Type = type
+            No = ChangeLog.Count + 1, Time = Clock ?? DateTime.UtcNow, AtUtc = DateTime.UtcNow,
+            UserId = Actor?.UserId, User = Actor?.Name ?? "", Channel = Actor?.Channel,
+            Table = table, Record = record, Field = field, Old = old, New = @new, Type = type
         });
     }
 

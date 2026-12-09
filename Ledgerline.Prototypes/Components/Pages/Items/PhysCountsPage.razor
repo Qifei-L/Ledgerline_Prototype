@@ -17,7 +17,7 @@
     <DataTable T="CountRow" Items="@ListRows()" Columns="ListCols" PageKey="phys-counts"
                RowHref="@(c => $"/items/counts/{c.No}")" Empty="还没有盘点单" Toolbar="ListBar" />
 }
-else if ((_cur = Book.Read(Permissions.InventoryRead, LoadCount)) is { } count)
+else if ((_cur = LoadCount()) is { } count)
 {
     var open = count.Open;
     var dirty = Dirty(count);
@@ -127,11 +127,14 @@ else
     record Look(List<(int Id, string Name)> Locations, List<(string Code, int Depth)> Categories, string? DefaultLocation);
     Look _look = new([], [], null);
 
-    protected override void OnInitialized() =>
-        _look = Book.Read(Permissions.InventoryRead, gl => new Look(
-            gl.M.Locations.Select(l => ((int)l.Id, l.Name)).ToList(),
-            gl.M.CategoryTree().Select(x => (x.Cat.Code, x.Item2)).ToList(),
-            gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name));
+    protected override void OnInitialized()
+    {
+        var d = Inventory.PhysCountPage(Book.Me);
+        _look = new Look(
+            d.Names.Locations.Select(l => (l.Key, l.Value)).ToList(),
+            d.CategoryTree.Select(x => (x.Cat.Code, x.Depth)).ToList(),
+            d.DefaultLocation);
+    }
 
     string LocName(int id) => _look.Locations.FirstOrDefault(l => l.Id == id).Name ?? "";
 
@@ -144,13 +147,16 @@ else
     /// 列表一行：盘点单和差异汇总，在账套锁内算好。
     public record CountRow(string No, DateTime Date, string Location, bool Open, int Lines, int Diffs, decimal DiffAmt, string PostedDocNo);
 
-    List<CountRow> ListRows() => Book.Read(Permissions.InventoryRead, gl => gl.M.PhysCounts
-        .Where(c => _filter == "all" || (c.Status == PhysCountStatus.Open) == (_filter == "open"))
-        .Where(c => (_fLoc == null || c.LocationId == _fLoc) && (_fFrom == null || c.Date >= _fFrom) && (_fTo == null || c.Date <= _fTo))
-        .OrderByDescending(c => c.Date).ThenByDescending(c => c.No)
-        .Select(c => new CountRow(c.No, c.Date, gl.M.LocName(c.LocationId), c.Status == PhysCountStatus.Open, c.Lines.Count,
-            c.Lines.Count(l => l.Difference != 0), c.Lines.Sum(l => Money.Round(l.Difference * UnitCost(gl, c, l))), c.PostedDocNo))
-        .ToList());
+    List<CountRow> ListRows()
+    {
+        var d = Inventory.PhysCountPage(Book.Me);
+        return d.Counts
+            .Where(c => _filter == "all" || (c.Status == PhysCountStatus.Open) == (_filter == "open"))
+            .Where(c => (_fLoc == null || c.LocationId == _fLoc) && (_fFrom == null || c.Date >= _fFrom) && (_fTo == null || c.Date <= _fTo))
+            .Select(c => new CountRow(c.No, c.Date, d.Names.Loc(c.LocationId), c.Status == PhysCountStatus.Open, c.Lines.Count,
+                c.Lines.Count(l => l.Difference != 0), c.Lines.Sum(l => Money.Round(l.Difference * UnitCost(d, c, l))), c.PostedDocNo))
+            .ToList();
+    }
 
     // ---- list: views and 筛选 ----
     int? _fLoc;
@@ -228,17 +234,18 @@ else
     record CountView(string No, DateTime Date, string Location, bool Open, string PostedDocNo, List<LineRow> Lines, bool AnyLot, bool AnySerial);
     CountView? _cur;
 
-    CountView? LoadCount(GlBook gl)
+    CountView? LoadCount()
     {
-        if (gl.M.PhysCounts.FirstOrDefault(c => c.No == No) is not { } c) return null;
+        var d = Inventory.PhysCountPage(Book.Me);
+        if (d.Counts.FirstOrDefault(c => c.No == No) is not { } c) return null;
         var lines = c.Lines.Select(l =>
         {
-            var item = gl.M.ItemById(l.ItemId);
+            var item = d.Items.GetValueOrDefault((int)l.ItemId);
             return new LineRow(l.LineNo, l.ItemId, item is { } i ? $"{i.No} {i.Name}" : $"#{l.ItemId}", l.LotNo, l.SerialNo,
-                item?.Unit ?? "", l.QtyCalculated, l.QtyCounted, UnitCost(gl, c, l));
+                item?.Unit ?? "", l.QtyCalculated, l.QtyCounted, UnitCost(d, c, l));
         }).ToList();
-        return new CountView(c.No, c.Date, gl.M.LocName(c.LocationId), c.Status == PhysCountStatus.Open, c.PostedDocNo, lines,
-            gl.M.PhysCounts.Any(x => x.Lines.Any(y => y.LotNo != null)), gl.M.PhysCounts.Any(x => x.Lines.Any(y => y.SerialNo != null)));
+        return new CountView(c.No, c.Date, d.Names.Loc(c.LocationId), c.Status == PhysCountStatus.Open, c.PostedDocNo, lines,
+            d.AnyLot, d.AnySerial);
     }
 
     List<DataCol<LineRow>> LineCols(bool open) => open ? _openCols ??= MakeLineCols(true) : _postedCols ??= MakeLineCols(false);
@@ -261,15 +268,15 @@ else
     decimal Counted(LineRow l) => _counted.TryGetValue(l.LineNo, out var q) ? q : l.QtyCounted;
 
     /// Open count: today's unit cost. Posted count: the cost the adjustment document actually posted at.
-    static decimal UnitCost(GlBook gl, PhysCount c, PhysCountLine l)
+    static decimal UnitCost(Ledgerline.Application.Inventory.PhysCountPageData d, PhysCount c, PhysCountLine l)
     {
         if (c.Status == PhysCountStatus.Posted && c.PostedDocNo != "")
         {
             var qty = c.Lines.Where(x => x.ItemId == l.ItemId).Sum(x => x.Difference);
-            var amt = gl.Values.Where(v => v.DocNo == c.PostedDocNo && v.ItemId == l.ItemId).Sum(v => v.Amount);
+            var amt = d.PostedAmounts.GetValueOrDefault((c.No, (int)l.ItemId));
             if (qty != 0) return Math.Round(amt / qty, 4);
         }
-        return gl.M.ItemById(l.ItemId) is { } i ? gl.UnitCost(i) : 0;
+        return d.UnitCosts.GetValueOrDefault((int)l.ItemId);
     }
     static decimal LineAmount(LineRow l, decimal diff) => Money.Round(diff * l.UnitCost);
     decimal LineAmount(LineRow l) => LineAmount(l, Counted(l) - l.QtyCalculated);
@@ -334,8 +341,7 @@ else
         _dlg = true;
     }
 
-    // 写：权限、审计动作与 InventoryApp 的盘点方法相同；生成、保存、过账各自整笔一处出错整笔退回。
-    static readonly ApprovalRequirement CountApproval = ApprovalRequirement.Exempt("库存盘点");
+    // 写：经 InventoryApp 的盘点方法；生成、保存、过账各自整笔一处出错整笔退回。
 
     void Create()
     {
@@ -343,19 +349,16 @@ else
         (string No, int Lines) c;
         try
         {
-            c = Book.Write(Permissions.InventoryWrite, CountApproval, AuditAction.InventoryPhysCountCreated, gl =>
+            List<string>? items = null;
+            if (_category != null)
             {
-                gl.M.RequireModule(BookModule.Inventory);
-                List<string>? items = null;
-                if (_category != null)
-                {
-                    var cats = gl.M.CategoryTree().Select(x => x.Cat.Code).Where(code => gl.M.CategoryPath(code).Contains(_category)).ToHashSet();
-                    items = gl.M.Items.Where(i => i.Type == ItemType.Inventory && i.Category != null && cats.Contains(i.Category)).Select(i => i.Name).ToList();
-                    if (items.Count == 0) throw new ArgumentException($"类别 {_category} 下没有库存商品");
-                }
-                var pc = gl.Atomic(() => WarehouseOps.NewCount(gl, new PhysCountReq(_date!.Value, _location!, items, _includeZero)));
-                return (pc.No, pc.Lines.Count);
-            }, v => v.No);
+                var d = Inventory.PhysCountPage(Book.Me);
+                var cats = d.CategoryTree.Select(x => x.Cat.Code).Where(code => d.CategoryPaths.GetValueOrDefault(code)?.Contains(_category) == true).ToHashSet();
+                items = d.Items.Values.Where(i => i.Type == ItemType.Inventory && i.Category != null && cats.Contains(i.Category)).Select(i => i.Name).ToList();
+                if (items.Count == 0) throw new ArgumentException($"类别 {_category} 下没有库存商品");
+            }
+            var pc = Inventory.NewPhysCount(Book.Me, new PhysCountReq(_date!.Value, _location!, items, _includeZero));
+            c = (pc.No, pc.Lines.Count);
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _dlg = false;
@@ -372,11 +375,7 @@ else
         var changes = Changes(c);
         try
         {
-            Book.Write(Permissions.InventoryWrite, CountApproval, AuditAction.InventoryPhysCountCounted, gl =>
-            {
-                gl.M.RequireModule(BookModule.Inventory);
-                gl.Atomic(() => WarehouseOps.SetCounted(gl, c.No, changes));
-            }, c.No);
+            Inventory.SetPhysCountLines(Book.Me, c.No, changes);
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _counted.Clear();
@@ -392,11 +391,7 @@ else
         try
         {
             // 没保存的实盘数先存进去，再过账：两步一起，一处出错整笔退回。
-            postedDocNo = Book.Write(Permissions.InventoryWrite, CountApproval, AuditAction.InventoryPhysCountPosted, gl =>
-            {
-                gl.M.RequireModule(BookModule.Inventory);
-                return gl.Atomic(() => { WarehouseOps.SetCounted(gl, c.No, changes); return WarehouseOps.PostCount(gl, c.No); }).PostedDocNo;
-            }, _ => c.No);
+            postedDocNo = Inventory.SaveAndPostPhysCount(Book.Me, c.No, changes).PostedDocument ?? "";
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _counted.Clear();

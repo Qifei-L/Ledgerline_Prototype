@@ -4,7 +4,8 @@ using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+namespace Ledgerline.Api.Endpoints;
 
 /// Local API for item charges, expected cost and the inventory reports.
 public static class InventoryCostApi

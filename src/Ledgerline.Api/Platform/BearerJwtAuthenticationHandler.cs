@@ -2,9 +2,11 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Abstractions;
+using Ledgerline.Domain.Platform;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Ledgerline.Domain.Abstractions.ManagementStore;
 
 namespace Ledgerline.Api.Platform;
 
@@ -20,9 +22,13 @@ public sealed class BearerJwtAuthenticationHandler(
     UrlEncoder encoder,
     IJwtTokenService jwt,
     IUserStore users,
-    OrgAndTokenService orgTokens)
+    OrgAndTokenService orgTokens,
+    AccessControlService access)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
+    /// 组织声明的名字：登录令牌里带着登录时进的组织。
+    public const string OrgClaim = "org";
+
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var header = Request.Headers.Authorization.ToString();
@@ -51,6 +57,13 @@ public sealed class BearerJwtAuthenticationHandler(
                 new("sa", patUser.IsSuperAdmin ? "true" : "false")
             };
             if (patUser.IsSuperAdmin) patClaims.Add(new Claim(ClaimTypes.Role, "superadmin"));
+            // 个人令牌不带组织：请求头 X-Org 写了组织代码就用它，没写时用户只在一个组织里就是那个；定不下来就不带，要组织的接口会拒绝。
+            try
+            {
+                var patOrg = access.ResolveLoginOrg(patUser, Request.Headers["X-Org"].ToString());
+                patClaims.Add(new Claim(OrgClaim, patOrg.Id.ToString()));
+            }
+            catch (UnauthorizedDomainException) { }
             var patTicket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(patClaims, LedgerlineAuthSchemes.Bearer)), LedgerlineAuthSchemes.Bearer);
             return Task.FromResult(AuthenticateResult.Success(patTicket));
         }
@@ -75,7 +88,8 @@ public sealed class BearerJwtAuthenticationHandler(
             new(ClaimTypes.Email, user.Email),
             new("jti", validated.TokenId),
             new("ver", user.TokenVersion.ToString()),
-            new("sa", user.IsSuperAdmin ? "true" : "false")
+            new("sa", user.IsSuperAdmin ? "true" : "false"),
+            new(OrgClaim, validated.OrgId.ToString())
         };
         if (user.IsSuperAdmin)
             claims.Add(new Claim(ClaimTypes.Role, "superadmin"));

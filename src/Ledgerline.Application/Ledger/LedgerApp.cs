@@ -2,7 +2,9 @@ using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Approval;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Application.Bulk;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 using System.Text.Json.Serialization;
 
 namespace Ledgerline.Application.Ledger;
@@ -19,7 +21,9 @@ public sealed record ChartRowView(int Id, string Code, string Name, string Type,
 public sealed record ModuleView(string Module, string Name, bool On);
 public sealed record TimeRegisterView(string User, string Date, string FirstAt, string LastAt, int Minutes, int Postings);
 public sealed record GlSettingsView(bool ShowReversed, string CorrectionDefault, string AllowFrom, string AllowTo);
-public sealed record ChangeLogView(int No, string Time, string User, string Table, string Record, string Field, string? Old, string? New, string Type);
+/// Time 是这本账时区的时间（有实际 UTC 时刻的按它换算，旧记录用原来记的时间）；User 没有记下人的显示「—」；Channel 是 页面 / 接口 / MCP / AI / 后台任务。
+public sealed record ChangeLogView(int No, string Time, string User, string Table, string Record, string Field, string? Old, string? New, string Type,
+    string Channel = "");
 public sealed record ResetView(string Company, string Book);
 public sealed record BudgetSavedView(int Rows);
 public sealed record NavigateView(string Doc, string? Date, int GlEntries, int ItemLedgerEntries, int ValueEntries, int ContactEntries, int VatEntries);
@@ -46,7 +50,7 @@ public sealed record CoaPageData(List<(Account Acc, AccInfo Info, int Indent)> C
 
 /// 总账应用层：公司、科目、记账凭证、冲销、期间、年结、预算、科目表、总账分录、试算平衡、模块开关、总账设置。
 /// 每个方法先经过 BookCommandExecutor（权限、锁、要过账的先过审批），写操作再记审计；返回只读数据。
-public sealed class LedgerApp(BookCommandExecutor exec)
+public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 {
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
 
@@ -54,14 +58,14 @@ public sealed class LedgerApp(BookCommandExecutor exec)
 
     public IReadOnlyList<CompanyRowView> Companies(Caller c) =>
         exec.Read(c, Permissions.BooksRead, gl => gl.Companies.Select(x => new CompanyRowView(x.Code, x.Name, x.Country, x.Currency, x.Decimals,
-            x.Code == gl.Company.Code, x.Code == gl.Company.Code || gl.CompanyExists(x.Code))).ToList());
+            x.Code == gl.Company.Code, x.Code == gl.Company.Code || books.CompanyStored(c.BookId, x.Code))).ToList());
 
     public CompanyView Company(Caller c) => exec.Read(c, Permissions.BooksRead, gl => LedgerViews.Company(gl.Company));
 
     public CompanyView OpenCompany(Caller c, string code) =>
         exec.Write(c, Permissions.BooksManage, ApprovalRequirement.Exempt("账套管理"), AuditAction.LedgerCompanyOpened, gl =>
         {
-            gl.OpenCompany(code);
+            books.OpenCompany(c.BookId, gl, code);
             return LedgerViews.Company(gl.Company);
         }, v => v.Code);
 
@@ -155,8 +159,11 @@ public sealed class LedgerApp(BookCommandExecutor exec)
     public IReadOnlyList<ChangeLogView> ChangeLog(Caller c, string? table, string? record, DateTime? from, DateTime? to) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.M.ChangeLog
             .Where(x => (table == null || x.Table == table) && (record == null || x.Record.Contains(record)))
-            .Where(x => (from == null || x.Time >= from) && (to == null || x.Time < to.Value.AddDays(1)))
-            .Select(x => new ChangeLogView(x.No, x.Time.ToString("yyyy-MM-dd HH:mm"), x.User, x.Table, x.Record, x.Field, x.Old, x.New, x.Type)).ToList());
+            .Select(x => (x, At: x.AtUtc is DateTime u ? exec.ToBookTime(c.BookId, u) : x.Time))
+            .Where(r => (from == null || r.At >= from) && (to == null || r.At < to.Value.AddDays(1)))
+            .Select(r => new ChangeLogView(r.x.No, r.At.ToString("yyyy-MM-dd HH:mm"),
+                r.x.User == "" ? "—" : r.x.User, r.x.Table, r.x.Record, r.x.Field, r.x.Old, r.x.New, r.x.Type,
+                r.x.Channel?.Text() ?? "—")).ToList());
 
     public string SetDefaultDims(Caller c, DimDefaultReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.LedgerDefaultDimensionsChanged,
@@ -197,7 +204,7 @@ public sealed class LedgerApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("批量导入"), AuditAction.LedgerBulkLoaded, gl =>
         {
             r ??= new BulkReq();
-            return Ledgerline.Prototypes.GeneralLedger.Bulk.Load(gl, r, Ledgerline.Prototypes.GeneralLedger.Bulk.Generate(r));
+            return Ledgerline.Application.Bulk.Bulk.Load(gl, r, Ledgerline.Application.Bulk.Bulk.Generate(r));
         }, _ => $"{r?.Documents ?? new BulkReq().Documents} documents");
 
     // ---------- 期间 ----------
@@ -309,6 +316,9 @@ public sealed class LedgerApp(BookCommandExecutor exec)
     /// 表格上用的名称对照（科目、往来方、仓库、商品、税种）。
     public NamesView Names(Caller c) => exec.Read(c, Permissions.GlRead, NamesView.Of);
 
+    /// 同上，按调用它的页面的读权限查（应收、库存、税务等页面上的表格也要名称对照，不要求总账读权限）。
+    public NamesView Names(Caller c, string readPermission) => exec.Read(c, readPermission, NamesView.Of);
+
     /// 总账分录表上的链接：调整成本分录（「调整成本 SI-033」）改的原单据，冲销 / 被冲销的那条分录的单据号。
     public EntryLinksView EntryLinks(Caller c, IReadOnlyCollection<GlEntry> rows) =>
         exec.Read(c, Permissions.GlRead, gl =>
@@ -350,7 +360,8 @@ public sealed class LedgerApp(BookCommandExecutor exec)
                 gl.M.ItemCharges.GroupBy(x => x.No).ToDictionary(g => g.Key, g => g.First().Description),
                 d.Lines.ToDictionary(l => l, l => gl.M.TaxLabels(l.TaxIds)),
                 d.Lines.Any(l => l.TaxIds.Any(t => gl.M.Tax(t)?.PriceIncluded == true)), gl.DecimalsOf(d.Currency),
-                gl.Entries.Where(e => e.DocId == d.Id).ToList());
+                gl.Entries.Where(e => e.DocId == d.Id).ToList(),
+                d.PostedBy == "" ? "—" : d.PostedBy, PostedAtText(c, d.PostedAtUtc));
         });
 
     /// 单据卡片上的「预览冲销过账」：算出冲销（或贷项）会过的分录，不保存。
@@ -388,6 +399,28 @@ public sealed class LedgerApp(BookCommandExecutor exec)
     public BookCountsView BookCounts(Caller c) =>
         exec.Read(c, Permissions.BooksRead, gl => new BookCountsView(gl.M.Accounts.Count, gl.Docs.Count(d => d.Posted), gl.Entries.Count));
 
+    /// 首页 AI 助手：账套里全部单据的单号（认出回答里的单号用，界面只读）。
+    public IReadOnlyList<string> DocNumbers(Caller c) =>
+        exec.Read(c, Permissions.BooksRead, gl => gl.Docs.Select(d => d.No).ToList());
+
+    /// 首页 AI 助手的「@」提示：按输入找单据（新的在前）、客户、供应商、商品，各取前几条（界面只读）。
+    public IReadOnlyList<MentionView> Mentions(Caller c, string q, int nDoc, int nParty, int nItem) =>
+        exec.Read(c, Permissions.BooksRead, gl =>
+        {
+            bool Hit(string s) => q == "" || s.Contains(q, StringComparison.OrdinalIgnoreCase);
+            var list = new List<MentionView>();
+            list.AddRange(gl.Docs.Where(d => d.No != "" && Hit(d.No))
+                .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).Take(nDoc)
+                .Select(d => new MentionView(d.Kind.Text(), d.No, d.Date.ToString("yyyy-MM-dd"), d.No)));
+            list.AddRange(gl.M.Contacts.Where(x => x.IsCustomer && (Hit(x.Code) || Hit(x.Name))).Take(nParty)
+                .Select(x => new MentionView("客户", x.Code, x.Name, $"{x.Code} {x.Name}")));
+            list.AddRange(gl.M.Contacts.Where(x => x.IsVendor && (Hit(x.Code) || Hit(x.Name))).Take(nParty)
+                .Select(x => new MentionView("供应商", x.Code, x.Name, $"{x.Code} {x.Name}")));
+            list.AddRange(gl.M.Items.Where(i => Hit(i.No) || Hit(i.Name)).Take(nItem)
+                .Select(i => new MentionView("商品", i.No, i.Name, $"{i.No} {i.Name}")));
+            return (IReadOnlyList<MentionView>)list;
+        });
+
     /// 已过账单据列表：已过账的单据（按过账记录排，已作废的按「显示已冲销」隐藏；item 有值时只要有这个商品的单据，界面只读），
     /// 往来方名、冲的单据号、冲它的单据号（按单据系统号）。
     public DocListData DocList(Caller c, int? item) =>
@@ -401,6 +434,10 @@ public sealed class LedgerApp(BookCommandExecutor exec)
                 rows.Where(d => d.AppliesToDocId != 0).ToDictionary(d => (int)d.Id, d => gl.Doc(d.AppliesToDocId)?.No),
                 rows.Select(d => (d, by: gl.CorrectedBy(d))).Where(x => x.by != null).ToDictionary(x => (int)x.d.Id, x => x.by!.No));
         });
+
+    /// 实际过账时刻在账套时区里的时间；旧记录没有记下的显示「—」。
+    string PostedAtText(Caller c, DateTime? utc) =>
+        utc is DateTime u ? exec.ToBookTime(c.BookId, u).ToString("yyyy-MM-dd HH:mm") : "—";
 
     /// 过账记录列表：过账记录（成对冲销掉的按「显示已冲销」隐藏，界面只读）、每条记录的借方合计和冲销说明（按记录号）。
     public RegisterListData RegisterList(Caller c) =>
@@ -418,7 +455,8 @@ public sealed class LedgerApp(BookCommandExecutor exec)
                 var of = es.Where(e => e.ReversalOfNo != 0).Select(e => gl.Entries[e.ReversalOfNo - 1].RegisterNo).Distinct().Select(n => $"冲 #{n}");
                 return string.Join("，", by.Concat(of));
             }
-            return new RegisterListData(regs, regs.ToDictionary(r => (int)r.No, r => Es(r).Sum(e => e.Debit)), regs.ToDictionary(r => (int)r.No, Reversal));
+            return new RegisterListData(regs, regs.ToDictionary(r => (int)r.No, r => Es(r).Sum(e => e.Debit)), regs.ToDictionary(r => (int)r.No, Reversal),
+                regs.ToDictionary(r => (int)r.No, r => PostedAtText(c, r.PostedAtUtc)));
         });
 
     /// 来源代码 / 原因代码页：代码（界面只读）和每个代码用在多少条总账分录上。
@@ -456,8 +494,11 @@ public sealed class LedgerApp(BookCommandExecutor exec)
         });
 
     /// 单据链接用：有哪些单据系统号，单号（大小写不论，先出现的那张）对应的系统号。
-    public DocRefsView DocRefs(Caller c) =>
-        exec.Read(c, Permissions.GlRead, gl =>
+    public DocRefsView DocRefs(Caller c) => DocRefs(c, Permissions.GlRead);
+
+    /// 同上，按调用它的页面的读权限查（应收、应付、银行页面上的单据链接）。
+    public DocRefsView DocRefs(Caller c, string readPermission) =>
+        exec.Read(c, readPermission, gl =>
         {
             var byNo = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var d in gl.Docs) byNo.TryAdd(d.No, d.Id);
@@ -513,8 +554,11 @@ public sealed class LedgerApp(BookCommandExecutor exec)
         });
 
     /// 选科目用：全部科目（按代码排），标出能不能直接过账。
-    public IReadOnlyList<AccountPickView> AccountChoices(Caller c) =>
-        exec.Read(c, Permissions.GlRead, gl => gl.M.Accounts.OrderBy(a => a.Code, StringComparer.Ordinal)
+    public IReadOnlyList<AccountPickView> AccountChoices(Caller c) => AccountChoices(c, Permissions.GlRead);
+
+    /// 同上，按调用它的页面的读权限查（选科目的输入框在设置、库存等页面上也用）。
+    public IReadOnlyList<AccountPickView> AccountChoices(Caller c, string readPermission) =>
+        exec.Read(c, readPermission, gl => gl.M.Accounts.OrderBy(a => a.Code, StringComparer.Ordinal)
             .Select(a => new AccountPickView(a.Id, a.Code, a.Name, a.Label, gl.InfoOf(a.Id).Type == AccType.Posting)).ToList());
 
     /// 面包屑上的单据名：类型 + 单号；没有这张单据时为 null。

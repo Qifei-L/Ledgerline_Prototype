@@ -1,4 +1,4 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// 收货未开票 (Received Not Invoiced) row: a posted receipt line and what is still not invoiced as of a date.
 public record RniRow(Ile Ile, GlDoc Doc, decimal Qty, decimal Invoiced, decimal ExpectedOpen)

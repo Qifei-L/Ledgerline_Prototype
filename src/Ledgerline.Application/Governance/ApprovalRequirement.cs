@@ -1,6 +1,6 @@
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Approval;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Governance;
 

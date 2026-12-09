@@ -3,12 +3,13 @@
 @page "/gl/exch-adjust-registers"
 @inject UiBook Book
 @inject NavigationManager Nav
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
 
 @{ var path = new Uri(Nav.Uri).AbsolutePath; }
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 @if (path.EndsWith("currencies"))
 {
-    var v = Book.Read(Permissions.SettingsRead, LoadCurrencies);
+    var v = LoadCurrencies();
     <PageTitle>币种</PageTitle>
     <ActionBar />
     <MudText Typo="Typo.caption" Class="d-block mb-2">本位币：@v.CompanyCurrency</MudText>
@@ -56,16 +57,16 @@ else if (path.EndsWith("exch-adjust"))
         <DateField Label="截止日期" @bind-Value="_end" Required="true" />
         <MudSwitch T="bool" @bind-Value="_all" Label="显示没有差额的行" Color="Color.Primary" />
         <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility"
-                   OnClick="@(() => _preview = Book.Read(Permissions.SettingsRead, gl => gl.PreviewExchAdj(new(_end!.Value))))">预览过账</MudButton>
+                   OnClick="@(() => _preview = Finance.ExchAdjPostingPreview(Book.Me, _end!.Value))">预览过账</MudButton>
     </ActionBar>
-    var lines = Book.Read(Permissions.SettingsRead, gl => gl.ExchAdjLines(new(_end!.Value))).Where(l => _all || l.Diff != 0).ToList();
+    var lines = Finance.ExchAdjLines(Book.Me, _end!.Value).Where(l => _all || l.Diff != 0).ToList();
     <DataTable T="ExchAdjLine" Items="lines" Columns="AdjCols" PageKey="exch-adj" Paging="false" Empty="截止这天没有外币余额，或者没有差额" />
 }
 else
 {
     <PageTitle>汇率调整登记</PageTitle>
     <ActionBar />
-    <DataTable T="ExchAdjRegister" Items="@Book.Read(Permissions.SettingsRead, gl => gl.ExchAdjRegisters.OrderByDescending(r => r.No).ToList())" Columns="RegCols" PageKey="exch-reg" />
+    <DataTable T="ExchAdjRegister" Items="@Finance.ExchAdjRegisters(Book.Me).OrderByDescending(r => r.No).ToList()" Columns="RegCols" PageKey="exch-reg" />
 }
 
 @code {
@@ -77,17 +78,22 @@ else
         string UnrealizedGains, string UnrealizedLosses, string RealizedGains, string RealizedLosses);
     sealed record CurView(string CompanyCurrency, List<CurRow> Rows);
 
-    static CurView LoadCurrencies(GlBook gl) => new(gl.Company.Currency, gl.M.Currencies.Select(c => new CurRow(c,
-        gl.M.ExchRates.Where(r => r.Currency == c.Code).OrderByDescending(r => r.StartingDate).ToList(),
-        gl.CvEntries.Count(e => e.Currency == c.Code && e.Open && e.Side == CvSide.Customer),
-        gl.CvEntries.Count(e => e.Currency == c.Code && e.Open && e.Side == CvSide.Vendor),
-        gl.M.BankAccounts.Count(b => b.Currency == c.Code),
-        gl.M.AccLabel(c.UnrealizedGainsAccId), gl.M.AccLabel(c.UnrealizedLossesAccId),
-        gl.M.AccLabel(c.RealizedGainsAccId), gl.M.AccLabel(c.RealizedLossesAccId))).ToList());
+    CurView LoadCurrencies()
+    {
+        var d = Finance.CurrencyPage(Book.Me);
+        var n = d.Names;
+        return new(d.BaseCurrency, d.Currencies.Select(c => new CurRow(c,
+            d.Rates[c.Code],
+            d.Counts[c.Code].OpenCustomer,
+            d.Counts[c.Code].OpenVendor,
+            d.Counts[c.Code].Banks,
+            n.Acc(c.UnrealizedGainsAccId), n.Acc(c.UnrealizedLossesAccId),
+            n.Acc(c.RealizedGainsAccId), n.Acc(c.RealizedLossesAccId))).ToList());
+    }
 
     protected override void OnInitialized()
     {
-        var w = Book.Read(Permissions.BooksRead, gl => gl.WorkDate);
+        var w = Book.WorkDate();
         _end = new DateTime(w.Year, w.Month, 1).AddMonths(1).AddDays(-1);
     }
 

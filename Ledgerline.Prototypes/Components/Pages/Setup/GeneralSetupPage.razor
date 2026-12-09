@@ -7,7 +7,7 @@
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建</MudButton>
 </ActionBar>
-@{ var view = Book.Read(Permissions.SettingsRead, Load); _view = view; }
+@{ var view = Load(); _view = view; }
 <DataTable T="Row" Items="view.Rows" Columns="Cols" PageKey="general-setup" Groupable="true" />
 <GroupLists Lists="@([("一般业务过账组", view.Bus), ("一般产品过账组", view.Prod)])" />
 
@@ -57,14 +57,16 @@
 
     View _view = new([], [], []);
 
-    /// 在账套锁里抄出所有行和科目名称。
-    static View Load(GlBook gl)
+    /// 经应用层抄出所有行和科目名称。
+    View Load()
     {
-        Acc A(int id) => new(id == 0 ? "" : gl.M.AccLabel(id), gl.M.Code(id));
-        var rows = gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd)
+        var d = Setup.GeneralSetupList(Book.Me);
+        var n = d.Names;
+        Acc A(int id) => new(id == 0 ? "" : n.Acc(id), n.AccountCodes.GetValueOrDefault(id));
+        var rows = d.Rows
             .Select(g => new Row(g.GenBus, g.GenProd, A(g.SalesAccountId), A(g.CogsAccountId), A(g.PurchaseAccountId), A(g.InvAdjAccountId),
                 A(g.DirectCostAppliedAccountId), A(g.OverheadAppliedAccountId), A(g.InvtAccrualInterimAccountId))).ToList();
-        return new(rows, gl.M.GenBusGroups.ToList(), gl.M.GenProdGroups.ToList());
+        return new(rows, d.GenBusGroups, d.GenProdGroups);
     }
 
     List<DataCol<Row>> Cols => _cols ??=
@@ -120,7 +122,7 @@
     {
         _err = null;
         var (bus, prod) = _row == null ? (_bus, _prod) : (_row.GenBus, _row.GenProd);
-        if (_row == null && Book.Read(Permissions.SettingsRead, gl => gl.M.GeneralSetups.Any(x => x.GenBus == bus && x.GenProd == prod))) { _err = $"{B(bus)} × {B(prod)} 已经有一行，去编辑那一行"; return; }
+        if (_row == null && Setup.GeneralSetupList(Book.Me).Rows.Any(x => x.GenBus == bus && x.GenProd == prod)) { _err = $"{B(bus)} × {B(prod)} 已经有一行，去编辑那一行"; return; }
         // "" clears an account; every field is sent, unchanged ones are not logged.
         try
         {

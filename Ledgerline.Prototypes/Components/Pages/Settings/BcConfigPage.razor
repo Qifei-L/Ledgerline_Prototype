@@ -774,11 +774,12 @@
         _purchDirectCm = purch.AllowDirectCreditMemo;
         _purchDirectDn = purch.AllowDirectDebitNote;
 
-        (_companyName, _locations, _items, _invExpectedCost, _invAvgType, _invDefaultLocId) = Book.Read(Permissions.SettingsRead, gl => (
-            gl.Company.Name,
-            gl.M.Locations.Select(l => new Pick(l.Id, l.Code, l.Name)).ToList(),
-            gl.M.Items.Select(i => new ItemPick(i.No, i.Name)).ToList(),
-            gl.M.InvSetup.ExpectedCostPostingToGl, gl.M.InvSetup.AverageCostCalcType, gl.M.InvSetup.DefaultLocationId));
+        var inv = Inventory.SettingsInventory(Me);
+        (_companyName, _locations, _items, _invExpectedCost, _invAvgType, _invDefaultLocId) = (
+            Book.Company().Name,
+            inv.Locations.Select(l => new Pick(l.Id, l.Code, l.Name)).ToList(),
+            inv.Items.Select(i => new ItemPick(i.No, i.Name)).ToList(),
+            inv.Settings.ExpectedCostPostingToGl, inv.Settings.AverageCostCalcType, inv.Settings.DefaultLocationId);
 
         _users = Access.ListUsers(_actorUserId, _bookId);
         if (_uUserId == 0) _uUserId = _users.FirstOrDefault()?.Id ?? _actorUserId;

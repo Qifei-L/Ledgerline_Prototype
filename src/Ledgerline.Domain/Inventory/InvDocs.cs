@@ -1,4 +1,4 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 // 仓库作业单据 (BC: Invt. Receipt / Invt. Shipment / Transfer Order). Each is saved as a draft (未过账) first and posts
 // through GlOps.Post, so costing, item ledger and G/L stay one pipeline: receipts and shipments post an inventory
@@ -122,6 +122,7 @@ public static class InvDocOps
         var lines = Lines(m, kind, r.Lines ?? []);
 
         InvDoc d;
+        Dictionary<string, string?>? before = null;
         if (string.IsNullOrWhiteSpace(no))
         {
             var prefix = kind == InvDocKind.Receipt ? "IR" : "IS";
@@ -132,6 +133,7 @@ public static class InvDocOps
         {
             d = OpenDoc(m, no);
             if (d.Kind != kind) throw new ArgumentException($"{d.No} 是{d.Kind.KindText()}，不能改成{kind.KindText()}");
+            before = DraftLog.Snap(m, d);
         }
         d.Date = r.Date.Date;
         d.LocationId = loc.Value;
@@ -139,6 +141,8 @@ public static class InvDocOps
         d.ReasonCode = r.ReasonCode;
         d.Memo = r.Memo?.Trim() ?? "";
         d.Lines = lines;
+        if (before == null) DraftLog.Created(m, kind.KindText(), d.No);
+        else DraftLog.Changed(m, kind.KindText(), d.No, before, d);
         return d;
     }
 
@@ -175,7 +179,7 @@ public static class InvDocOps
     {
         var d = OpenDoc(m, no);
         m.InvDocs.Remove(d);
-        m.Log(d.Kind.KindText(), d.No, d.Kind.KindText(), $"{d.Lines.Count} 行", null, "删除");
+        DraftLog.Deleted(m, d.Kind.KindText(), d.No);
         return d;
     }
 
@@ -233,17 +237,24 @@ public static class InvDocOps
         }
 
         TransferDoc t;
+        Dictionary<string, string?>? before = null;
         if (string.IsNullOrWhiteSpace(no))
         {
             t = new TransferDoc { Id = m.NextId(), No = $"TO-{NextNo(m.Transfers.Select(x => x.No), "TO"):000}" };
             m.Transfers.Add(t);
         }
-        else t = OpenTransfer(m, no);
+        else
+        {
+            t = OpenTransfer(m, no);
+            before = DraftLog.Snap(m, t);
+        }
         t.Date = r.Date.Date;
         t.FromLocationId = from;
         t.ToLocationId = to;
         t.Memo = r.Memo?.Trim() ?? "";
         t.Lines = lines;
+        if (before == null) DraftLog.Created(m, "调拨单", t.No);
+        else DraftLog.Changed(m, "调拨单", t.No, before, t);
         return t;
     }
 
@@ -261,7 +272,7 @@ public static class InvDocOps
     {
         var t = OpenTransfer(m, no);
         m.Transfers.Remove(t);
-        m.Log("调拨单", t.No, "调拨单", $"{t.Lines.Count} 行", null, "删除");
+        DraftLog.Deleted(m, "调拨单", t.No);
         return t;
     }
 

@@ -3,6 +3,7 @@ using Ledgerline.Application.Governance;
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Files;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Abstractions.BookStore;
 
 namespace Ledgerline.Application.Files;
 
@@ -26,13 +27,6 @@ public sealed record CreateArchiveReq(
     string DocNo,
     string SnapshotJson,
     string? Reason = null);
-
-public sealed record RecordFieldChangesReq(
-    string EntityType,
-    int? EntityId,
-    string EntityCode,
-    Dictionary<string, string?> Before,
-    Dictionary<string, string?> After);
 
 /// Book-scoped File Center service with SHA-256 content-addressed deduplication (ported from Rust core/files).
 /// 每个方法都经过 BookCommandExecutor（权限、本账套锁、审计）。
@@ -327,96 +321,13 @@ public sealed class DocumentHistoryService(
             return store.ListArchives(caller.BookId, normType, normNo);
         });
 
-    /// Computes and persists field-level diffs between beforeDict and afterDict (ignoring unchanged fields).
-    IReadOnlyList<FieldChangeEntry> RecordDiff(
-        int bookId,
-        string entityType,
-        int? entityId,
-        string entityCode,
-        IReadOnlyDictionary<string, string?> beforeDict,
-        IReadOnlyDictionary<string, string?> afterDict,
-        int actorUserId,
-        string? actorName = null)
-    {
-        var normType = NormalizeIdentifier(entityType, "实体类型 (entityType)");
-        var normCode = entityCode?.Trim() ?? "";
-        var resolvedActorName = !string.IsNullOrWhiteSpace(actorName)
-            ? actorName.Trim()
-            : $"user#{actorUserId}";
-
-        var allKeys = new SortedSet<string>(beforeDict.Keys, StringComparer.OrdinalIgnoreCase);
-        allKeys.UnionWith(afterDict.Keys);
-
-        var now = DateTime.UtcNow;
-        var entries = new List<FieldChangeEntry>();
-        foreach (var field in allKeys)
-        {
-            if (string.IsNullOrWhiteSpace(field)) continue;
-            beforeDict.TryGetValue(field, out var oldVal);
-            afterDict.TryGetValue(field, out var newVal);
-            if (string.Equals(oldVal, newVal, StringComparison.Ordinal))
-                continue;
-
-            entries.Add(new FieldChangeEntry
-            {
-                BookId = bookId,
-                EntityType = normType,
-                EntityId = entityId,
-                EntityCode = normCode,
-                FieldName = field.Trim(),
-                OldValue = oldVal,
-                NewValue = newVal,
-                ActorUserId = actorUserId,
-                ActorName = resolvedActorName,
-                TimestampUtc = now
-            });
-        }
-
-        return entries.Count == 0 ? [] : store.AddChanges(entries);
-    }
-
-    public IReadOnlyList<FieldChangeEntry> RecordDiff(Caller caller, RecordFieldChangesReq req) =>
-        exec.Write(caller, WritePermission(caller), NoPosting, AuditAction.HistoryChangesRecorded, gl =>
-    {
-        var actor = access.RequireActiveUser(caller.UserId);
-        var actorName = string.IsNullOrWhiteSpace(actor.DisplayName) ? actor.Username : actor.DisplayName;
-        return RecordDiff(
-            caller.BookId,
-            req.EntityType,
-            req.EntityId,
-            req.EntityCode,
-            req.Before ?? new Dictionary<string, string?>(),
-            req.After ?? new Dictionary<string, string?>(),
-            actor.Id,
-            actorName);
-    }, r => $"{req.EntityType} {req.EntityCode}：{r.Count} 个字段");
-
-    public IReadOnlyList<FieldChangeEntry> QueryChanges(
-        Caller caller,
-        string? entityType = null,
-        int? entityId = null,
-        string? entityCode = null,
-        string? fieldName = null,
-        DateTime? fromUtc = null,
-        DateTime? toUtc = null,
-        int limit = 200) =>
-        exec.Read(caller, Permissions.BooksRead, gl => store.QueryChanges(
-            caller.BookId,
-            string.IsNullOrWhiteSpace(entityType) ? null : entityType.Trim().ToUpperInvariant(),
-            entityId,
-            string.IsNullOrWhiteSpace(entityCode) ? null : entityCode.Trim(),
-            string.IsNullOrWhiteSpace(fieldName) ? null : fieldName.Trim(),
-            fromUtc,
-            toUtc,
-            Math.Clamp(limit, 1, 1000)));
-
-    /// 写归档、字段变更：先要是在用的用户、能看这本账，再要有任一写权限。给统一入口的是调用方有的第一个写权限。
+    /// 写归档：先要是在用的用户、能看这本账，再要有任一写权限。给统一入口的是调用方有的第一个写权限。
     string WritePermission(Caller c)
     {
         access.RequireActiveUser(c.UserId);
         access.RequirePermission(c.UserId, c.BookId, Permissions.BooksRead);
         return WritePermissions.FirstOrDefault(p => access.HasPermission(c.UserId, c.BookId, p))
-            ?? throw new ForbiddenDomainException("当前角色仅有只读权限，无法写入归档或字段变更日志", Permissions.GlPost);
+            ?? throw new ForbiddenDomainException("当前角色仅有只读权限，无法写入归档", Permissions.GlPost);
     }
 
     static string NormalizeIdentifier(string raw, string label)

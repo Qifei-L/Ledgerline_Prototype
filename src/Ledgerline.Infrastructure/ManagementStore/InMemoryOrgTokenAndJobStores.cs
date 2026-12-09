@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Abstractions.ManagementStore;
+using Ledgerline.Infrastructure.Platform;
 
-namespace Ledgerline.Infrastructure.Platform;
+namespace Ledgerline.Infrastructure.ManagementStore;
 
 /// Thread-safe in-memory implementation of IOrgStore with defensive cloning.
 public sealed class InMemoryOrgStore : IOrgStore

@@ -1,7 +1,8 @@
 @* Pick one posting account by typing its code or part of its name (as ItemPicker does for items). Value is the account code. *@
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
-<MudAutocomplete T="Account" Value="Current" ValueChanged="Changed" SearchFunc="Find" ToStringFunc="@(a => a == null ? "" : a.Label)"
+<MudAutocomplete T="Ledgerline.Application.Ledger.AccountPickView" Value="Current" ValueChanged="Changed" SearchFunc="Find" ToStringFunc="@(a => a == null ? "" : a.Label)"
                  Label="@Label" Disabled="Disabled" Clearable="true" ResetValueOnEmptyText="true" MaxItems="50"
                  Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="150" Class="@Class" />
 
@@ -12,19 +13,16 @@
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Class { get; set; }
 
-    Account? Current => Value == null ? null : Book.Read(Permissions.BooksRead, gl => gl.M.Accounts.FirstOrDefault(a => a.Code == Value));
+    Ledgerline.Application.Ledger.AccountPickView? Current => Value == null ? null : Ledger.AccountChoices(Book.Me, Permissions.BooksRead).FirstOrDefault(a => a.Code == Value);
 
-    Task Changed(Account? a) => ValueChanged.InvokeAsync(a?.Code);
+    Task Changed(Ledgerline.Application.Ledger.AccountPickView? a) => ValueChanged.InvokeAsync(a?.Code);
 
-    Task<IEnumerable<Account>> Find(string? text, CancellationToken _)
+    Task<IEnumerable<Ledgerline.Application.Ledger.AccountPickView>> Find(string? text, CancellationToken _)
     {
         var s = text?.Trim() ?? "";
-        var list = Book.Read(Permissions.BooksRead, gl =>
-        {
-            IEnumerable<Account> q = gl.M.Accounts.Where(a => gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal);
-            if (s != "") q = q.Where(a => a.Code.StartsWith(s, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(s, StringComparison.OrdinalIgnoreCase));
-            return q.Take(50).ToList();
-        });
-        return Task.FromResult<IEnumerable<Account>>(list);
+        IEnumerable<Ledgerline.Application.Ledger.AccountPickView> q = Ledger.AccountChoices(Book.Me, Permissions.BooksRead).Where(a => a.Posting);
+        if (s != "") q = q.Where(a => a.Code.StartsWith(s, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(s, StringComparison.OrdinalIgnoreCase));
+        var list = q.Take(50).ToList();
+        return Task.FromResult<IEnumerable<Ledgerline.Application.Ledger.AccountPickView>>(list);
     }
 }

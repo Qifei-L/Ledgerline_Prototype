@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// Direct customer receipt or vendor payment voucher (replaces Cash Receipt / Payment Journals).
 /// Amount is always positive: cash received from customer (credits receivables, debits bank)

@@ -1,13 +1,14 @@
 @page "/trade/credit-memos"
 @inject UiBook Book
 @inject Ledgerline.Application.Trade.NotesApp Notes
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 
 <PageTitle>贷项通知单 · @_companyName</PageTitle>
 
 @{
-    var (drafts, posted) = Book.Read(Permissions.TradeRead, Load);
+    var (drafts, posted) = Load();
 
     var allRows = drafts.Concat(posted)
         .OrderByDescending(r => r.IsDraft)
@@ -472,10 +473,11 @@
 
     protected override void OnInitialized() => _companyName = Book.Company().Name;
 
-    static (List<MemoRow> Drafts, List<MemoRow> Posted) Load(GlBook gl)
+    (List<MemoRow> Drafts, List<MemoRow> Posted) Load()
     {
-        var drafts = gl.M.NoteDrafts
-            .Where(n => !n.Kind.IsDebitNote() && n.Status == NoteStatus.Draft)
+        var p = Notes.NotePage(Book.Me, false);
+        var names = p.Names;
+        var drafts = p.Drafts
             .Select(n => new MemoRow(
                 IsDraft: true,
                 DocId: 0,
@@ -484,7 +486,7 @@
                 KindBadge: n.Kind == NoteDocKind.SalesCreditMemo ? "SCMD" : "PCMD",
                 KindText: n.Kind.Text(),
                 ContactId: n.ContactId.Value,
-                ContactName: gl.M.ContactById(n.ContactId.Value)?.Name ?? "",
+                ContactName: names.Contact(n.ContactId.Value) ?? "",
                 Date: n.Date,
                 AppliesToDocNo: n.AppliesToDocNo,
                 ReasonCode: n.ReasonCode,
@@ -492,19 +494,18 @@
                 Amount: n.Lines.Sum(l => l.Amount),
                 Remaining: 0m,
                 IsOpen: false,
-                LineSummary: SummarizeDraftLines(gl, n),
+                LineSummary: SummarizeDraftLines(names, n),
                 RegisterNo: 0))
             .ToList();
 
-        var posted = gl.Docs
-            .Where(d => d.Posted && d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo)
+        var posted = p.Posted
             .Select(d =>
             {
                 var isSales = d.Kind == GlKind.SalesCreditMemo;
-                var cv = gl.CvEntries.FirstOrDefault(e => e.DocId == d.Id && e.DocNo == d.No);
+                var cv = p.Cv.GetValueOrDefault(d.Id);
                 var origNo = !string.IsNullOrWhiteSpace(d.OriginalDocNo)
                     ? d.OriginalDocNo
-                    : (d.AppliesToDocId != 0 ? gl.Doc(d.AppliesToDocId)?.No ?? "" : "");
+                    : (d.AppliesToDocId != 0 ? p.AppliesTo.GetValueOrDefault(d.Id) ?? "" : "");
                 var amt = cv != null
                     ? Math.Abs(cv.Amount)
                     : d.Lines.Sum(l => Math.Abs((l.Qty == 0m ? 1m : l.Qty) * l.Price));
@@ -516,7 +517,7 @@
                     KindBadge: isSales ? "SCM" : "PCM",
                     KindText: d.Kind.Text(),
                     ContactId: d.ContactId.Value,
-                    ContactName: gl.M.ContactById(d.ContactId)?.Name ?? "",
+                    ContactName: names.Contact(d.ContactId) ?? "",
                     Date: d.Date,
                     AppliesToDocNo: origNo,
                     ReasonCode: d.ReasonCode ?? "",
@@ -524,26 +525,28 @@
                     Amount: amt,
                     Remaining: cv != null ? Math.Abs(cv.Remaining) : 0m,
                     IsOpen: cv != null && cv.Open && cv.Remaining != 0m,
-                    LineSummary: SummarizePostedLines(gl, d),
+                    LineSummary: SummarizePostedLines(names, d),
                     RegisterNo: d.RegisterNo);
             })
             .ToList();
         return (drafts, posted);
     }
 
-    static Look LoadLook(GlBook gl) => new(
-        gl.M.Contacts.Select(c => new ContactPick(c.Id, c.Name, c.IsCustomer, c.IsVendor)).ToList(),
-        gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
-            .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
-            .Select(d => new DocPick(d.No, d.Kind, d.Kind.Text(), d.ContactId.Value, gl.M.ContactById(d.ContactId)?.Name ?? "", d.Date))
-            .ToList(),
-        gl.M.Accounts.Where(a => gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal)
-            .Select(a => new AccountPick(a.Code, a.Name)).ToList(),
-        gl.M.Items.Where(i => !i.Blocked).Select(i => new ItemPick(i.No, i.Name)).ToList(),
-        gl.M.Taxes.Where(t => !t.Blocked).Select(t => new TaxPick(t.Code, t.Rate)).ToList(),
-        gl.M.Locations.Select(l => l.Name).ToList(),
-        gl.M.InvSetup.DefaultLocationId != 0 ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId) : gl.M.Locations.FirstOrDefault()?.Name,
-        BcUiHelper.DefaultPostDate(gl));
+    Look LoadLook()
+    {
+        var p = Notes.NotePage(Book.Me, false);
+        return new(
+            p.Contacts.Select(c => new ContactPick(c.Id, c.Name, c.IsCustomer, c.IsVendor)).ToList(),
+            p.Invoices
+                .Select(d => new DocPick(d.No, d.Kind, d.Kind.Text(), d.ContactId.Value, p.Names.Contact(d.ContactId) ?? "", d.Date))
+                .ToList(),
+            p.PostingAccounts.Select(a => new AccountPick(a.Code, a.Name)).ToList(),
+            p.Items.Select(i => new ItemPick(i.No, i.Name)).ToList(),
+            p.Taxes.Select(t => new TaxPick(t.Code, t.Rate)).ToList(),
+            p.Locations.Select(l => l.Name).ToList(),
+            p.DefaultLocation,
+            Ledger.DefaultPostDate(Book.Me));
+    }
 
     IEnumerable<ContactPick> ContactsForSide(string side) =>
         _look.Contacts.Where(c => side == "sales" ? c.IsCustomer : c.IsVendor).OrderBy(c => c.Name);
@@ -559,19 +562,19 @@
 
     IEnumerable<AccountPick> PostingAccounts() => _look.Accounts;
 
-    static string SummarizeDraftLines(GlBook gl, NoteDraft n) =>
+    static string SummarizeDraftLines(Ledgerline.Application.Ledger.NamesView names, NoteDraft n) =>
         string.Join("；", n.Lines.Select(l => l.LineType == "Item"
-            ? $"{gl.M.ItemById(l.ItemId)?.Name ?? l.Description} × {l.Qty:0.###}"
-            : $"{(l.AccountId != 0 ? gl.M.AccLabel(l.AccountId) : l.Description)} {l.Amount:N2}"));
+            ? $"{names.Item(l.ItemId) ?? l.Description} × {l.Qty:0.###}"
+            : $"{(l.AccountId != 0 ? names.Acc(l.AccountId) : l.Description)} {l.Amount:N2}"));
 
-    static string SummarizePostedLines(GlBook gl, GlDoc d) =>
+    static string SummarizePostedLines(Ledgerline.Application.Ledger.NamesView names, GlDoc d) =>
         string.Join("；", d.Lines.Select(l => l.ItemId != 0
-            ? $"{gl.M.ItemById(l.ItemId)?.Name ?? l.Memo} × {Math.Abs(l.Qty):0.###}"
-            : $"{(l.AccountId != 0 ? gl.M.AccLabel(l.AccountId) : l.Memo)}"));
+            ? $"{names.Item(l.ItemId) ?? l.Memo} × {Math.Abs(l.Qty):0.###}"
+            : $"{(l.AccountId != 0 ? names.Acc(l.AccountId) : l.Memo)}"));
 
     void OpenNewDialog()
     {
-        _look = Book.Read(Permissions.TradeRead, LoadLook);
+        _look = LoadLook();
         _newErr = null;
         _newSide = _sideFilter == "purchase" ? "purchase" : "sales";
         _newContact = ContactsForSide(_newSide).FirstOrDefault()?.Name ?? "";
@@ -653,7 +656,7 @@
 
     void OpenCopyDialog()
     {
-        _look = Book.Read(Permissions.TradeRead, LoadLook);
+        _look = LoadLook();
         _copyErr = null;
         _copyInvoiceNo = AllPostedInvoices().FirstOrDefault()?.No ?? "";
         _copyDate = _look.PostDate;
@@ -725,15 +728,14 @@
         _applyAmount = null;
 
         var side = row.IsSales ? CvSide.Customer : CvSide.Vendor;
-        (_applyCandidates, var postDate) = Book.Read(Permissions.TradeRead, gl => (
-            gl.CvEntries
-                .Where(e => e.Side == side && e.ContactId == row.ContactId && e.Open && !e.Reversed
-                            && e.DocType is CvDocType.Invoice or CvDocType.DebitNote && e.Remaining != 0m)
+        (_applyCandidates, var postDate) = (
+            Notes.NotePage(Book.Me, false).OpenEntries
+                .Where(e => e.Side == side && e.ContactId == row.ContactId)
                 .OrderByDescending(e => e.DocNo.Equals(row.AppliesToDocNo, StringComparison.OrdinalIgnoreCase))
                 .ThenBy(e => e.Date)
                 .Select(e => new CvPick(e.No, e.DocNo, e.Date, e.Remaining))
                 .ToList(),
-            BcUiHelper.DefaultPostDate(gl)));
+            Ledger.DefaultPostDate(Book.Me));
         _applyDate = postDate;
 
         _applyTargetEntryNo = _applyCandidates.FirstOrDefault()?.No ?? 0;
@@ -748,7 +750,7 @@
         try
         {
             if (_applyTargetEntryNo <= 0) throw new ArgumentException("请选择待核销发票");
-            var date = _applyDate ?? Book.Read(Permissions.TradeRead, BcUiHelper.DefaultPostDate);
+            var date = _applyDate ?? Ledger.DefaultPostDate(Book.Me);
             var applied = Notes.ApplyCreditMemo(Book.Me, _applyCmNo, new ApplyCreditMemoReq(
                 Targets: [new ApplyCreditMemoTargetReq(EntryNo: _applyTargetEntryNo, Amount: _applyAmount)],
                 Date: date));

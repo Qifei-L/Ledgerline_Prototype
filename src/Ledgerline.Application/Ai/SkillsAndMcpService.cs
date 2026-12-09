@@ -8,7 +8,8 @@ using Ledgerline.Application.Platform;
 using Ledgerline.Application.Reporting;
 using Ledgerline.Domain.Ai;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Ai;
 
@@ -513,7 +514,7 @@ public sealed class McpDispatcherService(
         EnsureBookExists(bookId);
         var from = GetDate(args, "from");
         var to = GetDate(args, "to");
-        var report = reports.Run(new Caller(userId, bookId), "trial-balance", from: from, to: to);
+        var report = reports.Run(new Caller(userId, bookId, ActorChannel.Mcp), "trial-balance", from: from, to: to);
         return Ok(report);
     }
 
@@ -601,7 +602,7 @@ public sealed class McpDispatcherService(
         EnsureBookExists(bookId);
         var asOf = GetDate(args, "asOf");
         var party = GetString(args, "party");
-        var report = reports.Run(new Caller(userId, bookId), reportCode, asOf: asOf, party: party);
+        var report = reports.Run(new Caller(userId, bookId, ActorChannel.Mcp), reportCode, asOf: asOf, party: party);
         return Ok(report);
     }
 
@@ -612,7 +613,7 @@ public sealed class McpDispatcherService(
         var status = GetString(args, "status");
         var classCode = GetString(args, "classCode");
         var locationCode = GetString(args, "locationCode");
-        var list = fixedAssets.ListAssets(new Caller(userId, bookId), status, classCode, locationCode);
+        var list = fixedAssets.ListAssets(new Caller(userId, bookId, ActorChannel.Mcp), status, classCode, locationCode);
         return Ok(new { count = list.Count, assets = list });
     }
 

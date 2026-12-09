@@ -9,7 +9,8 @@ using System.Text.RegularExpressions;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Files;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Abstractions.ManagementStore;
+using Ledgerline.Domain.GeneralLedger;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 

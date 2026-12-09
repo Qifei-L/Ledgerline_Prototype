@@ -1,8 +1,10 @@
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Abstractions.ManagementStore;
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Infrastructure.Platform;
 
-namespace Ledgerline.Infrastructure.Platform;
+namespace Ledgerline.Infrastructure.ManagementStore;
 
 /// Thread-safe in-memory implementations of all platform stores.
 /// Every store returns defensive clones so behavior matches future PostgreSQL repositories.

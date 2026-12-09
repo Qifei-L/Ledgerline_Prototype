@@ -1,19 +1,20 @@
 @page "/setup/source-codes"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <PageTitle>来源代码</PageTitle>
 <ActionBar />
-<DataTable T="GroupCode" Items="Book.Read(Permissions.SettingsRead, Load)" Columns="Cols" PageKey="source-codes" Style="max-width:640px" RowHref="@(c => $"/gl/entries?source={c.Code}")" />
+<DataTable T="GroupCode" Items="Load()" Columns="Cols" PageKey="source-codes" Style="max-width:640px" RowHref="@(c => $"/gl/entries?source={c.Code}")" />
 
 @code {
-    /// 每个代码用过的总账分录数，在账套锁里数好。
-    Dictionary<string, int> _count = new();
+    /// 每个代码用过的总账分录数，和代码一起取出。
+    IReadOnlyDictionary<string, int> _count = new Dictionary<string, int>();
 
-    List<GroupCode> Load(GlBook gl)
+    List<GroupCode> Load()
     {
-        var codes = gl.M.SourceCodes.ToList();
-        _count = codes.Select(c => c.Code).Distinct().ToDictionary(code => code, code => gl.Entries.Count(e => e.SourceCode == code));
-        return codes;
+        var v = Ledger.CodeUsage(Book.Me, reason: false);
+        _count = v.Counts;
+        return v.Codes.ToList();
     }
 
     List<DataCol<GroupCode>> Cols => _cols ??=

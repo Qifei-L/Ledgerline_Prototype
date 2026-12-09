@@ -1,4 +1,4 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 // Warehouse work on top of the posting engine (BC): physical inventory counts, assembly, and replenishment.
 // Each posts through GlOps.Post as ordinary inventory adjustment documents, so costing, G/L and item ledger stay one pipeline.
@@ -140,6 +140,7 @@ public static class WarehouseOps
                 c.Lines.Add(new PhysCountLine { LineNo = c.Lines.Count + 1, ItemId = item.Id, LotNo = k.Lot, SerialNo = k.Serial, QtyCalculated = qty, QtyCounted = qty });
         }
         m.PhysCounts.Add(c);
+        DraftLog.Created(m, "盘点单", c.No);
         return c;
     }
 
@@ -154,12 +155,14 @@ public static class WarehouseOps
     public static PhysCount SetCounted(GlBook gl, string no, List<PhysCountLineReq> lines)
     {
         var c = OpenCount(gl.M, no);
+        var before = DraftLog.Snap(gl.M, c);
         foreach (var l in lines)
         {
             if (l.QtyCounted < 0) throw new ArgumentException("实盘数量不能小于 0");
             var line = c.Lines.FirstOrDefault(x => x.LineNo == l.LineNo) ?? throw new ArgumentException($"{no} 没有第 {l.LineNo} 行");
             line.QtyCounted = l.QtyCounted;
         }
+        DraftLog.Changed(gl.M, "盘点单", c.No, before, c);
         return c;
     }
 
@@ -168,7 +171,7 @@ public static class WarehouseOps
     {
         var c = OpenCount(m, no);
         m.PhysCounts.Remove(c);
-        m.Log("盘点单", c.No, "盘点单", $"{c.Lines.Count} 行", null, "删除");
+        DraftLog.Deleted(m, "盘点单", c.No);
         return c;
     }
 

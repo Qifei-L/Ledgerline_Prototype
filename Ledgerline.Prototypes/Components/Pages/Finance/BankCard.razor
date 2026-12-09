@@ -1,13 +1,15 @@
 @page "/bank/accounts/{Code}"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
-@if (Book.Read(Permissions.BankRead, Load) is { } v)
+@if (Load() is { } v)
 {
     var b = v.B;
     var es = v.Entries;
     var bal = es.Sum(e => e.Amount);
     var balLcy = es.Sum(e => e.AmountLcy);
-    var gl = v.GlBalance;
+    var glBal = v.GlBalance;
     var unrec = es.Where(e => e.Open && !e.Reversed && e.StatementStatus != BankStmtStatus.Closed).ToList();
     string A(decimal x) => x.ToString("N" + v.Decimals);
     <PageTitle>@b.Code</PageTitle>
@@ -54,8 +56,8 @@
             <CardFactBox Title="余额">
                 <FactRow Label="@($"余额（{(b.Currency == "" ? v.CompanyCurrency : b.Currency)}）")" Value="@A(bal)" Strong="true" />
                 <FactRow Label="余额（本位币）" Value="@Ui.Amt(balLcy)" />
-                <FactRow Label="总账科目余额" Value="@Ui.Amt(gl)" />
-                <FactRow Label="差额" Value="@Ui.Amt(gl - balLcy)" />
+                <FactRow Label="总账科目余额" Value="@Ui.Amt(glBal)" />
+                <FactRow Label="差额" Value="@Ui.Amt(glBal - balLcy)" />
             </CardFactBox>
             <CardFactBox Title="对账">
                 <FactRow Label="上次对账单" Value="@b.LastStatementNo" />
@@ -76,15 +78,17 @@ else
     sealed record View(BankAccount B, List<BankEntry> Entries, decimal GlBalance, int Decimals, string CompanyCurrency, string Account,
         List<(BankRec Rec, string BankCode)> Recs, List<(BankEntry Entry, string? DocHref)> Recent);
 
-    /// 卡片要的都在账套锁里取：银行账户、它的分录、总账余额、对账单、最近分录的单据链接、金额小数位。
-    View? Load(GlBook gl)
+    /// 卡片要的经应用层取：银行账户、它的分录、总账余额、对账单、最近分录的单据链接、金额小数位。
+    View? Load()
     {
-        if (((int.TryParse(Code, out var bid) ? gl.M.BankById(bid) : null) ?? gl.M.BankAccounts.FirstOrDefault(x => x.Code == Code)) is not { } b) return null;
-        var es = gl.BankEntries.Where(e => e.BankAccountId == b.Id).ToList();
-        return new View(b, es,
-            gl.Entries.Where(e => e.AccountId == b.AccountId).Sum(e => e.Debit - e.Credit),
-            gl.DecimalsOf(b.Currency), gl.Company.Currency, gl.M.AccLabel(b.AccountId),
-            gl.BankRecs.Where(r => r.BankAccountId == b.Id).OrderByDescending(r => r.StatementDate).Select(r => (r, gl.BankCodeOf(r))).ToList(),
-            es.OrderByDescending(e => e.No).Take(15).Select(e => (e, Ui.DocHref(gl, e.DocNo, e.DocId))).ToList());
+        if (Finance.BankCard(Book.Me, Code) is not { } card) return null;
+        var b = card.Bank;
+        var es = card.Entries.ToList();
+        var names = Ledger.Names(Book.Me, Permissions.BankRead);
+        var refs = Ledger.DocRefs(Book.Me, Permissions.BankRead);
+        return new View(b, es, card.GlBalance,
+            Finance.CurrencyDecimals(Book.Me)[b.Currency], Book.Company().Currency, names.Acc(b.AccountId),
+            card.Recs.Select(r => (r.Rec, r.Bank)).ToList(),
+            es.OrderByDescending(e => e.No).Take(15).Select(e => (e, Ui.DocHref(refs, e.DocNo, e.DocId))).ToList());
     }
 }

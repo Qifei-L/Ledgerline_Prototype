@@ -1,12 +1,13 @@
 @page "/trade/return-orders"
 @inject UiBook Book
 @inject Ledgerline.Application.Trade.NotesApp Notes
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @inject ISnackbar Snackbar
 
 <PageTitle>退货订单 · @_companyName</PageTitle>
 
 @{
-    var view = Book.Read(Permissions.TradeRead, gl => Load(gl, _rncAsOf));
+    var view = Load(_rncAsOf);
     var allOrders = view.Orders;
 
     var q = _search.Trim();
@@ -492,18 +493,18 @@
 
     protected override void OnInitialized() => _companyName = Book.Company().Name;
 
-    static View Load(GlBook gl, DateTime? rncAsOf)
+    View Load(DateTime? rncAsOf)
     {
-        var postDate = BcUiHelper.DefaultPostDate(gl);
-        var orders = gl.M.ReturnOrders
-            .OrderByDescending(o => o.Date)
-            .ThenByDescending(o => o.Id)
+        var p = Notes.ReturnPage(Book.Me, rncAsOf);
+        var names = p.Names;
+        var postDate = Ledger.DefaultPostDate(Book.Me);
+        var orders = p.Orders
             .Select(o =>
             {
                 var anyToReturn = o.Lines.Any(l => l.OutstandingToReturn > 0m);
                 var anyToCredit = o.Lines.Any(l => l.OutstandingToCredit > 0m);
                 return new OrderRow(o.No, o.Side == ReturnOrderSide.SalesReturn, o.Status, o.Status.Text(), o.Date,
-                    gl.M.ContactById(o.ContactId.Value)?.Name ?? "", o.OrigInvoiceNo, o.ExactCostReversing,
+                    names.Contact(o.ContactId.Value) ?? "", o.OrigInvoiceNo, o.ExactCostReversing,
                     o.Lines.Sum(l => l.Qty), o.Lines.Sum(l => l.QtyReturned), o.Lines.Sum(l => l.QtyCredited), o.PostedDocs.ToList(),
                     anyToReturn, anyToCredit,
                     o.Status == ReturnOrderStatus.Open && anyToReturn,
@@ -515,8 +516,8 @@
                         .ToList(),
                     o.Lines.Select(l =>
                     {
-                        var item = gl.M.ItemById(l.ItemId);
-                        return new OrderLineRow(l.LineNo, item != null ? $"{item.No} {item.Name}" : "—", l.Qty, l.UnitPrice,
+                        var itemNo = p.ItemNos.GetValueOrDefault(l.ItemId);
+                        return new OrderLineRow(l.LineNo, itemNo != null ? $"{itemNo} {names.Item(l.ItemId)}" : "—", l.Qty, l.UnitPrice,
                             l.QtyReturned, l.QtyCredited, l.OutstandingToCredit,
                             string.Join("；", l.ReceiptsOrShipments.Select(rf =>
                                 $"{rf.DocNo} (退{rf.Qty:0.###}/撤{rf.QtyUndone:0.###}/贷{rf.QtyCredited:0.###})")));
@@ -524,33 +525,29 @@
             })
             .ToList();
 
-        var asOf = rncAsOf ?? LatestPostedDate(gl, postDate);
-        var rnc = gl.ReturnedNotCredited(asOf)
-            .Select(r => new RncRow(r.Side == "SalesReturn", r.Doc.No, r.Ile.Date, gl.M.ContactById(r.Doc.ContactId)?.Name ?? "",
-                gl.M.ItemById(r.Ile.ItemId)?.Name ?? $"#{r.Ile.ItemId}", r.Ile.No, r.QtyReturned, r.QtyCredited, r.Open, r.ExpectedOpen))
+        // 截止日期：没选时取最晚的已过账单据日期和默认过账日期中较晚的（由应用层定）。
+        var asOf = p.RncAsOf;
+        var rnc = p.RncRows
+            .Select(r => new RncRow(r.Side == "SalesReturn", r.Doc.No, r.Ile.Date, names.Contact(r.Doc.ContactId) ?? "",
+                names.Item(r.Ile.ItemId) ?? $"#{r.Ile.ItemId}", r.Ile.No, r.QtyReturned, r.QtyCredited, r.Open, r.ExpectedOpen))
             .ToList();
         return new View(orders, asOf, rnc, postDate);
     }
 
-    static DateTime LatestPostedDate(GlBook gl, DateTime def)
+    Look LoadLook()
     {
-        var maxDoc = gl.Docs.Where(d => d.Posted).Select(d => d.Date).DefaultIfEmpty(def).Max();
-        return maxDoc > def ? maxDoc : def;
+        var p = Notes.ReturnPage(Book.Me, null);
+        return new(
+            p.Contacts.Select(c => new ContactPick(c.Name, c.IsCustomer, c.IsVendor)).ToList(),
+            p.PostedDocs.Where(d => d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
+                .Select(d => new InvoicePick(d.No, d.Kind == GlKind.SalesInvoice, p.Names.Contact(d.ContactId) ?? "", d.Date,
+                    d.LocationId != 0 ? p.Names.Loc(d.LocationId) : null))
+                .ToList(),
+            p.Locations.Select(l => l.Name).ToList(),
+            p.InventoryItems.Select(i => new ItemPick(i.No, i.Name)).ToList(),
+            p.DefaultLocation,
+            Ledger.DefaultPostDate(Book.Me));
     }
-
-    static Look LoadLook(GlBook gl) => new(
-        gl.M.Contacts.Select(c => new ContactPick(c.Name, c.IsCustomer, c.IsVendor)).ToList(),
-        gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
-            .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
-            .Select(d => new InvoicePick(d.No, d.Kind == GlKind.SalesInvoice, gl.M.ContactById(d.ContactId)?.Name ?? "", d.Date,
-                d.LocationId != 0 ? gl.M.LocName(d.LocationId) : null))
-            .ToList(),
-        gl.M.Locations.Select(l => l.Name).ToList(),
-        gl.M.Items.Where(i => i.Type == ItemType.Inventory && !i.Blocked).OrderBy(i => i.No).Select(i => new ItemPick(i.No, i.Name)).ToList(),
-        gl.M.InvSetup.DefaultLocationId != 0
-            ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId)
-            : gl.M.Locations.FirstOrDefault()?.Name ?? "",
-        BcUiHelper.DefaultPostDate(gl));
 
     IEnumerable<string> ContactsForSide(string side) =>
         _look.Contacts.Where(c => side == "sales" ? c.IsCustomer : c.IsVendor).OrderBy(c => c.Name).Select(c => c.Name);
@@ -565,7 +562,7 @@
 
     void OpenNewDialog()
     {
-        _look = Book.Read(Permissions.TradeRead, LoadLook);
+        _look = LoadLook();
         _newErr = null;
         _newSide = _sideFilter == "purchase" ? "purchase" : "sales";
         _newOrigInvoice = null;
@@ -643,7 +640,7 @@
     {
         try
         {
-            var postDate = Book.Read(Permissions.TradeRead, BcUiHelper.DefaultPostDate);
+            var postDate = Ledger.DefaultPostDate(Book.Me);
             var doc = o.IsSales
                 ? Notes.ReceiveReturn(Book.Me, o.No, new ReturnActionReq(Date: postDate))
                 : Notes.ShipReturn(Book.Me, o.No, new ReturnActionReq(Date: postDate));
@@ -674,7 +671,7 @@
     {
         try
         {
-            var postDate = Book.Read(Permissions.TradeRead, BcUiHelper.DefaultPostDate);
+            var postDate = Ledger.DefaultPostDate(Book.Me);
             var doc = Notes.CreditReturn(Book.Me, o.No, new ReturnActionReq(Date: postDate));
             Snackbar.Add($"{o.No} 已开立{doc.Type} {doc.No}", Severity.Success);
         }

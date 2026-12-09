@@ -1,29 +1,23 @@
 @page "/gl/registers"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <PageTitle>过账记录</PageTitle>
 <ActionBar />
-@{ var regs = Book.Read(Permissions.GlRead, Load); }
+@{ var regs = Load(); }
 <DataTable T="GlRegister" Items="regs" Columns="Cols" PageKey="registers" RowHref="@(r => $"/gl/entries?register={r.No}")" />
 
 @code {
-    /// 借方合计和冲销关系，在账套锁里和记录一起算好。
-    sealed record Extra(decimal Debit, string Reversal);
+    /// 借方合计和冲销关系，和记录一起取出（按记录号）。
+    sealed record Extra(decimal Debit, string Reversal, string PostedAt);
     Dictionary<GlRegister, Extra> _x = new(ReferenceEqualityComparer.Instance);
 
-    List<GlRegister> Load(GlBook gl)
+    List<GlRegister> Load()
     {
-        var cancelled = gl.CancelledDocs();
-        // A register is hidden when every entry in it is hidden (a reversed batch and its reversal).
-        var regs = gl.Registers.Where(r => gl.ShowReversed || r.To < r.From ||
-            !gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).All(e => gl.Hidden(e, cancelled))).ToList();
-        _x = regs.ToDictionary(r => r, r =>
-        {
-            var es = gl.Entries.Skip(r.From - 1).Take(Math.Max(0, r.To - r.From + 1)).ToList();
-            var by = es.Where(e => e.ReversedByNo != 0).Select(e => gl.Entries[e.ReversedByNo - 1].RegisterNo).Distinct().Select(n => $"被 #{n} 冲");
-            var of = es.Where(e => e.ReversalOfNo != 0).Select(e => gl.Entries[e.ReversalOfNo - 1].RegisterNo).Distinct().Select(n => $"冲 #{n}");
-            return new Extra(es.Sum(e => e.Debit), string.Join("，", by.Concat(of)));
-        }, (IEqualityComparer<GlRegister>)ReferenceEqualityComparer.Instance);
+        var v = Ledger.RegisterList(Book.Me);
+        var regs = v.Registers.ToList();
+        _x = regs.ToDictionary(r => r, r => new Extra(v.Debit[r.No], v.Reversal[r.No], v.PostedAt[r.No]),
+            (IEqualityComparer<GlRegister>)ReferenceEqualityComparer.Instance);
         return regs;
     }
 
@@ -35,6 +29,8 @@
         DataCol<GlRegister>.Int("count", "条数", r => Math.Max(0, r.To - r.From + 1), Sum: true),
         DataCol<GlRegister>.Money("debit", "借方合计", r => _x[r].Debit, MinWidth: 110),
         DataCol<GlRegister>.Text("reversal", "冲销", r => _x[r].Reversal, MinWidth: 90),
+        DataCol<GlRegister>.Text("postedby", "过账人", r => r.PostedBy == "" ? "—" : r.PostedBy, MinWidth: 80),
+        DataCol<GlRegister>.Text("postedat", "过账时间", r => _x[r].PostedAt, MinWidth: 128),
         DataCol<GlRegister>.Int("from", "分录起", r => r.From, Default: false, Id: true),
         DataCol<GlRegister>.Int("to", "分录止", r => r.To, Default: false, Id: true),
     ];

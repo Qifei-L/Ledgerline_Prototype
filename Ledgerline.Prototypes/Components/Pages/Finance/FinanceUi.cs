@@ -1,4 +1,4 @@
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 using Microsoft.AspNetCore.Components;
 
 namespace Ledgerline.Prototypes.Components.Pages.Finance;
@@ -16,13 +16,15 @@ public static class Ui
     /// "C00010 华东机械": the customer / vendor No. and name, for filter chips and breadcrumbs.
     public static string PartyLabel(Contact c, CvSide s) => $"{(s == CvSide.Customer ? c.Cust.No : c.Vend.No)} {c.Name}".Trim();
     public static string Amt(decimal v) => v.ToString("N" + Money.Decimals);
-    public static string Amt(GlBook gl, string cur, decimal v) => v.ToString("N" + gl.DecimalsOf(cur));
+    /// An amount in a currency, with that currency's decimals (from FinanceApp.CurrencyDecimals).
+    public static string Amt(IReadOnlyDictionary<string, int> decimals, string cur, decimal v) => v.ToString("N" + decimals[cur]);
     public static string Cur(string c) => c == "" ? "" : c;
     public static string D(DateTime? d) => d?.ToString("yyyy-MM-dd") ?? "";
 
     /// The posted document of a ledger entry (a sales / purchase document, a payment, a journal), if it has one.
-    public static string? DocHref(GlBook gl, string docNo, int docId = 0) =>
-        docId != 0 && gl.Doc(docId) is { } d ? $"/gl/doc/{d.Id}" : gl.Doc(docNo) is { } x ? $"/gl/doc/{x.Id}" : null;
+    /// The document numbers and ids come from LedgerApp.DocRefs.
+    public static string? DocHref(Ledgerline.Application.Ledger.DocRefsView refs, string docNo, int docId = 0) =>
+        refs.Find(docNo, docId) is int id ? $"/gl/doc/{id}" : null;
 
     public static RenderFragment Link(string? href, string text) => b =>
     {

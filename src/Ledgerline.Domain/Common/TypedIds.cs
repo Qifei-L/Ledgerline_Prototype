@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// Marker interface for strongly-typed integer identifiers that serialize as plain JSON integers.
 public interface ITypedIntId

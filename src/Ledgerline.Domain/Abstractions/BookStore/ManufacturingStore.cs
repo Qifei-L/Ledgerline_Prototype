@@ -1,4 +1,6 @@
-namespace Ledgerline.Domain.Manufacturing;
+using Ledgerline.Domain.Manufacturing;
+
+namespace Ledgerline.Domain.Abstractions.BookStore;
 
 // 账套库：生产（BOM、工作中心、工艺路线、生产订单、委外）。
 

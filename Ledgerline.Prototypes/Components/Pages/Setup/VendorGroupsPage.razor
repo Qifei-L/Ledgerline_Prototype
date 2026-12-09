@@ -1,20 +1,21 @@
 @page "/setup/vendor-groups"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.SetupApp Setup
 
 <PageTitle>供应商过账组</PageTitle>
 <ActionBar />
-<DataTable T="PartyGroup" Items="Book.Read(Permissions.SettingsRead, Load)" Columns="Cols" PageKey="vendor-groups" Style="max-width:700px" />
+<DataTable T="PartyGroup" Items="Load()" Columns="Cols" PageKey="vendor-groups" Style="max-width:700px" />
 
 @code {
-    /// 科目名称和组里的供应商，在账套锁里和组一起取出。
+    /// 科目名称和组里的供应商，和组一起取出。
     sealed record Extra(string Account, string Members);
     Dictionary<PartyGroup, Extra> _x = new(ReferenceEqualityComparer.Instance);
 
-    List<PartyGroup> Load(GlBook gl)
+    List<PartyGroup> Load()
     {
-        var groups = gl.M.VendorGroups.ToList();
-        _x = groups.ToDictionary(g => g, g => new Extra(gl.M.AccLabel(g.AccountId),
-            string.Join("、", gl.M.Contacts.Where(c => c.VendorGroup == g.Code).Select(c => c.Name))),
+        var v = Setup.PartyGroupList(Book.Me, CvSide.Vendor);
+        var groups = v.Groups.ToList();
+        _x = groups.ToDictionary(g => g, g => new Extra(v.Accounts[g.AccountId], v.Members[g.Code]),
             (IEqualityComparer<PartyGroup>)ReferenceEqualityComparer.Instance);
         return groups;
     }

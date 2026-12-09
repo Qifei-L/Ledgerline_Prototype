@@ -1,4 +1,4 @@
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Platform;
 
@@ -125,6 +125,8 @@ public sealed class RefreshTokenRecord
 {
     public string Id { get; set; } = "";
     public int UserId { get; set; }
+    /// The organization the session was opened in (login picks it; refresh keeps it).
+    public int OrgId { get; set; }
     public string TokenHash { get; set; } = "";
     public string DeviceInfo { get; set; } = "";
     public DateTime IssuedAtUtc { get; set; } = DateTime.UtcNow;
@@ -138,6 +140,7 @@ public sealed class RefreshTokenRecord
     {
         Id = Id,
         UserId = UserId,
+        OrgId = OrgId,
         TokenHash = TokenHash,
         DeviceInfo = DeviceInfo,
         IssuedAtUtc = IssuedAtUtc,

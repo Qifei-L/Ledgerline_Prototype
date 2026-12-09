@@ -2,13 +2,15 @@
 @page "/ap/detailed"
 @inject UiBook Book
 @inject NavigationManager Nav
+@inject Ledgerline.Application.Ledger.FinanceApp Finance
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 @{ var side = Ui.SideOf(Nav.Uri); }
 <PageTitle>@(side == CvSide.Customer ? "明细客户分类账分录" : "明细供应商分类账分录")</PageTitle>
 <ActionBar />
 <ListViews Page="@($"{side}-dtl")" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
-    var rows = Book.Read(Ui.ReadPerm(side), gl => Load(gl, side));
+    var rows = Load(side);
 }
 <DataTable T="DtlEntry" Items="rows" Columns="ColsFor(side)" PageKey="@($"{side}-dtl")" RowClass="@(x => x.Unapplied ? "ll-rev" : null)" Toolbar="@Bar(side)" />
 
@@ -27,22 +29,27 @@
     List<(int Id, string Name)> _parties = [];
     (string Name, string Label)? _chosen;
 
-    List<DtlEntry> Load(GlBook gl, CvSide side)
+    List<DtlEntry> Load(CvSide side)
     {
-        var rows = gl.DtlEntries.Where(x => x.Side == side && (Entry == null || x.EntryNo == Entry) && (Contact == null || x.ContactId == Contact) && (_type == null || x.Type.Text() == _type)
+        var perm = Ui.ReadPerm(side);
+        var all = Finance.DtlEntryList(Book.Me, side);
+        var names = Ledger.Names(Book.Me, perm);
+        var refs = Ledger.DocRefs(Book.Me, perm);
+        var rows = all.Rows.Where(x => (Entry == null || x.EntryNo == Entry) && (Contact == null || x.ContactId == Contact) && (_type == null || x.Type.Text() == _type)
             && (_from == null || x.Date >= _from) && (_to == null || x.Date <= _to)
-            && (DocNo == null || x.DocNo == DocNo) && (DocDate == null || x.Date == DocDate)).OrderByDescending(x => x.No).ToList();
+            && (DocNo == null || x.DocNo == DocNo) && (DocDate == null || x.Date == DocDate)).ToList();
         _x = rows.ToDictionary(x => x, x =>
         {
             // The counterpart of an application (or of the discount / gain / loss it brought): its document type and number.
-            var o = x.AppliedEntryNo != 0 ? gl.CvOrNull(side, x.AppliedEntryNo) : null;
-            return new Extra(gl.M.ContactById(x.ContactId)!.Name,
+            var o = x.AppliedEntryNo != 0 ? all.Others.GetValueOrDefault(x.AppliedEntryNo) : null;
+            return new Extra(names.Contact(x.ContactId)!,
                 o == null ? "" : $"{o.DocType.Text()} {o.DocNo}".Trim(),
-                o == null ? null : Ui.DocHref(gl, o.DocNo, o.DocId) ?? Ui.EntryLink(side, o.No),
-                x.OffsetAccountId == 0 ? "" : gl.M.AccLabel(x.OffsetAccountId));
+                o == null ? null : Ui.DocHref(refs, o.DocNo, o.DocId) ?? Ui.EntryLink(side, o.No),
+                x.OffsetAccountId == 0 ? "" : names.Acc(x.OffsetAccountId));
         }, (IEqualityComparer<DtlEntry>)ReferenceEqualityComparer.Instance);
-        _parties = gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor).Select(c => (c.Id, c.Name)).ToList();
-        _chosen = Contact is { } cid && gl.M.ContactById(cid) is { } chosen ? (chosen.Name, Ui.PartyLabel(chosen, side)) : null;
+        var contacts = all.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor).ToList();
+        _parties = contacts.Select(c => ((int)c.Id, c.Name)).ToList();
+        _chosen = Contact is { } cid && all.Contacts.FirstOrDefault(c => c.Id == cid) is { } chosen ? (chosen.Name, Ui.PartyLabel(chosen, side)) : null;
         return rows;
     }
 

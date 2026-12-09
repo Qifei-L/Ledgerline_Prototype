@@ -1,4 +1,6 @@
-namespace Ledgerline.Domain.Banking;
+using Ledgerline.Domain.Banking;
+
+namespace Ledgerline.Domain.Abstractions.BookStore;
 
 // 账套库：银行对账单导入、自动配款。
 

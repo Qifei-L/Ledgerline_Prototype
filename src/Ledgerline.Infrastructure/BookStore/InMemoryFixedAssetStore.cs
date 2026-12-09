@@ -1,7 +1,8 @@
 using Ledgerline.Domain.FixedAssets;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Abstractions.BookStore;
 
-namespace Ledgerline.Infrastructure.FixedAssets;
+namespace Ledgerline.Infrastructure.BookStore;
 
 /// Thread-safe in-memory implementation of <see cref="IFixedAssetStore"/> returning defensive clones.
 public sealed class InMemoryFixedAssetStore : IFixedAssetStore

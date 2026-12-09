@@ -1,6 +1,7 @@
 using System.Diagnostics;
+using Ledgerline.Domain.Reporting;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// A field a list row offers to analysis mode: its text (for rows, columns, filters) and, for amounts, its number.
 public record AnaField(string Name, Func<object, string> Text, Func<object, decimal>? Number = null)

@@ -19,12 +19,14 @@ public sealed record ValidatedAccessToken(
     bool IsSuperAdmin,
     int TokenVersion,
     string TokenId,
-    DateTime ExpiresAtUtc);
+    DateTime ExpiresAtUtc,
+    int OrgId);
 
 /// JWT signing & validation + opaque refresh token generator port.
 public interface IJwtTokenService
 {
-    IssuedAccessToken IssueAccessToken(UserAccount user);
+    /// The token carries the organization the user logged in to.
+    IssuedAccessToken IssueAccessToken(UserAccount user, int orgId);
     ValidatedAccessToken? ValidateAccessToken(string token);
     string GenerateRefreshToken();
     string HashToken(string rawToken);

@@ -1,8 +1,9 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Abstractions.BookStore;
+using Ledgerline.Domain.GeneralLedger;
 
-namespace Ledgerline.Infrastructure.Persistence;
+namespace Ledgerline.Infrastructure.BookStore;
 
 /// File-backed JSON snapshot persistence for company books (`data/book.json`, `data/book-{CODE}.json`).
 public sealed class JsonBookStore : IBookStore

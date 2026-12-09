@@ -8,7 +8,7 @@
 
 @{
     DateTime f = _from ?? DateTime.MinValue, t = _to ?? DateTime.MaxValue;
-    var (allRows, assetBal, liabBal, eqBal, pnlBal, trialDiff) = Book.Read(Permissions.GlRead, gl => Load(gl, f, t, _closing));
+    var (allRows, assetBal, liabBal, eqBal, pnlBal, trialDiff) = Load(f, t, _closing);
     _allRows = allRows;
 
     // Section, posting-only, non-zero, then folded BeginTotal groups.
@@ -115,14 +115,14 @@
     protected override void OnInitialized() => _companyName = Book.Company().Name;
 
     /// 在账套锁里算好整张科目表的发生额、余额和各大类合计。
-    static (List<CoaRow> Rows, decimal Asset, decimal Liab, decimal Eq, decimal Pnl, decimal Diff) Load(GlBook gl, DateTime f, DateTime t, bool closing)
+    (List<CoaRow> Rows, decimal Asset, decimal Liab, decimal Eq, decimal Pnl, decimal Diff) Load(DateTime f, DateTime t, bool closing)
     {
-        var (net, bal) = gl.Sums(f, t, closing);
-        var (dr, cr) = gl.Turnover(f, t, closing);
+        var d0 = Ledger.CoaPage(Book.Me, f, t, closing);
+        var (bal, dr, cr) = (d0.Bal, d0.Debit, d0.Credit);
 
         decimal SumRange(Dictionary<int, decimal> d, string totaling) =>
-            gl.M.Accounts
-              .Where(x => gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, totaling))
+            d0.PostingAccounts
+              .Where(x => GlBook.InTotaling(x.Code, totaling))
               .Sum(x => d.GetValueOrDefault(x.Id));
 
         decimal SumRow(Dictionary<int, decimal> d, Account a, AccInfo i) =>
@@ -130,10 +130,10 @@
             : i.Type is AccType.EndTotal or AccType.Total ? SumRange(d, i.Totaling)
             : 0m;
 
-        var rows = gl.Chart().Select(x =>
+        var rows = d0.Chart.Select(x =>
         {
             var (a, info, indent) = x;
-            var (n, b) = gl.Amounts(a, f, t, closing, net, bal);
+            var (n, b) = d0.Amounts[a.Id];
             var section = a.Code.Length > 0 ? a.Code[0] switch
             {
                 '1' => "asset",
@@ -290,14 +290,9 @@
         try
         {
             _dlgErr = null;
-            // 和 LedgerApp.AddAccount 同一权限、同一审计动作；这里还要记下是不是损益类科目。
+            // 新增科目，并记下是不是损益类科目。
             var (code, name, income) = (_newCode.Trim(), _newName.Trim(), _newIsIncome);
-            Book.Write(Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountCreated, gl =>
-            {
-                var created = GlOps.AddAccount(gl.M, new AccountReq(code, name));
-                gl.InfoOf(created.Id).IncomeStatement = income;
-                return created.Code;
-            }, v => v);
+            Ledger.AddChartAccount(Book.Me, new AccountReq(code, name), income);
             _addOpen = false;
             Snackbar.Add($"已新增科目 {_newCode.Trim()} {_newName.Trim()}", Severity.Success);
         }

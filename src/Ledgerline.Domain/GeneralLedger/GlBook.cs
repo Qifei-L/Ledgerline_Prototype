@@ -1,6 +1,8 @@
 using Ledgerline.Domain.BcConfig;
+using Ledgerline.Domain.Abstractions;
+using Ledgerline.Domain.Reporting;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// Append-only general ledger (BC style). Posted documents and entries are never changed;
 /// corrections and cost adjustments are new documents and new entries.
@@ -19,24 +21,25 @@ public partial class GlBook
     public DateTime AllowTo { get; set; }
     /// Closed accounting months (format "yyyy-MM"). Posting into any closed month is rejected with PeriodClosedDomainException.
     public HashSet<string> ClosedMonths { get; } = new(StringComparer.Ordinal);
-    readonly IBookStore _store;
     readonly ICompanyCatalog _companies;
+    /// The open company's code (which catalog entry Reset starts from). Saving and loading are the application's job, not the book's.
+    string _companyCode;
     int _id = 1;
     readonly Dictionary<GlKind, int> _seq = new();
     /// Each item's ledger entries in (date, entry no.) order, kept sorted on insert.
     readonly Dictionary<int, List<Ile>> _byItem = new();
 
-    public GlBook(IBookStore? store = null, ICompanyCatalog? companies = null)
+    /// A new book holds the open company's starter data. A stored book is loaded over it with FromSnapshot by the application.
+    public GlBook(ICompanyCatalog? companies = null, string companyCode = "DEMO")
     {
-        _store = store ?? new InMemoryBookStore();
         _companies = companies ?? new BasicCompanyCatalog();
-        // Persisted book if there is one, otherwise the starter book (which is then saved).
-        if (!_store.TryLoad(this)) { Reset(false); _store.Save(this); }
+        _companyCode = companyCode;
+        Reset(false);
     }
 
     public IReadOnlyList<CompanyDef> Companies => _companies.All;
-    public void Save() => _store.Save(this);
-    public bool CompanyExists(string code) => _store.Exists(code);
+    /// The open company's code in the catalog (the key the application stores this book's snapshot under).
+    public string CompanyCode => _companyCode;
 
     public GlDoc? Doc(string no) => Docs.FirstOrDefault(d => d.No.Equals(no, StringComparison.OrdinalIgnoreCase));
     public GlDoc? Doc(int id) => Docs.FirstOrDefault(d => d.Id == id);
@@ -81,6 +84,14 @@ public partial class GlBook
         if (e == null) M.TimeRegister.Add(e = new TimeRegisterEntry { User = u.User, Date = now.Date, FirstAt = now });
         e.LastAt = now;
         e.Postings++;
+    }
+
+    /// 过账时盖上实际时刻（UTC）和过账人（入口交来的 Actor），只抄值，不查用户。
+    void StampPosted(GlDoc d)
+    {
+        d.PostedAtUtc = DateTime.UtcNow;
+        d.PostedByUserId = M.Actor?.UserId;
+        d.PostedBy = M.Actor?.Name ?? "";
     }
 
     sealed class ScopeAction(Action dispose) : IDisposable
@@ -240,7 +251,11 @@ public partial class GlBook
         _parBudget.Clear();
         _parExact = null;
         _cvGlUsed.Clear();
-        return _reg = new GlRegister { No = Registers.Count + 1, What = what, From = Entries.Count + 1, SourceCode = sourceCode };
+        return _reg = new GlRegister
+        {
+            No = Registers.Count + 1, What = what, From = Entries.Count + 1, SourceCode = sourceCode,
+            PostedAtUtc = DateTime.UtcNow, PostedByUserId = M.Actor?.UserId, PostedBy = M.Actor?.Name ?? ""
+        };
     }
 
     static string SourceCodeOf(GlDoc d) => d.Kind switch
@@ -896,6 +911,7 @@ public partial class GlBook
         hook?.Invoke(d);
         CheckSetupAfterEntries(d, newIles);
         d.Posted = true;
+        StampPosted(d);
         if (_depth == 1) RegisterPostingTime();
         Close();
         return null;
@@ -1776,21 +1792,17 @@ public partial class GlBook
     /// The open company (BC: one company per country; each has its own setup and entries).
     public CompanyInfo Company => M.Company;
 
-    /// Switch to another company: the open one is saved, the other is loaded from its store, or created from its starter data.
-    public void OpenCompany(string code)
-    {
-        var def = _companies.Find(code);
-        if (def.Code == M.Company.Code && def.Code == _store.CurrentCompany) return;
-        _store.Save(this);
-        _store.CurrentCompany = def.Code;
-        if (!_store.TryLoad(this)) Reset(false);
-        _store.Save(this);
-    }
+    /// The catalog's code for a company code (switching companies is keyed by it).
+    public string CatalogCode(string code) => _companies.Find(code).Code;
+
+    /// Switch to another company: only which company is open. The caller keeps the one being left, then loads the other's
+    /// stored snapshot with FromSnapshot or starts it from its starter data with Reset(false).
+    public void UseCompany(string code) => _companyCode = CatalogCode(code);
 
     /// Back to the open company's starter book, or to its basic setup only (chart of accounts; setup tables empty).
     public void Reset(bool empty)
     {
-        var def = _companies.Find(_store.CurrentCompany);
+        var def = _companies.Find(_companyCode);
         M = def.Basic();
         M.Company = def.Info();
         M.WriteSetupDefaults();

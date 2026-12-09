@@ -4,7 +4,8 @@ using Ledgerline.Application.FixedAssets;
 using Ledgerline.Application.Governance;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Abstractions.ManagementStore;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Platform;
 
@@ -633,7 +634,7 @@ public sealed class JobSchedulerService(
     {
         var userId = job.CreatedByUserId
             ?? throw new InvalidOperationException($"{what}任务没有排队人，无法按排队人的权限读写账套");
-        return new Caller(userId, bookId);
+        return new Caller(userId, bookId, ActorChannel.Job, JobName: what);
     }
 
     BackgroundJob RequireManageableJob(UserAccount actor, long jobId)

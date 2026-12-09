@@ -1,9 +1,11 @@
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.Abstractions.ManagementStore;
 
 namespace Ledgerline.Application.Platform;
 
 /// Manages users, roles, book-scoped memberships, permission evaluation, and security audit logging.
+/// 用户在组织里登录；组织拥有账套；用户管理（新建、修改、停用、重置密码、分配账套角色）凭组织管理员身份（Owner / Admin），不看账套权限。
 public sealed class AccessControlService(
     IUserStore users,
     IRoleStore roles,
@@ -11,7 +13,8 @@ public sealed class AccessControlService(
     IBookRegistryStore books,
     IRefreshTokenStore refreshTokens,
     IPasswordHasher passwordHasher,
-    IAuthAuditStore audit)
+    IAuthAuditStore audit,
+    IOrgStore orgs)
 {
     public UserAccount? FindUser(int userId) => users.FindById(userId);
 
@@ -83,10 +86,117 @@ public sealed class AccessControlService(
             throw new ForbiddenDomainException($"缺少所需权限：{permission}", permission);
     }
 
-    public IReadOnlyList<UserBookAccessView> GetUserBookAccess(int userId, bool includeArchived = false)
+    // ---------- Organizations ----------
+
+    /// 登录进哪个组织：写了组织代码就进那个（要是它的成员；超级管理员可进任何组织）；没写时只在一个组织里就进它，
+    /// 不在任何组织或在多个组织里都拒绝，不替用户挑。
+    public Organization ResolveLoginOrg(UserAccount user, string? orgCode)
+    {
+        var mine = orgs.ListMembershipsByUser(user.Id).Select(m => orgs.FindById(m.OrgId)).OfType<Organization>().ToList();
+        if (!string.IsNullOrWhiteSpace(orgCode))
+        {
+            var org = orgs.FindByCode(orgCode.Trim()) ?? throw new UnauthorizedDomainException($"组织不存在：{orgCode.Trim()}");
+            if (!user.IsSuperAdmin && mine.All(o => o.Id != org.Id))
+                throw new UnauthorizedDomainException($"你不是组织 {org.Name} 的成员");
+            return org;
+        }
+        return mine.Count switch
+        {
+            1 => mine[0],
+            0 => throw new UnauthorizedDomainException("你还没有加入任何组织，请联系组织管理员"),
+            _ => throw new UnauthorizedDomainException("你在多个组织里，请写明要进入哪个组织")
+        };
+    }
+
+    /// 会话里的组织还能不能用：组织还在，用户还是它的成员（超级管理员不要求成员关系）。
+    public Organization RequireSessionOrg(int userId, int orgId)
     {
         var user = RequireActiveUser(userId);
-        var allBooks = books.List(includeArchived);
+        var org = orgs.FindById(orgId) ?? throw new UnauthorizedDomainException("组织不存在，请重新登录");
+        if (!user.IsSuperAdmin && orgs.FindMembership(orgId, userId) == null)
+            throw new UnauthorizedDomainException($"你已不是组织 {org.Name} 的成员，请重新登录");
+        return org;
+    }
+
+    public bool IsOrgMember(int userId, int orgId) =>
+        users.FindById(userId) is { IsActive: true } u && orgs.FindById(orgId) != null && (u.IsSuperAdmin || orgs.FindMembership(orgId, userId) != null);
+
+    /// 组织管理员：组织的 Owner / Admin 成员；超级管理员也算。
+    public bool IsOrgAdmin(int userId, int orgId)
+    {
+        var user = users.FindById(userId);
+        if (user == null || !user.IsActive || orgs.FindById(orgId) == null) return false;
+        if (user.IsSuperAdmin) return true;
+        return orgs.FindMembership(orgId, userId)?.Role is OrgRole.Owner or OrgRole.Admin;
+    }
+
+    public UserAccount RequireOrgAdmin(int userId, int orgId)
+    {
+        var user = RequireActiveUser(userId);
+        if (!IsOrgAdmin(userId, orgId))
+            throw new ForbiddenDomainException("只有组织管理员可以管理用户");
+        return user;
+    }
+
+    public OrgSessionView OrgSession(int userId, Organization org) => new(org.Id, org.Code, org.Name, IsOrgAdmin(userId, org.Id));
+
+    /// 账套属于哪个组织（一本账套最多属于一个组织）；不属于任何组织返回 null。
+    public Organization? OrgOfBook(int bookId) => orgs.List().FirstOrDefault(o => o.BookIds.Contains(bookId));
+
+    /// 组织管理员看的本组织账套（不含已归档的）。
+    public IReadOnlyList<OrgBookView> OrgBooks(int actorUserId, int orgId)
+    {
+        RequireOrgAdmin(actorUserId, orgId);
+        var org = orgs.FindById(orgId)!;
+        return books.List(includeArchived: false).Where(b => org.BookIds.Contains(b.Id))
+            .Select(b => new OrgBookView(b.Id, b.Code, b.Name)).ToList();
+    }
+
+    /// 组织管理员看的本组织成员，以及他们在本组织各账套里的角色。
+    public IReadOnlyList<OrgUserView> ListOrgUsers(int actorUserId, int orgId)
+    {
+        RequireOrgAdmin(actorUserId, orgId);
+        var org = orgs.FindById(orgId)!;
+        var allRoles = roles.List().ToDictionary(r => r.Id);
+        var result = new List<OrgUserView>();
+        foreach (var m in orgs.ListMembers(orgId))
+        {
+            var u = users.FindById(m.UserId);
+            if (u == null) continue;
+            var bookRoles = memberships.ListByUser(u.Id)
+                .Where(bm => org.BookIds.Contains(bm.BookId) && allRoles.ContainsKey(bm.RoleId))
+                .Select(bm => new OrgBookRoleView(bm.BookId, allRoles[bm.RoleId].Code, allRoles[bm.RoleId].Name))
+                .ToList();
+            result.Add(new OrgUserView(ToView(u), bookRoles));
+        }
+        return result.OrderBy(x => x.User.Id).ToList();
+    }
+
+    /// 自助注册时把新用户加为组织的普通成员。
+    internal void AddOrgMember(int orgId, int userId) =>
+        orgs.UpsertMembership(new OrgMembership { OrgId = orgId, UserId = userId, Role = OrgRole.Member, JoinedAtUtc = DateTime.UtcNow });
+
+    /// 被管理的用户要是本组织成员。
+    void RequireInOrg(int orgId, UserAccount target)
+    {
+        if (orgs.FindMembership(orgId, target.Id) == null)
+            throw new ForbiddenDomainException($"用户 {target.Username} 不在本组织");
+    }
+
+    /// 管账套成员要是这本账套所属组织的管理员；返回那个组织。
+    Organization RequireBookOrgAdmin(int actorUserId, BookRecord book)
+    {
+        var org = OrgOfBook(book.Id) ?? throw new ForbiddenDomainException($"账套 {book.Code} 不属于任何组织");
+        RequireOrgAdmin(actorUserId, org.Id);
+        return org;
+    }
+
+    /// 这个用户能打开的账套；给了组织就只算这个组织的账套。
+    public IReadOnlyList<UserBookAccessView> GetUserBookAccess(int userId, bool includeArchived = false, int? orgId = null)
+    {
+        var user = RequireActiveUser(userId);
+        var orgBooks = orgId is int oid ? (orgs.FindById(oid)?.BookIds ?? []) : null;
+        var allBooks = books.List(includeArchived).Where(b => orgBooks == null || orgBooks.Contains(b.Id)).ToList();
         var allRoles = roles.List().ToDictionary(r => r.Id);
         var userMemberships = memberships.ListByUser(userId).ToDictionary(m => m.BookId);
         var result = new List<UserBookAccessView>();
@@ -122,10 +232,13 @@ public sealed class AccessControlService(
         return users.List().Select(ToView).ToList();
     }
 
-    public UserView CreateUser(int actorUserId, int? activeBookId, CreateUserReq req, string? ip = null)
+    /// 组织管理员在本组织里新建用户：新用户成为本组织成员；给了初始账套就要是本组织的账套。
+    public UserView CreateUser(int actorUserId, int orgId, CreateUserReq req, string? ip = null)
     {
-        var actor = RequireActiveUser(actorUserId);
-        RequirePermission(actorUserId, activeBookId, Permissions.UsersManage);
+        var actor = RequireOrgAdmin(actorUserId, orgId);
+        var org = orgs.FindById(orgId)!;
+        if (req.InitialBookId is int ib && !org.BookIds.Contains(ib))
+            throw new ForbiddenDomainException($"账套 #{ib} 不属于本组织");
 
         var username = NormalizeRequired(req.Username, "用户名");
         var email = NormalizeRequired(req.Email, "邮箱").ToLowerInvariant();
@@ -147,6 +260,14 @@ public sealed class AccessControlService(
             CreatedAtUtc = DateTime.UtcNow
         });
 
+        orgs.UpsertMembership(new OrgMembership
+        {
+            OrgId = orgId,
+            UserId = created.Id,
+            Role = OrgRole.Member,
+            JoinedAtUtc = DateTime.UtcNow
+        });
+
         if (req.InitialBookId is int bid && !string.IsNullOrWhiteSpace(req.InitialRoleCode))
         {
             var book = books.FindById(bid) ?? throw new NotFoundDomainException($"账套不存在：#{bid}");
@@ -162,16 +283,17 @@ public sealed class AccessControlService(
             });
         }
 
-        Log(actor, activeBookId, AuditAction.UserCreated, created.Username, $"创建用户 #{created.Id}（{created.Email}）", true, ip);
+        Log(actor, null, AuditAction.UserCreated, created.Username, $"创建用户 #{created.Id}（{created.Email}），加入组织 {org.Code}", true, ip);
         return ToView(created);
     }
 
-    public UserView UpdateUser(int actorUserId, int? activeBookId, int targetUserId, UpdateUserReq req, string? ip = null)
+    /// 组织管理员修改本组织成员（含停用）。
+    public UserView UpdateUser(int actorUserId, int orgId, int targetUserId, UpdateUserReq req, string? ip = null)
     {
-        var actor = RequireActiveUser(actorUserId);
-        RequirePermission(actorUserId, activeBookId, Permissions.UsersManage);
+        var actor = RequireOrgAdmin(actorUserId, orgId);
 
         var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException($"用户不存在：#{targetUserId}");
+        RequireInOrg(orgId, target);
         if (req.Email != null)
         {
             var email = NormalizeRequired(req.Email, "邮箱").ToLowerInvariant();
@@ -205,23 +327,24 @@ public sealed class AccessControlService(
         }
 
         var updated = users.Update(target);
-        Log(actor, activeBookId, AuditAction.UserUpdated, updated.Username,
+        Log(actor, null, AuditAction.UserUpdated, updated.Username,
             $"更新用户 #{updated.Id}（Active={updated.IsActive}, SuperAdmin={updated.IsSuperAdmin}）", true, ip);
         return ToView(updated);
     }
 
-    public void AdminResetPassword(int actorUserId, int? activeBookId, int targetUserId, string newPassword, string? ip = null)
+    /// 组织管理员给本组织成员重设密码。
+    public void AdminResetPassword(int actorUserId, int orgId, int targetUserId, string newPassword, string? ip = null)
     {
-        var actor = RequireActiveUser(actorUserId);
-        RequirePermission(actorUserId, activeBookId, Permissions.UsersManage);
+        var actor = RequireOrgAdmin(actorUserId, orgId);
         ValidatePassword(newPassword);
 
         var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException($"用户不存在：#{targetUserId}");
+        RequireInOrg(orgId, target);
         target.PasswordHash = passwordHasher.Hash(newPassword);
         target.TokenVersion++;
         users.Update(target);
         refreshTokens.RevokeAllForUser(target.Id, DateTime.UtcNow);
-        Log(actor, activeBookId, AuditAction.UserPasswordReset, target.Username, $"管理员重置密码并吊销所有会话", true, ip);
+        Log(actor, null, AuditAction.UserPasswordReset, target.Username, $"管理员重置密码并吊销所有会话", true, ip);
     }
 
     // ---------- Roles ----------
@@ -289,10 +412,13 @@ public sealed class AccessControlService(
 
     // ---------- Book Memberships ----------
 
+    /// 账套成员：账套所属组织的管理员可以看，账套里有「查看用户」权限的人也可以看。
     public IReadOnlyList<BookMemberView> ListBookMembers(int actorUserId, int bookId)
     {
-        RequirePermission(actorUserId, bookId, Permissions.UsersRead);
+        RequireActiveUser(actorUserId);
         if (books.FindById(bookId) == null) throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        if (!(OrgOfBook(bookId) is { } org && IsOrgAdmin(actorUserId, org.Id)))
+            RequirePermission(actorUserId, bookId, Permissions.UsersRead);
 
         var allRoles = roles.List().ToDictionary(r => r.Id);
         var result = new List<BookMemberView>();
@@ -307,13 +433,14 @@ public sealed class AccessControlService(
         return result.OrderBy(x => x.RoleId).ThenBy(x => x.Username).ToList();
     }
 
+    /// 分配账套角色：账套所属组织的管理员，给本组织成员。
     public BookMemberView AssignBookMember(int actorUserId, int bookId, int targetUserId, AssignMemberReq req, string? ip = null)
     {
         var actor = RequireActiveUser(actorUserId);
-        RequirePermission(actorUserId, bookId, Permissions.UsersManage);
-
         var book = books.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var org = RequireBookOrgAdmin(actorUserId, book);
         var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException($"用户不存在：#{targetUserId}");
+        RequireInOrg(org.Id, target);
         var role = roles.FindByCode(NormalizeRequired(req.RoleCode, "角色代码"))
             ?? throw new NotFoundDomainException($"角色不存在：{req.RoleCode}");
 
@@ -344,12 +471,12 @@ public sealed class AccessControlService(
             role.Id, role.Code, role.Name, saved.IsDefault, saved.AssignedAtUtc);
     }
 
+    /// 移出账套成员：账套所属组织的管理员。
     public void RemoveBookMember(int actorUserId, int bookId, int targetUserId, string? ip = null)
     {
         var actor = RequireActiveUser(actorUserId);
-        RequirePermission(actorUserId, bookId, Permissions.UsersManage);
-
         var book = books.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        RequireBookOrgAdmin(actorUserId, book);
         var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException($"用户不存在：#{targetUserId}");
         var current = memberships.Find(targetUserId, bookId)
             ?? throw new NotFoundDomainException($"用户 {target.Username} 不是账套 {book.Code} 的成员");

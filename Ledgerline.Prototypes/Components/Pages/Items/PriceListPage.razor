@@ -9,7 +9,7 @@
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建价格</MudButton>
 </ActionBar>
 <ListViews Page="item-prices" Presets="Presets" Current="ToDict()" OnUse="UseView" />
-@{ _view = Book.Read(Permissions.TradeRead, Load); }
+@{ _view = Load(); }
 <DataTable T="PriceLine" Items="Rows()" Columns="Cols" PageKey="item-prices" Empty="@(_view.Rows.Count == 0 ? "还没有价格行" : "没有符合筛选的价格行")" Toolbar="Bar" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
@@ -118,7 +118,7 @@
         }
     }
 
-    Item? ItemById(int id) => Book.Read(Permissions.TradeRead, gl => gl.M.ItemById(id));
+    Item? ItemById(int id) => Trade.PriceListPage(Book.Me).Items.GetValueOrDefault(id);
 
     /// 价格行带上商品和客户/供应商的显示名；下拉框选项也一并抄出。
     record Extra(string ItemText, string? Contact);
@@ -126,18 +126,19 @@
 
     View _view = new([], [], [], [], [], []);
 
-    static View Load(GlBook gl)
+    View Load()
     {
-        var rows = gl.M.PriceLines.ToList();
-        var x = rows.ToDictionary(p => p, p => new Extra(gl.M.ItemById(p.ItemId) is { } i ? $"{i.No} {i.Name}" : $"#{p.ItemId}",
-                p.ContactId == 0 ? null : gl.M.ContactById(p.ContactId)?.Name),
+        var d = Trade.PriceListPage(Book.Me);
+        var rows = d.Lines;
+        var x = rows.ToDictionary(p => p, p => new Extra(d.Items.GetValueOrDefault(p.ItemId) is { } i ? $"{i.No} {i.Name}" : $"#{p.ItemId}",
+                p.ContactId == 0 ? null : d.Contacts.FirstOrDefault(c => c.Id == p.ContactId)?.Name),
             (IEqualityComparer<PriceLine>)ReferenceEqualityComparer.Instance);
-        var contacts = gl.M.Contacts.OrderBy(c => c.Name).ToList();
+        var contacts = d.Contacts;
         return new(rows, x,
             contacts.Where(c => c.IsCustomer).Select(c => c.Name).ToList(),
             contacts.Where(c => c.IsVendor).Select(c => c.Name).ToList(),
             contacts.Where(c => rows.Any(p => p.ContactId == c.Id)).Select(c => c.Name).ToList(),
-            gl.M.Currencies.Select(c => c.Code).ToList());
+            d.Currencies.Select(c => c.Code).ToList());
     }
 
     List<PriceLine> Rows() => _view.Rows

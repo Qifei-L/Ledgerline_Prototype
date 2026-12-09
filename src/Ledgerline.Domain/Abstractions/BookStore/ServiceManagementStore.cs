@@ -1,4 +1,6 @@
-namespace Ledgerline.Domain.Service;
+using Ledgerline.Domain.Service;
+
+namespace Ledgerline.Domain.Abstractions.BookStore;
 
 // 账套库：售后服务（服务件、借用件、服务合同、服务单）。
 

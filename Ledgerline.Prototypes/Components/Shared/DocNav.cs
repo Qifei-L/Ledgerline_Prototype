@@ -1,4 +1,4 @@
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Prototypes.Components.Shared;
 
@@ -12,25 +12,24 @@ public record NavRow(string Table, int Count, string Href)
 public static class DocNav
 {
     /// BC's Navigate for a document no. (and posting date, if given): one row per table that has entries for it.
-    public static List<NavRow> Rows(GlBook gl, string docNo, DateTime? date)
+    /// The entries come from LedgerApp.DocEntries (same document no. and date).
+    public static List<NavRow> Rows(Ledgerline.Application.Ledger.DocEntriesView v, DateTime? date)
     {
-        bool On(DateTime d) => date == null || d.Date == date.Value.Date;
-        var q = Uri.EscapeDataString(docNo);
+        var q = Uri.EscapeDataString(v.DocNo);
         var dq = date == null ? "" : $"&date={date:yyyy-MM-dd}";
-        var iles = gl.Iles.Where(e => e.DocNo == docNo && On(e.Date)).Select(e => e.No).ToHashSet();
         var rows = new List<NavRow>
         {
-            new("总账分录", gl.Entries.Count(e => e.DocNo == docNo && On(e.Date)),
+            new("总账分录", v.GlEntries.Count,
                 $"/gl/entries?doc={q}" + (date == null ? "" : $"&from={date:yyyy-MM-dd}&to={date:yyyy-MM-dd}")),
-            new("客户分类账分录", gl.CvEntries.Count(e => e.Side == CvSide.Customer && e.DocNo == docNo && On(e.Date)), $"/ar/entries?doc={q}{dq}"),
-            new("明细客户分类账分录", gl.DtlEntries.Count(e => e.Side == CvSide.Customer && e.DocNo == docNo && On(e.Date)), $"/ar/detailed?doc={q}{dq}"),
-            new("供应商分类账分录", gl.CvEntries.Count(e => e.Side == CvSide.Vendor && e.DocNo == docNo && On(e.Date)), $"/ap/entries?doc={q}{dq}"),
-            new("明细供应商分类账分录", gl.DtlEntries.Count(e => e.Side == CvSide.Vendor && e.DocNo == docNo && On(e.Date)), $"/ap/detailed?doc={q}{dq}"),
-            new("银行账户分类账分录", gl.BankEntries.Count(e => e.DocNo == docNo && On(e.Date)), $"/bank/entries?doc={q}{dq}"),
-            new("增值税分录", gl.VatEntries.Count(v => v.DocNo == docNo && On(v.PostingDate)), $"/tax/entries?doc={q}"),
-            new("预扣税分录", gl.WhtEntries.Count(w => w.DocNo == docNo && On(w.Date)), $"/tax/wht?doc={q}"),
-            new("商品分类账分录", iles.Count, $"/gl/ile?doc={q}"),
-            new("价值分录", gl.Values.Count(v => iles.Contains(v.IleNo) || (v.DocNo == docNo && On(v.Date))), $"/gl/values?doc={q}"),
+            new("客户分类账分录", v.CustomerEntries.Count, $"/ar/entries?doc={q}{dq}"),
+            new("明细客户分类账分录", v.CustomerDetails.Count, $"/ar/detailed?doc={q}{dq}"),
+            new("供应商分类账分录", v.VendorEntries.Count, $"/ap/entries?doc={q}{dq}"),
+            new("明细供应商分类账分录", v.VendorDetails.Count, $"/ap/detailed?doc={q}{dq}"),
+            new("银行账户分类账分录", v.BankEntries.Count, $"/bank/entries?doc={q}{dq}"),
+            new("增值税分录", v.VatEntries.Count, $"/tax/entries?doc={q}"),
+            new("预扣税分录", v.WhtEntries.Count, $"/tax/wht?doc={q}"),
+            new("商品分类账分录", v.Iles.Count, $"/gl/ile?doc={q}"),
+            new("价值分录", v.Values.Count, $"/gl/values?doc={q}"),
         };
         return rows.Where(r => r.Count > 0).ToList();
     }

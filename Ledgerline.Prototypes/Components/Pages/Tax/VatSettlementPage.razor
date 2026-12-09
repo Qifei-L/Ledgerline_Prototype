@@ -1,9 +1,10 @@
 @page "/tax/settlement"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.TaxApp TaxApp
 
 <PageTitle>计算并过账增值税结算</PageTitle>
 <ActionBar />
-@{ var view = Book.Read(Permissions.TaxRead, gl => Load(gl, _period)); _view = view; }
+@{ var view = Load(_period); _view = view; }
 <MudStack Row="true" Spacing="2" Class="mb-2" AlignItems="AlignItems.End">
     <MudSelect T="string" @bind-Value="_period" Label="期间" Dense="true" Margin="Margin.Dense" Style="max-width:180px">
         @foreach (var p in view.Periods) { <MudSelectItem T="string" Value="p.No">@p.No（@p.Status.Text()）</MudSelectItem> }
@@ -39,21 +40,22 @@
 
     View _view = new([], null, null, [], "", [], []);
 
-    static View Load(GlBook gl, string period)
+    View Load(string period)
     {
-        var per = gl.VatPeriods.FirstOrDefault(p => p.No == period);
-        var s = per == null ? null : gl.SettleVat(per.Start, per.End, per.End, null, false);
-        var lines = (s?.Lines ?? []).ToDictionary(l => l, l => new LineX(gl.M.AccLabel(l.AccountId), gl.M.Tax(l.TaxId)?.Label ?? l.TaxCode),
+        var d = TaxApp.SettlementPage(Book.Me, period);
+        var per = d.Period;
+        var s = d.Preview;
+        var lines = (s?.Lines ?? []).ToDictionary(l => l, l => new LineX(d.Names.Acc(l.AccountId), d.TaxLabels.GetValueOrDefault(l.TaxId) ?? l.TaxCode),
             (IEqualityComparer<SettleLine>)ReferenceEqualityComparer.Instance);
-        var settleAcc = gl.M.Vat.SettlementAccountId;
-        var regs = gl.Registers.Where(x => x.SourceCode == "VATSTMT").OrderByDescending(x => x.No).ToList();
+        var settleAcc = d.SettlementAccountId;
+        var regs = d.Registers;
         var regsX = regs.ToDictionary(r => r, r =>
         {
-            var es = gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList();
-            var first = gl.Entries.ElementAtOrDefault(r.From - 1);
+            var es = d.RegisterEntries[r.No];
+            var first = d.FirstEntries[r.No];
             return new RegX(es, first?.DocNo ?? "", first?.Date, es.Where(e => e.AccountId == settleAcc).Sum(e => e.Credit - e.Debit));
         }, (IEqualityComparer<GlRegister>)ReferenceEqualityComparer.Instance);
-        return new(gl.VatPeriods.OrderByDescending(p => p.Start).ToList(), per, s, lines, gl.M.AccLabel(settleAcc), regs, regsX);
+        return new(d.Periods, per, s, lines, d.SettlementAccount, regs, regsX);
     }
 
     static string DrCr(decimal v) => (v >= 0 ? "贷 " : "借 ") + Math.Abs(v).ToString("N2");
@@ -88,5 +90,5 @@
     RenderFragment<GlRegister> RegEntries => r => __builder => { <GlEntryTable Entries="_view.RegsX[r].Entries" PageKey="vat-settlement-entries" MaxHeight="50vh" /> };
 
     protected override void OnInitialized() =>
-        _period = Book.Read(Permissions.TaxRead, gl => (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed) ?? gl.VatPeriods.LastOrDefault())?.No ?? "");
+        _period = TaxApp.SettlementPage(Book.Me, "").DefaultPeriod;
 }

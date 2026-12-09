@@ -1,5 +1,6 @@
 @* VAT entries in a DataTable: G/L sign (sales VAT negative); totals in the footer. *@
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 <DataTable T="VatEntry" Items="_rows" Columns="Cols" PageKey="@PageKey" ShowDetail="true" Groupable="true" PageSize="100" Toolbar="Summary"
            RowClass="@(v => v.Type == VatEntryType.Settlement ? "hl" : v.Reversed ? "strike" : null)" />
@@ -11,19 +12,20 @@
     [Parameter] public RenderFragment? Summary { get; set; }
 
     IList<VatEntry> _rows = [];
-    /// 列里要从账本查的，在账套锁里和行一起取出。
+    /// 列里要从账本查的（名称对照），经应用层和行一起取出。
     sealed record Extra(string TaxCode, string TaxName, string Contact, string Account);
     Dictionary<VatEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
 
     protected override void OnParametersSet()
     {
         _rows = Entries as IList<VatEntry> ?? Entries.ToList();
-        _x = Book.Read(Permissions.TaxRead, gl => _rows.Distinct<VatEntry>(ReferenceEqualityComparer.Instance).ToDictionary(v => v, v => new Extra(
-            gl.TaxCodeOf(v),
-            gl.M.Tax(v.TaxId)?.Name ?? v.TaxName,
-            gl.M.ContactById(v.ContactId)?.Name ?? "",
-            gl.M.AccLabel(v.AccountId)),
-            (IEqualityComparer<VatEntry>)ReferenceEqualityComparer.Instance));
+        var names = Ledger.Names(Book.Me, Permissions.TaxRead);
+        _x = _rows.Distinct<VatEntry>(ReferenceEqualityComparer.Instance).ToDictionary(v => v, v => new Extra(
+            v.TaxId != 0 ? (names.TaxCode(v.TaxId) ?? v.TaxCode) : v.TaxCode,
+            names.TaxName(v.TaxId) ?? v.TaxName,
+            names.Contact(v.ContactId) ?? "",
+            names.Acc(v.AccountId)),
+            (IEqualityComparer<VatEntry>)ReferenceEqualityComparer.Instance);
     }
     static string Unrealized(VatEntry v) => v.IsUnrealized ? $"{v.UnrealizedAmount:N2}（剩 {v.RemainingUnrealizedAmount:N2}）" : v.UnrealizedEntryNo != 0 ? $"实现 #{v.UnrealizedEntryNo}" : "";
 

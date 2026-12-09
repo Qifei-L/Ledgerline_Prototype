@@ -1,7 +1,7 @@
 using Ledgerline.Application.Platform;
 using Ledgerline.Domain.Abstractions;
 using Ledgerline.Domain.Platform;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Templates;
 
@@ -373,7 +373,7 @@ public sealed class RapidStartConfigPackageService(
             if (!dryRun && totalAdded > 0)
             {
                 gl.M.EnsureIds();
-                gl.Save();
+                books.Save(rec.Id, gl);
             }
         }
 

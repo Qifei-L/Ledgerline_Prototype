@@ -64,37 +64,6 @@ public sealed class DocumentArchiveVersion
     };
 }
 
-/// Immutable field-level audit entry (ported from Rust core/history/changelog.rs, BC Table 405 Change Log Entry).
-public sealed class FieldChangeEntry
-{
-    public long Id { get; set; }
-    public int BookId { get; set; }
-    public string EntityType { get; set; } = "";
-    public int? EntityId { get; set; }
-    public string EntityCode { get; set; } = "";
-    public string FieldName { get; set; } = "";
-    public string? OldValue { get; set; }
-    public string? NewValue { get; set; }
-    public int ActorUserId { get; set; }
-    public string ActorName { get; set; } = "";
-    public DateTime TimestampUtc { get; set; } = DateTime.UtcNow;
-
-    public FieldChangeEntry Clone() => new()
-    {
-        Id = Id,
-        BookId = BookId,
-        EntityType = EntityType,
-        EntityId = EntityId,
-        EntityCode = EntityCode,
-        FieldName = FieldName,
-        OldValue = OldValue,
-        NewValue = NewValue,
-        ActorUserId = ActorUserId,
-        ActorName = ActorName,
-        TimestampUtc = TimestampUtc
-    };
-}
-
 /// Clean blob storage port swappable to local filesystem, S3, or Azure Blob Storage without changing Domain/Application.
 public interface IBlobStorage
 {

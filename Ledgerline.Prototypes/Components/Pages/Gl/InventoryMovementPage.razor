@@ -1,17 +1,17 @@
 @page "/gl/inventory-movement"
 @inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
 
 @* 收发存汇总表: per item, opening + receipts − issues = closing over a period (GlBook.InventoryMovement). The closing equals
    存货估值 on the end date: same basis (quantity by entry date, value by posting date, variance excluded). *@
 @{
     var co = _co = Book.Company();
-    var (from, to, rows) = Book.Read(Permissions.InventoryRead, gl =>
-    {
-        var f = _from ?? FirstOfMonth(gl.WorkDate);
-        var t = _to ?? gl.WorkDate;
-        return (f, t, gl.InventoryMovement(f, t));
-    });
+    var work = Book.WorkDate();
+    var from = _from ?? FirstOfMonth(work);
+    var to = _to ?? work;
+    var rows = Inventory.InventoryMovement(Book.Me, from, to);
 }
 <PageTitle>收发存汇总表 · @co.Name</PageTitle>
 
@@ -130,7 +130,11 @@
 
     static DateTime FirstOfMonth(DateTime d) => new(d.Year, d.Month, 1);
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, "收发存汇总表");
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(List<MovementRow> rows, DateTime from, DateTime to)
     {
@@ -143,6 +147,7 @@
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bytes);
         var fileName = $"InventoryMovement_{_co.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, "收发存汇总表", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

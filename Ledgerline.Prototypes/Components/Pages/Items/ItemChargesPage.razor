@@ -7,7 +7,7 @@
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建附加费</MudButton>
 </ActionBar>
-@{ _view = Book.Read(Permissions.InventoryRead, Load); }
+@{ _view = Load(); }
 <DataTable T="ItemCharge" Items="_view.Rows" Columns="Cols" PageKey="item-charges" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
@@ -44,14 +44,14 @@
 
     View _view = new([], [], [], []);
 
-    static View Load(GlBook gl)
+    View Load()
     {
-        var posted = gl.Values.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo!).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
-        var rows = gl.M.ItemCharges.ToList();
-        var x = rows.ToDictionary(c => c, c => new Extra(gl.M.TaxLabels(c.TaxIds),
-                c.TaxIds.Select(id => gl.M.Taxes.FirstOrDefault(t => t.Id == id)?.Code).OfType<string>().ToList(), posted.GetValueOrDefault(c.No)),
+        var d = Inventory.ItemChargeList(Book.Me);
+        var rows = d.Charges;
+        var x = rows.ToDictionary(c => c, c => new Extra(d.TaxLabels[c.No],
+                c.TaxIds.Select(id => d.Taxes.FirstOrDefault(t => t.Id == id)?.Code).OfType<string>().ToList(), d.Posted.GetValueOrDefault(c.No)),
             (IEqualityComparer<ItemCharge>)ReferenceEqualityComparer.Instance);
-        return new(rows, x, gl.M.GenProdGroups.ToList(), gl.M.Taxes.Select(t => t.Code).ToList());
+        return new(rows, x, d.GenProdGroups, d.Taxes.Select(t => t.Code).ToList());
     }
 
     List<DataCol<ItemCharge>> Cols => _cols ??=
@@ -83,7 +83,7 @@
     {
         _err = null;
         var no = _no.Trim();
-        if (_edit == null && Book.Read(Permissions.InventoryRead, gl => gl.M.ItemCharges.Any(c => c.No.Equals(no, StringComparison.OrdinalIgnoreCase)))) { _err = $"商品附加费 {no.ToUpperInvariant()} 已有"; return; }
+        if (_edit == null && Inventory.ItemChargeList(Book.Me).Charges.Any(c => c.No.Equals(no, StringComparison.OrdinalIgnoreCase))) { _err = $"商品附加费 {no.ToUpperInvariant()} 已有"; return; }
         try { Inventory.PutItemCharge(Book.Me, no, new ItemChargeReq(_desc.Trim(), _genProd, _taxes.ToList())); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException) { _err = ex.Message; return; }
         _dlg = false;

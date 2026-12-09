@@ -1,5 +1,5 @@
 using System.Text.Json.Serialization;
-using Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Platform;
 
@@ -392,4 +392,8 @@ public enum AuditAction
 
     // 页面
     [JsonStringEnumMemberName("ui.company.opened")] UiCompanyOpened,
+
+    // 导出、打印：不写账套，记在平台审计里；查看不记。
+    [JsonStringEnumMemberName("report.exported")] ReportExported,
+    [JsonStringEnumMemberName("report.printed")] ReportPrinted,
 }

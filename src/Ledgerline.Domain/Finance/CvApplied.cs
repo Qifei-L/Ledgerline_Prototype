@@ -1,4 +1,4 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// One counterpart of a customer / vendor ledger entry's live applications: the other entry and the amount applied
 /// between them (positive, in the entries' currency; unapplied applications are left out).

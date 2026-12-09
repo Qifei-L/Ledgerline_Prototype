@@ -1,12 +1,13 @@
 @page "/trade/debit-notes"
 @inject UiBook Book
 @inject Ledgerline.Application.Trade.NotesApp Notes
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @inject ISnackbar Snackbar
 
 <PageTitle>借项通知单 · @_companyName</PageTitle>
 
 @{
-    var (drafts, posted) = Book.Read(Permissions.TradeRead, Load);
+    var (drafts, posted) = Load();
 
     var allRows = drafts.Concat(posted)
         .OrderByDescending(r => r.IsDraft)
@@ -407,32 +408,32 @@
 
     protected override void OnInitialized() => _companyName = Book.Company().Name;
 
-    static (List<DebitRow> Drafts, List<DebitRow> Posted) Load(GlBook gl)
+    (List<DebitRow> Drafts, List<DebitRow> Posted) Load()
     {
-        var drafts = gl.M.NoteDrafts
-            .Where(n => n.Kind.IsDebitNote() && n.Status == NoteStatus.Draft)
+        var p = Notes.NotePage(Book.Me, true);
+        var names = p.Names;
+        var drafts = p.Drafts
             .Select(n => new DebitRow(
                 IsDraft: true,
                 No: n.No,
                 IsSales: n.Kind.IsSales(),
                 KindBadge: n.Kind == NoteDocKind.SalesDebitNote ? "SDND" : "PDND",
-                ContactName: gl.M.ContactById(n.ContactId.Value)?.Name ?? "",
+                ContactName: names.Contact(n.ContactId.Value) ?? "",
                 Date: n.Date,
                 AppliesToDocNo: n.AppliesToDocNo,
                 ReasonCode: n.ReasonCode,
                 Currency: n.Currency,
                 Amount: n.Lines.Sum(l => l.Amount),
                 HasChargeRollup: n.Lines.Any(l => l.LineType == "Charge"),
-                LineSummary: SummarizeDraftLines(gl, n),
+                LineSummary: SummarizeDraftLines(names, n),
                 RegisterNo: 0))
             .ToList();
 
-        var posted = gl.Docs
-            .Where(d => d.Posted && d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)
+        var posted = p.Posted
             .Select(d =>
             {
                 var isSales = d.Kind == GlKind.SalesDebitNote;
-                var cv = gl.CvEntries.FirstOrDefault(e => e.DocId == d.Id && e.DocNo == d.No);
+                var cv = p.Cv.GetValueOrDefault(d.Id);
                 var amt = cv != null
                     ? Math.Abs(cv.Amount)
                     : d.Lines.Sum(l => Math.Abs((l.Qty == 0m ? 1m : l.Qty) * l.Price));
@@ -441,37 +442,35 @@
                     No: d.No,
                     IsSales: isSales,
                     KindBadge: isSales ? "SDN" : "PDN",
-                    ContactName: gl.M.ContactById(d.ContactId)?.Name ?? "",
+                    ContactName: names.Contact(d.ContactId) ?? "",
                     Date: d.Date,
                     AppliesToDocNo: d.OriginalDocNo,
                     ReasonCode: d.ReasonCode ?? "",
                     Currency: d.Currency,
                     Amount: amt,
                     HasChargeRollup: d.Lines.Any(l => l.ChargeNo != null),
-                    LineSummary: SummarizePostedLines(gl, d),
+                    LineSummary: SummarizePostedLines(names, d),
                     RegisterNo: d.RegisterNo);
             })
             .ToList();
         return (drafts, posted);
     }
 
-    static DocPick Pick(GlBook gl, GlDoc d) =>
-        new(d.No, d.Kind, d.Kind.Text(), d.ContactId.Value, gl.M.ContactById(d.ContactId)?.Name ?? "", d.Date);
+    static DocPick Pick(Ledgerline.Application.Ledger.NamesView names, GlDoc d) =>
+        new(d.No, d.Kind, d.Kind.Text(), d.ContactId.Value, names.Contact(d.ContactId) ?? "", d.Date);
 
-    static Look LoadLook(GlBook gl) => new(
-        gl.M.Contacts.Select(c => new ContactPick(c.Id, c.Name, c.IsCustomer, c.IsVendor)).ToList(),
-        gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
-            .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
-            .Select(d => Pick(gl, d)).ToList(),
-        gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice
-                           && gl.Iles.Any(e => e.DocId == d.Id && e.Qty > 0m))
-            .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
-            .Select(d => Pick(gl, d)).ToList(),
-        gl.M.Accounts.Where(a => gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal)
-            .Select(a => new AccountPick(a.Code, a.Name)).ToList(),
-        gl.M.ItemCharges.Select(ch => new ChargePick(ch.No, ch.Description)).ToList(),
-        gl.M.Taxes.Where(t => !t.Blocked).Select(t => t.Code).ToList(),
-        BcUiHelper.DefaultPostDate(gl));
+    Look LoadLook()
+    {
+        var p = Notes.NotePage(Book.Me, true);
+        return new(
+            p.Contacts.Select(c => new ContactPick(c.Id, c.Name, c.IsCustomer, c.IsVendor)).ToList(),
+            p.Invoices.Select(d => Pick(p.Names, d)).ToList(),
+            p.InboundDocs.Select(d => Pick(p.Names, d)).ToList(),
+            p.PostingAccounts.Select(a => new AccountPick(a.Code, a.Name)).ToList(),
+            p.ItemCharges.Select(ch => new ChargePick(ch.No, ch.Description)).ToList(),
+            p.Taxes.Select(t => t.Code).ToList(),
+            Ledger.DefaultPostDate(Book.Me));
+    }
 
     sealed class DebitLineForm
     {
@@ -501,23 +500,23 @@
 
     IEnumerable<AccountPick> PostingAccounts() => _look.Accounts;
 
-    static string SummarizeDraftLines(GlBook gl, NoteDraft n) =>
+    static string SummarizeDraftLines(Ledgerline.Application.Ledger.NamesView names, NoteDraft n) =>
         string.Join("；", n.Lines.Select(l => l.LineType == "Charge"
             ? $"{l.ChargeNo}({string.Join(",", l.AssignToDocs)}) {l.Amount:N2}"
             : l.LineType == "Item"
-                ? $"{gl.M.ItemById(l.ItemId)?.Name ?? l.Description} × {l.Qty:0.###}"
-                : $"{(l.AccountId != 0 ? gl.M.AccLabel(l.AccountId) : l.Description)} {l.Amount:N2}"));
+                ? $"{names.Item(l.ItemId) ?? l.Description} × {l.Qty:0.###}"
+                : $"{(l.AccountId != 0 ? names.Acc(l.AccountId) : l.Description)} {l.Amount:N2}"));
 
-    static string SummarizePostedLines(GlBook gl, GlDoc d) =>
+    static string SummarizePostedLines(Ledgerline.Application.Ledger.NamesView names, GlDoc d) =>
         string.Join("；", d.Lines.Select(l => l.ChargeNo != null
             ? $"{l.ChargeNo} 附加费 ({l.Assign.Count}项入库滚入)"
             : l.ItemId != 0
-                ? $"{gl.M.ItemById(l.ItemId)?.Name ?? l.Memo} × {Math.Abs(l.Qty):0.###}"
-                : $"{(l.AccountId != 0 ? gl.M.AccLabel(l.AccountId) : l.Memo)}"));
+                ? $"{names.Item(l.ItemId) ?? l.Memo} × {Math.Abs(l.Qty):0.###}"
+                : $"{(l.AccountId != 0 ? names.Acc(l.AccountId) : l.Memo)}"));
 
     void OpenNewDialog()
     {
-        _look = Book.Read(Permissions.TradeRead, LoadLook);
+        _look = LoadLook();
         _newErr = null;
         _newSide = _sideFilter == "purchase" ? "purchase" : "sales";
         _newContact = ContactsForSide(_newSide).FirstOrDefault()?.Name ?? "";
@@ -600,7 +599,7 @@
 
     void OpenCopyDialog()
     {
-        _look = Book.Read(Permissions.TradeRead, LoadLook);
+        _look = LoadLook();
         _copyErr = null;
         _copyInvoiceNo = AllPostedInvoices().FirstOrDefault()?.No ?? "";
         _copyDate = _look.PostDate;

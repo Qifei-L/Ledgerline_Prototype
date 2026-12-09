@@ -28,7 +28,7 @@ public sealed class JwtTokenService : IJwtTokenService
 
     public TimeSpan RefreshTokenLifetime => TimeSpan.FromDays(Math.Max(1, _options.RefreshTokenDays));
 
-    public IssuedAccessToken IssueAccessToken(UserAccount user)
+    public IssuedAccessToken IssueAccessToken(UserAccount user, int orgId)
     {
         var now = DateTimeOffset.UtcNow;
         var exp = now.AddMinutes(Math.Clamp(_options.AccessTokenMinutes, 5, 1440));
@@ -41,6 +41,7 @@ public sealed class JwtTokenService : IJwtTokenService
             Email: user.Email,
             Sa: user.IsSuperAdmin,
             Ver: user.TokenVersion,
+            Org: orgId,
             Jti: jti,
             Iss: _options.Issuer,
             Aud: _options.Audience,
@@ -90,6 +91,7 @@ public sealed class JwtTokenService : IJwtTokenService
             if (payload.Exp + clockSkewSec < nowUnix) return null;
             if (payload.Nbf - clockSkewSec > nowUnix) return null;
             if (!int.TryParse(payload.Sub, out var userId) || userId <= 0) return null;
+            if (payload.Org <= 0) return null;
 
             return new ValidatedAccessToken(
                 userId,
@@ -99,7 +101,8 @@ public sealed class JwtTokenService : IJwtTokenService
                 payload.Sa,
                 payload.Ver,
                 payload.Jti ?? "",
-                DateTimeOffset.FromUnixTimeSeconds(payload.Exp).UtcDateTime);
+                DateTimeOffset.FromUnixTimeSeconds(payload.Exp).UtcDateTime,
+                payload.Org);
         }
         catch
         {
@@ -151,6 +154,7 @@ public sealed class JwtTokenService : IJwtTokenService
         string Email,
         bool Sa,
         int Ver,
+        int Org,
         string Jti,
         string Iss,
         string Aud,

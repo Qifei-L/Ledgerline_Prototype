@@ -1,10 +1,13 @@
 @page "/gl/budget-matrix"
 @inject UiBook Book
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
+@inject Ledgerline.Application.Ledger.FinReportApp FrApp
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 @{
     var months = Enumerable.Range(1, 12).Select(m => new DateTime(_year, m, 1)).ToList();
-    var (rows, years, depts, co, allowFrom, allowTo) = Book.Read(Permissions.GlRead, gl => Load(gl, _year, _dept, months));
+    var (rows, years, depts, co, allowFrom, allowTo) = Load(_year, _dept, months);
     _companyCode = co.Code;
 
     var totAct = Enumerable.Range(0, 12).Select(i => rows.Sum(r => r.Actual[i])).ToArray();
@@ -272,18 +275,13 @@
     protected override void OnInitialized() => _year = Book.WorkDate().Year;
 
     /// 在账套锁里算好各科目各月的实际与预算，以及年度、部门下拉框和公司抬头。
-    static (List<BudgetRow> Rows, List<int> Years, List<string?> Depts, UiBook.CompanyHead Co, DateTime AllowFrom, DateTime AllowTo)
-        Load(GlBook gl, int year, string? dept, List<DateTime> months)
+    (List<BudgetRow> Rows, List<int> Years, List<string?> Depts, UiBook.CompanyHead Co, DateTime AllowFrom, DateTime AllowTo)
+        Load(int year, string? dept, List<DateTime> months)
     {
-        var actual = gl.Entries
-            .Where(e => e.Date.Year == year && !e.Closing && (dept == null || e.Dept == dept))
-            .GroupBy(e => (e.AccountId.Value, e.Date.Month))
-            .ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
-        var budgets = gl.Budget.Where(b => b.Month.Year == year).ToList();
-        var accounts = gl.Chart()
-            .Where(x => x.Info.Type == AccType.Posting && (x.Info.IncomeStatement || budgets.Any(b => b.AccountId == x.Acc.Id)))
-            .Select(x => x.Acc)
-            .ToList();
+        var d = FrApp.BudgetMatrix(Book.Me, year, dept);
+        var actual = d.Actual;
+        var budgets = d.Budgets;
+        var accounts = d.Accounts;
 
         var rows = new List<BudgetRow>();
         foreach (var a in accounts)
@@ -304,23 +302,12 @@
             rows.Add(new BudgetRow(a.Code, a.Name, noDimBudget, actArr, budArr, actArr.Sum(), budArr.Sum()));
         }
 
-        var years = gl.Entries.Select(e => e.Date.Year)
-            .Concat(gl.Budget.Select(b => b.Month.Year))
-            .Append(gl.WorkDate.Year)
-            .Append(DateTime.Today.Year)
-            .Distinct()
-            .OrderByDescending(y => y)
-            .ToList();
+        var years = d.Years;
 
-        var depts = gl.Entries.Select(e => e.Dept)
-            .Concat(gl.Budget.Select(b => b.Dept))
-            .Where(v => v != null)
-            .Distinct()
-            .OrderBy(v => v)
-            .ToList();
+        var depts = d.Depts;
 
-        var co = gl.Company;
-        return (rows, years, depts, new UiBook.CompanyHead(co.Name, co.Code, co.Country, co.Currency), gl.AllowFrom, gl.AllowTo);
+        var (allowFrom, allowTo) = Ledger.PostingWindow(Book.Me);
+        return (rows, years, depts, Book.Company(), allowFrom, allowTo);
     }
 
     string Drill(string code, DateTime m) =>
@@ -331,7 +318,11 @@
         $"/gl/entries?account={Uri.EscapeDataString(code)}&from={_year}-01-01&to={_year}-12-31&closing=false"
         + (_dept == null ? "" : $"&dept={Uri.EscapeDataString(_dept)}");
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, "预算执行矩阵");
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(List<BudgetRow> rows, List<DateTime> months, decimal[] totAct, decimal[] totBud, decimal yearActual, decimal yearBudget)
     {
@@ -392,6 +383,7 @@
             ? "All"
             : string.Concat(_dept.Select(ch => char.IsLetterOrDigit(ch) || ch == '_' || ch == '-' ? ch : '_'));
         var fileName = $"BudgetMatrix_{_year}_{deptTag}_{_companyCode}.csv";
+        Output.Exported(Book.Me, "预算执行矩阵", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

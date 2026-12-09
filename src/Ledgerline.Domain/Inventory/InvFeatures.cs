@@ -1,4 +1,6 @@
-namespace Ledgerline.Prototypes.GeneralLedger;
+using Ledgerline.Domain.Reporting;
+
+namespace Ledgerline.Domain.GeneralLedger;
 
 /// 存货功能开关: parts of 存货 a book can leave off, from simple use (one warehouse, moving average, quantity adjustments)
 /// to the full set. Off = new use is refused; data already there stays. A feature that data still uses can't be turned off.

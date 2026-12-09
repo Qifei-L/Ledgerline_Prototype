@@ -1,13 +1,16 @@
 @page "/gl/by-dimension"
 @inject UiBook Book
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
+@inject Ledgerline.Application.Ledger.FinReportApp FrApp
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 @{
     var from = _from ?? new DateTime(_work.Year, 1, 1);
     var to   = _to   ?? new DateTime(_work.Year, 12, 31);
     if (from > to) (from, to) = (to, from);
 
-    var (cols, rows, co, allowFrom, allowTo) = Book.Read(Permissions.GlRead, gl => Load(gl, from, to));
+    var (cols, rows, co, allowFrom, allowTo) = Load(from, to);
     _companyCode = co.Code;
 
     var postingRows = rows.Where(r => r.IsPosting).ToList();
@@ -226,13 +229,16 @@
     }
 
     /// 在账套锁里算好列、每行各列的金额和公司抬头。
-    (List<Col> Cols, List<DimRow> Rows, UiBook.CompanyHead Co, DateTime AllowFrom, DateTime AllowTo) Load(GlBook gl, DateTime from, DateTime to)
+    (List<Col> Cols, List<DimRow> Rows, UiBook.CompanyHead Co, DateTime AllowFrom, DateTime AllowTo) Load(DateTime from, DateTime to)
     {
-        var cols  = Columns(gl, from, to);
-        var cells = Cells(gl, cols, from, to);
+        var months = _dim == "期间" ? Months(from, to) : [];
+        var d = FrApp.DimensionAnalysis(Book.Me, _dim, _balance, from, to, months.Select(c => c.Key).ToList());
+        var cols  = _dim == "期间" ? months
+            : d.Values.Select(v => new Col(v, v, v, 0)).Append(new Col("（空）", "（空）", "（空）", 0)).ToList();
+        var cells = d.Cells;
 
         var rows = new List<DimRow>();
-        foreach (var (a, info, indent) in gl.Chart())
+        foreach (var (a, info, indent) in d.Chart)
         {
             if (info.Type is AccType.Heading or AccType.BeginTotal)
             {
@@ -242,10 +248,7 @@
             var isPosting = info.Type == AccType.Posting;
             var accs = isPosting
                 ? [a.Id]
-                : gl.M.Accounts
-                    .Where(x => gl.InfoOf(x.Id).Type == AccType.Posting && GlBook.InTotaling(x.Code, info.Totaling))
-                    .Select(x => x.Id)
-                    .ToList();
+                : d.TotalingAccounts[a.Code];
             var vals = cols.Select(c => accs.Sum(id => cells.GetValueOrDefault((id, c.Key)))).ToArray();
             if (isPosting && vals.All(v => v == 0)) continue;
             rows.Add(new DimRow(
@@ -256,8 +259,8 @@
                 Filter: isPosting ? a.Code : info.Totaling,
                 Values: vals));
         }
-        var co = gl.Company;
-        return (cols, rows, new UiBook.CompanyHead(co.Name, co.Code, co.Country, co.Currency), gl.AllowFrom, gl.AllowTo);
+        var (allowFrom, allowTo) = Ledger.PostingWindow(Book.Me);
+        return (cols, rows, Book.Company(), allowFrom, allowTo);
     }
 
     void SetPreset(string key)
@@ -288,56 +291,15 @@
         _preset = "";
     }
 
-    List<Col> Columns(GlBook gl, DateTime from, DateTime to)
+    /// 按期间时的列：起始月起最多 12 个月。每列的数（期间内净变动、不含结账分录，或截至月末的余额）由应用层按科目算好。
+    static List<Col> Months(DateTime from, DateTime to)
     {
-        if (_dim == "期间")
-        {
-            var start = new DateTime(from.Year, from.Month, 1);
-            return Enumerable.Range(0, 12)
-                .Select(i => start.AddMonths(i))
-                .TakeWhile(d => d <= to)
-                .Select(d => new Col($"{d:yyyy-MM}", $"{d:yyyy-MM}", null, d.Month + d.Year * 100))
-                .ToList();
-        }
-        var values = gl.Entries
-            .Select(e => _dim == "部门" ? e.Dept : e.Project)
-            .Where(v => v != null)
-            .Distinct()
-            .OrderBy(v => v)
+        var start = new DateTime(from.Year, from.Month, 1);
+        return Enumerable.Range(0, 12)
+            .Select(i => start.AddMonths(i))
+            .TakeWhile(d => d <= to)
+            .Select(d => new Col($"{d:yyyy-MM}", $"{d:yyyy-MM}", null, d.Month + d.Year * 100))
             .ToList();
-        return values.Select(v => new Col(v!, v!, v, 0)).Append(new Col("（空）", "（空）", "（空）", 0)).ToList();
-    }
-
-    /// Sum per (account, column): net change in the range (closing entries excluded), or balance up to the end.
-    Dictionary<(int, string), decimal> Cells(GlBook gl, List<Col> cols, DateTime from, DateTime to)
-    {
-        var d = new Dictionary<(int, string), decimal>();
-        foreach (var e in gl.Entries)
-        {
-            string key;
-            if (_dim == "期间")
-            {
-                var m = new DateTime(e.Date.Year, e.Date.Month, 1);
-                if (_balance)
-                {
-                    foreach (var c in cols)
-                    {
-                        var end = DateTime.ParseExact(c.Key, "yyyy-MM", null).AddMonths(1).AddDays(-1);
-                        if (e.Date <= end) d[(e.AccountId, c.Key)] = d.GetValueOrDefault((e.AccountId, c.Key)) + e.Debit - e.Credit;
-                    }
-                    continue;
-                }
-                if (e.Date < from || e.Date > to || e.Closing) continue;
-                key = $"{m:yyyy-MM}";
-            }
-            else
-            {
-                if (_balance ? e.Date > to : (e.Date < from || e.Date > to || e.Closing)) continue;
-                key = (_dim == "部门" ? e.Dept : e.Project) ?? "（空）";
-            }
-            d[(e.AccountId, key)] = d.GetValueOrDefault((e.AccountId, key)) + e.Debit - e.Credit;
-        }
-        return d;
     }
 
     string Drill(string account, Col c, DateTime from, DateTime to)
@@ -358,7 +320,11 @@
         $"/gl/entries?account={Uri.EscapeDataString(account)}"
         + (_balance ? $"&to={to:yyyy-MM-dd}" : $"&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&closing=false");
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, "按维度科目分析表");
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(List<DimRow> rows, List<Col> cols, decimal[] grandCols, decimal grandTotal, bool isPeriodBal, DateTime from, DateTime to)
     {
@@ -394,6 +360,7 @@
         var b64 = Convert.ToBase64String(bomBytes);
         var dimTag = _dim == "部门" ? "Dept" : _dim == "项目" ? "Project" : "Period";
         var fileName = $"GlByDimension_{dimTag}_{_companyCode}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, "按维度科目分析表", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

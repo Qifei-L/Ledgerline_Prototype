@@ -1,10 +1,12 @@
 @page "/gl/inventory-valuation"
 @inject UiBook Book
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
 @{
     var co = Book.Company();
-    var view = Book.Read(Permissions.InventoryRead, Load);
+    var view = Load();
     var asOf = view.AsOf;
     var rows = view.Rows;
     var expGl = view.ExpGl;
@@ -263,37 +265,21 @@
     record View(DateTime AsOf, List<ValuationRow> Rows, List<VGroup> Groups, List<AccRow> Inv, List<AccRow> Interim,
         decimal ExpGl, DateTime AllowFrom, DateTime AllowTo);
 
-    View Load(GlBook gl)
+    View Load()
     {
-        var asOf = _asOf ?? gl.WorkDate;
-        var baseRows = gl.InventoryValuation(asOf);
-        List<ValuationRow> rows;
-        if (_includeZero)
-        {
-            var byId = baseRows.ToDictionary(r => r.Item.Id);
-            rows = gl.M.Items
-                .Where(i => i.Type == ItemType.Inventory || byId.ContainsKey(i.Id))
-                .Select(i => byId.TryGetValue(i.Id, out var r) ? r : new ValuationRow(i, 0m, 0m, 0m, 0m))
-                .OrderBy(r => r.Item.No, StringComparer.Ordinal)
-                .ToList();
-        }
-        else
-        {
-            rows = baseRows;
-        }
+        var asOf = _asOf ?? Book.WorkDate();
+        var d = Inventory.InventoryValuationPage(Book.Me, asOf, _includeZero, _group == InvGroupBy.Location);
+        var rows = d.Rows;
 
-        var (inv, interim) = gl.InventoryAccounts();
-        AccRow Acc(int a)
-        {
-            var acc = gl.M.Acc(a);
-            return new AccRow(acc?.Code ?? $"#{a}", acc?.Name ?? gl.M.AccLabel(a), gl.M.AccLabel(a), gl.BalanceAt(a, asOf), GlDrillHref(acc?.Code, asOf));
-        }
-        return new View(asOf, rows, Groups(gl, rows, asOf), inv.Select(Acc).ToList(), interim.Select(Acc).ToList(),
-            gl.ExpectedPostedToGl(asOf), gl.AllowFrom, gl.AllowTo);
+        AccRow Acc(Ledgerline.Application.Inventory.InvAccountRow a) =>
+            new AccRow(a.Code ?? $"#{a.Id}", a.Name ?? a.Label, a.Label, a.Balance, GlDrillHref(a.Code, asOf));
+        var (allowFrom, allowTo) = Inventory.PostingWindow(Book.Me);
+        return new View(asOf, rows, Groups(rows, d.LocGroups), d.Inventory.Select(Acc).ToList(), d.Interim.Select(Acc).ToList(),
+            d.ExpectedPostedToGl, allowFrom, allowTo);
     }
 
     // 分组：按类别把商品行归到类别下；按仓库把每个商品按仓库拆开（数量看商品分类账的仓库，金额看价值分录所属分类账分录的仓库）。
-    List<VGroup> Groups(GlBook gl, List<ValuationRow> rows, DateTime asOf)
+    List<VGroup> Groups(List<ValuationRow> rows, List<(string Key, List<ValuationRow> Rows)>? locGroups)
     {
         if (_group == InvGroupBy.Category)
             return rows.GroupBy(r => string.IsNullOrEmpty(r.Item.Category) ? "（无类别）" : r.Item.Category!)
@@ -302,31 +288,8 @@
         if (_group != InvGroupBy.Location)
             return [new VGroup(null, rows.Select(r => (r, (string?)null)).ToList())];
 
-        var inv = gl.InvoicedQtys(asOf);
-        var itemIds = rows.Select(r => (int)r.Item.Id).ToHashSet();
-        var iles = gl.Iles.Where(e => e.Date <= asOf && itemIds.Contains(e.ItemId)).ToList();
-        var locOf = gl.Iles.ToDictionary(e => e.No, e => (int)e.LocationId);
-        var cells = new Dictionary<(int Loc, int Item), (decimal Qty, decimal Inv, decimal Exp, decimal Act)>();
-        foreach (var e in iles)
-        {
-            var k = ((int)e.LocationId, (int)e.ItemId);
-            var c = cells.GetValueOrDefault(k);
-            var invQ = e.FromReceipt || e.FromShipment || e.FromReturnReceipt || e.FromReturnShipment ? inv.GetValueOrDefault(e.No) : e.Qty;
-            cells[k] = (c.Qty + e.Qty, c.Inv + invQ, c.Exp, c.Act);
-        }
-        foreach (var v in gl.Values.Where(v => v.Date <= asOf && v.EntryType != ValueEntryType.Variance && itemIds.Contains(v.ItemId)))
-        {
-            var k = (locOf.GetValueOrDefault(v.IleNo.Value), (int)v.ItemId);
-            var c = cells.GetValueOrDefault(k);
-            cells[k] = (c.Qty, c.Inv, c.Exp + v.ExpectedAmount, c.Act + v.ActualAmount);
-        }
-        var byItem = rows.ToDictionary(r => (int)r.Item.Id, r => r.Item);
-        return cells.Where(c => c.Value.Qty != 0 || c.Value.Exp + c.Value.Act != 0)
-            .GroupBy(c => c.Key.Loc)
-            .OrderBy(g => gl.M.LocName(g.Key), StringComparer.Ordinal)
-            .Select(g => new VGroup(gl.M.LocName(g.Key) is { Length: > 0 } n ? n : "（无仓库）",
-                g.OrderBy(c => byItem[c.Key.Item].No, StringComparer.Ordinal)
-                 .Select(c => (new ValuationRow(byItem[c.Key.Item], c.Value.Qty, c.Value.Inv, c.Value.Exp, c.Value.Act), (string?)null)).ToList()))
+        return (locGroups ?? [])
+            .Select(g => new VGroup(g.Key, g.Rows.Select(r => (r, (string?)null)).ToList()))
             .ToList();
     }
 
@@ -339,7 +302,11 @@
             ? "/gl/entries"
             : $"/gl/entries?account={Uri.EscapeDataString(code)}&to={asOf:yyyy-MM-dd}";
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, "存货估值报表");
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(
         List<ValuationRow> rows,
@@ -373,6 +340,7 @@
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
         var fileName = $"InventoryValuation_{companyCode}_{asOf:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, "存货估值报表", fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

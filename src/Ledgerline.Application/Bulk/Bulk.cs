@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using Ledgerline.Domain.Platform;
+using Ledgerline.Domain.GeneralLedger;
 
-namespace Ledgerline.Prototypes.GeneralLedger;
+namespace Ledgerline.Application.Bulk;
 
 public record BulkReq(int Items = 10, int Documents = 10000, DateTime? From = null, DateTime? To = null, int Seed = 42);
 
@@ -50,7 +51,7 @@ public static class Bulk
     /// Empty book with the demo's BC setup, plus a third location, more parties and generated items.
     static void Master(GlBook gl, int items)
     {
-        Demo.DemoBook.Master(gl);
+        Seeding.DemoBook.Master(gl);
         var m = gl.M;
         GlOps.AddLocation(m, new("分仓"));
         GlOps.PutInventorySetup(m, new("分仓", "原材料", "1403"));

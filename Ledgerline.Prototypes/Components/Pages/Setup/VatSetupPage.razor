@@ -1,11 +1,12 @@
 @page "/setup/vat"
 @inject UiBook Book
+@inject Ledgerline.Application.Ledger.TaxApp TaxApp
 
 <PageTitle>税种配置</PageTitle>
 <ActionBar>
     <MudButton Href="/tax/calculator" Variant="Variant.Outlined" Size="Size.Small">税额试算</MudButton>
 </ActionBar>
-<DataTable T="Tax" Items="Book.Read(Permissions.SettingsRead, Load)" Columns="Cols" PageKey="vat-setup" Groupable="true" RowClass="@(t => t.Blocked ? "muted" : null)" />
+<DataTable T="Tax" Items="Load()" Columns="Cols" PageKey="vat-setup" Groupable="true" RowClass="@(t => t.Blocked ? "muted" : null)" />
 
 @code {
     static string Calc(Tax t) => t.AmountType.Text() + (t.PriceIncluded ? "，含税" : "") + (t.IncludeBaseAmount ? "，税上加税" : "") + (t.IsReverseCharge ? "，反向征收" : "");
@@ -15,13 +16,13 @@
     Dictionary<Tax, Extra> _x = new(ReferenceEqualityComparer.Instance);
     Dictionary<int, string> _acc = new();
 
-    List<Tax> Load(GlBook gl)
+    List<Tax> Load()
     {
-        var taxes = gl.M.Taxes.ToList();
-        _x = taxes.ToDictionary(t => t, t => new Extra(GlOps.RepText(gl.M, t.Repartition),
-            gl.VatEntries.Count(e => e.TaxId == t.Id) + gl.WhtEntries.Count(e => e.TaxId == t.Id)),
+        var d = TaxApp.TaxList(Book.Me);
+        var taxes = d.Taxes.ToList();
+        _x = taxes.ToDictionary(t => t, t => new Extra(d.RepText[(int)t.Id], d.Entries[(int)t.Id]),
             (IEqualityComparer<Tax>)ReferenceEqualityComparer.Instance);
-        _acc = taxes.SelectMany(t => t.Repartition).Select(x => x.AccountId).Where(id => id != 0).Distinct().ToDictionary(id => id, id => gl.M.AccLabel(id));
+        _acc = taxes.SelectMany(t => t.Repartition).Select(x => x.AccountId).Where(id => id != 0).Distinct().ToDictionary(id => id, id => d.Accounts[id]);
         return taxes;
     }
 

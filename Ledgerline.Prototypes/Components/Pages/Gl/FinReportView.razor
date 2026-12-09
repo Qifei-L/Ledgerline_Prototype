@@ -2,8 +2,11 @@
 @inject UiBook Book
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
+@inject Ledgerline.Application.Ledger.FinReportApp FrApp
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
-@{ var view = Book.Read(Permissions.GlRead, Load); _view = view; }
+@{ var view = Load(); _view = view; }
 <PageTitle>@Name · @view.Co.Name</PageTitle>
 
 @if (view.Rep is not { } rep)
@@ -250,33 +253,34 @@
 
     View? _view;
 
-    View Load(GlBook gl)
+    View Load()
     {
-        var rep = gl.M.FinReports.FirstOrDefault(r => r.Name == Name);
+        var head = FrApp.FinReportHead(Book.Me, Name);
+        var rep = head.Report;
         Sheet? sheet = null;
         string? err = null;
         if (rep != null)
         {
             try
             {
-                var calc = new FrCalc(gl, rep, Filters());
-                var cols = calc.VisibleCols.Select(c => new ColHead(c, calc.Cols.Lines[c], calc.ColRange(calc.Cols.Lines[c]).Text)).ToList();
+                var calc = FrApp.FinReportRun(Book.Me, Name, Filters());
+                var cols = calc.VisibleCols.Select(c => new ColHead(c, calc.Cols.Lines[c], calc.ColRanges[c])).ToList();
                 var rows = Enumerable.Range(0, calc.Rows.Lines.Count).Where(calc.ShowRow)
                     .Select(r => new SheetRow(r, calc.Rows.Lines[r], cols.Select(h => calc.Cell(r, h.C)).ToList())).ToList();
                 sheet = new Sheet(cols, rows);
             }
             catch (ArgumentException e) { err = e.Message; }
         }
-        var co = gl.Company;
-        return new(rep, gl.M.FinReports.Select(r => r.Name).ToList(), sheet, err,
-            new UiBook.CompanyHead(co.Name, co.Code, co.Country, co.Currency), gl.AllowFrom, gl.AllowTo, gl.Today(), gl.WorkDate,
-            gl.Entries.Select(e => e.Dept).Concat(gl.Budget.Select(b => b.Dept)).OfType<string>().Distinct().Order().ToList(),
-            gl.Entries.Select(e => e.Project).OfType<string>().Distinct().Order().ToList());
+        var (allowFrom, allowTo) = Ledger.PostingWindow(Book.Me);
+        return new(rep, head.ReportNames, sheet, err,
+            Book.Company(), allowFrom, allowTo, head.Today, head.WorkDate,
+            head.Depts,
+            head.Projects);
     }
 
     protected override void OnParametersSet()
     {
-        var rep = Book.Read(Permissions.GlRead, gl => gl.M.FinReports.FirstOrDefault(r => r.Name == Name) is { } r ? (r.DateFilter, r.DeptFilter, r.ProjectFilter) : default((string DateFilter, string DeptFilter, string ProjectFilter)?));
+        var rep = FrApp.FinReportHead(Book.Me, Name).Report is { } r ? (r.DateFilter, r.DeptFilter, r.ProjectFilter) : default((string DateFilter, string DeptFilter, string ProjectFilter)?);
         if (rep is not { } x) return;
         var (f, t) = FinReports.DateFilter(x.DateFilter, DateTime.Today);
         _from = QFrom ?? f;
@@ -345,7 +349,11 @@
 
     string DrillHref(int r, int c) => $"/gl/fr-drill/{Uri.EscapeDataString(Name)}?row={r}&col={c}&{Query()}";
 
-    async Task PrintReport() => await JS.InvokeVoidAsync("window.print");
+    async Task PrintReport()
+    {
+        Output.Printed(Book.Me, Name);
+        await JS.InvokeVoidAsync("window.print");
+    }
 
     async Task ExportCsv(string repName, Sheet sheet, DateTime from, DateTime to)
     {
@@ -378,6 +386,7 @@
         var b64 = Convert.ToBase64String(bomBytes);
         var safeName = string.Concat(repName.Select(ch => char.IsLetterOrDigit(ch) || ch == '_' || ch == '-' ? ch : '_'));
         var fileName = $"FinReport_{safeName}_{_view?.Co.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
+        Output.Exported(Book.Me, repName, fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }
