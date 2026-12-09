@@ -1668,10 +1668,10 @@ public sealed class TradeExtService(
     }
 
     static Contact? TryResolveContact(BcMaster m, string key) =>
-        m.Contacts.FirstOrDefault(c => c.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Contacts.FirstOrDefault(c => c.Cust.No.Equals(key, StringComparison.OrdinalIgnoreCase) || c.Vend.No.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Contacts.FirstOrDefault(c => c.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Contacts.FirstOrDefault(c => c.Name.Contains(key, StringComparison.OrdinalIgnoreCase));
+        m.Contacts.ByCodeIgnoreCase(key)
+        ?? m.Contacts.ScanAll().FirstOrDefault(c => c.Cust.No.Equals(key, StringComparison.OrdinalIgnoreCase) || c.Vend.No.Equals(key, StringComparison.OrdinalIgnoreCase))
+        ?? m.Contacts.ByNameIgnoreCase(key)
+        ?? m.Contacts.ScanAll().FirstOrDefault(c => c.Name.Contains(key, StringComparison.OrdinalIgnoreCase));
 
     static Item ResolveItem(BcMaster m, string codeOrName)
     {
@@ -1681,10 +1681,10 @@ public sealed class TradeExtService(
     }
 
     static Item? TryResolveItem(BcMaster m, string key) =>
-        m.Items.FirstOrDefault(i => i.No.Equals(key, StringComparison.OrdinalIgnoreCase))
+        m.Items.ByNoIgnoreCase(key)
         ?? m.ItemByName(key)
-        ?? m.Items.FirstOrDefault(i => i.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Items.FirstOrDefault(i => i.Name.Contains(key, StringComparison.OrdinalIgnoreCase));
+        ?? m.Items.ByNameIgnoreCase(key)
+        ?? m.Items.ScanAll().FirstOrDefault(i => i.Name.Contains(key, StringComparison.OrdinalIgnoreCase));
 
     static string? ResolveLocationName(BcMaster m, string? codeOrName)
     {
@@ -1776,22 +1776,14 @@ public sealed class TradeExtService(
     {
         if (store.FindPriceRuleLine(bookId, rule.Id) is int plId)
         {
-            var byId = gl.M.PriceLines.FirstOrDefault(p => p.Id == plId);
+            var byId = gl.M.PriceLines.ById(plId);
             if (byId != null) return byId;
         }
 
         if (!TryBuildPriceLineFields(gl, rule, out var side, out var itemId, out var contactId, out var currency, out var netUnitPrice))
             return null;
 
-        return gl.M.PriceLines.LastOrDefault(p =>
-            p.Side == side &&
-            p.ItemId == itemId &&
-            p.ContactId == contactId &&
-            p.Currency == currency &&
-            p.MinQty == rule.MinQty &&
-            p.UnitPrice == netUnitPrice &&
-            p.StartDate == rule.ValidFrom?.Date &&
-            p.EndDate == rule.ValidTo?.Date);
+        return gl.M.PriceLines.LastMatching(side, itemId, contactId, currency, rule.MinQty, netUnitPrice, rule.ValidFrom?.Date, rule.ValidTo?.Date);
     }
 
     static bool TryBuildPriceLineFields(

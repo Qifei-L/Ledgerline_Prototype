@@ -1458,7 +1458,7 @@ public sealed class BcConfigService(
                 o.Side == OrderSide.Sales && o.Status == OrderStatus.Open && o.Lines.Any(l => l.OutstandingQty > 0m));
             var toReceiveOrders = gl.M.Orders.ScanAll().Count(o =>
                 o.Side == OrderSide.Purchase && o.Status == OrderStatus.Open && o.Lines.Any(l => l.OutstandingQty > 0m));
-            var blockedItems = gl.M.Items.Count(i => i.Blocked || i.SalesBlocked || i.PurchaseBlocked);
+            var blockedItems = gl.M.Items.ScanAll().Count(i => i.Blocked || i.SalesBlocked || i.PurchaseBlocked);
 
             metrics = new LiveBookMetrics(
                 OpenSalesOrders: openSalesOrders,
@@ -1612,7 +1612,7 @@ public sealed class BcConfigService(
                 if (!string.IsNullOrWhiteSpace(p)) existingProjects.Add(p.Trim());
             }
 
-            existingItems = gl.M.Items
+            existingItems = gl.M.Items.ScanAll()
                 .Select(i => (i.Id, string.IsNullOrWhiteSpace(i.No) ? i.Name : i.No, string.IsNullOrWhiteSpace(i.Unit) ? "PCS" : i.Unit.Trim(), i.GrossWeight))
                 .ToList();
         }
@@ -2027,12 +2027,12 @@ public sealed class BcConfigService(
     }
 
     static Item? FindItemInBook(BcMaster m, string key) =>
-        m.Items.FirstOrDefault(i => i.No.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Items.FirstOrDefault(i => i.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+        m.Items.ByNoIgnoreCase(key)
+        ?? m.Items.ByNameIgnoreCase(key);
 
     static Contact? FindContactInBook(BcMaster m, string key) =>
-        m.Contacts.FirstOrDefault(c => c.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Contacts.FirstOrDefault(c => c.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+        m.Contacts.ByCodeIgnoreCase(key)
+        ?? m.Contacts.ByNameIgnoreCase(key);
 
     static DimensionValueDef? FindDimensionValue(DimensionDef dim, string codeOrName) =>
         dim.Values.FirstOrDefault(v => v.Code.Equals(codeOrName, StringComparison.OrdinalIgnoreCase))

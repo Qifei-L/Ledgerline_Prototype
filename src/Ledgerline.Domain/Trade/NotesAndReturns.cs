@@ -593,9 +593,9 @@ public static class NoteOps
 
     static Contact ResolveContact(BcMaster m, string key, bool isSales)
     {
-        var c = m.Contacts.FirstOrDefault(x => x.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
+        var c = m.Contacts.ScanAll().FirstOrDefault(x => x.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
                     || x.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
-                ?? GlOps.Named(m.Contacts, x => x.Name, key, isSales ? "客户" : "供应商");
+                ?? GlOps.Named(m.Contacts.ScanAll(), x => x.Name, key, isSales ? "客户" : "供应商");
         if (isSales && !c.IsCustomer) throw new ValidationDomainException($"{c.Name} 不是客户");
         if (!isSales && !c.IsVendor) throw new ValidationDomainException($"{c.Name} 不是供应商");
         return c;
@@ -1334,9 +1334,9 @@ public static class ReturnOrderOps
         if (!string.IsNullOrWhiteSpace(r.Contact))
         {
             var key = r.Contact.Trim();
-            contact = m.Contacts.FirstOrDefault(c => c.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
+            contact = m.Contacts.ScanAll().FirstOrDefault(c => c.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
                           || c.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
-                      ?? GlOps.Named(m.Contacts, c => c.Name, key, isSales ? "客户" : "供应商");
+                      ?? GlOps.Named(m.Contacts.ScanAll(), c => c.Name, key, isSales ? "客户" : "供应商");
         }
         else if (orig != null)
         {
@@ -1523,9 +1523,9 @@ public static class ReturnOrderOps
         if (!string.IsNullOrWhiteSpace(r.Contact))
         {
             var key = r.Contact.Trim();
-            contact = m.Contacts.FirstOrDefault(c => c.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
+            contact = m.Contacts.ScanAll().FirstOrDefault(c => c.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
                           || c.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
-                      ?? GlOps.Named(m.Contacts, c => c.Name, key, isSales ? "客户" : "供应商");
+                      ?? GlOps.Named(m.Contacts.ScanAll(), c => c.Name, key, isSales ? "客户" : "供应商");
             if (isSales && !contact.IsCustomer) throw new ValidationDomainException($"{contact.Name} 不是客户");
             if (!isSales && !contact.IsVendor) throw new ValidationDomainException($"{contact.Name} 不是供应商");
         }

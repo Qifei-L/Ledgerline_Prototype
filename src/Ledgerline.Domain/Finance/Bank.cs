@@ -405,7 +405,7 @@ public partial class GlBook
         {
             case "customer" or "vendor":
                 var side = l.AccountType == "customer" ? CvSide.Customer : CvSide.Vendor;
-                var c = M.Contacts.FirstOrDefault(x => x.Name == l.AccountNo) ?? throw new ArgumentException($"找不到{side.Text()}：{l.AccountNo}");
+                var c = M.Contacts.ByName(l.AccountNo) ?? throw new ArgumentException($"找不到{side.Text()}：{l.AccountNo}");
                 foreach (var no in l.AppliesTo)
                 {
                     var e = Cv(side, no);
@@ -442,7 +442,7 @@ public partial class GlBook
             else
             {
                 var side = l.AccountType == "customer" ? CvSide.Customer : CvSide.Vendor;
-                var c = M.Contacts.First(x => x.Name == l.AccountNo);
+                var c = M.Contacts.ScanAll().First(x => x.Name == l.AccountNo);
                 var control = side == CvSide.Customer ? M.Receivables(c) : M.Payables(c);
                 d.ContactId = ContactId.From(c.Id);
                 d.Lines.Add(new GlLine { AccountId = AccountId.From(b.AccountId), Debit = lcy > 0 ? lcy : 0, Credit = lcy < 0 ? -lcy : 0, Memo = l.Description, BankAccountId = BankAccountId.From(b.Id), BankCode = b.Code, BankAmount = l.Amount, AccType = LineAccountType.Bank, AccNo = b.Code });

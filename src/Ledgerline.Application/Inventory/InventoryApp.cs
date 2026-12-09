@@ -48,7 +48,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
 
     /// 系统设置页的存货部分（界面只读，按设置读取权限）：存货设置、全部仓库、全部商品。
     public SettingsInventoryData SettingsInventory(Caller c) =>
-        exec.Read(c, Permissions.SettingsRead, gl => new SettingsInventoryData(Settings(gl), gl.M.Locations.ToList(), gl.M.Items.ToList()));
+        exec.Read(c, Permissions.SettingsRead, gl => new SettingsInventoryData(Settings(gl), gl.M.Locations.ToList(), gl.M.Items.ScanAll().ToList()));
 
     public InventorySettingsView SetInventorySettings(Caller c, InventorySettingsReq r) =>
         exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt("设置变更"), AuditAction.InventorySettingsChanged, gl =>
@@ -242,7 +242,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             if (includeZero)
             {
                 var byId = baseRows.ToDictionary(r => r.Item.Id);
-                rows = gl.M.Items
+                rows = gl.M.Items.ScanAll()
                     .Where(i => i.Type == ItemType.Inventory || byId.ContainsKey(i.Id))
                     .Select(i => byId.TryGetValue(i.Id, out var r) ? r : new ValuationRow(i, 0m, 0m, 0m, 0m))
                     .OrderBy(r => r.Item.No, StringComparer.Ordinal)
@@ -534,7 +534,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     // ---------- 组装 ----------
 
     public IReadOnlyList<BomView> Boms(Caller c) =>
-        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Manufacturing); return gl.M.Boms.Select(b => Bom(gl, b)).ToList(); });
+        exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Manufacturing); return gl.M.Boms.ScanAll().Select(b => Bom(gl, b)).ToList(); });
 
     public BomView PutBom(Caller c, BomReq r) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.InventoryBomSaved, gl =>
@@ -563,7 +563,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     // ---------- 补货 ----------
 
     public IReadOnlyList<PlanningView> Plannings(Caller c) =>
-        exec.Read(c, Permissions.InventoryRead, gl => gl.M.Plannings.Select(p => Planning(gl, p)).ToList());
+        exec.Read(c, Permissions.InventoryRead, gl => gl.M.Plannings.ScanAll().Select(p => Planning(gl, p)).ToList());
 
     public PlanningView PutPlanning(Caller c, PlanningReq r) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("设置变更"), AuditAction.InventoryPlanningSaved,
@@ -697,7 +697,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 if (r.Dept != null || r.Project != null) gl.ItemDims[i.Id] = (r.Dept, r.Project);
             }
             if (planning != null) WarehouseOps.PutPlanning(gl.M, planning with { Item = i.Name });
-            else if (removePlanning && gl.M.Plannings.Any(p => p.ItemId == i.Id)) WarehouseOps.DeletePlanning(gl.M, i.Name);
+            else if (removePlanning && (gl.M.Plannings.OfItem(i.Id) != null)) WarehouseOps.DeletePlanning(gl.M, i.Name);
             return ItemOf(gl, i);
         }), v => v.No);
 
@@ -709,9 +709,9 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         {
             if (gl.M.ItemById(id) is not { } item) return null;
             var iles = gl.ItemIles(id).ToList();
-            var bom = gl.M.Boms.FirstOrDefault(b => b.ParentItemId == id);
-            var plan = gl.M.Plannings.FirstOrDefault(p => p.ItemId == id);
-            var prices = gl.M.PriceLines.Where(p => p.ItemId == id).OrderBy(p => p.Side).ThenBy(p => p.ContactId).ThenBy(p => p.MinQty).ToList();
+            var bom = gl.M.Boms.OfParent(id);
+            var plan = gl.M.Plannings.OfItem(id);
+            var prices = gl.M.PriceLines.OfItem(id).OrderBy(p => p.Side).ThenBy(p => p.ContactId).ThenBy(p => p.MinQty).ToList();
             return new ItemCardData(item, gl.CostAdjusted(item), gl.ItemQty(id), gl.ItemValue(id), gl.UnitCost(item),
                 gl.M.Locations.Select(l => (l.Name, iles.Where(e => e.LocationId == l.Id).Sum(e => e.Qty))).ToList(),
                 gl.ItemValueByAccount(id).Where(kv => kv.Value != 0).Select(kv => (gl.M.AccLabel(kv.Key), kv.Value)).ToList(),
@@ -719,7 +719,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 gl.M.TaxLabels(item.SalesTaxIds), gl.M.TaxLabels(item.PurchaseTaxIds),
                 prices, prices.Select(p => (int)p.ContactId).Distinct().ToDictionary(x => x, x => gl.M.ContactById(x)?.Name),
                 bom == null ? null : string.Join("、", bom.Lines.Select(l => $"{gl.M.ItemById(l.ItemId)?.Name} × {l.QtyPer:0.###}")),
-                gl.M.Boms.Where(b => b.Lines.Any(l => l.ItemId == id))
+                gl.M.Boms.ScanAll().Where(b => b.Lines.Any(l => l.ItemId == id))
                     .Select(b => $"{gl.M.ItemById(b.ParentItemId)?.Name} 每件用 {b.Lines.First(l => l.ItemId == id).QtyPer:0.###}").ToList(),
                 plan, plan == null || plan.VendorId == 0 ? null : gl.M.ContactById(plan.VendorId)?.Name,
                 gl.Stats(item, new DateTime(year, 1, 1), new DateTime(year, 12, 31)), gl.Stats(item, DateTime.MinValue, DateTime.MaxValue),
@@ -801,7 +801,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
 
     /// 选商品用：全部商品（界面只读）。
     public IReadOnlyList<Item> ItemChoices(Caller c) =>
-        exec.Read(c, Permissions.InventoryRead, gl => gl.M.Items.ToList());
+        exec.Read(c, Permissions.InventoryRead, gl => gl.M.Items.ScanAll().ToList());
 
     /// 存货过账设置页：设置行（按仓库、存货过账组排，界面只读）、存货过账组、用到的科目名（按科目系统号）。
     public InventorySetupListData InventorySetupList(Caller c) =>
@@ -826,7 +826,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     public LocationListData LocationList(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => new LocationListData(gl.M.Locations.ToList(),
             gl.Iles.NonZeroStock(),
-            gl.M.Countries.ToList(), Ledger.NamesView.Of(gl), gl.M.Items.ToDictionary(i => (int)i.Id, i => i.Unit)));
+            gl.M.Countries.ToList(), Ledger.NamesView.Of(gl), gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, i => i.Unit)));
 
     /// 商品分类账列表：按筛选取商品分类账分录（新的在前，已作废的按「显示已冲销」隐藏，界面只读）、分析模式的字段，
     /// 每条分录的成本合计 / 预期成本 / 已开票数量（按分录号），入库分录的剩余数量，名称表。
@@ -899,7 +899,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             var (direct, total) = gl.M.CategoryCounts();
             return new CategoryPageData(gl.M.Categories.ToList(), gl.M.CategoryTree(), direct, total,
                 gl.M.Categories.ToDictionary(x => x.Code, x => gl.M.CategoryPath(x.Code)),
-                gl.M.Items.Count, gl.M.Items.Count(i => i.Category == null));
+                gl.M.Items.Count, gl.M.Items.ScanAll().Count(i => i.Category == null));
         });
 
     /// 商品模板页（界面只读）：模板、类别树、一般产品 / 存货过账组、税种、每个模板的销售 / 采购税种文字（按代码）、默认成本核算方法。
@@ -926,14 +926,14 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 }
             return new ItemListData(rows, Ledger.AnalysisApp.Materialized(Analysis.For(gl, "items"), rows),
                 new Dictionary<int, decimal>(gl.ItemValues()),
-                gl.M.Items.ToDictionary(i => (int)i.Id, i => gl.ItemQty(i.Id)),
-                gl.M.Items.ToDictionary(i => (int)i.Id, gl.UnitCost),
-                gl.M.Items.ToDictionary(i => (int)i.Id, i => (gl.M.TaxLabels(i.SalesTaxIds), gl.M.TaxLabels(i.PurchaseTaxIds))),
+                gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, i => gl.ItemQty(i.Id)),
+                gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, gl.UnitCost),
+                gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, i => (gl.M.TaxLabels(i.SalesTaxIds), gl.M.TaxLabels(i.PurchaseTaxIds))),
                 onPo, onSo,
                 gl.Iles.QtyByItemLocation(),
-                gl.M.Plannings.GroupBy(p => (int)p.ItemId).ToDictionary(g => g.Key, g => g.First().ReorderPoint),
+                gl.M.Plannings.ScanAll().GroupBy(p => (int)p.ItemId).ToDictionary(g => g.Key, g => g.First().ReorderPoint),
                 gl.M.Locations.Select(l => ((int)l.Id, l.Name)).ToList(),
-                gl.M.CategoryTree(), gl.M.CategoryCounts().Total, gl.M.Items.Count(i => i.Category == null),
+                gl.M.CategoryTree(), gl.M.CategoryCounts().Total, gl.M.Items.ScanAll().Count(i => i.Category == null),
                 gl.M.GenProdGroups.Select(g => g.Code).ToArray(), gl.M.InvGroups.Select(g => g.Code).ToArray(), gl.M.Taxes.Select(t => t.Code).ToArray(),
                 gl.Views.Where(v => v.Page == "items").Select(v => (v.Name, new Dictionary<string, string>(v.Filters))).ToList());
         });
@@ -944,10 +944,10 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             var item = id is { } x ? gl.M.ItemById(x) : null;
-            var pl = item == null ? null : gl.M.Plannings.FirstOrDefault(p => p.ItemId == item.Id);
+            var pl = item == null ? null : gl.M.Plannings.OfItem(item.Id);
             return new ItemEditFormData(item, pl, pl == null || pl.VendorId == 0 ? null : gl.M.ContactById(pl.VendorId)?.Name,
                 gl.M.Templates.ToList(), gl.M.CategoryTree(), gl.M.GenProdGroups.ToList(), gl.M.InvGroups.ToList(), gl.M.Taxes.ToList(),
-                gl.M.Contacts.Where(v => v.IsVendor).OrderBy(v => v.Name).Select(v => v.Name).ToList(),
+                gl.M.Contacts.Vendors().OrderBy(v => v.Name).Select(v => v.Name).ToList(),
                 gl.M.InvFeatureOn(InvFeature.Planning), gl.M.InvSetup.DefaultCostingMethod);
         });
 
@@ -964,7 +964,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 gl.M.Locations.Select(l => l.Name).ToList(),
                 gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name,
                 gl.M.CategoryTree(), gl.M.Categories.ToDictionary(x => x.Code, x => gl.M.CategoryPath(x.Code)),
-                gl.M.Items.ToDictionary(i => (int)i.Id), gl.M.Items.ToDictionary(i => (int)i.Id, gl.UnitCost), posted,
+                gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id), gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, gl.UnitCost), posted,
                 gl.M.PhysCounts.ScanAll().Any(x => x.Lines.Any(l => l.LotNo != null)), gl.M.PhysCounts.ScanAll().Any(x => x.Lines.Any(l => l.SerialNo != null)),
                 Ledger.NamesView.Of(gl));
         });
@@ -998,7 +998,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 stock.TryAdd(l.Name, gl.Iles.QtyByItem(l.Id));
             return new AdjustmentPageData(rows, gl.M.Locations.Select(l => l.Name).ToList(), gl.M.ReasonCodes.ToList(),
                 gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name, stock,
-                gl.M.Items.ToDictionary(i => (int)i.Id, gl.UnitCost));
+                gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, gl.UnitCost));
         });
 
     /// 库存收货单 / 发货单页（界面只读）：仓库名称、一般业务过账组、原因代码、默认仓库（库存设置的默认仓库，没有时为第一个）、
@@ -1007,7 +1007,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Read(c, Permissions.InventoryRead, gl => new InvDocPageData(gl.M.Locations.Select(l => l.Name).ToList(),
             gl.M.GenBusGroups.ToList(), gl.M.ReasonCodes.ToList(),
             gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name,
-            gl.M.Items.ToDictionary(i => (int)i.Id, i => $"{i.No} {i.Name}")));
+            gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, i => $"{i.No} {i.Name}")));
 
     /// 调拨单页（界面只读）：多仓库功能开没开、调拨步数、在途仓库名称、仓库名称、默认仓库（库存设置的，没有时为空）、
     /// 商品（按系统号）的「编号 名称」。
@@ -1018,7 +1018,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new TransferPageData(gl.M.InvFeatureOn(InvFeature.MultiLocation), s.TransferSteps,
                 s.InTransitLocationId == 0 ? null : gl.M.LocName(s.InTransitLocationId),
                 gl.M.Locations.Select(l => l.Name).ToList(),
-                gl.M.LocationById(s.DefaultLocationId)?.Name, gl.M.Items.ToDictionary(i => (int)i.Id, i => $"{i.No} {i.Name}"));
+                gl.M.LocationById(s.DefaultLocationId)?.Name, gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, i => $"{i.No} {i.Name}"));
         });
 
     /// 一个商品在某仓库（名称找不到或为空时 = 全部仓库）的现有数量，和它的当前单位成本（找不到商品时为 0）。
@@ -1047,20 +1047,20 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             };
             foreach (var l in gl.M.Locations)
                 stock.TryAdd(l.Name, gl.Iles.QtyByItem(l.Id));
-            return new AssemblyPageData(gl.M.Boms.ToList(), gl.M.Assemblies.ScanAll().OrderByDescending(a => a.Date).ThenByDescending(a => a.No).ToList(),
+            return new AssemblyPageData(gl.M.Boms.ScanAll().ToList(), gl.M.Assemblies.ScanAll().OrderByDescending(a => a.Date).ThenByDescending(a => a.No).ToList(),
                 gl.M.Locations.Select(l => l.Name).ToList(),
                 gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name,
-                stock, gl.M.Items.ToDictionary(i => (int)i.Id), Ledger.NamesView.Of(gl));
+                stock, gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id), Ledger.NamesView.Of(gl));
         });
 
     /// 补货计划页（界面只读）：补货建议、补货参数、供应商名称（按名称）、仓库名称、默认收货仓库（库存设置的默认仓库，没有时为第一个）、
     /// 用到的商品（按系统号）、往来方名称。
     public PlanningPageData PlanningPage(Caller c) =>
-        exec.Read(c, Permissions.InventoryRead, gl => new PlanningPageData(WarehouseOps.Suggest(gl), gl.M.Plannings.ToList(),
-            gl.M.Contacts.Where(x => x.IsVendor).OrderBy(x => x.Name).Select(x => x.Name).ToList(),
+        exec.Read(c, Permissions.InventoryRead, gl => new PlanningPageData(WarehouseOps.Suggest(gl), gl.M.Plannings.ScanAll().ToList(),
+            gl.M.Contacts.Vendors().OrderBy(x => x.Name).Select(x => x.Name).ToList(),
             gl.M.Locations.Select(l => l.Name).ToList(),
             gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name,
-            gl.M.Items.ToDictionary(i => (int)i.Id), gl.M.Contacts.ToDictionary(x => (int)x.Id, x => x.Name)));
+            gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id), gl.M.Contacts.ScanAll().ToDictionary(x => (int)x.Id, x => x.Name)));
 
     /// 调整成本页（界面只读）：待调整的成本差额和已过账的调整（item 有值时只看这个商品），待调整的在前、日期新的在前；
     /// 那个商品的编号和名称、名称表。待调整的「原因」是商品最近一次在这条分录日期以前、但在它的成本定下之后过账的入库成本变化。
@@ -1097,8 +1097,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     public RevaluationFormData RevaluationForm(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => new RevaluationFormData(gl.M.Locations.ToList(), gl.M.ReasonCodes.ToList(),
             gl.M.Accounts.OrderBy(a => a.Code).ToList(),
-            gl.M.Items.Select(i => i.Category).OfType<string>().Where(x => x != "").Distinct().OrderBy(x => x).ToList(),
-            gl.M.Items.Where(i => i.Type == ItemType.Inventory).OrderBy(i => i.No, StringComparer.Ordinal).ToList()));
+            gl.M.Items.ScanAll().Select(i => i.Category).OfType<string>().Where(x => x != "").Distinct().OrderBy(x => x).ToList(),
+            gl.M.Items.Inventory().OrderBy(i => i.No, StringComparer.Ordinal).ToList()));
 
     /// 商品附加费页（界面只读）：附加费、一般产品过账组、税种、每个附加费已分配到商品的金额（按编号）。
     public ItemChargeListData ItemChargeList(Caller c) =>
@@ -1151,7 +1151,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     public StockCardsData StockCards(Caller c, DateTime from, DateTime to, IReadOnlyCollection<int> selected) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
-            var items = gl.M.Items.Where(i => i.Type == ItemType.Inventory).OrderBy(i => i.No, StringComparer.Ordinal).ToList();
+            var items = gl.M.Items.Inventory().OrderBy(i => i.No, StringComparer.Ordinal).ToList();
             var picked = selected.Count > 0 ? items.Where(i => selected.Contains(i.Id)).ToList() : items;
             var cards = picked
                 .Select(i => (Item: i, Card: gl.StockCard(i.Id, from, to)))
@@ -1170,7 +1170,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
 
     /// 批号/序列号列表：按批号或序列号追踪的商品（按编号，界面只读），在库的批号 / 序列号个数、在库数量、最近到期日。
     public IReadOnlyList<TrackingItemRow> TrackingList(Caller c) =>
-        exec.Read(c, Permissions.InventoryRead, gl => gl.M.Items
+        exec.Read(c, Permissions.InventoryRead, gl => gl.M.Items.ScanAll()
             .Where(i => i.Tracking != TrackingCode.None)
             .Select(i =>
             {
@@ -1216,7 +1216,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
 
     /// 扫条码：条码完全相同的第一个商品；没有时为 null。
     public ItemRefView? ItemByBarcode(Caller c, string barcode) =>
-        exec.Read(c, Permissions.InventoryRead, gl => gl.M.Items.FirstOrDefault(i => i.Barcode != "" && i.Barcode == barcode) is { } i
+        exec.Read(c, Permissions.InventoryRead, gl => gl.M.Items.ByBarcode(barcode) is { } i
             ? new ItemRefView(i.Id, i.No, i.Name, i.Barcode)
             : null);
 

@@ -135,7 +135,7 @@ public partial class GlBook
         var curs = M.Currencies.Where(c => r.Currencies == null || r.Currencies.Contains(c.Code)).ToList();
         foreach (var c in curs)
         {
-            if (!M.ExchRates.Any(x => x.Currency == c.Code && x.StartingDate <= r.EndDate)) continue;
+            if (!M.ExchRates.AnyOnOrBefore(c.Code, r.EndDate)) continue;
             var rate = AdjRateAt(c.Code, r.EndDate);
             foreach (var e in CvEntries.ScanAll().Where(e => e.Currency == c.Code && e.Date <= r.EndDate
                          && (e.Side == CvSide.Customer ? r.Customers : r.Vendors)).OrderBy(e => e.Side).ThenBy(e => e.No))

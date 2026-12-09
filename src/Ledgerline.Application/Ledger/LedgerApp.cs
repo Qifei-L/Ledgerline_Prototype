@@ -384,7 +384,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.BooksRead, gl =>
         {
             var p = string.IsNullOrWhiteSpace(contact) ? null
-                : gl.M.Contacts.FirstOrDefault(x => x.Name.Equals(contact.Trim(), StringComparison.OrdinalIgnoreCase));
+                : gl.M.Contacts.ByNameIgnoreCase(contact.Trim());
             if (p == null) return (false, (string?)null);
             var side = sales ? p.Cust : p.Vend;
             return (side.PricesIncludingVat, side.PersonCode == "" ? null : side.PersonCode);
@@ -396,7 +396,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.BooksRead, gl =>
         {
             var p = string.IsNullOrWhiteSpace(contact) ? null
-                : gl.M.Contacts.FirstOrDefault(x => x.Name.Equals(contact.Trim(), StringComparison.OrdinalIgnoreCase));
+                : gl.M.Contacts.ByNameIgnoreCase(contact.Trim());
             var side = p == null ? null : sales ? p.Cust : p.Vend;
             var main = p == null ? null : AddrText(p.Name, p.Address, p.Address2, p.PostCode, p.City, p.County, p.Country, "", p.Phone);
             var party = side?.Addresses.Select(a => (Label: $"{a.Code} {a.Name}".Trim(),
@@ -439,7 +439,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         {
             decimal? rate = null;
             if (!string.IsNullOrEmpty(currency))
-                rate = gl.M.ExchRates.Where(r => r.Currency == currency && r.StartingDate <= date.Date).MaxBy(r => r.StartingDate)?.Rate;
+                rate = gl.M.ExchRates.LatestOnOrBefore(currency, date.Date)?.Rate;
             return (rate, gl.M.Company.Currency);
         });
 
@@ -608,11 +608,11 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             list.AddRange(gl.Docs.ScanAll().Where(d => d.No != "" && Hit(d.No))
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).Take(nDoc)
                 .Select(d => new MentionView(d.Kind.Text(), d.No, d.Date.ToString("yyyy-MM-dd"), d.No)));
-            list.AddRange(gl.M.Contacts.Where(x => x.IsCustomer && (Hit(x.Code) || Hit(x.Name))).Take(nParty)
+            list.AddRange(gl.M.Contacts.ScanAll().Where(x => x.IsCustomer && (Hit(x.Code) || Hit(x.Name))).Take(nParty)
                 .Select(x => new MentionView("客户", x.Code, x.Name, $"{x.Code} {x.Name}")));
-            list.AddRange(gl.M.Contacts.Where(x => x.IsVendor && (Hit(x.Code) || Hit(x.Name))).Take(nParty)
+            list.AddRange(gl.M.Contacts.ScanAll().Where(x => x.IsVendor && (Hit(x.Code) || Hit(x.Name))).Take(nParty)
                 .Select(x => new MentionView("供应商", x.Code, x.Name, $"{x.Code} {x.Name}")));
-            list.AddRange(gl.M.Items.Where(i => Hit(i.No) || Hit(i.Name)).Take(nItem)
+            list.AddRange(gl.M.Items.ScanAll().Where(i => Hit(i.No) || Hit(i.Name)).Take(nItem)
                 .Select(i => new MentionView("商品", i.No, i.Name, $"{i.No} {i.Name}")));
             return (IReadOnlyList<MentionView>)list;
         });
@@ -848,7 +848,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var price = l.Price;
             if (price == 0 && !string.IsNullOrWhiteSpace(l.Item))
             {
-                var item = gl.M.Items.FirstOrDefault(x => x.Name == l.Item || x.No == l.Item);
+                var item = gl.M.Items.ScanAll().FirstOrDefault(x => x.Name == l.Item || x.No == l.Item);
                 if (item != null)
                 {
                     price = r.Type == "sale"

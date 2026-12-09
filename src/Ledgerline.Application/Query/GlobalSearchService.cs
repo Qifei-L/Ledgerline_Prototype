@@ -69,7 +69,7 @@ public sealed class GlobalSearchService(
             if (term.Length == 0) return true;
             var lcy = gl.M.Company.Currency;
             var contactsById = new Dictionary<int, Contact>();
-            foreach (var c in gl.M.Contacts)
+            foreach (var c in gl.M.Contacts.ScanAll())
                 contactsById[c.Id] = c;
 
             // Accounts
@@ -131,7 +131,7 @@ public sealed class GlobalSearchService(
             // Contacts (Customers / Vendors)
             if ((canAr || canAp) && Wants(KindContact))
             {
-                foreach (var c in gl.M.Contacts)
+                foreach (var c in gl.M.Contacts.ScanAll())
                 {
                     if (!(canAr && canAp) && !((canAr && c.IsCustomer) || (canAp && c.IsVendor)))
                         continue;
@@ -177,7 +177,7 @@ public sealed class GlobalSearchService(
             // Items
             if (canInventory && Wants(KindItem))
             {
-                foreach (var item in gl.M.Items)
+                foreach (var item in gl.M.Items.ScanAll())
                 {
                     var score = ComputeScore(
                         term,

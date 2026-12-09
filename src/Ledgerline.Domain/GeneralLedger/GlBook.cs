@@ -184,7 +184,7 @@ public partial class GlBook
         foreach (var e in BankEntries.ScanAll()) if (e.BankAccountId == 0 && e.Bank != "") e.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == e.Bank)?.Id ?? 0;
         foreach (var r in BankRecs.ScanAll()) if (r.BankAccountId == 0 && r.Bank != "") r.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank)?.Id ?? 0;
         // Older books: give items without a number one, in creation order.
-        for (var i = 0; i < M.Items.Count; i++) if (M.Items[i].No == "") M.Items[i].No = (10001 + i).ToString();
+        for (var i = 0; i < M.Items.Count; i++) if (M.Items.At(i).No == "") M.Items.At(i).No = (10001 + i).ToString();
         foreach (var d in Docs.ScanAll())
             if (int.TryParse(d.No.Split('-').Last(), out var n) && n > _seq.GetValueOrDefault(d.Kind)) _seq[d.Kind] = n;
         _byItem.Clear();
@@ -351,7 +351,7 @@ public partial class GlBook
     {
         NoteEnteredParallelRates(d);
         if (d.Currency == "" || d.EnteredRate is not { } rate) return;
-        if (M.ExchRates.FirstOrDefault(r => r.Currency == d.Currency && r.StartingDate == d.Date.Date) is { Hand: not null }) return;
+        if (M.ExchRates.OfDate(d.Currency, d.Date.Date) is { Hand: not null }) return;
         FinanceOps.PutRates(M, d.Currency, [new ExchRateReq(d.Date.Date, rate)]);
         M.Log("货币汇率", $"{d.Currency} {d.Date:yyyy-MM-dd}", "手工值来源", null, $"单据 {d.No} 手填", "新增");
     }
@@ -364,7 +364,7 @@ public partial class GlBook
         {
             if (ParRateOf(d, p) is not { } x) continue;
             var date = TranslationDate(p, d, d.Date).Date;
-            if (M.ExchRates.FirstOrDefault(r => r.Currency == p.Currency && r.StartingDate == date) is { Hand: not null }) continue;
+            if (M.ExchRates.OfDate(p.Currency, date) is { Hand: not null }) continue;
             FinanceOps.PutRates(M, p.Currency, [new ExchRateReq(date, 1m / x)]);
             M.Log("货币汇率", $"{p.Currency} {date:yyyy-MM-dd}", "手工值来源", null, $"单据 {d.No} 手填平行币种汇率 1 {M.Company.Currency} = {x:0.######} {p.Currency}", "新增");
         }

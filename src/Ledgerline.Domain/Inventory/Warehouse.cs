@@ -94,10 +94,12 @@ public partial class BcMaster
 {
     [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
     public Ledgerline.Domain.Tables.IPhysCountTable PhysCounts { get; set; } = new Ledgerline.Domain.Tables.MemPhysCountTable();
-    public List<Bom> Boms { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IBomTable Boms { get; set; } = new Ledgerline.Domain.Tables.MemBomTable();
     [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
     public Ledgerline.Domain.Tables.IAssemblyTable Assemblies { get; set; } = new Ledgerline.Domain.Tables.MemAssemblyTable();
-    public List<ItemPlanning> Plannings { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IPlanningTable Plannings { get; set; } = new Ledgerline.Domain.Tables.MemPlanningTable();
 }
 
 public record PhysCountReq(DateTime Date, string Location, List<string>? Items = null, bool IncludeZero = false);
@@ -143,7 +145,7 @@ public static class WarehouseOps
         var only = r.Items?.Select(i => GlOps.FindItem(m, i).Id).ToHashSet();
         var stock = StockAt(gl, loc.Id, r.Date);
         var c = new PhysCount { Id = m.NextId(), No = $"PHYS-{m.PhysCounts.NextSeq("PHYS"):000}", Date = r.Date, LocationId = loc.Id };
-        foreach (var item in m.Items.Where(i => i.Type == ItemType.Inventory && (only == null || only.Contains(i.Id))))
+        foreach (var item in m.Items.ScanAll().Where(i => i.Type == ItemType.Inventory && (only == null || only.Contains(i.Id))))
         {
             var rows = stock.Where(kv => kv.Key.Item == item.Id && kv.Value != 0).OrderBy(kv => kv.Key.Lot).ThenBy(kv => kv.Key.Serial).ToList();
             if (rows.Count == 0 && !r.IncludeZero) continue;
@@ -248,7 +250,7 @@ public static class WarehouseOps
             if (lines.Any(x => x.ItemId == comp.Id)) throw new ArgumentException($"组件 {comp.Name} 重复");
             lines.Add(new BomLine { ItemId = comp.Id, QtyPer = l.QtyPer });
         }
-        var bom = m.Boms.FirstOrDefault(b => b.ParentItemId == parent.Id);
+        var bom = m.Boms.OfParent(parent.Id);
         if (bom == null) m.Boms.Add(bom = new Bom { Id = m.NextId(), ParentItemId = parent.Id });
         bom.Lines = lines;
         return bom;
@@ -257,7 +259,7 @@ public static class WarehouseOps
     /// 删除物料清单: assemblies already posted keep their records and documents.
     public static Bom DeleteBom(BcMaster m, int id)
     {
-        var bom = m.Boms.FirstOrDefault(b => b.Id == id) ?? throw new ArgumentException($"找不到物料清单 #{id}");
+        var bom = m.Boms.ById(id) ?? throw new ArgumentException($"找不到物料清单 #{id}");
         m.Boms.Remove(bom);
         m.Log("物料清单", m.ItemById(bom.ParentItemId)?.Name ?? $"#{bom.ParentItemId}", "物料清单", $"{bom.Lines.Count} 个组件", null, "删除");
         return bom;
@@ -271,7 +273,7 @@ public static class WarehouseOps
         var m = gl.M;
         m.RequireModuleFeature(ModuleFeature.Assembly);
         var parent = GlOps.FindItem(m, r.Item);
-        var bom = m.Boms.FirstOrDefault(b => b.ParentItemId == parent.Id) ?? throw new ArgumentException($"{parent.Name} 没有物料清单");
+        var bom = m.Boms.OfParent(parent.Id) ?? throw new ArgumentException($"{parent.Name} 没有物料清单");
         if (r.Qty <= 0) throw new ArgumentException("组装数量要大于 0");
         var locId = m.RequireLocationId(r.Location, $"组装 {parent.Name}");
         var location = m.LocName(locId.Value);
@@ -329,11 +331,11 @@ public static class WarehouseOps
         var vendor = 0;
         if (r.Vendor != null)
         {
-            var v = GlOps.Named(m.Contacts, c => c.Name, r.Vendor, "供应商");
+            var v = GlOps.Named(m.Contacts.ScanAll(), c => c.Name, r.Vendor, "供应商");
             if (!v.IsVendor) throw new ArgumentException($"{v.Name} 不是供应商");
             vendor = v.Id;
         }
-        var p = m.Plannings.FirstOrDefault(x => x.ItemId == item.Id);
+        var p = m.Plannings.OfItem(item.Id);
         if (p == null) m.Plannings.Add(p = new ItemPlanning { ItemId = item.Id });
         p.Policy = policy; p.ReorderPoint = r.ReorderPoint; p.ReorderQty = r.ReorderQty; p.MaxInventory = r.MaxInventory; p.VendorId = vendor;
         p.LeadTimeDays = r.LeadTimeDays; p.SafetyStock = r.SafetyStock;
@@ -344,7 +346,7 @@ public static class WarehouseOps
     public static ItemPlanning DeletePlanning(BcMaster m, string item)
     {
         var it = GlOps.FindItem(m, item);
-        var p = m.Plannings.FirstOrDefault(x => x.ItemId == it.Id) ?? throw new ArgumentException($"{it.Name} 没有补货参数");
+        var p = m.Plannings.OfItem(it.Id) ?? throw new ArgumentException($"{it.Name} 没有补货参数");
         m.Plannings.Remove(p);
         m.Log("补货参数", it.Name, "补货参数", p.Policy == ReorderPolicy.MaximumQty ? "补到最大库存" : "固定再订货数量", null, "删除");
         return p;
@@ -357,7 +359,7 @@ public static class WarehouseOps
         var m = gl.M;
         m.RequireInvFeature(InvFeature.Planning);
         var list = new List<PlanningSuggestion>();
-        foreach (var p in m.Plannings)
+        foreach (var p in m.Plannings.ScanAll())
         {
             var onHand = gl.ItemQty(p.ItemId);
             var onPo = OrderOps.Outstanding(m, OrderSide.Purchase, p.ItemId);

@@ -246,8 +246,8 @@ public sealed class NotesApp(BookCommandExecutor exec)
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
             var accounts = gl.M.Accounts.Where(a => gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal).ToList();
             var open = gl.CvEntries.ScanAll().Where(e => e.Open && !e.Reversed && e.DocType is CvDocType.Invoice or CvDocType.DebitNote && e.Remaining != 0m).ToList();
-            return new NotePageData(gl.Company.Name, drafts, posted, cv, appliesTo, gl.M.Contacts.ToList(), invoices, inbound, accounts,
-                gl.M.Items.Where(i => !i.Blocked).ToList(), gl.M.Taxes.Where(t => !t.Blocked).ToList(), gl.M.Locations.ToList(),
+            return new NotePageData(gl.Company.Name, drafts, posted, cv, appliesTo, gl.M.Contacts.ScanAll().ToList(), invoices, inbound, accounts,
+                gl.M.Items.ScanAll().Where(i => !i.Blocked).ToList(), gl.M.Taxes.Where(t => !t.Blocked).ToList(), gl.M.Locations.ToList(),
                 gl.M.InvSetup.DefaultLocationId != 0 ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId) : gl.M.Locations.FirstOrDefault()?.Name,
                 gl.M.ItemCharges.ToList(), open, NamesView.Of(gl));
         });
@@ -261,11 +261,11 @@ public sealed class NotesApp(BookCommandExecutor exec)
             var maxDoc = gl.Docs.Posted().Select(d => d.Date).DefaultIfEmpty(def).Max();
             var date = asOf ?? (maxDoc > def ? maxDoc : def);
             return new ReturnPageData(gl.Company.Name, gl.M.ReturnOrders.ScanAll().OrderByDescending(o => o.Date).ThenByDescending(o => o.Id).ToList(),
-                date, gl.ReturnedNotCredited(date), gl.M.Contacts.ToList(),
+                date, gl.ReturnedNotCredited(date), gl.M.Contacts.ScanAll().ToList(),
                 gl.Docs.Posted().OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList(),
-                gl.M.Items.Where(i => i.Type == ItemType.Inventory && !i.Blocked).OrderBy(i => i.No).ToList(), gl.M.Locations.ToList(),
+                gl.M.Items.ScanAll().Where(i => i.Type == ItemType.Inventory && !i.Blocked).OrderBy(i => i.No).ToList(), gl.M.Locations.ToList(),
                 gl.M.InvSetup.DefaultLocationId != 0 ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId) : gl.M.Locations.FirstOrDefault()?.Name ?? "",
-                NamesView.Of(gl), gl.M.Items.ToDictionary(i => (int)i.Id, i => i.No));
+                NamesView.Of(gl), gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, i => i.No));
         });
 
     // ---------- 权限、审批 ----------
@@ -394,7 +394,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
     static List<string> Taxes(GlBook gl, IEnumerable<int> ids) =>
         ids.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).Select(x => x!).ToList();
 
-    static List<PartyPick> Parties(GlBook gl) => gl.M.Contacts.Where(x => x.IsCustomer || x.IsVendor).OrderBy(x => x.Name)
+    static List<PartyPick> Parties(GlBook gl) => gl.M.Contacts.Parties().OrderBy(x => x.Name)
         .Select(x => new PartyPick(x.Id, x.Name, x.IsCustomer, x.IsVendor, x.Currency)).ToList();
 
     static List<TaxPick> TaxPicks(GlBook gl) =>

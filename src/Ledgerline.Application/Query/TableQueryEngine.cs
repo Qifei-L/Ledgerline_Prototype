@@ -770,7 +770,7 @@ public sealed class DatasetQueryService(
     static List<Dictionary<string, object?>> BuildEntryRows(GlBook gl)
     {
         var accById = IndexById(gl.M.Accounts, a => a.Id);
-        var contactById = IndexById(gl.M.Contacts, c => c.Id);
+        var contactById = IndexById(gl.M.Contacts.ScanAll(), c => c.Id);
 
         // 整表扫描（剩余）：数据集查询先建全部行再筛选分页。
         return gl.Entries.ScanAll().Select(e =>
@@ -803,7 +803,7 @@ public sealed class DatasetQueryService(
 
     static List<Dictionary<string, object?>> BuildDocumentRows(GlBook gl)
     {
-        var contactById = IndexById(gl.M.Contacts, c => c.Id);
+        var contactById = IndexById(gl.M.Contacts.ScanAll(), c => c.Id);
         var lcy = gl.M.Company.Currency;
         var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
 
@@ -842,7 +842,7 @@ public sealed class DatasetQueryService(
         var fpById = IndexById(gl.M.FiscalPositions, fp => fp.Id);
         var lcy = gl.M.Company.Currency;
 
-        return gl.M.Contacts
+        return gl.M.Contacts.ScanAll()
             .Where(c => (canAr && c.IsCustomer) || (canAp && c.IsVendor) || (canAr && canAp))
             .Select(c =>
             {
@@ -878,7 +878,7 @@ public sealed class DatasetQueryService(
     {
         var values = gl.ItemValues();
 
-        return gl.M.Items.Select(i => Row(
+        return gl.M.Items.ScanAll().Select(i => Row(
             ("id", i.Id),
             ("code", i.No),
             ("name", i.Name),
@@ -920,7 +920,7 @@ public sealed class DatasetQueryService(
 
     static List<Dictionary<string, object?>> BuildVatEntryRows(GlBook gl)
     {
-        var contactById = IndexById(gl.M.Contacts, c => c.Id);
+        var contactById = IndexById(gl.M.Contacts.ScanAll(), c => c.Id);
         var taxById = IndexById(gl.M.Taxes, t => t.Id);
 
         return gl.VatEntries.ScanAll().Select(v =>
@@ -952,7 +952,7 @@ public sealed class DatasetQueryService(
 
     static List<Dictionary<string, object?>> BuildWhtEntryRows(GlBook gl)
     {
-        var contactById = IndexById(gl.M.Contacts, c => c.Id);
+        var contactById = IndexById(gl.M.Contacts.ScanAll(), c => c.Id);
 
         return gl.WhtEntries.ScanAll().Select(w =>
         {
@@ -978,7 +978,7 @@ public sealed class DatasetQueryService(
 
     static List<Dictionary<string, object?>> BuildCvEntryRows(GlBook gl, bool canAr, bool canAp)
     {
-        var contactById = IndexById(gl.M.Contacts, c => c.Id);
+        var contactById = IndexById(gl.M.Contacts.ScanAll(), c => c.Id);
         var lcy = gl.M.Company.Currency;
 
         return gl.CvEntries.ScanAll()
@@ -1041,7 +1041,7 @@ public sealed class DatasetQueryService(
 
     static List<Dictionary<string, object?>> BuildBankEntryRows(GlBook gl)
     {
-        var contactById = IndexById(gl.M.Contacts, c => c.Id);
+        var contactById = IndexById(gl.M.Contacts.ScanAll(), c => c.Id);
         var lcy = gl.M.Company.Currency;
 
         return gl.BankEntries.ScanAll().Select(e =>

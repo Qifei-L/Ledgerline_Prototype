@@ -136,7 +136,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
         });
 
     public BankDocsPageData PaymentPage(Caller c, PaymentDirection dir) =>
-        exec.Read(c, ReadPerm(dir), gl => Page(gl, gl.M.Contacts.Where(x => dir == PaymentDirection.Receipt ? x.IsCustomer : x.IsVendor).ToList()));
+        exec.Read(c, ReadPerm(dir), gl => Page(gl, (dir == PaymentDirection.Receipt ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).ToList()));
 
     // ---------- 转账单 ----------
 

@@ -218,7 +218,7 @@ public static class BankDocOps
             }
             else if (Blank(l.Contact) is { } cn)
             {
-                var c = m.Contacts.FirstOrDefault(c => c.Code == cn) ?? m.Contacts.FirstOrDefault(c => c.Name == cn)
+                var c = m.Contacts.ByCode(cn) ?? m.Contacts.ByName(cn)
                     ?? throw new ArgumentException($"第 {n} 行找不到{kind.KindText()}：{cn}");
                 if (kind == PaymentLineKind.Customer && !c.IsCustomer) throw new ArgumentException($"第 {n} 行：{c.Name} 不是客户");
                 if (kind == PaymentLineKind.Vendor && !c.IsVendor) throw new ArgumentException($"第 {n} 行：{c.Name} 不是供应商");

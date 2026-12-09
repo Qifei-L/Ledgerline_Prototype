@@ -1127,7 +1127,7 @@ public sealed class WmsService(
     static Item? FindGlItem(GlBook gl, string codeOrName)
     {
         var key = codeOrName.Trim();
-        return gl.M.Items.FirstOrDefault(i =>
+        return gl.M.Items.ScanAll().FirstOrDefault(i =>
             i.No.Equals(key, StringComparison.OrdinalIgnoreCase) ||
             i.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
     }

@@ -145,7 +145,7 @@ public partial class GlBook
 
     /// The exchange rate in force on a date: 1 unit = Rate LCY (1 for LCY).
     public ExchRate? RateRow(string code, DateTime date) => code == "" ? null
-        : M.ExchRates.Where(r => r.Currency == code && r.StartingDate <= date).MaxBy(r => r.StartingDate)
+        : M.ExchRates.LatestOnOrBefore(code, date)
           ?? throw new ArgumentException($"{code} 在 {date:yyyy-MM-dd} 没有汇率（货币汇率表里要有这天或之前的一行）");
 
     public decimal RateAt(string code, DateTime date) => code == "" ? 1 : RateRow(code, date)!.Rate;

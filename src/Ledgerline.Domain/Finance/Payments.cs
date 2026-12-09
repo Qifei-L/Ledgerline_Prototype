@@ -127,7 +127,7 @@ public partial class GlBook
     {
         if (r.Amount <= 0) throw new ArgumentException("收付款金额必须大于 0");
         var side = CvText.ParseSide(r.Side);
-        var contact = M.Contacts.FirstOrDefault(c => c.Name == r.Contact || c.Code == r.Contact)
+        var contact = M.Contacts.ByNameOrCode(r.Contact)
             ?? throw new ArgumentException($"找不到{side.Text()}：{r.Contact}");
         if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException($"{contact.Name} 不是客户");
         if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException($"{contact.Name} 不是供应商");
@@ -238,7 +238,7 @@ public partial class GlBook
             if (l.Side is { } side)
             {
                 if (side != partySide) throw new ArgumentException($"第 {n} 行：{table}的往来行只能是{partySide.Text()}");
-                var contact = M.Contacts.FirstOrDefault(c => c.Name == l.Code || c.Code == l.Code)
+                var contact = M.Contacts.ByNameOrCode(l.Code)
                     ?? throw new ArgumentException($"第 {n} 行找不到{side.Text()}：{l.Code}");
                 if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException($"第 {n} 行：{contact.Name} 不是客户");
                 if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException($"第 {n} 行：{contact.Name} 不是供应商");
@@ -321,7 +321,7 @@ public partial class GlBook
     {
         if (r.Amount <= 0) throw new ArgumentException("金额必须大于 0");
         var side = CvText.ParseSide(r.Side);
-        var contact = M.Contacts.FirstOrDefault(c => c.Name == r.Contact || c.Code == r.Contact)
+        var contact = M.Contacts.ByNameOrCode(r.Contact)
             ?? throw new ArgumentException($"找不到{side.Text()}：{r.Contact}");
         var accId = M.AccByCode(r.Account);
         if (InfoOf(accId).Type != AccType.Posting) throw new ArgumentException($"{r.Account} 不是过账科目");

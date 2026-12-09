@@ -270,10 +270,10 @@ public static class DemoBook
         FinanceOps.PutBankGroup(m, new("美元户", "100202"));
         FinanceOps.PutBank(gl, "中行美元户", new("中国银行 美元账户", "4567-8901-USD", "USD", "美元户"));
         FinanceOps.PutBank(gl, "工行", new("工商银行 基本户", "1001-2026-0001"));
-        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "华东机械"), new(PaymentTermsCode: "2%10天净30", ReminderTermsCode: "标准", FinChargeTermsCode: "1.5%月", CreditLimit: 200000));
-        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "Pacific Trading"), new(PaymentTermsCode: "60天", ApplicationMethod: "apply-to-oldest"));
-        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "上海钢材供应"), new(PaymentTermsCode: "60天"));
-        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "Global Soft Ltd"), new(PaymentTermsCode: "COD"));
+        FinanceOps.SetFinance(m, m.Contacts.ScanAll().First(c => c.Name == "华东机械"), new(PaymentTermsCode: "2%10天净30", ReminderTermsCode: "标准", FinChargeTermsCode: "1.5%月", CreditLimit: 200000));
+        FinanceOps.SetFinance(m, m.Contacts.ScanAll().First(c => c.Name == "Pacific Trading"), new(PaymentTermsCode: "60天", ApplicationMethod: "apply-to-oldest"));
+        FinanceOps.SetFinance(m, m.Contacts.ScanAll().First(c => c.Name == "上海钢材供应"), new(PaymentTermsCode: "60天"));
+        FinanceOps.SetFinance(m, m.Contacts.ScanAll().First(c => c.Name == "Global Soft Ltd"), new(PaymentTermsCode: "COD"));
         // A USD customer (cross-border services: exempt 0%, not on the CN statement) and a USD vendor (freight).
         GlOps.AddContact(m, new("Lakeside Engineering Inc.", GenBusPostingGroup: "出口", FiscalPosition: "CROSS-BORDER", CustomerPostingGroup: "国外客户",
             VatRegistrationNo: "US-DEMO-0005", Country: "US", CurrencyCode: "USD", PaymentTermsCode: "30天"));
@@ -409,7 +409,7 @@ public static class DemoBook
 
         // USD, November: the bank file in CSV; the payment reconciliation journal matches Lakeside and Global Freight by name / doc. no.
         gl.NewRec(new("中行美元户", "2026-11", D(2026, 11, 30), gl.Bank("中行美元户").BalanceLastStatement + 6000 - 3000 - 15, "payment"));
-        var si = gl.Docs.Posted().Where(x => x.Kind == GlKind.SalesInvoice && x.ContactId == gl.M.Contacts.First(c => c.Name == "Lakeside Engineering Inc.").Id).OrderBy(x => x.Date).First().No;
+        var si = gl.Docs.Posted().Where(x => x.Kind == GlKind.SalesInvoice && x.ContactId == gl.M.Contacts.ScanAll().First(c => c.Name == "Lakeside Engineering Inc.").Id).OrderBy(x => x.Date).First().No;
         gl.ImportStatement("中行美元户", "2026-11", $"""
             date,description,amount,reference,name
             2026-11-15,LAKESIDE ENGINEERING INC PAYMENT {si} BALANCE,6000.00,TT2611150012,Lakeside Engineering Inc.

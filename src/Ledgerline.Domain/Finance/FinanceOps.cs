@@ -49,7 +49,7 @@ public static class FinanceOps
         {
             if (x.Rate <= 0 || x.AdjustmentRate <= 0) throw new ArgumentException("汇率要大于 0");
             var key = $"{code} {x.StartingDate:yyyy-MM-dd}";
-            var r = m.ExchRates.FirstOrDefault(y => y.Currency == code && y.StartingDate == x.StartingDate);
+            var r = m.ExchRates.OfDate(code, x.StartingDate);
             var isNew = r == null;
             if (r == null)
             {
@@ -74,13 +74,13 @@ public static class FinanceOps
             if (oldRate != r.Rate) m.Log("货币汇率", key, "汇率", oldRate?.ToString("0.##########"), $"{r.Rate:0.##########}（{r.Text()}）", isNew ? "新增" : "修改");
         }
         m.ExchRates.Sort((a, b) => a.Currency != b.Currency ? string.CompareOrdinal(a.Currency, b.Currency) : a.StartingDate.CompareTo(b.StartingDate));
-        return m.ExchRates.Where(x => x.Currency == code).ToList();
+        return m.ExchRates.OfCurrency(code).ToList();
     }
 
     /// 清掉一天的手工值，改用自动下载值；那天没有自动下载值就不能清（清了就没有汇率了）。
     public static ExchRate ClearManualRate(BcMaster m, string code, DateTime date)
     {
-        var r = m.ExchRates.FirstOrDefault(y => y.Currency == code && y.StartingDate == date.Date)
+        var r = m.ExchRates.OfDate(code, date.Date)
             ?? throw new ArgumentException($"{code} 在 {date:yyyy-MM-dd} 没有汇率");
         if (r.Hand is not { } hand) throw new ArgumentException($"{code} {date:yyyy-MM-dd} 没有手工值");
         if (r.Auto is not { } auto) throw new ArgumentException($"{code} {date:yyyy-MM-dd} 没有自动下载值，清掉手工值这天就没有汇率了");

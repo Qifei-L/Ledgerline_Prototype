@@ -29,7 +29,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
     public ContactView SetContact(Caller c, string name, ContactReq r) =>
         exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt("主数据维护"), AuditAction.SetupContactSaved, gl =>
         {
-            var x = GlOps.Named(gl.M.Contacts, k => k.Name, name, "往来方");
+            var x = GlOps.Named(gl.M.Contacts.ScanAll(), k => k.Name, name, "往来方");
             GlOps.SetContact(gl.M, x, r);
             return LedgerViews.Contact(gl, x);
         }, v => $"{v.Code} {v.Name}");
@@ -96,7 +96,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
             return new PartyGroupListData(groups,
                 groups.Select(g => (int)g.AccountId).Distinct().ToDictionary(a => a, a => gl.M.AccLabel(a)),
                 groups.Select(g => g.Code).Distinct().ToDictionary(code => code, code => string.Join("、",
-                    gl.M.Contacts.Where(x => (side == CvSide.Customer ? x.CustomerGroup : x.VendorGroup) == code).Select(x => x.Name))));
+                    gl.M.Contacts.ScanAll().Where(x => (side == CvSide.Customer ? x.CustomerGroup : x.VendorGroup) == code).Select(x => x.Name))));
         });
 
     /// 一般过账设置页：设置行（按业务组、产品组排，界面只读）、一般业务 / 产品过账组、名称表（科目名和代码）。
@@ -111,7 +111,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
             gl.M.PaymentTermsList.ToList(), gl.M.ReminderTermsList.ToList(), gl.M.FinChargeTermsList.ToList(),
             gl.M.PaymentTolerancePct, gl.M.MaxPaymentTolerance, gl.M.CustomerGroups.ToList(), gl.M.VendorGroups.ToList(),
             gl.M.PaymentTermsList.Select(t => t.Code).Distinct().ToDictionary(code => code,
-                code => string.Join("、", gl.M.Contacts.Where(x => x.PaymentTerms == code).Select(x => x.Name))),
+                code => string.Join("、", gl.M.Contacts.ScanAll().Where(x => x.PaymentTerms == code).Select(x => x.Name))),
             NamesView.Of(gl)));
 }
 

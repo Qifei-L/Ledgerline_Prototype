@@ -108,7 +108,7 @@ public partial class GlBook
             ModuleFeature.DimensionRules => few(Info.Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => $"科目 {m.Code(x.Key)} 的默认维度")
                 .Concat(ItemDims.Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => $"商品 {m.ItemById(x.Key)?.Name} 的默认维度"))
                 .Concat(ContactDims.Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => $"往来方 {m.ContactById(x.Key)?.Name} 的默认维度"))
-                .Concat(m.Contacts.Where(c => c.DimRules.Count > 0).Select(c => $"往来方 {c.Name} 的维度过账规则"))),
+                .Concat(m.Contacts.ScanAll().Where(c => c.DimRules.Count > 0).Select(c => $"往来方 {c.Name} 的维度过账规则"))),
             ModuleFeature.Withholding => few(m.Taxes.Where(t => t.IsWithholding && !t.Blocked).Select(t => $"预扣税税码 {t.Code}（先冻结）")),
             ModuleFeature.TaxMapping => few(m.FiscalPositions.Select(p => $"税务映射规则 {p.Code}")),
             ModuleFeature.ReverseCharge => few(m.Taxes.Where(t => t.IsReverseCharge && !t.Blocked).Select(t => $"反向征税税码 {t.Code}（先冻结）")),

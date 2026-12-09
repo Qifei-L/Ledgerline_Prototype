@@ -126,7 +126,8 @@ public partial class BcMaster
 {
     [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
     public Ledgerline.Domain.Tables.IOrderTable Orders { get; set; } = new Ledgerline.Domain.Tables.MemOrderTable();
-    public List<PriceLine> PriceLines { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IPriceLineTable PriceLines { get; set; } = new Ledgerline.Domain.Tables.MemPriceLineTable();
 }
 
 public record OrderReq(string Type, string Contact, DateTime Date, string? Location, List<OrderLineReq> Lines,
@@ -220,7 +221,7 @@ public static class OrderOps
         Contact? c = null;
         if (!string.IsNullOrWhiteSpace(r.Contact))
         {
-            c = GlOps.Named(m.Contacts, x => x.Name, r.Contact.Trim(), side == OrderSide.Sales ? "客户" : "供应商");
+            c = GlOps.Named(m.Contacts.ScanAll(), x => x.Name, r.Contact.Trim(), side == OrderSide.Sales ? "客户" : "供应商");
             if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
             if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
         }
@@ -339,7 +340,7 @@ public static class OrderOps
         if (r.PrepaymentPercent != 0) m.RequireTradeFeature(TradeFeature.Prepayment, "订单不能设预付款 %");
         m.CheckCurrency(r.CurrencyCode, "订单");
         var side = OrderText.ParseSide(r.Type);
-        var c = GlOps.Named(m.Contacts, x => x.Name, r.Contact, side == OrderSide.Sales ? "客户" : "供应商");
+        var c = GlOps.Named(m.Contacts.ScanAll(), x => x.Name, r.Contact, side == OrderSide.Sales ? "客户" : "供应商");
         if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
         if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
         if (r.Lines.Count == 0) throw new ArgumentException("订单没有行");
@@ -932,7 +933,7 @@ public static class OrderOps
     /// 修改价格行: the same checks as a new line; every field is replaced by the request.
     public static PriceLine SetPrice(BcMaster m, int id, PriceLineReq r)
     {
-        var p = m.PriceLines.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到价格行 #{id}");
+        var p = m.PriceLines.ById(id) ?? throw new ArgumentException($"找不到价格行 #{id}");
         FillPrice(m, p, r);
         return p;
     }
@@ -948,7 +949,7 @@ public static class OrderOps
         var contact = 0;
         if (r.Contact != null)
         {
-            var c = GlOps.Named(m.Contacts, x => x.Name, r.Contact, "往来方");
+            var c = GlOps.Named(m.Contacts.ScanAll(), x => x.Name, r.Contact, "往来方");
             if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
             if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
             contact = c.Id;
@@ -959,7 +960,8 @@ public static class OrderOps
 
     public static void DeletePrice(BcMaster m, int id)
     {
-        if (m.PriceLines.RemoveAll(p => p.Id == id) == 0) throw new ArgumentException($"找不到价格行 #{id}");
+        var line = m.PriceLines.ById(id) ?? throw new ArgumentException($"找不到价格行 #{id}");
+        m.PriceLines.Remove(line);
     }
 }
 
@@ -968,10 +970,7 @@ public partial class GlBook
     /// Best price from the price lists (BC: the lowest of the lines that apply): same side and item, the contact's own lines
     /// or all-contacts lines, same currency, minimum quantity reached, date inside the line's dates. Null = no line applies.
     public decimal? PriceFor(OrderSide side, Item item, int contactId, string currency, decimal qty, DateTime date) =>
-        M.PriceLines.Where(p => p.Side == side && p.ItemId == item.Id && (p.ContactId == 0 || p.ContactId == contactId)
-                && p.Currency == currency && qty >= p.MinQty
-                && (p.StartDate == null || date >= p.StartDate) && (p.EndDate == null || date <= p.EndDate))
-            .Select(p => (decimal?)p.UnitPrice).Min();
+        M.PriceLines.BestPrice(side, item.Id, contactId, currency, qty, date);
 
     /// Strict purchase price resolution (no silent 0!):
     /// PriceList -> vendor's most recent purchase price -> global LastDirectCost -> StandardCost -> explicit ValidationDomainException.

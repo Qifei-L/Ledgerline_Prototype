@@ -483,7 +483,7 @@ public sealed class StandardReportService(
 
         var sideEntries = gl.CvOf(side).Where(e => e.Date <= asOf).ToList();
         var contactIds = sideEntries.Select(e => e.ContactId)
-            .Union(gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor).Select(c => c.Id))
+            .Union((side == CvSide.Customer ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).Select(c => c.Id))
             .Distinct();
 
         var rows = new List<Dictionary<string, object?>>();
@@ -557,7 +557,7 @@ public sealed class StandardReportService(
             new("runningBalance", "Running Balance", "right", "currency")
         };
 
-        var contacts = gl.M.Contacts
+        var contacts = gl.M.Contacts.ScanAll()
             .Where(c => (side == CvSide.Customer ? c.IsCustomer : c.IsVendor) && MatchesParty(c, party))
             .OrderBy(c => c.Code, StringComparer.Ordinal)
             .ToList();
@@ -1045,7 +1045,7 @@ public sealed class StandardReportService(
         var rows = new List<Dictionary<string, object?>>();
         decimal tOpenQ = 0, tOpenV = 0, tIncQ = 0, tIncV = 0, tDecQ = 0, tDecV = 0, tEndQ = 0, tEndV = 0;
 
-        foreach (var item in gl.M.Items.Where(i => i.Type == ItemType.Inventory).OrderBy(i => i.No, StringComparer.Ordinal))
+        foreach (var item in gl.M.Items.Inventory().OrderBy(i => i.No, StringComparer.Ordinal))
         {
             var iles = gl.Iles.OfItem(item.Id).ToList();
             var vals = gl.Values.OfItem(item.Id).ToList();

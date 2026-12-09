@@ -93,8 +93,8 @@ public sealed record NamesView(IReadOnlyDictionary<int, string> AccountLabels, I
 
     public static NamesView Of(GlBook gl) => new(
         gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Label), gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Code),
-        gl.M.Contacts.ToDictionary(x => (int)x.Id, x => x.Name), gl.M.Locations.ToDictionary(x => (int)x.Id, x => x.Name),
-        gl.M.Items.ToDictionary(x => (int)x.Id, x => x.Name),
+        gl.M.Contacts.ScanAll().ToDictionary(x => (int)x.Id, x => x.Name), gl.M.Locations.ToDictionary(x => (int)x.Id, x => x.Name),
+        gl.M.Items.ScanAll().ToDictionary(x => (int)x.Id, x => x.Name),
         gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Code), gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Name));
 }
 

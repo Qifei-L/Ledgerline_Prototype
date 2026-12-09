@@ -204,8 +204,8 @@ public static class GlOps
 
     public static Account RenameAccountCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Accounts, id, newCode, "科目");
     public static Location RenameLocationCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Locations, id, newCode, "仓库");
-    public static Contact RenameContactCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Contacts, id, newCode, "往来方");
-    public static Item RenameItemCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Items, id, newCode, "商品");
+    public static Contact RenameContactCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Contacts.ScanAll(), id, newCode, "往来方");
+    public static Item RenameItemCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Items.ScanAll(), id, newCode, "商品");
     public static Tax RenameTaxCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Taxes, id, newCode, "税种");
     public static FiscalPosition RenameFiscalPositionCode(BcMaster m, int id, string newCode) => RenameCode(m, m.FiscalPositions, id, newCode, "税务映射规则");
 
@@ -295,7 +295,7 @@ public static class GlOps
                 throw new ArgumentException($"商品类别 {code} 已有");
             var old = c.Code;
             c.Code = code;
-            foreach (var i in m.Items.Where(i => i.CategoryId == id)) i.Category = code;
+            foreach (var i in m.Items.OfCategoryId(id)) i.Category = code;
             foreach (var t in m.Templates.Where(t => t.CategoryId == id)) t.Category = code;
             foreach (var k in m.Categories.Where(k => k.ParentId == id)) k.Parent = code;
             m.Log("商品类别", code, "代码", old, code);
@@ -324,7 +324,7 @@ public static class GlOps
         var c = CategoryById(m, id);
         var used = new List<string>();
         used.AddRange(m.Categories.Where(k => k.ParentId == id).Select(k => $"下级类别 {k.Code}"));
-        used.AddRange(m.Items.Where(i => i.CategoryId == id).Select(i => $"商品 {i.No} {i.Name}"));
+        used.AddRange(m.Items.OfCategoryId(id).Select(i => $"商品 {i.No} {i.Name}"));
         used.AddRange(m.Templates.Where(t => t.CategoryId == id).Select(t => $"商品模板 {t.Code}"));
         if (used.Count > 0)
             throw new ArgumentException($"商品类别 {c.Code} 还被用到，不能删除：{string.Join("；", used.Take(10))}{(used.Count > 10 ? $" 等 {used.Count} 处" : "")}");
@@ -382,12 +382,12 @@ public static class GlOps
 
     public static Contact AddContact(BcMaster m, ContactReq r)
     {
-        if (m.Contacts.Any(c => c.Name == r.Name)) throw new ArgumentException($"往来方 {r.Name} 已有");
+        if (m.Contacts.AnyName(r.Name)) throw new ArgumentException($"往来方 {r.Name} 已有");
         var id = m.NextId();
         var c = new Contact { Id = id, Code = r.Code?.Trim() ?? "", Name = r.Name };
         SetContact(m, c, r, isNew: true);
         if (c.Code == "") c.Code = c.Cust.No != "" ? c.Cust.No : c.Vend.No != "" ? c.Vend.No : $"P{c.Id:00000}";
-        if (m.Contacts.Any(x => x.Code.Equals(c.Code, StringComparison.OrdinalIgnoreCase)))
+        if (m.Contacts.AnyCodeIgnoreCase(c.Code))
             throw new ArgumentException($"往来方代码 {c.Code} 已被使用");
         m.Contacts.Add(c);
         return c;
@@ -507,7 +507,7 @@ public static class GlOps
         if (r.Barcode != null)
         {
             var code = r.Barcode.Trim();
-            if (code != "" && m.Items.FirstOrDefault(x => x.Id != item.Id && x.Barcode == code) is { } dup)
+            if (code != "" && m.Items.OtherWithBarcode(item.Id, code) is { } dup)
                 throw new ArgumentException($"条码 {code} 已经用在商品 {dup.No} {dup.Name}");
             item.Barcode = code;
         }
@@ -552,7 +552,7 @@ public static class GlOps
     }
 
     public static Item FindItem(BcMaster m, string name) =>
-        m.ItemByName(name) ?? m.Items.FirstOrDefault(i => i.No == name) ?? m.Items.FirstOrDefault(i => i.Barcode != "" && i.Barcode == name) ?? Find(m.Items, i => i.Name, name, "商品");
+        m.ItemByName(name) ?? m.Items.ByNo(name) ?? m.Items.ByBarcode(name) ?? Find(m.Items.ScanAll(), i => i.Name, name, "商品");
 
     // ---------- posting setups (one row per exact combination) ----------
     public static GeneralSetup PutGeneralSetup(BcMaster m, GeneralSetupReq r)
@@ -824,7 +824,7 @@ public static class GlOps
         if (r.Location != null) d.LocationId = m.RequireLocationId(r.Location, $"单据 {r.Type}");
         if (r.ToLocation != null) d.ToLocationId = m.RequireLocationId(r.ToLocation, "调入仓库");
         if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt or GlKind.SalesShipment)
-            d.ContactId = ContactId.From(Find(m.Contacts, c => c.Name, r.Contact ?? throw new ArgumentException("往来方必填"), "往来方").Id);
+            d.ContactId = ContactId.From(Find(m.Contacts.ScanAll(), c => c.Name, r.Contact ?? throw new ArgumentException("往来方必填"), "往来方").Id);
         if (kind == GlKind.Transfer && (d.ToLocationId == 0 || d.ToLocationId == d.LocationId)) throw new ArgumentException("调入仓库必填，且不能和调出相同");
         if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt or GlKind.SalesShipment)
         {
@@ -1072,7 +1072,7 @@ public static class GlOps
                 m.Log("默认维度", $"商品 {it.Name}", "部门", od.Dept, r.Dept); m.Log("默认维度", $"商品 {it.Name}", "项目", od.Project, r.Project);
                 gl.ItemDims[it.Id] = (r.Dept, r.Project); break;
             case "contact":
-                var c = Find(m.Contacts, x => x.Name, r.Key, "往来方"); var oc = gl.ContactDims.GetValueOrDefault(c.Id);
+                var c = Find(m.Contacts.ScanAll(), x => x.Name, r.Key, "往来方"); var oc = gl.ContactDims.GetValueOrDefault(c.Id);
                 m.Log("默认维度", $"往来方 {c.Name}", "部门", oc.Dept, r.Dept); m.Log("默认维度", $"往来方 {c.Name}", "项目", oc.Project, r.Project);
                 gl.ContactDims[c.Id] = (r.Dept, r.Project); break;
             default: throw new ArgumentException("table 用 account / item / contact");

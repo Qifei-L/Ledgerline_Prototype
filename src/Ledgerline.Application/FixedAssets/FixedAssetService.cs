@@ -2227,7 +2227,7 @@ public sealed class FixedAssetService(
     static Contact ResolveContact(GlBook gl, string codeOrName, bool requireVendor)
     {
         var key = codeOrName.Trim();
-        var contact = gl.M.Contacts.FirstOrDefault(c =>
+        var contact = gl.M.Contacts.ScanAll().FirstOrDefault(c =>
                 c.Code.Equals(key, StringComparison.OrdinalIgnoreCase) ||
                 c.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"找不到{(requireVendor ? "供应商" : "客户")}：{key}");

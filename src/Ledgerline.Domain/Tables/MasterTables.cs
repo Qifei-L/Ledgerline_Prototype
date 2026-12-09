@@ -1,0 +1,152 @@
+using Ledgerline.Domain.GeneralLedger;
+
+namespace Ledgerline.Domain.Tables;
+
+/// 商品。Id / 名称查找带缓存（追加时只补新增的，删除 / 改名后 Changed() 重建）。
+public interface IItemTable : IRowTable<Item>
+{
+    Item? ById(int id);
+    /// 名称完全相同的第一件商品。
+    Item? ByName(string name);
+    Item? ByNameIgnoreCase(string name);
+    Item? ByNo(string no);
+    Item? ByNoIgnoreCase(string no);
+    /// 条码相同的商品（条码不为空）。
+    Item? ByBarcode(string barcode);
+    /// 别的商品（Id 不同）有没有同一个条码。
+    Item? OtherWithBarcode(int exceptId, string barcode);
+    /// 按位置取（载入时给老账补商品号用）。
+    Item At(int position);
+    IEnumerable<Item> OfCategoryId(int categoryId);
+    /// 库存商品（Type = Inventory），追加顺序。
+    IEnumerable<Item> Inventory();
+    /// 下一个商品号：最大数字号 + 1（至少 10001）。
+    string NextNo();
+    /// 删除或改名之后调用：按 Id / 名称的缓存重建。
+    void Changed();
+}
+
+public sealed class MemItemTable : MemRowTable<Item>, IItemTable
+{
+    Dictionary<int, Item>? _byId;
+    Dictionary<string, Item>? _byName;
+    int _idxCount = -1;
+    void Index()
+    {
+        if (_idxCount == Rows.Count && _byId != null) return;
+        // 商品只追加：只给新增的建索引（列表变短说明换了账：重来）。
+        if (_byId == null || _idxCount > Rows.Count) { _byId = new(); _byName = new(); _idxCount = 0; }
+        for (var k = _idxCount; k < Rows.Count; k++) { _byId[Rows[k].Id] = Rows[k]; _byName!.TryAdd(Rows[k].Name, Rows[k]); }
+        _idxCount = Rows.Count;
+    }
+    public Item? ById(int id) { Index(); return _byId!.GetValueOrDefault(id); }
+    public Item? ByName(string name) { Index(); return _byName!.GetValueOrDefault(name); }
+    public Item? ByNameIgnoreCase(string name) => Rows.FirstOrDefault(i => i.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    public Item? ByNo(string no) => Rows.FirstOrDefault(i => i.No == no);
+    public Item? ByNoIgnoreCase(string no) => Rows.FirstOrDefault(i => i.No.Equals(no, StringComparison.OrdinalIgnoreCase));
+    public Item? ByBarcode(string barcode) => Rows.FirstOrDefault(i => i.Barcode != "" && i.Barcode == barcode);
+    public Item? OtherWithBarcode(int exceptId, string barcode) => Rows.FirstOrDefault(x => x.Id != exceptId && x.Barcode == barcode);
+    public Item At(int position) => Rows[position];
+    public IEnumerable<Item> OfCategoryId(int categoryId) => Rows.Where(i => i.CategoryId == categoryId);
+    public IEnumerable<Item> Inventory() => Rows.Where(i => i.Type == ItemType.Inventory);
+    public string NextNo() =>
+        (Math.Max(10000, Rows.Select(i => long.TryParse(i.No, out var n) ? n : 0).DefaultIfEmpty(0).Max()) + 1).ToString();
+    public void Changed() { _byId = null; _byName = null; _idxCount = -1; }
+}
+
+/// 往来方（客户 / 供应商共用一张表）。
+public interface IContactTable : IRowTable<Contact>
+{
+    Contact? ById(int id);
+    Contact? ByName(string name);
+    Contact? ByNameIgnoreCase(string name);
+    Contact? ByCode(string code);
+    Contact? ByCodeIgnoreCase(string code);
+    /// 名称或编码等于 key 的第一个往来方。
+    Contact? ByNameOrCode(string key);
+    bool AnyName(string name);
+    bool AnyCodeIgnoreCase(string code);
+    IEnumerable<Contact> Customers();
+    IEnumerable<Contact> Vendors();
+    /// 客户或供应商（至少是一边）。
+    IEnumerable<Contact> Parties();
+}
+
+public sealed class MemContactTable : MemRowTable<Contact>, IContactTable
+{
+    public Contact? ById(int id) => Rows.FirstOrDefault(c => c.Id == id);
+    public Contact? ByName(string name) => Rows.FirstOrDefault(c => c.Name == name);
+    public Contact? ByNameIgnoreCase(string name) => Rows.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    public Contact? ByCode(string code) => Rows.FirstOrDefault(c => c.Code == code);
+    public Contact? ByCodeIgnoreCase(string code) => Rows.FirstOrDefault(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+    public Contact? ByNameOrCode(string key) => Rows.FirstOrDefault(c => c.Name == key || c.Code == key);
+    public bool AnyName(string name) => Rows.Any(c => c.Name == name);
+    public bool AnyCodeIgnoreCase(string code) => Rows.Any(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+    public IEnumerable<Contact> Customers() => Rows.Where(x => x.IsCustomer);
+    public IEnumerable<Contact> Vendors() => Rows.Where(x => x.IsVendor);
+    public IEnumerable<Contact> Parties() => Rows.Where(x => x.IsCustomer || x.IsVendor);
+}
+
+/// 汇率（按币种 + 生效日）。
+public interface IExchRateTable : IRowTable<ExchRate>
+{
+    /// 某币种、某生效日的汇率行。
+    ExchRate? OfDate(string currency, DateTime startingDate);
+    /// 某币种生效日不晚于 date 的最新一行。
+    ExchRate? LatestOnOrBefore(string currency, DateTime date);
+    bool AnyOnOrBefore(string currency, DateTime date);
+    IReadOnlyList<ExchRate> OfCurrency(string currency);
+    void Sort(Comparison<ExchRate> comparison);
+}
+
+public sealed class MemExchRateTable : MemRowTable<ExchRate>, IExchRateTable
+{
+    public ExchRate? OfDate(string currency, DateTime d) => Rows.FirstOrDefault(r => r.Currency == currency && r.StartingDate == d);
+    public ExchRate? LatestOnOrBefore(string currency, DateTime date) => Rows.Where(r => r.Currency == currency && r.StartingDate <= date).MaxBy(r => r.StartingDate);
+    public bool AnyOnOrBefore(string currency, DateTime date) => Rows.Any(x => x.Currency == currency && x.StartingDate <= date);
+    public IReadOnlyList<ExchRate> OfCurrency(string currency) => Rows.Where(x => x.Currency == currency).ToList();
+    public void Sort(Comparison<ExchRate> comparison) => Rows.Sort(comparison);
+}
+
+public interface IBomTable : IRowTable<Bom>
+{
+    Bom? ById(int id);
+    Bom? OfParent(int parentItemId);
+}
+public sealed class MemBomTable : MemRowTable<Bom>, IBomTable
+{
+    public Bom? ById(int id) => Rows.FirstOrDefault(b => b.Id == id);
+    public Bom? OfParent(int parentItemId) => Rows.FirstOrDefault(b => b.ParentItemId == parentItemId);
+}
+
+public interface IPlanningTable : IRowTable<ItemPlanning>
+{
+    ItemPlanning? OfItem(int itemId);
+}
+public sealed class MemPlanningTable : MemRowTable<ItemPlanning>, IPlanningTable
+{
+    public ItemPlanning? OfItem(int itemId) => Rows.FirstOrDefault(p => p.ItemId == itemId);
+}
+
+public interface IPriceLineTable : IRowTable<PriceLine>
+{
+    PriceLine? ById(int id);
+    IEnumerable<PriceLine> OfItem(int itemId);
+    /// 同一键（方向、商品、往来方、币种、起订量、单价、起止日）的最后一行。
+    PriceLine? LastMatching(OrderSide side, int itemId, int contactId, string currency, decimal minQty, decimal unitPrice, DateTime? start, DateTime? end);
+    /// 适用的价格行里最低的单价（同方向、同商品、往来方自己的或所有往来方的、同币种、起订量到了、日期在有效期内）；没有返回 null。
+    decimal? BestPrice(OrderSide side, int itemId, int contactId, string currency, decimal qty, DateTime date);
+}
+public sealed class MemPriceLineTable : MemRowTable<PriceLine>, IPriceLineTable
+{
+    public PriceLine? ById(int id) => Rows.FirstOrDefault(p => p.Id == id);
+    public IEnumerable<PriceLine> OfItem(int itemId) => Rows.Where(p => p.ItemId == itemId);
+    public decimal? BestPrice(OrderSide side, int itemId, int contactId, string currency, decimal qty, DateTime date) =>
+        Rows.Where(p => p.Side == side && p.ItemId == itemId && (p.ContactId == 0 || p.ContactId == contactId)
+                && p.Currency == currency && qty >= p.MinQty
+                && (p.StartDate == null || date >= p.StartDate) && (p.EndDate == null || date <= p.EndDate))
+            .Select(p => (decimal?)p.UnitPrice).Min();
+    public PriceLine? LastMatching(OrderSide side, int itemId, int contactId, string currency, decimal minQty, decimal unitPrice, DateTime? start, DateTime? end) =>
+        Rows.LastOrDefault(p => p.Side == side && p.ItemId == itemId && p.ContactId == contactId && p.Currency == currency
+            && p.MinQty == minQty && p.UnitPrice == unitPrice && p.StartDate == start && p.EndDate == end);
+}

@@ -802,7 +802,7 @@ public sealed class ProjectAndResourceService(
             }
             else if (sourceKind == "Item")
             {
-                var item = gl.M.Items.FirstOrDefault(i =>
+                var item = gl.M.Items.ScanAll().FirstOrDefault(i =>
                     i.No.Equals(sourceCodeRaw, StringComparison.OrdinalIgnoreCase) ||
                     i.Name.Equals(sourceCodeRaw, StringComparison.OrdinalIgnoreCase));
                 sourceCode = item != null ? item.No : sourceCodeRaw.Trim().ToUpperInvariant();
@@ -1525,7 +1525,7 @@ public sealed class ProjectAndResourceService(
 
         if (!string.IsNullOrWhiteSpace(customerCode))
         {
-            var contact = gl.M.Contacts.FirstOrDefault(c =>
+            var contact = gl.M.Contacts.ScanAll().FirstOrDefault(c =>
                 c.Code.Equals(customerCode, StringComparison.OrdinalIgnoreCase) ||
                 c.Name.Equals(customerCode, StringComparison.OrdinalIgnoreCase));
             if (contact?.CustomerGroup != null)

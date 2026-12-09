@@ -56,7 +56,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
     /// 订单页、发票页（界面只读）：往来方、仓库、币种、税种、默认仓库、默认过账日期、默认收发货数量是不是空白。
     public TradeDocPageData TradeDocPage(Caller c) =>
         exec.Read(c, Permissions.TradeRead, gl => new TradeDocPageData(
-            gl.M.Contacts.Where(x => x.IsCustomer || x.IsVendor).OrderBy(x => x.Name)
+            gl.M.Contacts.Parties().OrderBy(x => x.Name)
                 .Select(x => new PartyPick(x.Id, x.Name, x.IsCustomer, x.IsVendor, x.Currency, x.PaymentTerms,
                     gl.ContactDims.GetValueOrDefault(x.Id).Dept, gl.ContactDims.GetValueOrDefault(x.Id).Project)).ToList(),
             gl.M.Locations.Select(l => l.Name).ToList(),
@@ -86,7 +86,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
     public IReadOnlyList<SourceLinePick> InvoiceSourceLines(Caller c, string side, string contact, string? draftNo) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
-            var ct = GlOps.Named(gl.M.Contacts, x => x.Name, contact, "往来方");
+            var ct = GlOps.Named(gl.M.Contacts.ScanAll(), x => x.Name, contact, "往来方");
             return InvoiceDraftOps.OpenSourceLines(gl, OrderText.ParseSide(side), ct.Id, draftNo)
                 .Select(x => new SourceLinePick(x.Doc.No, x.LineNo, D(x.Doc.Date), gl.M.ItemById(x.Line.ItemId)?.Name ?? "",
                     x.Line.LotNo ?? x.Line.SerialNo, x.Open, x.Line.Price)).ToList();
@@ -191,14 +191,14 @@ public sealed class TradeApp(BookCommandExecutor exec)
     // ---------- 价目表 ----------
 
     public IReadOnlyList<PriceView> Prices(Caller c, string? type, string? item) =>
-        exec.Read(c, Permissions.TradeRead, gl => gl.M.PriceLines
+        exec.Read(c, Permissions.TradeRead, gl => gl.M.PriceLines.ScanAll()
             .Where(p => (type == null || p.Side == OrderText.ParseSide(type)) && (item == null || p.ItemId == GlOps.FindItem(gl.M, item).Id))
             .Select(p => Price(gl, p)).ToList());
 
     /// 价格表页（界面只读）：价格行、往来方（按名称排）、币种、用到的商品（按系统号）。
     public PriceListPageData PriceListPage(Caller c) =>
-        exec.Read(c, Permissions.TradeRead, gl => new PriceListPageData(gl.M.PriceLines.ToList(), gl.M.Contacts.OrderBy(x => x.Name).ToList(),
-            gl.M.Currencies.ToList(), gl.M.Items.ToDictionary(i => (int)i.Id)));
+        exec.Read(c, Permissions.TradeRead, gl => new PriceListPageData(gl.M.PriceLines.ScanAll().ToList(), gl.M.Contacts.ScanAll().OrderBy(x => x.Name).ToList(),
+            gl.M.Currencies.ToList(), gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id)));
 
     public PriceView AddPrice(Caller c, PriceLineReq r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.TradePriceCreated,

@@ -382,7 +382,7 @@ public class ItemFilter
         var none = Category == NoCategory;
         var cats = Category == null || none ? null : gl.M.CategoryAndBelow(Category);
         var s = Search?.Trim();
-        return gl.M.Items.Where(i =>
+        return gl.M.Items.ScanAll().Where(i =>
             (string.IsNullOrEmpty(s) || i.No.Contains(s, StringComparison.OrdinalIgnoreCase) || i.Name.Contains(s, StringComparison.OrdinalIgnoreCase) || (i.Barcode != "" && i.Barcode == s)) &&
             (none ? i.Category == null : cats == null || (i.Category != null && cats.Contains(i.Category))) &&
             (Type == null || i.Type.Text() == Type) &&

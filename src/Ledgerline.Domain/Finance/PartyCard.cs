@@ -391,7 +391,7 @@ public static class PartyCardOps
         if (r.No != null)
         {
             if (r.No == "") throw new ArgumentException("编号不能为空");
-            if (m.Contacts.Any(x => x != c && (cust ? x.Cust.No : x.Vend.No) == r.No)) throw new ArgumentException($"{who}编号 {r.No} 已有");
+            if (m.Contacts.ScanAll().Any(x => x != c && (cust ? x.Cust.No : x.Vend.No) == r.No)) throw new ArgumentException($"{who}编号 {r.No} 已有");
             s.No = r.No;
         }
         if (r.Blocked != null)
@@ -404,7 +404,7 @@ public static class PartyCardOps
         s.ResponsibilityCenter = Gc(r.ResponsibilityCenter, m.ResponsibilityCenters, "责任中心", s.ResponsibilityCenter);
         if (r.BillPayToNo != null)
         {
-            if (r.BillPayToNo != "" && m.Contacts.All(x => (cust ? x.Cust.No : x.Vend.No) != r.BillPayToNo)) throw new ArgumentException($"找不到{who}编号：{r.BillPayToNo}");
+            if (r.BillPayToNo != "" && m.Contacts.ScanAll().All(x => (cust ? x.Cust.No : x.Vend.No) != r.BillPayToNo)) throw new ArgumentException($"找不到{who}编号：{r.BillPayToNo}");
             s.BillPayToNo = r.BillPayToNo;
         }
         if (r.PricesIncludingVat is { } piv) s.PricesIncludingVat = piv;
@@ -473,7 +473,7 @@ public static class PartyCardOps
     public static string NextNo(BcMaster m, bool cust)
     {
         var prefix = cust ? "C" : "V";
-        var used = m.Contacts.Select(x => cust ? x.Cust.No : x.Vend.No).Where(n => n.StartsWith(prefix) && int.TryParse(n[1..], out _)).Select(n => int.Parse(n[1..])).ToList();
+        var used = m.Contacts.ScanAll().Select(x => cust ? x.Cust.No : x.Vend.No).Where(n => n.StartsWith(prefix) && int.TryParse(n[1..], out _)).Select(n => int.Parse(n[1..])).ToList();
         return $"{prefix}{(used.Count == 0 ? 10 : used.Max() / 10 * 10 + 10):00000}";
     }
 }

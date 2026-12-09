@@ -59,7 +59,7 @@ public partial class GlBook
     {
         M.RequireTradeFeature(TradeFeature.Reminders);
         var made = new List<ReminderDoc>();
-        foreach (var c in M.Contacts.Where(c => c.IsCustomer && c.ReminderTerms != "" && (r.Customer == null || c.Name == r.Customer)))
+        foreach (var c in M.Contacts.ScanAll().Where(c => c.IsCustomer && c.ReminderTerms != "" && (r.Customer == null || c.Name == r.Customer)))
         {
             var t = M.ReminderTermsList.FirstOrDefault(x => x.Code == c.ReminderTerms) ?? throw new ArgumentException($"找不到催款条件：{c.ReminderTerms}");
             if (Reminders.AnyUnissuedOf(c.Id)) continue;
@@ -105,7 +105,7 @@ public partial class GlBook
     {
         M.RequireTradeFeature(TradeFeature.Reminders);
         var made = new List<ReminderDoc>();
-        foreach (var c in M.Contacts.Where(c => c.IsCustomer && c.FinChargeTerms != "" && (r.Customer == null || c.Name == r.Customer)))
+        foreach (var c in M.Contacts.ScanAll().Where(c => c.IsCustomer && c.FinChargeTerms != "" && (r.Customer == null || c.Name == r.Customer)))
         {
             var t = M.FinChargeTermsList.FirstOrDefault(x => x.Code == c.FinChargeTerms) ?? throw new ArgumentException($"找不到财务费用条件：{c.FinChargeTerms}");
             if (FinChargeMemos.AnyUnissuedOf(c.Id)) continue;

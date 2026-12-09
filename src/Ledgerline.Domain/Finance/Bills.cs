@@ -40,7 +40,7 @@ public partial class GlBook
             "credit" or "creditMemo" => BillDocType.CreditMemo,
             _ => throw new ArgumentException($"单据类型看不懂：{r.DocType}（invoice / credit）")
         };
-        var contact = M.Contacts.FirstOrDefault(c => c.Name == r.Contact || c.Code == r.Contact)
+        var contact = M.Contacts.ByNameOrCode(r.Contact)
             ?? throw new ArgumentException($"找不到{side.Text()}：{r.Contact}");
         if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException($"{contact.Name} 不是客户");
         if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException($"{contact.Name} 不是供应商");

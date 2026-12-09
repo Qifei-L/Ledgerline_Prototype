@@ -306,7 +306,7 @@ public sealed class BankImportAndMatchService(
             var openCv = gl.CvEntries.ScanAll()
                 .Where(e => e.Open && !e.Reversed && e.Remaining != 0m)
                 .ToList();
-            var contacts = gl.M.Contacts.ToDictionary(c => c.Id);
+            var contacts = gl.M.Contacts.ScanAll().ToDictionary(c => c.Id);
             var bankByCode = gl.M.BankAccounts.ToDictionary(b => b.Code, StringComparer.OrdinalIgnoreCase);
             var companyCcy = gl.M.Company.Currency;
 

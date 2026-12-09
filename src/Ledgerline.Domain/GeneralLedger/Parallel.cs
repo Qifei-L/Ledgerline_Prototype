@@ -157,7 +157,7 @@ public partial class GlBook
     /// null when the table has no rate on or before it.
     public decimal? ParallelTableRate(string currency, DateTime date)
     {
-        var row = M.ExchRates.Where(r => r.Currency == currency && r.StartingDate <= date).MaxBy(r => r.StartingDate);
+        var row = M.ExchRates.LatestOnOrBefore(currency, date);
         return row is { Rate: > 0 } ? Math.Round(1m / row.Rate, 6) : null;
     }
 
