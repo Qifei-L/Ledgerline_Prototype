@@ -754,8 +754,8 @@ public sealed class StandardReportService(
                     ["amount"] = r.Amount.HasValue ? Round(r.Amount.Value, dec) : (decimal?)null
                 });
             }
-            var netVat = gl.VatEntries
-                .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed && v.VatDate >= from && v.VatDate <= to)
+            var netVat = gl.VatEntries.VatDateBetween(from, to)
+                .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed)
                 .Sum(v => -v.Amount);
             totals["amount"] = Round(netVat, dec);
             return MakeReport(gl, def, $"Statement: {firstStmt.Template}/{firstStmt.Name} | {from:yyyy-MM-dd} to {to:yyyy-MM-dd}", cols, rows, totals);
@@ -764,8 +764,8 @@ public sealed class StandardReportService(
         // Fallback summary by posting type and tax code when no custom VAT statement template is configured
         decimal tAmt = 0;
         var idx = 10;
-        foreach (var g in gl.VatEntries
-                     .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed && v.VatDate >= from && v.VatDate <= to)
+        foreach (var g in gl.VatEntries.VatDateBetween(from, to)
+                     .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed)
                      .GroupBy(v => (v.Type, Code: gl.TaxCodeOf(v)))
                      .OrderBy(g => g.Key.Type).ThenBy(g => g.Key.Code))
         {
@@ -805,8 +805,8 @@ public sealed class StandardReportService(
         var rows = new List<Dictionary<string, object?>>();
         decimal tNet = 0, tVat = 0, tGross = 0;
 
-        foreach (var v in gl.VatEntries
-                     .Where(v => v.Type == VatEntryType.Sale && !v.Reversed && v.VatDate >= from && v.VatDate <= to)
+        foreach (var v in gl.VatEntries.VatDateBetween(from, to)
+                     .Where(v => v.Type == VatEntryType.Sale && !v.Reversed)
                      .OrderBy(v => v.VatDate).ThenBy(v => v.No))
         {
             var c = gl.M.ContactById(v.ContactId);
@@ -862,8 +862,8 @@ public sealed class StandardReportService(
         var rows = new List<Dictionary<string, object?>>();
         decimal tNet = 0, tVat = 0, tNd = 0, tGross = 0;
 
-        foreach (var v in gl.VatEntries
-                     .Where(v => v.Type == VatEntryType.Purchase && !v.Reversed && v.VatDate >= from && v.VatDate <= to)
+        foreach (var v in gl.VatEntries.VatDateBetween(from, to)
+                     .Where(v => v.Type == VatEntryType.Purchase && !v.Reversed)
                      .OrderBy(v => v.VatDate).ThenBy(v => v.No))
         {
             var c = gl.M.ContactById(v.ContactId);
@@ -922,8 +922,8 @@ public sealed class StandardReportService(
         var rows = new List<Dictionary<string, object?>>();
         decimal tBase = 0, tVat = 0, tNd = 0;
 
-        foreach (var v in gl.VatEntries
-                     .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed && v.VatDate >= from && v.VatDate <= to)
+        foreach (var v in gl.VatEntries.VatDateBetween(from, to)
+                     .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed)
                      .OrderBy(v => v.Type).ThenBy(v => v.VatDate).ThenBy(v => v.No))
         {
             var c = gl.M.ContactById(v.ContactId);
@@ -1566,7 +1566,7 @@ public sealed class StandardReportService(
         };
 
         var glEntries = gl.Entries.Between(from, to).ToList();
-        var vatEntries = gl.VatEntries.Where(v => v.Type != VatEntryType.Settlement && v.VatDate >= from && v.VatDate <= to).ToList();
+        var vatEntries = gl.VatEntries.VatDateBetween(from, to).Where(v => v.Type != VatEntryType.Settlement).ToList();
         var whtEntries = gl.WhtEntries.Between(from, to).ToList();
 
         var glAmt = Round(glEntries.Sum(e => e.Debit), dec);

@@ -319,7 +319,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             gl.Iles.CountOfDocNo(doc, date),
             gl.Values.OfIlesOrDoc(gl.Iles.OfDocNo(doc).Select(e => e.No).ToHashSet(), doc).Count,
             gl.Entries.OfDocNo(doc).Count(e => gl.M.PartyAccounts().Contains(e.AccountId)),
-            gl.VatEntries.Count(v => v.DocNo == doc && (date == null || v.PostingDate == date))));
+            gl.VatEntries.CountOfDocNo(doc, date)));
 
     public IReadOnlyList<EntryView> Entries(Caller c, string? account, string? doc, DateTime? from, DateTime? to, string? dept, string? project) =>
         exec.Read(c, Permissions.GlRead, gl => gl.Entries.Filter(new Ledgerline.Domain.Tables.EntryQuery(DocNo: doc, From: from, To: to, Dept: dept, Project: project))
@@ -800,7 +800,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 gl.DtlEntries.Where(e => e.Side == CvSide.Customer && e.DocNo == docNo && On(e.Date)).ToList(),
                 gl.DtlEntries.Where(e => e.Side == CvSide.Vendor && e.DocNo == docNo && On(e.Date)).ToList(),
                 bank,
-                gl.VatEntries.Where(v => v.DocNo == docNo && On(v.PostingDate)).ToList(),
+                gl.VatEntries.OfDocNo(docNo).Where(v => On(v.PostingDate)).ToList(),
                 gl.WhtEntries.OfDocNo(docNo).Where(w => On(w.Date)).ToList(),
                 iles,
                 gl.Values.OfIlesOrDoc(ileNos, docNo).Where(v => ileNos.Contains(v.IleNo) || (v.DocNo == docNo && On(v.Date))).ToList(),

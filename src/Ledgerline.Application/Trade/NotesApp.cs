@@ -443,7 +443,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
                     gl.M.ItemById(gl.Iles.Get(a.IleNo).ItemId)?.Name, a.Qty, a.Amount)).ToList())).ToList(),
             gl.Entries.OfDoc(d.Id).Select(e => new NoteGlEntryView(e.No, D(e.Date), e.DocNo, gl.M.AccLabel(e.AccountId),
                 e.Debit, e.Credit, e.Memo, e.Source)).ToList(),
-            gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).Select(v => new NoteVatEntryView(v.No, v.Type.Text(), gl.TaxCodeOf(v),
+            gl.VatEntries.OfDoc(d.Id, d.No).Select(v => new NoteVatEntryView(v.No, v.Type.Text(), gl.TaxCodeOf(v),
                 v.Base, v.Amount, v.NonDeductible, gl.M.AccLabel(v.AccountId))).ToList());
     }
 

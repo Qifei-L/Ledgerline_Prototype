@@ -51,7 +51,7 @@ public partial class GlBook
         ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
-        VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries.ScanAll().ToList(),
+        VatEntries = VatEntries.ScanAll().ToList(), VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries.ScanAll().ToList(),
         CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
         FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters.ScanAll().ToList(), Format = GlSnapshot.CurrentFormat
     };
@@ -79,7 +79,7 @@ public partial class GlBook
         Views.Clear(); Views.AddRange(s.Views ?? []);
         Analyses.Clear(); Analyses.AddRange(s.Analyses ?? []);
         ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs ?? new()) ColumnPrefs[k] = v;
-        VatEntries.Clear(); VatEntries.AddRange(s.VatEntries ?? []);
+        VatEntries.ReplaceAll(s.VatEntries ?? []);
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
         VatReturns.Clear(); VatReturns.AddRange(s.VatReturns ?? []);
         WhtEntries.ReplaceAll(s.WhtEntries ?? []);

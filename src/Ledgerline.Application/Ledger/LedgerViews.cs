@@ -219,7 +219,7 @@ public static class LedgerViews
         d.ToLocationId == 0 ? null : gl.M.LocName(d.ToLocationId),
         d.AppliesToDocId == 0 ? null : gl.Doc(d.AppliesToDocId)?.No, gl.CorrectedBy(d)?.No,
         d.RegisterNo, D(d.VatDate ?? d.Date),
-        gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).Select(v => Vat(gl, v)).ToList(),
+        gl.VatEntries.OfDoc(d.Id, d.No).Select(v => Vat(gl, v)).ToList(),
         d.Lines.Select(l => new DocLineView(
             gl.M.ItemById(l.ItemId)?.Name, l.ChargeNo, l.Qty, l.Price,
             l.ReceiptIleNo == 0 ? null : gl.Iles.Get(l.ReceiptIleNo).DocNo, l.ReceiptIleNo == 0 ? null : l.ReceiptIleNo,

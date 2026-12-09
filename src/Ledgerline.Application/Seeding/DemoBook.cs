@@ -43,7 +43,7 @@ public static class DemoBook
         gl.ReleaseReturn(r.No);
         gl.M.Clock = p.End.AddDays(10).AddHours(16);
         gl.SubmitReturn(r.No);
-        if (gl.VatEntries.Any(v => !v.Closed && v.Type != VatEntryType.Settlement && v.VatDate >= p.Start && v.VatDate <= p.End))
+        if (gl.VatEntries.VatDateBetween(p.Start, p.End).Any(v => !v.Closed && v.Type != VatEntryType.Settlement))
             gl.SettleVat(p.Start, p.End, p.End, null, true);
         else p.Status = VatPeriodStatus.Closed;
         gl.M.Clock = keep;

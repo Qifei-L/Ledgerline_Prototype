@@ -164,7 +164,7 @@ public partial class GlBook
     static Ledgerline.Domain.Tables.IAppendable L<T>(List<T> l) => new Ledgerline.Domain.Tables.ListAppendable<T>(l);
 
     Ledgerline.Domain.Tables.IAppendable[] Appendable() =>
-        [L(Docs), Entries, Iles, Values, Registers, L(VatEntries), L(CvEntries), L(DtlEntries), L(BankEntries), WhtEntries, L(Reminders), L(FinChargeMemos), L(BankRecs), ExchAdjRegisters];
+        [L(Docs), Entries, Iles, Values, Registers, VatEntries, L(CvEntries), L(DtlEntries), L(BankEntries), WhtEntries, L(Reminders), L(FinChargeMemos), L(BankRecs), ExchAdjRegisters];
 
     public record BookMark(int[] Counts, int Undo, int Id, Dictionary<GlKind, int> Seq, int Txn, int LastTxn);
 
@@ -502,7 +502,7 @@ public partial class GlBook
     void RealizeVatPart(GlDoc d, CvEntry e, decimal applied, bool closing, DateTime date, int appNo)
     {
         if (e.DocId == 0 || e.Amount == 0) return;
-        var pending = VatEntries.Where(v => v.DocId == e.DocId && v.DocNo == e.DocNo && v.RemainingUnrealizedAmount != 0 && v.UnrealizedEntryNo == 0
+        var pending = VatEntries.OfDoc(e.DocId, e.DocNo).Where(v => v.RemainingUnrealizedAmount != 0 && v.UnrealizedEntryNo == 0
             && M.Tax(v.TaxId)?.Trigger == TaxTrigger.Payment).ToList();
         if (pending.Count == 0) return;
         CheckVatPeriod(date);
@@ -522,7 +522,7 @@ public partial class GlBook
             u.RemainingUnrealizedAmount -= amt; u.RemainingUnrealizedBase -= bas;
             AddVatEntry(d, "收付款", new VatDraft(u.Type, M.Tax(u.TaxId)!, bas, u.RealNonDeductible ? 0 : amt, u.RealNonDeductible ? amt : 0,
                 u.RealAccountId, u.RepIndex, u.Tags), date);
-            var r = VatEntries[^1];
+            var r = VatEntries.Last()!;
             r.UnrealizedEntryNo = u.No; r.ContactId = u.ContactId; r.VatRegNo = u.VatRegNo; r.CvApplicationNo = appNo;
         }
     }
@@ -580,16 +580,16 @@ public partial class GlBook
             if (x.OffsetAccountId != 0) DtlGl(d, date, e, -x.AmountLcy, x.OffsetAccountId, $"冲销核销：{x.Type.Text()} {e.DocNo}", Neg(x.Parallel));
             if (x.RemPmtDiscBefore is { } before) { Touch(e); e.RemPmtDiscPossible = before; }
         }
-        foreach (var v in VatEntries.Where(v => v.CvApplicationNo == app && !v.Reversed).ToList())
+        foreach (var v in VatEntries.OfCvApplication(app).Where(v => !v.Reversed).ToList())
         {
             if (v.Closed) throw new ArgumentException($"核销时实现的增值税分录 #{v.No} 已经结算，不能冲销核销");
             CheckVatPeriod(date);
-            var u = VatEntries[v.UnrealizedEntryNo - 1];
+            var u = VatEntries.Get(v.UnrealizedEntryNo);
             var amt = v.Amount + v.NonDeductible;
             Gl(d, date, new Cell(v.AccountId, "撤销实现增值税"), -amt, $"撤销实现增值税（分录 #{u.No}）");
             Gl(d, date, new Cell(u.AccountId, "未实现增值税"), amt, $"转回未实现增值税（分录 #{u.No}）");
             var rv = v.Copy();
-            rv.No = VatEntries.Count + 1; rv.Base = -v.Base; rv.Amount = -v.Amount; rv.NonDeductible = -v.NonDeductible; rv.PostingDate = date; rv.VatDate = date;
+            rv.No = VatEntries.NextNo; rv.Base = -v.Base; rv.Amount = -v.Amount; rv.NonDeductible = -v.NonDeductible; rv.PostingDate = date; rv.VatDate = date;
             NegateFcyAndPar(rv);
             rv.TransactionNo = _txn; rv.RegisterNo = _reg!.No; rv.Reversed = true; rv.ReversalOfNo = v.No; rv.DocNo = d.No; rv.DocId = 0;
             VatEntries.Add(rv);

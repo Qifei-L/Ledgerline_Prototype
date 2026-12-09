@@ -305,7 +305,7 @@ public static class PostedDocOps
             GlKind.Revaluation => ReversalWay.ReverseRevaluation,
             GlKind.Journal when d.Origin.StartsWith("缴税") => ReversalWay.ReverseTaxPayment,
             GlKind.Journal when gl.Reminders.Concat(gl.FinChargeMemos).Any(x => x.Issued && x.IssuedNo == d.No) => ReversalWay.ReverseReminder,
-            GlKind.Journal when gl.CvEntries.Any(e => e.DocId == d.Id && e.DocNo == d.No) || gl.VatEntries.Any(v => v.DocId == d.Id && v.DocNo == d.No)
+            GlKind.Journal when gl.CvEntries.Any(e => e.DocId == d.Id && e.DocNo == d.No) || gl.VatEntries.OfDoc(d.Id, d.No).Any()
                 => ReversalWay.ReverseTransaction,
             GlKind.Journal => ReversalWay.Reverse,
             GlKind.PurchaseReceipt when m.Orders.Any(o => o.Lines.Any(l => l.Receipts.Any(x => x.DocNo == d.No))) => ReversalWay.UndoReceipt,

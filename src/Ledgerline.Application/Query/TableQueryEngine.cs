@@ -923,7 +923,7 @@ public sealed class DatasetQueryService(
         var contactById = IndexById(gl.M.Contacts, c => c.Id);
         var taxById = IndexById(gl.M.Taxes, t => t.Id);
 
-        return gl.VatEntries.Select(v =>
+        return gl.VatEntries.ScanAll().Select(v =>
         {
             contactById.TryGetValue(v.ContactId, out var contact);
             taxById.TryGetValue(v.TaxId, out var tax);

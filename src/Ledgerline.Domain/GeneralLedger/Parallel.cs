@@ -458,17 +458,17 @@ public partial class GlBook
         // 5. Tax entries, as their G/L lines are: translated from their transaction-currency amounts (or LCY) at their posting date
         //    (a realization at its own date, which its G/L lines are on); a reversal mirrors its original, a settlement is what
         //    it closed the other way round.
-        foreach (var v in VatEntries)
+        foreach (var v in VatEntries.ScanAll())
         {
             if (v.ReversalOfNo != 0)
             {
-                var o = VatEntries[v.ReversalOfNo - 1];
+                var o = VatEntries.Get(v.ReversalOfNo);
                 SetVatPar(v, s, -o.Par(VatAmountType.Base, s), -o.Par(VatAmountType.Amount, s), -o.Par(VatAmountType.NonDeductible, s));
                 continue;
             }
             if (v.Type == VatEntryType.Settlement)
             {
-                var closed = VatEntries.Where(o => o.ClosedByNo == v.No && o.No != v.No).ToList();
+                var closed = VatEntries.ClosedBy(v.No).ToList();
                 SetVatPar(v, s, -closed.Sum(o => o.Par(VatAmountType.Base, s)), -closed.Sum(o => o.Par(VatAmountType.Amount, s)),
                     -closed.Sum(o => o.Par(VatAmountType.NonDeductible, s)));
                 continue;
