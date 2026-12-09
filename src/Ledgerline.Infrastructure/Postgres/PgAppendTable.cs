@@ -247,4 +247,36 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
             PgRows.Insert(Ctx.Conn, Ctx.Schema, Info, inserts);
         }
     }
+
+    // 简单的两列 / 三列 / 一列整数的结果；先 Flush 再查。
+    protected List<(T1, T2)> Pairs<T1, T2>(string sql, (string, object?)[] args)
+    {
+        var res = new List<(T1, T2)>();
+        Flush();
+        using var cmd = new Npgsql.NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
+        foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) res.Add(((T1)Convert.ChangeType(r.GetValue(0), typeof(T1)), (T2)Convert.ChangeType(r.GetValue(1), typeof(T2))));
+        return res;
+    }
+
+    protected List<(int, int, decimal)> Triples(string sql)
+    {
+        var res = new List<(int, int, decimal)>();
+        Flush();
+        using var cmd = new Npgsql.NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) res.Add((r.GetInt32(0), r.GetInt32(1), r.GetDecimal(2)));
+        return res;
+    }
+
+    protected List<int> Ints(string sql)
+    {
+        var res = new List<int>();
+        Flush();
+        using var cmd = new Npgsql.NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) res.Add(r.GetInt32(0));
+        return res;
+    }
 }

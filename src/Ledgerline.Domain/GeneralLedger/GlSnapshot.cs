@@ -45,7 +45,7 @@ public partial class GlBook
 {
     public GlSnapshot ToSnapshot(bool skipDbBacked = false) => new()
     {
-        M = M, Docs = Docs.ScanAll().ToList(), Entries = Entries.ScanAll().ToList(), Registers = Rows(Registers, skipDbBacked), Iles = Iles.ScanAll().ToList(), Values = Values.ScanAll().ToList(),
+        M = M, Docs = Docs.ScanAll().ToList(), Entries = Entries.ScanAll().ToList(), Registers = Rows(Registers, skipDbBacked), Iles = Rows(Iles, skipDbBacked), Values = Rows(Values, skipDbBacked),
         AllowFrom = AllowFrom, AllowTo = AllowTo, ClosedMonths = ClosedMonths.OrderBy(x => x).ToList(), Info = Info,
         ItemDims = ItemDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         ContactDims = ContactDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
@@ -65,8 +65,8 @@ public partial class GlBook
         Docs.ReplaceAll(s.Docs);
         Entries.ReplaceAll(s.Entries);
         Load(Registers, s.Registers);
-        Iles.ReplaceAll(s.Iles);
-        Values.ReplaceAll(s.Values);
+        Load(Iles, s.Iles);
+        Load(Values, s.Values);
         AllowFrom = s.AllowFrom; AllowTo = s.AllowTo;
         ClosedMonths.Clear(); foreach (var m in s.ClosedMonths ?? []) ClosedMonths.Add(m);
         Info.Clear(); foreach (var (k, v) in s.Info) Info[k] = v;

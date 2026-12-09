@@ -209,3 +209,13 @@ Table.cs（IAppendTable、MemAppendTable）、RowTable.cs（IRowTable、MemRowTa
 8. **B3 里已经知道的慢点**：`ToSummary` / ListBooks（B1 里每个账套载入整本）、`ModuleOn`、`RestoreCounters` 里的 `Replay()`、`MaterializeAccountInfo`（每次操作都遍历全部科目）、`FinReports.Seed`（FromSnapshot 里）、`Docs.MaxId()` / `Entries.MaxTransactionNo()`（载入时）。
 
 建议顺序：先在 `GlBook` 上做表工厂（点 1）+ 最简单的 `Registers` 一张表跑通（IDENTICAL），再 `Entries`、`Iles`、`Values`，每张提交一次。
+
+## 步骤 B2 进行中（第二批）
+
+已换成数据库表对象（direct 模式）的表：gl_register、exch_adj_register、wht_entry、vat_entry、bank_entry、ile、value_entry。
+- 登记位置：`DirectBookStore.DbBacked`、`GlTableSet`、`GlBook.UseTables/UnbindTables`、`GlSnapshot` 的 `Rows/Load`。
+- 每个查询形状都是一条带索引的 SQL（`PgLedgerTables.cs`）；返回字典的查询用 `order by min(no)` 保持和内存实现一样的首次出现顺序。
+- 测试台新增 `Shapes.cs`（参数 `shapes`）：在 harness 跑完的账本上，把每个表对象的每个方法和内存实现逐个比较，1932 项 0 不一致。
+- 验证：cmp.sh json / direct / postgres 都 IDENTICAL，unexpected=0。direct 120 步约 15 秒，json 约 2.3 秒（B3 前慢点仍是整本账加载，见上面的慢点清单）。
+
+下一步：Entries（含 gl_entry_parallel 子表，需要 PgAppendTable 支持子行，并补 register_no / doc_no / source_code / closing / dept / project 索引），然后 CvEntries（两侧编号）、DtlEntries、ChangeLog、TimeRegister；再做 DOCS、MASTER-BIG；最后 B3。

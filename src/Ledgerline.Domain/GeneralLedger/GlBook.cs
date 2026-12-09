@@ -22,6 +22,8 @@ public partial class GlBook
         if (set.WhtEntries != null) WhtEntries = set.WhtEntries;
         if (set.VatEntries != null) VatEntries = set.VatEntries;
         if (set.BankEntries != null) BankEntries = set.BankEntries;
+        if (set.Iles != null) Iles = set.Iles;
+        if (set.Values != null) Values = set.Values;
     }
 
     /// 换回内存实现（空表）：换公司时离开的公司的数据留在库里，新公司没有数据时按起始数据重建用。
@@ -32,6 +34,8 @@ public partial class GlBook
         if (WhtEntries is Ledgerline.Domain.Tables.IDbBacked) WhtEntries = new Ledgerline.Domain.Tables.MemWhtTable();
         if (VatEntries is Ledgerline.Domain.Tables.IDbBacked) VatEntries = new Ledgerline.Domain.Tables.MemVatTable();
         if (BankEntries is Ledgerline.Domain.Tables.IDbBacked) BankEntries = new Ledgerline.Domain.Tables.MemBankEntryTable();
+        if (Iles is Ledgerline.Domain.Tables.IDbBacked) Iles = new Ledgerline.Domain.Tables.MemIleTable();
+        if (Values is Ledgerline.Domain.Tables.IDbBacked) Values = new Ledgerline.Domain.Tables.MemValueTable();
     }
 
     /// 载入快照时：数据库实现的表不灌行（它的行在库里，按需查）。
@@ -43,8 +47,8 @@ public partial class GlBook
     /// 导出快照时：数据库实现的表在 skipDbBacked 时给空（直连存储自己写它们）。
     static List<T> Rows<T>(Ledgerline.Domain.Tables.IAppendTable<T> table, bool skipDbBacked) where T : class =>
         skipDbBacked && table is Ledgerline.Domain.Tables.IDbBacked ? new() : table.ScanAll().ToList();
-    public Ledgerline.Domain.Tables.IIleTable Iles { get; } = new Ledgerline.Domain.Tables.MemIleTable();
-    public Ledgerline.Domain.Tables.IValueTable Values { get; } = new Ledgerline.Domain.Tables.MemValueTable();
+    public Ledgerline.Domain.Tables.IIleTable Iles { get; private set; } = new Ledgerline.Domain.Tables.MemIleTable();
+    public Ledgerline.Domain.Tables.IValueTable Values { get; private set; } = new Ledgerline.Domain.Tables.MemValueTable();
     /// Cost application links between inbound and outbound ILEs (recomputed deterministically by Replay).
     public List<ItemApplication> Applications { get; } = new();
     public DateTime AllowFrom { get; set; }

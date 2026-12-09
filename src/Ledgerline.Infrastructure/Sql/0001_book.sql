@@ -468,6 +468,9 @@ create table if not exists ile (
 );
 create index if not exists ile_item_ix on ile (item_id, date);
 create index if not exists ile_doc_ix on ile (doc_id);
+create index if not exists ile_docno_ix on ile (doc_no);
+create index if not exists ile_apply_ix on ile (apply_from_ile);
+create index if not exists ile_loc_ix on ile (location_id, date);
 
 create table if not exists value_entry (
     no integer primary key, pos integer not null, ile_no integer, date date, doc_no text, item_id integer, amount numeric,
@@ -477,6 +480,8 @@ create table if not exists value_entry (
 );
 create index if not exists value_entry_ile_ix on value_entry (ile_no);
 create index if not exists value_entry_item_ix on value_entry (item_id, date);
+create index if not exists value_entry_docno_ix on value_entry (doc_no);
+create index if not exists value_entry_charge_ix on value_entry (charge_no);
 
 create table if not exists vat_entry (
     no integer primary key, pos integer not null, posting_date date, vat_date date, doc_id integer, doc_no text,

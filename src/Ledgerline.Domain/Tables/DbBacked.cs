@@ -14,4 +14,6 @@ public sealed class GlTableSet
     public IWhtTable? WhtEntries { get; init; }
     public IVatTable? VatEntries { get; init; }
     public IBankEntryTable? BankEntries { get; init; }
+    public IIleTable? Iles { get; init; }
+    public IValueTable? Values { get; init; }
 }
