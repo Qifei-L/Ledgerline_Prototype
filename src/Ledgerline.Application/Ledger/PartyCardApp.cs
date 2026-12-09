@@ -77,7 +77,7 @@ public sealed class PartyCardApp(BookCommandExecutor exec)
 
     static PartyCardView Card(GlBook gl, Contact c)
     {
-        var dims = gl.ContactDims.GetValueOrDefault(c.Id);
+        var dims = gl.ContactDims.Get(c.Id);
         return new PartyCardView(
             c.Name, N(c.Name2), c.SearchName == "" ? c.Name.ToUpperInvariant() : c.SearchName,
             N(c.Address), N(c.Address2), N(c.City), N(c.PostCode), N(c.County), N(c.Country),

@@ -80,7 +80,7 @@ public partial class GlBook
     {
         if (_postingUser.Value is not { } u || !(u.RegisterTime || M.GlSetup.RegisterTime)) return;
         var now = BookNow;
-        var e = M.TimeRegister.FirstOrDefault(x => x.User == u.User && x.Date == now.Date);
+        var e = M.TimeRegister.OfUserDate(u.User, now.Date);
         if (e == null) M.TimeRegister.Add(e = new TimeRegisterEntry { User = u.User, Date = now.Date, FirstAt = now });
         e.LastAt = now;
         e.Postings++;

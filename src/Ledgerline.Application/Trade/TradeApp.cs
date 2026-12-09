@@ -58,7 +58,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl => new TradeDocPageData(
             gl.M.Contacts.Parties().OrderBy(x => x.Name)
                 .Select(x => new PartyPick(x.Id, x.Name, x.IsCustomer, x.IsVendor, x.Currency, x.PaymentTerms,
-                    gl.ContactDims.GetValueOrDefault(x.Id).Dept, gl.ContactDims.GetValueOrDefault(x.Id).Project)).ToList(),
+                    gl.ContactDims.Get(x.Id).Dept, gl.ContactDims.Get(x.Id).Project)).ToList(),
             gl.M.Locations.Select(l => l.Name).ToList(),
             gl.M.Currencies.Select(x => x.Code).ToList(),
             gl.M.Taxes.Where(t => !t.Blocked).OrderBy(t => t.Code).Select(t => new TaxPick(t.Code, t.Name, t.Rate, t.AmountType == TaxAmountType.FullTax)).ToList(),

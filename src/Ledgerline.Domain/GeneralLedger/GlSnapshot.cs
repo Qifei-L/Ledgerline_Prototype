@@ -47,8 +47,8 @@ public partial class GlBook
     {
         M = M, Docs = Docs.ScanAll().ToList(), Entries = Entries.ScanAll().ToList(), Registers = Registers.ScanAll().ToList(), Iles = Iles.ScanAll().ToList(), Values = Values.ScanAll().ToList(),
         AllowFrom = AllowFrom, AllowTo = AllowTo, ClosedMonths = ClosedMonths.OrderBy(x => x).ToList(), Info = Info,
-        ItemDims = ItemDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
-        ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
+        ItemDims = ItemDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
+        ContactDims = ContactDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
         VatEntries = VatEntries.ScanAll().ToList(), VatPeriods = VatPeriods, VatReturns = VatReturns.ScanAll().ToList(), WhtEntries = WhtEntries.ScanAll().ToList(),
@@ -70,8 +70,8 @@ public partial class GlBook
         AllowFrom = s.AllowFrom; AllowTo = s.AllowTo;
         ClosedMonths.Clear(); foreach (var m in s.ClosedMonths ?? []) ClosedMonths.Add(m);
         Info.Clear(); foreach (var (k, v) in s.Info) Info[k] = v;
-        ItemDims.Clear(); foreach (var (k, v) in s.ItemDims) ItemDims[k] = (v.Dept, v.Project);
-        ContactDims.Clear(); foreach (var (k, v) in s.ContactDims) ContactDims[k] = (v.Dept, v.Project);
+        ItemDims.ReplaceAll(s.ItemDims.Select(kv => KeyValuePair.Create(kv.Key, (kv.Value.Dept, kv.Value.Project))));
+        ContactDims.ReplaceAll(s.ContactDims.Select(kv => KeyValuePair.Create(kv.Key, (kv.Value.Dept, kv.Value.Project))));
         Budget.Clear(); Budget.AddRange(s.Budget);
         ShowReversed = s.ShowReversed;
         CorrectionDefault = s.CorrectionDefault;

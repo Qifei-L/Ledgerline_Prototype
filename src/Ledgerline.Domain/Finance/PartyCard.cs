@@ -369,10 +369,10 @@ public static class PartyCardOps
             var dim = d.Dimension switch { "部门" or "dept" or "DEPT" => "部门", "项目" or "project" or "PROJECT" => "项目", _ => throw new ArgumentException($"维度看不懂：{d.Dimension}（部门 / 项目）") };
             if (d.Value != null)
             {
-                var cur = gl.ContactDims.GetValueOrDefault(c.Id);
+                var cur = gl.ContactDims.Get(c.Id);
                 var v = d.Value == "" ? null : d.Value;
                 m.Log("默认维度", $"往来方 {c.Name}", dim, dim == "部门" ? cur.Dept : cur.Project, v);
-                gl.ContactDims[c.Id] = dim == "部门" ? (v, cur.Project) : (cur.Dept, v);
+                gl.ContactDims.Set(c.Id, dim == "部门" ? (v, cur.Project) : (cur.Dept, v));
             }
             if (d.ValuePosting != null)
             {

@@ -172,7 +172,7 @@ public static class GlOps
             if (p.Name is nameof(BcMaster.Accounts) or nameof(BcMaster.ChangeLog) || p.GetIndexParameters().Length > 0) continue;
             var table = UsageTables.GetValueOrDefault(p.Name, "设置");
             var value = p.GetValue(m);
-            if (value is System.Collections.IEnumerable list and not string)
+            if ((value is Tables.IRowScan scan ? scan.ScanRows() : value as System.Collections.IEnumerable) is { } list and not string)
             {
                 foreach (var row in list)
                 {
@@ -346,7 +346,8 @@ public static class GlOps
         foreach (var p in typeof(BcMaster).GetProperties())
         {
             if (p.Name is nameof(BcMaster.Items) or nameof(BcMaster.ChangeLog) || p.GetIndexParameters().Length > 0) continue;
-            if (p.GetValue(gl.M) is not System.Collections.IEnumerable list || list is string) continue;
+            var pv = p.GetValue(gl.M);
+            if ((pv is Tables.IRowScan scan ? scan.ScanRows() : pv as System.Collections.IEnumerable) is not { } list || list is string) continue;
             foreach (var row in list)
             {
                 if (row == null || row.GetType().IsPrimitive || row is string) continue;
@@ -1068,13 +1069,13 @@ public static class GlOps
                 m.Log("默认维度", $"科目 {r.Key}", "部门", i.Dept, r.Dept); m.Log("默认维度", $"科目 {r.Key}", "项目", i.Project, r.Project);
                 i.Dept = r.Dept; i.Project = r.Project; break;
             case "item":
-                var it = FindItem(m, r.Key); var od = gl.ItemDims.GetValueOrDefault(it.Id);
+                var it = FindItem(m, r.Key); var od = gl.ItemDims.Get(it.Id);
                 m.Log("默认维度", $"商品 {it.Name}", "部门", od.Dept, r.Dept); m.Log("默认维度", $"商品 {it.Name}", "项目", od.Project, r.Project);
-                gl.ItemDims[it.Id] = (r.Dept, r.Project); break;
+                gl.ItemDims.Set(it.Id, (r.Dept, r.Project)); break;
             case "contact":
-                var c = Find(m.Contacts.ScanAll(), x => x.Name, r.Key, "往来方"); var oc = gl.ContactDims.GetValueOrDefault(c.Id);
+                var c = Find(m.Contacts.ScanAll(), x => x.Name, r.Key, "往来方"); var oc = gl.ContactDims.Get(c.Id);
                 m.Log("默认维度", $"往来方 {c.Name}", "部门", oc.Dept, r.Dept); m.Log("默认维度", $"往来方 {c.Name}", "项目", oc.Project, r.Project);
-                gl.ContactDims[c.Id] = (r.Dept, r.Project); break;
+                gl.ContactDims.Set(c.Id, (r.Dept, r.Project)); break;
             default: throw new ArgumentException("table 用 account / item / contact");
         }
         return $"{r.Key}：部门 {r.Dept ?? "-"}，项目 {r.Project ?? "-"}";

@@ -108,8 +108,8 @@ public record BudgetEntry(int AccountId, DateTime Month, decimal Amount, string?
 public partial class GlBook
 {
     public Dictionary<int, AccInfo> Info { get; } = new();
-    public Dictionary<int, (string? Dept, string? Project)> ItemDims { get; } = new();
-    public Dictionary<int, (string? Dept, string? Project)> ContactDims { get; } = new();
+    public Tables.IDimTable ItemDims { get; } = new Tables.MemDimTable();
+    public Tables.IDimTable ContactDims { get; } = new Tables.MemDimTable();
     public List<BudgetEntry> Budget { get; } = new();
     /// Lists show reversed pairs (struck through) when on; hide them when off.
     public bool ShowReversed { get; set; }
@@ -208,7 +208,7 @@ public partial class GlBook
     /// Basic setup: extra accounts and the chart's headings and totals.
     void ResetFeatures()
     {
-        Info.Clear(); ItemDims.Clear(); ContactDims.Clear(); Budget.Clear(); Notes.Clear();
+        Info.Clear(); ItemDims.ReplaceAll([]); ContactDims.ReplaceAll([]); Budget.Clear(); Notes.Clear();
         // Setup data: show reversed pairs by default; reversals post on the opposite side by default.
         ShowReversed = true;
         CorrectionDefault = false;
@@ -288,8 +288,8 @@ public partial class GlBook
     /// Line, then document, then contact, then item, then account default.
     (string?, string?) Dims(GlDoc d, GlLine? l, int item, int acc)
     {
-        var c = ContactDims.GetValueOrDefault(d.ContactId);
-        var it = ItemDims.GetValueOrDefault(item);
+        var c = ContactDims.Get(d.ContactId);
+        var it = ItemDims.Get(item);
         var a = Info.TryGetValue(acc, out var ai) ? (ai.Dept, ai.Project) : (null, null);
         return (l?.Dept ?? d.Dept ?? c.Dept ?? it.Dept ?? a.Item1,
                 l?.Project ?? d.Project ?? c.Project ?? it.Project ?? a.Item2);

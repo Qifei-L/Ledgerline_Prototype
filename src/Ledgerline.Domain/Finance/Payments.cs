@@ -245,7 +245,7 @@ public partial class GlBook
                 var control = side == CvSide.Customer ? M.Receivables(contact) : M.Payables(contact);
                 var memo = l.Description ?? r.Description ?? $"{table} {contact.Name}";
                 // The party's own 部门 / 项目 when the line has none (the direct payment gets them through its document's party).
-                var cd = ContactDims.GetValueOrDefault(contact.Id);
+                var cd = ContactDims.Get(contact.Id);
                 d.Lines.Add(new GlLine
                 {
                     AccountId = AccountId.From(control.Id), Debit = s * aLcy > 0 ? s * aLcy : 0, Credit = s * aLcy < 0 ? -s * aLcy : 0,

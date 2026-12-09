@@ -1627,7 +1627,7 @@ public sealed class StandardReportService(
         var rows = new List<Dictionary<string, object?>>();
         int tAll = 0, tPurge = 0, tProt = 0;
 
-        foreach (var g in gl.M.ChangeLog.GroupBy(c => c.Table).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var g in gl.M.ChangeLog.ScanAll().GroupBy(c => c.Table).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
             var isProt = g.Key.Equals("GL_ENTRY", StringComparison.OrdinalIgnoreCase);
             var all = g.Count();

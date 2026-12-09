@@ -700,7 +700,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             string Lk(List<GroupCode> list, string code) =>
                 code == "" ? "" : list.FirstOrDefault(g => g.Code == code) is { } g && g.Description != "" ? $"{g.Code} {g.Description}" : code;
             var entries = gl.CvOf(side).Where(e => e.ContactId == x.Id).ToList();
-            var dims = gl.ContactDims.GetValueOrDefault(x.Id);
+            var dims = gl.ContactDims.Get(x.Id);
             var accCodes = new Dictionary<int, string?>();
             if (group != null)
                 foreach (var a in new[] { group.PmtDiscDebitAccId, group.PmtDiscCreditAccId, group.PmtTolDebitAccId, group.PmtTolCreditAccId, group.InterestAccId, group.AddFeeAccId })

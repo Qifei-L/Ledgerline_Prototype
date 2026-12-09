@@ -564,13 +564,15 @@ public partial class BcMaster
     /// 来源代码 (Source Codes) and 原因代码 (Reason Codes).
     public List<GroupCode> SourceCodes { get; set; } = new();
     public List<GroupCode> ReasonCodes { get; set; } = new();
-    public List<ChangeLogEntry> ChangeLog { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IChangeLogTable ChangeLog { get; set; } = new Ledgerline.Domain.Tables.MemChangeLogTable();
     /// 总账设置 / 销售与应收设置 / 采购与应付设置 (BC 表 98 / 311 / 312): the book's switches, written by the template when the book is made.
     public Ledgerline.Domain.BcConfig.GlSetup GlSetup { get; set; } = new();
     public Ledgerline.Domain.BcConfig.SalesReceivablesSetup SalesSetup { get; set; } = new();
     public Ledgerline.Domain.BcConfig.PurchasesPayablesSetup PurchaseSetup { get; set; } = new();
     /// 用户过账时间登记 (User Time Register), kept when 总账设置 or the user's setup turns 登记时间 on.
-    public List<TimeRegisterEntry> TimeRegister { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.ITimeRegisterTable TimeRegister { get; set; } = new Ledgerline.Domain.Tables.MemTimeRegisterTable();
     /// The setups above have been written for this book (when it was made, or once for a book made before they lived here).
     public bool SetupsWritten { get; set; }
     /// 模块开关: the modules turned off in this book (none listed = all on). Their documents don't post and their API refuses.
@@ -642,7 +644,7 @@ public partial class BcMaster
     {
         ChangeLog.Add(new ChangeLogEntry
         {
-            No = ChangeLog.Count + 1, Time = Clock ?? DateTime.UtcNow, AtUtc = DateTime.UtcNow,
+            No = ChangeLog.NextNo(), Time = Clock ?? DateTime.UtcNow, AtUtc = DateTime.UtcNow,
             UserId = Actor?.UserId, User = Actor?.Name ?? "", Channel = Actor?.Channel,
             Table = table, Record = record, Field = field, Old = old, New = @new, Type = type
         });

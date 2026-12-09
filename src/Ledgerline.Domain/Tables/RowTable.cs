@@ -16,14 +16,21 @@ public interface IRowTable<T> where T : class
     void ReplaceAll(IEnumerable<T> rows);
 }
 
+/// 反射式整本账簿检查（科目 / 商品用在哪里）要把每张表当作行的序列读：非泛型的整表扫描入口。
+public interface IRowScan
+{
+    IEnumerable<object> ScanRows();
+}
+
 /// 内存实现的公共部分。
-public abstract class MemRowTable<T> : IRowTable<T> where T : class
+public abstract class MemRowTable<T> : IRowTable<T>, IRowScan where T : class
 {
     protected readonly List<T> Rows = new();
     public int Count => Rows.Count;
     public void Add(T row) => Rows.Add(row);
     public bool Remove(T row) => Rows.Remove(row);
     public IEnumerable<T> ScanAll() => Rows;
+    public IEnumerable<object> ScanRows() => Rows;
     public void ReplaceAll(IEnumerable<T> rows) { Rows.Clear(); Rows.AddRange(rows); }
 
     /// 草稿编号：前缀-序号 里最大序号 + 1（内存实现扫全表；数据库实现取 max + 1，在账簿锁内）。

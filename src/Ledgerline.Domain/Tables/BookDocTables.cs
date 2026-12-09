@@ -117,3 +117,31 @@ public sealed class MemReminderTable : MemUndoRowTable<ReminderDoc>, IReminderTa
     public IEnumerable<ReminderDoc> IssuedAfter(ReminderDoc doc) { var i = Rows.IndexOf(doc); return Rows.Where(x => x != doc && x.Issued && Rows.IndexOf(x) > i); }
     public IEnumerable<ReminderDoc> IssuedBefore(ReminderDoc doc) { var i = Rows.IndexOf(doc); return Rows.Where(x => x != doc && x.Issued && Rows.IndexOf(x) < i); }
 }
+
+/// 更改日志（只追加）。No = 位置。
+public interface IChangeLogTable : IRowTable<ChangeLogEntry>
+{
+    /// 下一条的 No（Count + 1；数据库实现：max + 1）。
+    int NextNo();
+    /// 按表名（精确）和记录号（包含）筛选。
+    IEnumerable<ChangeLogEntry> Search(string? table, string? record);
+}
+public sealed class MemChangeLogTable : MemRowTable<ChangeLogEntry>, IChangeLogTable
+{
+    public int NextNo() => Rows.Count + 1;
+    public IEnumerable<ChangeLogEntry> Search(string? table, string? record) =>
+        Rows.Where(x => (table == null || x.Table == table) && (record == null || x.Record.Contains(record)));
+}
+
+/// 用户过账时间登记（用户 + 日期一行，过账时原地更新 LastAt、Postings）。
+public interface ITimeRegisterTable : IRowTable<TimeRegisterEntry>
+{
+    TimeRegisterEntry? OfUserDate(string user, DateTime date);
+    /// 某用户（null = 全部）的登记行。
+    IEnumerable<TimeRegisterEntry> OfUser(string? user);
+}
+public sealed class MemTimeRegisterTable : MemRowTable<TimeRegisterEntry>, ITimeRegisterTable
+{
+    public TimeRegisterEntry? OfUserDate(string user, DateTime date) => Rows.FirstOrDefault(x => x.User == user && x.Date == date);
+    public IEnumerable<TimeRegisterEntry> OfUser(string? user) => Rows.Where(e => user == null || e.User == user);
+}

@@ -18,7 +18,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
         exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt("主数据维护"), AuditAction.SetupContactCreated, gl =>
         {
             var x = GlOps.AddContact(gl.M, r);
-            if (r.Dept != null || r.Project != null) gl.ContactDims[x.Id] = (r.Dept, r.Project);
+            if (r.Dept != null || r.Project != null) gl.ContactDims.Set(x.Id, (r.Dept, r.Project));
             return LedgerViews.Contact(gl, x);
         }, v => $"{v.Code} {v.Name}");
 

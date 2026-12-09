@@ -175,7 +175,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     /// 用户过账时间登记 (总账设置 / 用户设置 · 登记时间).
     public IReadOnlyList<TimeRegisterView> TimeRegister(Caller c, string? user) =>
-        exec.Read(c, Permissions.SettingsRead, gl => gl.M.TimeRegister.Where(e => user == null || e.User == user).OrderBy(e => e.Date).ThenBy(e => e.User)
+        exec.Read(c, Permissions.SettingsRead, gl => gl.M.TimeRegister.OfUser(user).OrderBy(e => e.Date).ThenBy(e => e.User)
             .Select(e => new TimeRegisterView(e.User, D(e.Date), e.FirstAt.ToString("HH:mm:ss"), e.LastAt.ToString("HH:mm:ss"), e.Minutes, e.Postings))
             .ToList());
 
@@ -194,8 +194,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         new(gl.ShowReversed, gl.CorrectionDefault ? "红字" : "反方向", D(gl.AllowFrom), D(gl.AllowTo));
 
     public IReadOnlyList<ChangeLogView> ChangeLog(Caller c, string? table, string? record, DateTime? from, DateTime? to) =>
-        exec.Read(c, Permissions.SettingsRead, gl => gl.M.ChangeLog
-            .Where(x => (table == null || x.Table == table) && (record == null || x.Record.Contains(record)))
+        exec.Read(c, Permissions.SettingsRead, gl => gl.M.ChangeLog.Search(table, record)
             .Select(x => (x, At: x.AtUtc is DateTime u ? exec.ToBookTime(c.BookId, u) : x.Time))
             .Where(r => (from == null || r.At >= from) && (to == null || r.At < to.Value.AddDays(1)))
             .Select(r => new ChangeLogView(r.x.No, r.At.ToString("yyyy-MM-dd HH:mm"),

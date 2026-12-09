@@ -667,7 +667,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.InventoryItemCreated, gl =>
         {
             var i = GlOps.AddItem(gl.M, r);
-            if (r.Dept != null || r.Project != null) gl.ItemDims[i.Id] = (r.Dept, r.Project);
+            if (r.Dept != null || r.Project != null) gl.ItemDims.Set(i.Id, (r.Dept, r.Project));
             return ItemOf(gl, i);
         }, v => v.No);
 
@@ -694,7 +694,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             else
             {
                 i = GlOps.AddItem(gl.M, r);
-                if (r.Dept != null || r.Project != null) gl.ItemDims[i.Id] = (r.Dept, r.Project);
+                if (r.Dept != null || r.Project != null) gl.ItemDims.Set(i.Id, (r.Dept, r.Project));
             }
             if (planning != null) WarehouseOps.PutPlanning(gl.M, planning with { Item = i.Name });
             else if (removePlanning && (gl.M.Plannings.OfItem(i.Id) != null)) WarehouseOps.DeletePlanning(gl.M, i.Name);

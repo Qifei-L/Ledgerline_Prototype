@@ -1601,12 +1601,12 @@ public sealed class BcConfigService(
                 if (!string.IsNullOrWhiteSpace(ai.Dept)) existingDepts.Add(ai.Dept.Trim());
                 if (!string.IsNullOrWhiteSpace(ai.Project)) existingProjects.Add(ai.Project.Trim());
             }
-            foreach (var (d, p) in gl.ItemDims.Values)
+            foreach (var (d, p) in gl.ItemDims.ScanAll().Select(kv => kv.Value))
             {
                 if (!string.IsNullOrWhiteSpace(d)) existingDepts.Add(d.Trim());
                 if (!string.IsNullOrWhiteSpace(p)) existingProjects.Add(p.Trim());
             }
-            foreach (var (d, p) in gl.ContactDims.Values)
+            foreach (var (d, p) in gl.ContactDims.ScanAll().Select(kv => kv.Value))
             {
                 if (!string.IsNullOrWhiteSpace(d)) existingDepts.Add(d.Trim());
                 if (!string.IsNullOrWhiteSpace(p)) existingProjects.Add(p.Trim());
