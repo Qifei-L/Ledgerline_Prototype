@@ -45,15 +45,15 @@ public partial class GlBook
 {
     public GlSnapshot ToSnapshot(bool skipDbBacked = false) => new()
     {
-        M = M, Docs = Docs.ScanAll().ToList(), Entries = Rows(Entries, skipDbBacked), Registers = Rows(Registers, skipDbBacked), Iles = Rows(Iles, skipDbBacked), Values = Rows(Values, skipDbBacked),
+        M = M, Docs = Rows(Docs, skipDbBacked), Entries = Rows(Entries, skipDbBacked), Registers = Rows(Registers, skipDbBacked), Iles = Rows(Iles, skipDbBacked), Values = Rows(Values, skipDbBacked),
         AllowFrom = AllowFrom, AllowTo = AllowTo, ClosedMonths = ClosedMonths.OrderBy(x => x).ToList(), Info = Info,
         ItemDims = ItemDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         ContactDims = ContactDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
-        VatEntries = Rows(VatEntries, skipDbBacked), VatPeriods = VatPeriods, VatReturns = VatReturns.ScanAll().ToList(), WhtEntries = Rows(WhtEntries, skipDbBacked),
-        CvEntries = skipDbBacked && CvEntries is Tables.IDbBacked ? new() : CvEntries.ScanAll().ToList(), DtlEntries = Rows(DtlEntries, skipDbBacked), BankEntries = Rows(BankEntries, skipDbBacked), BankRecs = BankRecs.ScanAll().ToList(), Reminders = Reminders.ScanAll().ToList(),
-        FinChargeMemos = FinChargeMemos.ScanAll().ToList(), ExchAdjRegisters = Rows(ExchAdjRegisters, skipDbBacked), Format = GlSnapshot.CurrentFormat
+        VatEntries = Rows(VatEntries, skipDbBacked), VatPeriods = VatPeriods, VatReturns = Rows(VatReturns, skipDbBacked), WhtEntries = Rows(WhtEntries, skipDbBacked),
+        CvEntries = skipDbBacked && CvEntries is Tables.IDbBacked ? new() : CvEntries.ScanAll().ToList(), DtlEntries = Rows(DtlEntries, skipDbBacked), BankEntries = Rows(BankEntries, skipDbBacked), BankRecs = Rows(BankRecs, skipDbBacked), Reminders = Rows(Reminders, skipDbBacked),
+        FinChargeMemos = Rows(FinChargeMemos, skipDbBacked), ExchAdjRegisters = Rows(ExchAdjRegisters, skipDbBacked), Format = GlSnapshot.CurrentFormat
     };
 
     /// rowsInStore：直连存储载入时用——数据库表对象的行本来就在库里，不往里灌（也不清）。其余调用（恢复备份、复制账套）要把快照里的行写进表。
@@ -63,7 +63,7 @@ public partial class GlBook
         M.NoteDrafts ??= new Tables.MemNoteDraftTable();
         M.ReturnOrders ??= new Tables.MemReturnOrderTable();
         M.WriteSetupDefaults();
-        Docs.ReplaceAll(s.Docs);
+        Load(Docs, s.Docs, rowsInStore);
         Load(Entries, s.Entries, rowsInStore);
         Load(Registers, s.Registers, rowsInStore);
         Load(Iles, s.Iles, rowsInStore);
@@ -82,14 +82,14 @@ public partial class GlBook
         ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs ?? new()) ColumnPrefs[k] = v;
         Load(VatEntries, s.VatEntries ?? [], rowsInStore);
         VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
-        VatReturns.ReplaceAll(s.VatReturns ?? []);
+        Load(VatReturns, s.VatReturns ?? [], rowsInStore);
         Load(WhtEntries, s.WhtEntries ?? [], rowsInStore);
         if (!(rowsInStore && CvEntries is Tables.IDbBacked)) CvEntries.ReplaceAll(s.CvEntries ?? []);
         Load(DtlEntries, s.DtlEntries ?? [], rowsInStore);
         Load(BankEntries, s.BankEntries ?? [], rowsInStore);
-        BankRecs.ReplaceAll(s.BankRecs ?? []);
-        Reminders.ReplaceAll(s.Reminders ?? []);
-        FinChargeMemos.ReplaceAll(s.FinChargeMemos ?? []);
+        Load(BankRecs, s.BankRecs ?? [], rowsInStore);
+        Load(Reminders, s.Reminders ?? [], rowsInStore);
+        Load(FinChargeMemos, s.FinChargeMemos ?? [], rowsInStore);
         Load(ExchAdjRegisters, s.ExchAdjRegisters ?? [], rowsInStore);
         _undo.Clear();
         using var _ = Money.Scope(M.Company.AmountDecimals);

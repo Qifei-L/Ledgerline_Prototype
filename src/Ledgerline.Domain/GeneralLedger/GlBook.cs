@@ -10,7 +10,7 @@ public partial class GlBook
 {
     /// Business Central master data and posting setup. Read at posting time; changes affect new postings only.
     public BcMaster M { get; private set; } = null!;
-    public Tables.IDocsTable Docs { get; } = new Tables.MemDocsTable();
+    public Tables.IDocsTable Docs { get; private set; } = new Tables.MemDocsTable();
     public Ledgerline.Domain.Tables.IEntryTable Entries { get; private set; } = new Ledgerline.Domain.Tables.MemEntryTable();
     public Ledgerline.Domain.Tables.IRegisterTable Registers { get; private set; } = new Ledgerline.Domain.Tables.MemRegisterTable();
 
@@ -27,6 +27,11 @@ public partial class GlBook
         if (set.BankEntries != null) BankEntries = set.BankEntries;
         if (set.Iles != null) Iles = set.Iles;
         if (set.Values != null) Values = set.Values;
+        if (set.Docs != null) Docs = set.Docs;
+        if (set.VatReturns != null) VatReturns = set.VatReturns;
+        if (set.BankRecs != null) BankRecs = set.BankRecs;
+        if (set.Reminders != null) Reminders = set.Reminders;
+        if (set.FinChargeMemos != null) FinChargeMemos = set.FinChargeMemos;
     }
 
     /// 换回内存实现（空表）：换公司时离开的公司的数据留在库里，新公司没有数据时按起始数据重建用。
@@ -42,6 +47,11 @@ public partial class GlBook
         if (BankEntries is Ledgerline.Domain.Tables.IDbBacked) BankEntries = new Ledgerline.Domain.Tables.MemBankEntryTable();
         if (Iles is Ledgerline.Domain.Tables.IDbBacked) Iles = new Ledgerline.Domain.Tables.MemIleTable();
         if (Values is Ledgerline.Domain.Tables.IDbBacked) Values = new Ledgerline.Domain.Tables.MemValueTable();
+        if (Docs is Ledgerline.Domain.Tables.IDbBacked) Docs = new Ledgerline.Domain.Tables.MemDocsTable();
+        if (VatReturns is Ledgerline.Domain.Tables.IDbBacked) VatReturns = new Ledgerline.Domain.Tables.MemVatReturnTable();
+        if (BankRecs is Ledgerline.Domain.Tables.IDbBacked) BankRecs = new Ledgerline.Domain.Tables.MemBankRecTable();
+        if (Reminders is Ledgerline.Domain.Tables.IDbBacked) Reminders = new Ledgerline.Domain.Tables.MemReminderTable();
+        if (FinChargeMemos is Ledgerline.Domain.Tables.IDbBacked) FinChargeMemos = new Ledgerline.Domain.Tables.MemReminderTable();
     }
 
     /// 载入快照时：数据库实现的表不灌行（它的行在库里，按需查）。
@@ -49,6 +59,14 @@ public partial class GlBook
     {
         if (!(rowsInStore && table is Ledgerline.Domain.Tables.IDbBacked)) table.ReplaceAll(rows);
     }
+
+    static void Load<T>(Ledgerline.Domain.Tables.IRowTable<T> table, IEnumerable<T> rows, bool rowsInStore) where T : class
+    {
+        if (!(rowsInStore && table is Ledgerline.Domain.Tables.IDbBacked)) table.ReplaceAll(rows);
+    }
+
+    static List<T> Rows<T>(Ledgerline.Domain.Tables.IRowTable<T> table, bool skipDbBacked) where T : class =>
+        skipDbBacked && table is Ledgerline.Domain.Tables.IDbBacked ? new() : table.ScanAll().ToList();
 
     /// 导出快照时：数据库实现的表在 skipDbBacked 时给空（直连存储自己写它们）。
     static List<T> Rows<T>(Ledgerline.Domain.Tables.IAppendTable<T> table, bool skipDbBacked) where T : class =>
@@ -239,11 +257,10 @@ public partial class GlBook
         M.EnsureIds();
         // Backfill BankAccountId on older ledger/rec records if loaded from legacy data.
         if (!rowsInStore) foreach (var e in BankEntries.ScanAll()) if (e.BankAccountId == 0 && e.Bank != "") e.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == e.Bank)?.Id ?? 0;
-        foreach (var r in BankRecs.ScanAll()) if (r.BankAccountId == 0 && r.Bank != "") r.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank)?.Id ?? 0;
+        if (!rowsInStore) foreach (var r in BankRecs.ScanAll()) if (r.BankAccountId == 0 && r.Bank != "") r.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank)?.Id ?? 0;
         // Older books: give items without a number one, in creation order.
         for (var i = 0; i < M.Items.Count; i++) if (M.Items.At(i).No == "") M.Items.At(i).No = (10001 + i).ToString();
-        foreach (var d in Docs.ScanAll())
-            if (int.TryParse(d.No.Split('-').Last(), out var n) && n > _seq.GetValueOrDefault(d.Kind)) _seq[d.Kind] = n;
+        foreach (var (kind, n) in Docs.MaxSeqByKind()) _seq[kind] = n;
         _byItem.Clear();
         foreach (var e in Iles.ScanAll()) Index(e);
         if (!rowsInStore) RecalcRemaining();
@@ -1970,7 +1987,9 @@ public partial class GlBook
         // 直连模式：更改日志、时间登记是数据库表对象，重置要清空它们的行（不能换成内存空表，否则库里的旧行还在）。
         var dbLog = M?.ChangeLog as Tables.IDbBacked is not null ? M!.ChangeLog : null;
         var dbTime = M?.TimeRegister as Tables.IDbBacked is not null ? M!.TimeRegister : null;
+        var old = M;
         M = def.Basic();
+        M.KeepDbTables(old);
         if (dbLog != null) { dbLog.ReplaceAll([]); M.ChangeLog = dbLog; }
         if (dbTime != null) { dbTime.ReplaceAll([]); M.TimeRegister = dbTime; }
         M.Company = def.Info();

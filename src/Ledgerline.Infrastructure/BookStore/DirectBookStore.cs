@@ -49,6 +49,14 @@ public sealed class DirectBookStore : IDirectBookStore
 
     /// 已经换成数据库表对象的表（见 PgLedgerTables.cs）：操作里的账本不整表读它们、也不把它们当快照的一部分保存；
     /// 它们自己在保存时（Flush）把新增和改动写进库。
+    /// 单据 / 草稿 / 订单这些行表（带子表）的顶层表名；它们和子表一起算数据库表对象。
+    static readonly string[] DbRowRoots = ["gl_doc", "vat_return", "bank_rec", "reminder_doc", "fin_charge_memo", "voucher_doc", "payment_doc", "bank_transfer_doc",
+        "inv_doc", "warehouse_transfer", "reval_draft", "phys_count", "assembly_record", "invoice_draft", "note_draft", "application_doc", "return_order", "trade_order"];
+
+    HashSet<string>? _dbBackedAll;
+    HashSet<string> DbBackedAll(BookTables tables) =>
+        _dbBackedAll ??= new HashSet<string>(DbBacked.Concat(DbRowRoots.SelectMany(tables.TreeOf)), StringComparer.Ordinal);
+
     static readonly HashSet<string> DbBacked = new(StringComparer.Ordinal) { "change_log", "time_register", "gl_entry", "gl_entry_parallel", "cv_entry", "dtl_entry", "dtl_entry_parallel", "gl_register", "exch_adj_register", "wht_entry", "vat_entry", "bank_entry", "ile", "value_entry" };
 
     /// 一个 schema 的设置缓存：版本和设置类表的行（只读，不改里面的行）。
@@ -211,11 +219,11 @@ public sealed class DirectBookStore : IDirectBookStore
 
     public IBookOperation Begin(bool write) => new Op(this, write);
 
-    /// 40001（可重复读下改了别人刚提交的行）、23505（主键冲突）、40P01（死锁）。
+    /// 40001（可重复读下改了别人刚提交的行）、23505（主键冲突）、40P01（死锁）、25P02（事务已因前一个错误中止：失败后撤销时又碰数据库，原来的冲突错误被盖住）。
     public bool IsConflict(Exception e)
     {
         for (var x = e; x != null; x = x.InnerException!)
-            if (x is PostgresException { SqlState: "40001" or "23505" or "40P01" }) return true;
+            if (x is PostgresException { SqlState: "40001" or "23505" or "40P01" or "25P02" }) return true;
         return false;
     }
 
@@ -311,7 +319,7 @@ public sealed class DirectBookStore : IDirectBookStore
         // 操作里的账本：数据库表对象不整表读；绑好表对象，FromSnapshot 就不会往里灌行。
         if (op != null)
         {
-            var ctx = new PgOpContext(conn, tx, schema, _db.BookCatalog);
+            var ctx = new PgOpContext(conn, tx, schema, _db.BookCatalog, tables);
             op.Contexts[schema] = ctx;
             book.OnTouched = o => { foreach (var c in op.Contexts.Values) c.MarkDirty(o); };
             book.UseTables(new GlTableSet
@@ -325,10 +333,16 @@ public sealed class DirectBookStore : IDirectBookStore
                 VatEntries = new PgVatTable(ctx),
                 BankEntries = new PgBankEntryTable(ctx),
                 Iles = new PgIleTable(ctx),
-                Values = new PgValueTable(ctx)
+                Values = new PgValueTable(ctx),
+                Docs = new PgDocsTable(ctx),
+                VatReturns = new PgVatReturnTable(ctx),
+                BankRecs = new PgBankRecTable(ctx),
+                Reminders = new PgReminderTable(ctx, "reminder_doc"),
+                FinChargeMemos = new PgReminderTable(ctx, "fin_charge_memo")
             });
         }
-        var rows = tables.Read(conn, tx, schema, n => (op != null && DbBacked.Contains(n)) || (hit != null && IsSetup(n)));
+        var dbNames = DbBackedAll(tables);
+        var rows = tables.Read(conn, tx, schema, n => (op != null && dbNames.Contains(n)) || (hit != null && IsSetup(n)));
         if (hit != null)
             foreach (var (name, list) in hit.Rows) rows[name] = list;
         else if (epoch != Guid.Empty)
@@ -360,6 +374,20 @@ public sealed class DirectBookStore : IDirectBookStore
         {
             book.M.ChangeLog = new PgChangeLogTable(op.Contexts[schema]);
             book.M.TimeRegister = PgTimeRegisterTable.Create(op.Contexts[schema]);
+            var c = op.Contexts[schema];
+            book.M.Vouchers = new PgVoucherTable(c);
+            book.M.PaymentDocs = new PgPaymentDocTable(c);
+            book.M.TransferDocs = new PgTransferDocTable(c);
+            book.M.InvDocs = new PgInvDocTable(c);
+            book.M.Transfers = new PgTransferOrderTable(c);
+            book.M.RevalDrafts = new PgRevalDraftTable(c);
+            book.M.PhysCounts = new PgPhysCountTable(c);
+            book.M.Assemblies = new PgAssemblyTable(c);
+            book.M.InvoiceDrafts = new PgInvoiceDraftTable(c);
+            book.M.NoteDrafts = new PgNoteDraftTable(c);
+            book.M.ApplicationDocs = new PgApplicationDocTable(c);
+            book.M.ReturnOrders = new PgReturnOrderTable(c);
+            book.M.Orders = new PgOrderTable(c);
         }
         // 以前的操作（失败的也算）留下的号码计数器：不低于它们。
         var counters = ReadCounters(conn, tx, schema);

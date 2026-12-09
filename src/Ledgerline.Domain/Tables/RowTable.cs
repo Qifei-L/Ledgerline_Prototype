@@ -22,6 +22,12 @@ public interface IRowScan
     IEnumerable<object> ScanRows();
 }
 
+/// 数据库实现的行表：用别的（内存）表的行整个换掉自己的内容（重置账本时 M 换新，数据库表对象保留并清成起始数据的行）。
+public interface IRowReplace
+{
+    void ReplaceRows(IEnumerable<object> rows);
+}
+
 /// 内存实现的公共部分。
 public abstract class MemRowTable<T> : IRowTable<T>, IRowScan where T : class
 {

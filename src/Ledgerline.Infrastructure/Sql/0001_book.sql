@@ -826,6 +826,35 @@ create table if not exists price_line (
     min_qty numeric, unit_price numeric, start_date date, end_date date
 );
 
+-- 行表（单据、草稿、订单）的查询形状用的索引（直连模式）
+create index if not exists gl_doc_nolower_ix on gl_doc (lower(no));
+create index if not exists gl_doc_posted_ix on gl_doc (kind, date) where posted;
+create index if not exists gl_doc_applies_ix on gl_doc (applies_to_doc_id) where applies_to_doc_id <> 0;
+create index if not exists vat_return_status_ix on vat_return (status);
+create index if not exists bank_rec_statement_ix on bank_rec (bank_account_id, statement_no);
+create index if not exists reminder_doc_contact_ix on reminder_doc (contact_id);
+create index if not exists reminder_doc_issued_ix on reminder_doc (issued_no) where issued;
+create index if not exists fin_charge_memo_contact_ix on fin_charge_memo (contact_id);
+create index if not exists fin_charge_memo_issued_ix on fin_charge_memo (issued_no) where issued;
+create index if not exists application_doc_no_ix on application_doc (no);
+create index if not exists payment_doc_no_ix on payment_doc (no);
+create index if not exists bank_transfer_doc_no_ix on bank_transfer_doc (no);
+create index if not exists voucher_doc_no_ix on voucher_doc (no);
+create index if not exists inv_doc_no_ix on inv_doc (no);
+create index if not exists warehouse_transfer_no_ix on warehouse_transfer (no);
+create index if not exists reval_draft_no_ix on reval_draft (no);
+create index if not exists phys_count_no_ix on phys_count (no);
+create index if not exists assembly_record_no_ix on assembly_record (no);
+create index if not exists invoice_draft_no_ix on invoice_draft (no);
+create index if not exists note_draft_no_ix on note_draft (no);
+create index if not exists return_order_no_ix on return_order (no);
+create index if not exists trade_order_status_ix on trade_order (status, side);
+create index if not exists trade_order_posted_ix on trade_order using gin (posted_docs);
+create index if not exists order_receipt_doc_ix on order_receipt (doc_no);
+create index if not exists order_shipment_doc_ix on order_shipment (doc_no);
+create index if not exists return_fulfillment_doc_ix on return_fulfillment_ref (doc_no);
+
+
 -- ===================================================================================================
 -- 二、业务模块表（原来各 InMemory*Store 里的数据）：银行对账、文件、固定资产、编号与审批、生产、售后、项目与资源、高级购销、仓库。
 -- 这些表的 id 是全库唯一的（计数器在 mgmt.module_counter 里），所以"只给 id、不给账套"的查找可以逐个账套 schema 找。

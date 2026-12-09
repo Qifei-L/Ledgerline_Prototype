@@ -654,6 +654,22 @@ public partial class BcMaster
 
     public int NextId() => NextIdValue++;
 
+    /// 重置账本（M 换成新的起始数据）时：旧 M 里的数据库表对象（直连模式）保留，内容换成新 M 的起始数据行；内存表照旧用新的。
+    public void KeepDbTables(BcMaster? old)
+    {
+        if (old == null) return;
+        foreach (var p in typeof(BcMaster).GetProperties())
+        {
+            if (!p.CanRead || !p.CanWrite || p.GetIndexParameters().Length > 0) continue;
+            if (p.GetValue(old) is Ledgerline.Domain.Tables.IDbBacked and Ledgerline.Domain.Tables.IRowReplace db
+                && p.GetValue(this) is Ledgerline.Domain.Tables.IRowScan fresh)
+            {
+                db.ReplaceRows(fresh.ScanRows().ToList());
+                p.SetValue(this, db);
+            }
+        }
+    }
+
     // ---------- lookups ----------
     public Account? Acc(int id) => Accounts.FirstOrDefault(a => a.Id == id);
     public string AccLabel(int id) => Acc(id)?.Label ?? "（未设）";

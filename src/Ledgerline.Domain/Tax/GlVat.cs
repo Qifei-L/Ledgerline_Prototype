@@ -140,7 +140,7 @@ public partial class GlBook
 {
     public Ledgerline.Domain.Tables.IVatTable VatEntries { get; private set; } = new Ledgerline.Domain.Tables.MemVatTable();
     public List<VatReturnPeriod> VatPeriods { get; } = new();
-    public Tables.IVatReturnTable VatReturns { get; } = new Tables.MemVatReturnTable();
+    public Tables.IVatReturnTable VatReturns { get; private set; } = new Tables.MemVatReturnTable();
 
     DateTime Now => BookNow;
 

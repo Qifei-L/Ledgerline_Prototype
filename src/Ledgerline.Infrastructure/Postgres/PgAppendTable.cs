@@ -5,8 +5,10 @@ using Npgsql;
 namespace Ledgerline.Infrastructure.Postgres;
 
 /// 直连模式一次操作用的库连接：连接、事务、账套 schema。数据库表对象都挂在它上面；操作结束前（保存时）统一 Flush。
-public sealed class PgOpContext(NpgsqlConnection conn, NpgsqlTransaction tx, string schema, PgCatalog catalog)
+public sealed class PgOpContext(NpgsqlConnection conn, NpgsqlTransaction tx, string schema, PgCatalog catalog, BookTables books)
 {
+    /// 表结构 + 子表映射树（行表读写子行用）。
+    public BookTables Books { get; } = books;
     public NpgsqlConnection Conn { get; } = conn;
     public NpgsqlTransaction Tx { get; } = tx;
     public string Schema { get; } = schema;

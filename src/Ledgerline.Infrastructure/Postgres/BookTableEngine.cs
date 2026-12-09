@@ -34,6 +34,8 @@ public interface IBookKid<TParent>
     void Seal(PgCatalog catalog);
     void CollectFor(TParent parent, object?[] parentKey, RowSet rows);
     void ApplyTo(Dictionary<string, TParent> parents, RowSet rows);
+    /// 自己和所有子孙表：(表名, 装"最上层父表主键"的列)——直连模式按最上层父的键一批取回 / 删除子行。
+    IEnumerable<(string Table, string TopCol)> KidTables();
 }
 
 /// 一张"列表表"的公共部分：每个元素一行，列 = 对象属性 + 外加列（pos、父表主键）。
@@ -106,6 +108,27 @@ public abstract class BookNode<T> where T : class
         foreach (var kid in Kids) kid.ApplyTo(byKey, rows);
     }
 
+    // ---- 直连模式的行表（PgRowTable）用：只读 / 只写某几个父对象下的子行 ----
+    public PgTableInfo TableInfo => Info;
+    public PgMap<T> RowMap => Map;
+    public bool HasKids => Kids.Count > 0;
+
+    /// 所有子孙表：(表名, 装最上层父表主键的列)，父在前子在后。
+    public IEnumerable<(string Table, string TopCol)> KidTables() => Kids.SelectMany(k => k.KidTables());
+
+    /// 这些父对象（行已读回）的子行放回父对象（rows 里是按父键一批读回的所有子孙表的行）。
+    public void ApplyKidRows(List<(T Obj, object?[] Row)> items, RowSet rows) => ApplyKids(items, rows);
+
+    /// 一个父对象现在的全部子孙行（每个子孙表一项，空表也有一项）。
+    public RowSet CollectKidRows(T obj, object?[] parentRow)
+    {
+        var rs = new RowSet();
+        foreach (var (t, _) in KidTables()) rs.Of(t);
+        var key = Info.KeyIdx.Select(ix => parentRow[ix]).ToArray();
+        foreach (var kid in Kids) kid.CollectFor(obj, key, rs);
+        return rs;
+    }
+
     protected string ParentKeyOf(object?[] row) => PgTableInfo.Join(_parentIdx.Select(i => row[i]));
 }
 
@@ -169,6 +192,9 @@ public sealed class BookKid<TP, T> : BookNode<T>, IBookKid<TP> where T : class
     }
 
     public void CollectFor(TP parent, object?[] parentKey, RowSet rows) => CollectItems(_get(parent), parentKey, rows);
+
+    public IEnumerable<(string Table, string TopCol)> KidTables() =>
+        new[] { (Name, ParentCols[0]) }.Concat(Kids.SelectMany(k => k.KidTables()));
 
     public void ApplyTo(Dictionary<string, TP> parents, RowSet rows)
     {

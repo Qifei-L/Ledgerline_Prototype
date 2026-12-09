@@ -105,7 +105,7 @@ public record ManualMatchReq(List<int>? BankEntries = null, string? AccountType 
 public partial class GlBook
 {
     public Ledgerline.Domain.Tables.IBankEntryTable BankEntries { get; private set; } = new Ledgerline.Domain.Tables.MemBankEntryTable();
-    public Tables.IBankRecTable BankRecs { get; } = new Tables.MemBankRecTable();
+    public Tables.IBankRecTable BankRecs { get; private set; } = new Tables.MemBankRecTable();
 
     public BankAccount BankById(int id) => M.BankById(id) ?? throw new ArgumentException($"找不到银行账户 #{id}");
 

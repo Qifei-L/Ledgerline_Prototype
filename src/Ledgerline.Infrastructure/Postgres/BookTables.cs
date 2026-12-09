@@ -27,6 +27,13 @@ public sealed class BookTables
 
     public PgTableInfo Info(string table) => _catalog[table];
 
+    /// 一张列表表（含子表树）的映射节点：直连模式的行表用它读写子行。
+    public BookList<T> Node<T>(string table) where T : class =>
+        _roots.OfType<BookList<T>>().First(n => n.Name == table);
+
+    /// 一张顶层表和它所有子孙表的表名。
+    public IEnumerable<string> TreeOf(string root) => _roots.First(r => r.Name == root).Names;
+
     public BookTables(PgCatalog catalog)
     {
         _catalog = catalog;
@@ -83,7 +90,7 @@ public sealed class BookTables
     }
 
     /// 列表按 pos 读回（子表按"父主键 + pos"），保证顺序和写进去时一样。
-    static string? OrderBy(PgTableInfo t)
+    public static string? OrderBy(PgTableInfo t)
     {
         if (t.TryIndex("pos") == null) return null;
         var k = t.KeyColumns;

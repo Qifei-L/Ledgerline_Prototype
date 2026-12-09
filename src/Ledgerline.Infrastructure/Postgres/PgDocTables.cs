@@ -1,0 +1,184 @@
+using Ledgerline.Domain.GeneralLedger;
+using Ledgerline.Domain.Tables;
+
+namespace Ledgerline.Infrastructure.Postgres;
+
+// 单据、草稿、订单类表的数据库实现（直连模式）。基类 PgRowTable 管身份表、子表、脏行、编号；这里只有各表的查询形状。
+// 一行 = 一个单据对象，子行（行、核销、收发货……）随父一批读回、随父改动时重写。
+
+/// 带单号的单据 / 草稿表的公共查询：按单号、按已过账凭证号、更正单、取号。
+/// open：「未过账」状态的枚举值（status 列）；postedCol：存过账凭证号的文本列，postedArrayCol：存过账凭证号的 text[] 列，都没有 = 这张表没有过账凭证号。
+public abstract class PgDocTable<T>(PgOpContext ctx, string table, object open, string? postedCol, string? postedArrayCol, string? correctsCol)
+    : PgRowTable<T>(ctx, table), IDocTable<T> where T : class
+{
+    protected object OpenValue => Db("status", open)!;
+
+    string Posted() => postedCol ?? postedArrayCol ?? throw new NotSupportedException($"{typeof(T).Name} 没有过账凭证号");
+
+    public T? ByNo(string no, bool ignoreCase = false) =>
+        ignoreCase ? QueryOne("where lower(no) = lower(@n)", "pos", ("n", no)) : QueryOne("where no = @n", "pos", ("n", no));
+    public bool HasNo(string no) => Exists("where no = @n", ("n", no));
+    public bool HasNoNotOpen(string no) => Exists("where no = @n and status is distinct from @o", ("n", no), ("o", OpenValue));
+    /// 和内存实现一样：单列的「过账凭证号」永远算有（[x.PostedDocNo].Any()）；列表列要非空。
+    public bool HasNoWithPosting(string no)
+    {
+        // 这张表没有过账凭证号：内存实现遇到同号的行才会出错（空引用），没有同号的行就是 false。
+        if (postedCol == null && postedArrayCol == null)
+            return Exists("where no = @n", ("n", no)) ? throw new NotSupportedException($"{typeof(T).Name} 没有过账凭证号") : false;
+        return postedCol != null ? Exists("where no = @n", ("n", no)) : Exists($"where no = @n and cardinality(\"{postedArrayCol}\") > 0", ("n", no));
+    }
+
+    public T? ByPostedDocNo(string docNo, bool ignoreCase = false)
+    {
+        var c = Posted();
+        var w = postedCol != null
+            ? (ignoreCase ? $"where lower(\"{c}\") = lower(@d)" : $"where \"{c}\" = @d")
+            : (ignoreCase ? $"where exists (select 1 from unnest(\"{c}\") x where lower(x) = lower(@d))" : $"where @d = any(\"{c}\")");
+        return QueryOne(w, "pos", ("d", docNo));
+    }
+
+    public IReadOnlyList<T> OfPostedDocNo(string docNo) => Query(PostedEq(), null, ("d", docNo));
+    public bool HasPostedDocNo(string docNo) => Exists(PostedEq(), ("d", docNo));
+    string PostedEq() { var c = Posted(); return postedCol != null ? $"where \"{c}\" = @d" : $"where @d = any(\"{c}\")"; }
+
+    public IReadOnlyList<T> Corrections() =>
+        Query($"where \"{correctsCol ?? throw new NotSupportedException($"{typeof(T).Name} 没有更正单")}\" is not null");
+
+    public int NextSeq(string prefix, bool ignoreCase = false) => NextSeqOf("no", prefix, ignoreCase);
+}
+
+public sealed class PgVoucherTable(PgOpContext ctx) : PgDocTable<VoucherDoc>(ctx, "voucher_doc", VoucherStatus.Open, "posted_doc_no", null, "corrects_doc_no"), IVoucherTable;
+public sealed class PgPaymentDocTable(PgOpContext ctx) : PgDocTable<PaymentDoc>(ctx, "payment_doc", BankDocStatus.Open, "posted_doc_no", null, "corrects_doc_no"), IPaymentDocTable;
+public sealed class PgTransferDocTable(PgOpContext ctx) : PgDocTable<BankTransferDoc>(ctx, "bank_transfer_doc", BankDocStatus.Open, "posted_doc_no", null, "corrects_doc_no"), ITransferDocTable;
+public sealed class PgInvDocTable(PgOpContext ctx) : PgDocTable<InvDoc>(ctx, "inv_doc", InvDocStatus.Open, "posted_doc_no", null, "corrects_doc_no"), IInvDocTable;
+public sealed class PgPhysCountTable(PgOpContext ctx) : PgDocTable<PhysCount>(ctx, "phys_count", PhysCountStatus.Open, "posted_doc_no", null, null), IPhysCountTable;
+public sealed class PgRevalDraftTable(PgOpContext ctx) : PgDocTable<RevalDraft>(ctx, "reval_draft", RevalDraftStatus.Open, null, "posted_doc_nos", null), IRevalDraftTable;
+public sealed class PgNoteDraftTable(PgOpContext ctx) : PgDocTable<NoteDraft>(ctx, "note_draft", NoteStatus.Draft, "posted_doc_no", null, "corrects_doc_no"), INoteDraftTable;
+
+public sealed class PgInvoiceDraftTable(PgOpContext ctx) : PgDocTable<InvoiceDraft>(ctx, "invoice_draft", InvoiceDraftStatus.Open, "posted_doc_no", null, "corrects_doc_no"), IInvoiceDraftTable
+{
+    public IReadOnlyList<InvoiceDraft> OpenOfSide(OrderSide side) =>
+        Query("where status = @o and side = @s", null, ("o", OpenValue), ("s", Db("side", side)));
+}
+
+public sealed class PgApplicationDocTable(PgOpContext ctx) : PgDocTable<ApplicationDoc>(ctx, "application_doc", ApplicationDocStatus.Open, null, null, "corrects_doc_no"), IApplicationDocTable
+{
+    public IReadOnlyList<ApplicationDoc> OfSide(CvSide side) => Query("where side = @s", null, ("s", Db("side", side)));
+    public ApplicationDoc? PostedOfApplication(CvSide side, int applicationNo) =>
+        QueryOne("where side = @s and application_no = @n and status is distinct from @o", "pos", ("s", Db("side", side)), ("n", applicationNo), ("o", OpenValue));
+}
+
+public sealed class PgTransferOrderTable(PgOpContext ctx) : PgDocTable<TransferDoc>(ctx, "warehouse_transfer", TransferStatus.Open, null, null, "corrects_doc_no"), ITransferOrderTable
+{
+    public TransferDoc? ShippedBy(string docNo) => QueryOne("where ship_doc_no = @d and receive_doc_no is distinct from @d", "pos", ("d", docNo));
+    public TransferDoc? ReceivedBy(string docNo) => QueryOne("where receive_doc_no = @d and ship_doc_no is distinct from @d", "pos", ("d", docNo));
+    public TransferDoc? ByShipDocNo(string docNo) => QueryOne("where ship_doc_no = @d", "pos", ("d", docNo));
+    public bool AnyShipDocNo(string docNo) => Exists("where ship_doc_no = @d", ("d", docNo));
+    public IReadOnlyList<TransferDoc> OfShipOrReceiveDocNo(string docNo) => Query("where ship_doc_no = @d or receive_doc_no = @d", null, ("d", docNo));
+    public bool AnyOpenAtLocation(int locationId) =>
+        Exists("where status = @o and (from_location_id = @i or to_location_id = @i)", ("o", OpenValue), ("i", locationId));
+    public bool AnyShipped() => Exists("where status = @s", ("s", Db("status", TransferStatus.Shipped)));
+}
+
+public sealed class PgAssemblyTable(PgOpContext ctx) : PgRowTable<AssemblyRecord>(ctx, "assembly_record"), IAssemblyTable
+{
+    public int NextSeq(string prefix) => NextSeqOf("no", prefix, false);
+    public AssemblyRecord? ByDocNo(string docNo) => QueryOne("where consumption_doc_no = @d or output_doc_no = @d", "pos", ("d", docNo));
+}
+
+public sealed class PgOrderTable(PgOpContext ctx) : PgDocTable<TradeOrder>(ctx, "trade_order", OrderStatus.Open, null, "posted_docs", null), IOrderTable
+{
+    public IReadOnlyList<TradeOrder> Open() => Query("where status = @o", null, ("o", OpenValue));
+    public IReadOnlyList<TradeOrder> OpenOfSide(OrderSide side) => Query("where side = @s and status = @o", null, ("s", Db("side", side)), ("o", OpenValue));
+    public IReadOnlyList<TradeOrder> TouchedByDocs(HashSet<string> docNos)
+    {
+        var a = docNos.ToArray();
+        return Query($"where posted_docs && @a or id in (select order_id from {Tb("order_receipt")} where doc_no = any(@a)) or id in (select order_id from {Tb("order_shipment")} where doc_no = any(@a))",
+            null, ("a", a));
+    }
+    public IReadOnlyList<TradeOrder> OfReceiptDoc(string docNo) => Query($"where id in (select order_id from {Tb("order_receipt")} where doc_no = @d)", null, ("d", docNo));
+    public IReadOnlyList<TradeOrder> OfShipmentDoc(string docNo) => Query($"where id in (select order_id from {Tb("order_shipment")} where doc_no = @d)", null, ("d", docNo));
+    public bool AnyReceiptDoc(string docNo) => Exists($"where id in (select order_id from {Tb("order_receipt")} where doc_no = @d)", ("d", docNo));
+    public bool AnyShipmentDoc(string docNo) => Exists($"where id in (select order_id from {Tb("order_shipment")} where doc_no = @d)", ("d", docNo));
+    public void RemoveAfter(int count) => TrimTo(count);
+}
+
+public sealed class PgReturnOrderTable(PgOpContext ctx) : PgDocTable<ReturnOrder>(ctx, "return_order", ReturnOrderStatus.Open, null, "posted_docs", null), IReturnOrderTable
+{
+    public IReadOnlyList<ReturnOrder> Open() => Query("where status = @o", null, ("o", OpenValue));
+    public IReadOnlyList<ReturnOrder> OfFulfilmentDocs(HashSet<string> docNos) =>
+        Query($"where id in (select order_id from {Tb("return_fulfillment_ref")} where doc_no = any(@a))", null, ("a", docNos.ToArray()));
+    public IReadOnlyList<ReturnOrder> OfFulfilmentDoc(string docNo) =>
+        Query($"where id in (select order_id from {Tb("return_fulfillment_ref")} where lower(doc_no) = lower(@d))", null, ("d", docNo));
+}
+
+// ---- 账簿级、可撤销的行表（Appendable：Count + TrimTo）----
+
+/// 过账凭证（gl_doc，主键 id）。
+public sealed class PgDocsTable(PgOpContext ctx) : PgRowTable<GlDoc>(ctx, "gl_doc"), IDocsTable
+{
+    public GlDoc? ById(int id) => Loaded(id) ?? QueryOne("where id = @i", "pos", ("i", id));
+    public GlDoc? ByNo(string no) => QueryOne("where lower(no) = lower(@n)", "pos", ("n", no));
+    public int MaxId() => Scalar("select coalesce(max(id), 0) from " + Table) is { } v ? Convert.ToInt32(v) : 0;
+    public IEnumerable<GlDoc> Posted() => Query("where posted");
+    public IEnumerable<GlDoc> Unposted() => Query("where not posted");
+    public int CountPosted() => ScalarInt($"select count(*) from {Table} where posted");
+    public int CountUnposted() => ScalarInt($"select count(*) from {Table} where not posted");
+    public IEnumerable<GlDoc> PostedOfKind(GlKind kind) => Query("where posted and kind = @k", null, ("k", Db("kind", kind)));
+    public IEnumerable<GlDoc> PostedBetween(DateTime from, DateTime to) => Query("where posted and date >= @f and date <= @t", null, ("f", from), ("t", to));
+    public IEnumerable<GlDoc> PostedAppliedTo(int id) => Query("where posted and applies_to_doc_id = @i", null, ("i", id));
+    public IEnumerable<GlDoc> PostedCorrections() => Query("where posted and applies_to_doc_id <> 0");
+    public IEnumerable<GlDoc> PostedOriginals() => Query("where posted and applies_to_doc_id = 0");
+
+    /// 每种凭证最大的序号（单号最后一段的整数）；载入时恢复编号用。
+    public Dictionary<GlKind, int> MaxSeqByKind()
+    {
+        var res = new Dictionary<GlKind, int>();
+        var from = PgConv.For(typeof(GlKind), Info.Columns[Info.Index("kind")]).From;
+        Flush();
+        var seg = "substring(no from '[^-]*$')";
+        using var cmd = new Npgsql.NpgsqlCommand(
+            $"select kind, max(({seg})::int) from {Table} where {seg} ~ '^[0-9]{{1,9}}$' group by kind", Ctx.Conn, Ctx.Tx);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var n = r.GetInt32(1);
+            if (n > 0) res[(GlKind)from(r.GetString(0))!] = n;
+        }
+        return res;
+    }
+}
+
+public sealed class PgVatReturnTable(PgOpContext ctx) : PgRowTable<VatReturn>(ctx, "vat_return"), IVatReturnTable
+{
+    public VatReturn? ByNo(string no) => Loaded(no) ?? QueryOne("where no = @n", "pos", ("n", no));
+    public IEnumerable<VatReturn> NotSubmitted() => Query("where status is distinct from @s", null, ("s", Db("status", VatReturnStatus.Submitted)));
+    public VatReturn? LastSubmittedBefore(string template, string statement, DateTime from) =>
+        QueryOne("where template = @t and statement = @s and status = @st and \"end\" < @f", "\"end\" desc, pos",
+            ("t", template), ("s", statement), ("st", Db("status", VatReturnStatus.Submitted)), ("f", from));
+}
+
+public sealed class PgBankRecTable(PgOpContext ctx) : PgRowTable<BankRec>(ctx, "bank_rec"), IBankRecTable
+{
+    public BankRec? ByStatement(int bankAccountId, string no, BankRecType? type) =>
+        type == null
+            ? QueryOne("where bank_account_id = @i and statement_no = @n", "pos", ("i", bankAccountId), ("n", no))
+            : QueryOne("where bank_account_id = @i and statement_no = @n and type = @t", "pos", ("i", bankAccountId), ("n", no), ("t", Db("type", type.Value)));
+    public IReadOnlyList<BankRec> OfStatementNo(string no) => Query("where statement_no = @n", null, ("n", no));
+    public IEnumerable<BankRec> OfBankAccount(int bankAccountId) => Query("where bank_account_id = @i", null, ("i", bankAccountId));
+    public int CountOfBankAccount(int bankAccountId) => ScalarInt($"select count(*) from {Table} where bank_account_id = @i", ("i", bankAccountId));
+    public int CountUnposted() => ScalarInt($"select count(*) from {Table} where not posted");
+}
+
+/// 催款单（reminder_doc）/ 财务费用通知单（fin_charge_memo），两张表各一个对象，主键 no。
+public sealed class PgReminderTable(PgOpContext ctx, string table) : PgRowTable<ReminderDoc>(ctx, table), IReminderTable
+{
+    public bool AnyUnissuedOf(int contactId) => Exists("where not issued and contact_id = @c", ("c", contactId));
+    public ReminderDoc? ByNoOrIssuedNo(string no) => QueryOne("where no = @n or issued_no = @n", "pos", ("n", no));
+    public ReminderDoc? ByIssuedNo(string issuedNo) => QueryOne("where issued and issued_no = @n", "pos", ("n", issuedNo));
+    public int CountIssued() => ScalarInt($"select count(*) from {Table} where issued");
+    public int CountIssuedOfContact(int contactId) => ScalarInt($"select count(*) from {Table} where issued and contact_id = @c", ("c", contactId));
+    public IEnumerable<ReminderDoc> Unissued() => Query("where not issued");
+    public IEnumerable<ReminderDoc> IssuedAfter(ReminderDoc doc) => Query("where issued and pos > @p and no <> @n", null, ("p", PosOf(doc)), ("n", doc.No));
+    public IEnumerable<ReminderDoc> IssuedBefore(ReminderDoc doc) => Query("where issued and pos < @p and no <> @n", null, ("p", PosOf(doc)), ("n", doc.No));
+}

@@ -51,8 +51,8 @@ public record IssueReq(DateTime? PostingDate = null);
 
 public partial class GlBook
 {
-    public Tables.IReminderTable Reminders { get; } = new Tables.MemReminderTable();
-    public Tables.IReminderTable FinChargeMemos { get; } = new Tables.MemReminderTable();
+    public Tables.IReminderTable Reminders { get; private set; } = new Tables.MemReminderTable();
+    public Tables.IReminderTable FinChargeMemos { get; private set; } = new Tables.MemReminderTable();
 
     /// 创建催款单: one draft per customer and currency with something to remind (none if a draft for the customer is still open).
     public List<ReminderDoc> CreateReminders(CreateRemindersReq r) => Atomic(() =>
