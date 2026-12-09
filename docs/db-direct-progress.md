@@ -12,8 +12,7 @@
 | 集合 | 状态 |
 |---|---|
 | Entries（总账分录） | 完成，harness 一致 |
-| Registers、Iles、Values、WhtEntries、ExchAdjRegisters | 完成，harness 一致（06fdbe6、29c4aee、a213ce3、cb58928） |
-| VatEntries、CvEntries、DtlEntries、BankEntries | 未做 |
+| Registers、Iles、Values、WhtEntries、ExchAdjRegisters、VatEntries、BankEntries、CvEntries、DtlEntries | 完成，harness 一致（06fdbe6、29c4aee、a213ce3、cb58928、d7ed575、5b316ca、b8cb830） |
 | ChangeLog、TimeRegister | 跳过：它们是 BcMaster（M）里的 List，随 M 整体 JSON 序列化，改成接口会改 JSON 形状；留到 M 的序列化处理时一起做 |
 | Docs、Orders、各草稿、VatReturns、BankRecs、Reminders、FinChargeMemos… | 未做 |
 | Items、Contacts、ExchRates、Boms、Plannings、PriceLines、ItemDims、ContactDims | 未做 |
@@ -38,7 +37,9 @@
 
 ## 未完成 / 下一步
 B：数据库表对象 + BookCommandExecutor 工作单元；C：范围重放、SQL 读取；D：Version；E：50 万分录规模检查。
-下一步：迁移 Registers 与 Iles（接口 + 内存实现，build，cmp.sh json，提交）。
+下一步（本轮之后）：DOCS —— Docs（+行）、Orders、各草稿集合（InvoiceDrafts、NoteDrafts、ReturnOrders、InvDocs、Transfers、RevalDrafts、PhysCounts、Assemblies、ApplicationDocs、PaymentDocs、TransferDocs、Vouchers）、VatReturns、BankRecs、Reminders、FinChargeMemos；然后 MASTER-BIG：Items、Contacts、ExchRates、Boms、Plannings、PriceLines、ItemDims、ContactDims。
+做法：同本轮——新建 Tables/XxxTable.cs（接口+Mem 实现，基类 MemAppendTable<T>），脚本批量替换相同调用形状（脚本放仓库外），编译器指出剩余手工修；先 build 测试台再 cmp.sh json。
+注意：Docs 的 Id 不是位置（_id 计数）；草稿编号靠全表 max+1 字符串解析；Orders/ReturnOrders 在 PostedDocActions.cs:408-430 用 JSON 快照做撤销；这些集合里不少地方原地改行（Touch）。
 
 ## 剩余整表扫描（本轮新增）
 - Registers：LedgerApp.cs:369（登记簿列表）、:678（登记簿页，按隐藏判断）、StandardReportService.cs:372（分录登记报表）。
@@ -52,3 +53,14 @@ B：数据库表对象 + BookCommandExecutor 工作单元；C：范围重放、S
 - Iles.Qty(item, loc?, lot?, serial?)、Values.InvoicedQtyByIle、Values.AmountByItem 等聚合已放进表对象，数据库实现应写成 SQL 聚合。
 - 4 个 Undone*Expected 现在走 Iles.AppliedFrom(src) + Values.OfIle，不再遍历全部价值分录。
 - DirectCosts 增量缓存改用 Values.After(_directCount)。
+
+## 剩余整表扫描（第二批：Wht、ExchAdj、Vat、Bank、Cv、Dtl）
+- VatEntries：TableQueryEngine.cs:926（税务表）；Parallel.cs:461（平行币种补算 Backfill）。
+- WhtEntries：TableQueryEngine.cs:957。
+- ExchAdjRegisters：FinanceApp.cs:804（重估登记页，倒序）；FinanceApp.cs 的 ExchAdjRegisters() 整表复制（API）。
+- BankEntries：FinanceApp.cs:493、:606（列表页，银行/未结/日期筛选）；TableQueryEngine.cs:1017、:1047；GlBook.cs:184（载入时补 BankAccountId）。
+- CvEntries：BankImportAndMatchService.cs:306（银行对账匹配找未结分录）；BcConfigService.cs:1438、:1441、:1445、:1448（角色中心：逾期/未结应收应付）；TableQueryEngine.cs:984；NotesApp.cs:248（未结发票）；CvApplied.cs:23（AppliedIndex 重建）；CvLedger.cs:232（RecalcRemaining）；ExchAdjust.cs:103、:140（重估按币种+日期）；Parallel.cs:447（Backfill 字典）；SetupChecks.cs:155（信用额度，只按 DocId）；Orders.cs:440（预付款未付）；TradeFeatures.cs:86（还有外币未结）。
+- DtlEntries：CvApplied.cs:31（AppliedIndex 重建）；Parallel.cs:448。
+- 注意：CvEntries 的 No 是每一方各自编号（不是位置），所以 ICvTable 不继承 IAppendTable，Find(side,no)/NextNo(side)；DtlEntries 的 No 是位置。
+- DtlOf 的 _dtlIdx 缓存和 DirectCosts 的增量缓存都改用 After(count)。
+- 仍未做：ChangeLog、TimeRegister（见上表）。
