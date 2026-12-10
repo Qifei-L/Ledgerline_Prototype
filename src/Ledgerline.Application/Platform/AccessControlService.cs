@@ -108,6 +108,69 @@ public sealed class AccessControlService(
         };
     }
 
+    /// The organizations this user is a member of (the choices offered at sign-in when there are several).
+    public IReadOnlyList<Organization> OrgsOfUser(UserAccount user) =>
+        orgs.ListMembershipsByUser(user.Id).Select(m => orgs.FindById(m.OrgId)).OfType<Organization>().ToList();
+
+    /// Whether the installation has any user at all (false only before the first account is created).
+    public bool UsersExist() => users.List().Count > 0;
+
+    object _firstAccountLock = new();
+
+    /// First run of an installation with no user yet: the first account becomes the installation owner (super administrator) and the Owner of the organization,
+    /// which is created if it does not exist and takes every book that exists; the new owner also gets the book owner role in each of them.
+    internal UserAccount CreateFirstAccount(string username, string email, string password, string? displayName, string organizationName, string? ip)
+    {
+        lock (_firstAccountLock)
+        {
+            if (users.List().Count > 0)
+                throw new ForbiddenDomainException(L.T("This installation already has users; sign in instead"));
+            username = NormalizeRequired(username, L.T("Username"));
+            email = NormalizeRequired(email, L.T("Email address")).ToLowerInvariant();
+            var orgName = NormalizeRequired(organizationName, L.T("Organization name"));
+            ValidatePassword(password);
+
+            var now = DateTime.UtcNow;
+            var created = users.Add(new UserAccount
+            {
+                Username = username,
+                Email = email,
+                DisplayName = string.IsNullOrWhiteSpace(displayName) ? username : displayName.Trim(),
+                PasswordHash = passwordHasher.Hash(password),
+                IsSuperAdmin = true,
+                IsActive = true,
+                TokenVersion = 1,
+                CreatedAtUtc = now
+            });
+
+            var allBooks = books.List(includeArchived: true).Select(b => b.Id).OrderBy(id => id).ToList();
+            var org = orgs.FindByCode(OrgAndTokenService.DefaultOrgCode);
+            if (org == null)
+                org = orgs.Add(new Organization { Code = OrgAndTokenService.DefaultOrgCode, Name = orgName, BookIds = allBooks, CreatedAtUtc = now, UpdatedAtUtc = now });
+            else
+            {
+                org.Name = orgName;
+                foreach (var id in allBooks.Where(id => !org.BookIds.Contains(id))) org.BookIds.Add(id);
+                org.BookIds.Sort();
+                org.UpdatedAtUtc = now;
+                org = orgs.Update(org);
+            }
+            orgs.UpsertMembership(new OrgMembership { OrgId = org.Id, UserId = created.Id, Role = OrgRole.Owner, JoinedAtUtc = now });
+
+            var ownerRole = roles.FindByCode("owner");
+            if (ownerRole != null)
+                foreach (var bookId in org.BookIds)
+                    memberships.Upsert(new BookMembership
+                    {
+                        UserId = created.Id, BookId = bookId, RoleId = ownerRole.Id,
+                        IsDefault = bookId == org.BookIds[0], AssignedAtUtc = now, AssignedByUserId = created.Id
+                    });
+
+            Log(created, null, AuditAction.UserCreated, created.Username, L.T("First account created; organization {0} set up", org.Code), true, ip);
+            return created;
+        }
+    }
+
     /// Whether the organization in the session can still be used: the organization still exists and the user is still its member (a super administrator does not need to be a member).
     public Organization RequireSessionOrg(int userId, int orgId)
     {

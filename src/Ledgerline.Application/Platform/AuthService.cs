@@ -52,6 +52,33 @@ public sealed class AuthService(
         return session;
     }
 
+    /// Sign-in for a page that can ask for the organization: the password is checked as in Login; if no organization is named and the user belongs to
+    /// several, nothing is issued and the choices come back instead, so the page can ask which one (the same call, with Org set, then signs in).
+    public LoginOutcome LoginOrChoose(LoginReq req, string? ip = null)
+    {
+        if (string.IsNullOrWhiteSpace(req.Org))
+        {
+            var login = AccessControlService.NormalizeRequired(req.Login, L.T("Username or email"));
+            var user = string.IsNullOrEmpty(req.Password) ? null : users.FindByUsernameOrEmail(login);
+            if (user != null && passwordHasher.Verify(req.Password, user.PasswordHash) && user.IsActive)
+            {
+                var mine = access.OrgsOfUser(user);
+                if (mine.Count > 1) return new LoginOutcome(null, mine.Select(o => new OrgChoice(o.Code, o.Name)).ToList());
+            }
+        }
+        return new LoginOutcome(Login(req, ip), null);
+    }
+
+    /// Whether the installation has no user yet, so the sign-in page offers to create the first account.
+    public bool NeedsFirstAccount() => !access.UsersExist();
+
+    /// Creates the first account of an empty installation (it becomes the organization administrator) and signs it in.
+    public AuthSessionResponse RegisterFirstAccount(FirstAccountReq req, string? ip = null)
+    {
+        var user = access.CreateFirstAccount(req.Username, req.Email, req.Password, req.DisplayName, req.OrganizationName, ip);
+        return Login(new LoginReq(user.Username, req.Password, "web"), ip);
+    }
+
     public AuthSessionResponse Register(RegisterReq req, string? ip = null)
     {
         var username = AccessControlService.NormalizeRequired(req.Username, L.T("Username"));

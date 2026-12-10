@@ -124,6 +124,7 @@ public static class DependencyInjection
 
         // P1 Organizations, Personal API Tokens, Sync Devices & Background Jobs
         services.AddSingleton<OrgAndTokenService>();
+        services.AddSingleton<OrgConsoleService>();
         services.AddSingleton<JobSchedulerService>();
         services.AddSingleton<IJobRunner>(sp => sp.GetRequiredService<JobSchedulerService>());
 

@@ -48,6 +48,13 @@ public sealed class PlatformSeeder(
             seededBooks[company.Code] = bookManager.EnsureSeedBook(company, existingGl);
         }
 
+        // Platform:SeedDemoAccounts=false: a clean installation. Books and roles exist, but no user does: the sign-in page then offers to create the first account (AuthService.RegisterFirstAccount).
+        if (string.Equals(config?["Platform:SeedDemoAccounts"], "false", StringComparison.OrdinalIgnoreCase))
+        {
+            orgService.EnsureDefaultOrgSeeded();
+            return;
+        }
+
         // 3. Seed demo accounts (admin / accountant / viewer)
         var ownerRole = roles.FindByCode("owner")!;
         var acctRole = roles.FindByCode("accountant")!;

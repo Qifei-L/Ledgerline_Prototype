@@ -19,6 +19,15 @@ public sealed record OrgBookRoleView(int BookId, string RoleCode, string RoleNam
 /// An organization member with their roles in the organization's books.
 public sealed record OrgUserView(UserView User, IReadOnlyList<OrgBookRoleView> Roles);
 
+/// An organization the user can sign in to (code and name).
+public sealed record OrgChoice(string Code, string Name);
+
+/// Result of LoginOrChoose: a session, or (when the user belongs to several organizations and named none) the organizations to choose from.
+public sealed record LoginOutcome(AuthSessionResponse? Session, IReadOnlyList<OrgChoice>? Choose);
+
+/// The first account of an empty installation, and the name of its organization.
+public sealed record FirstAccountReq(string Username, string Email, string Password, string OrganizationName, string? DisplayName = null);
+
 public sealed record RegisterReq(
     string Username,
     string Email,
