@@ -1730,6 +1730,8 @@ html[lang="en"] .ll-form-grid.ll-rows { --ll-row-label: 140px; }
 .ll-form-grid.ll-rows > .ll-addr { grid-column: 1; }
 .ll-form-grid.ll-rows > .ll-addr ~ .ll-addr { grid-column: 2; }
 .ll-rows .mud-input-control > .mud-input-control-input-container > label.mud-input-label { padding: 0 !important; }
+/* A tick box inside a form block (for example "Reverse at original cost") reads like the labels around it. */
+.ll-rows .mud-checkbox .mud-typography { font-size: var(--ll-fs-sm); }
 .ll-rows .mud-input.mud-input-outlined { padding-right: 0 !important; }
 
 /* Under the document lines (InvoicesPage): remarks on the left, totals listed vertically on the right (label on the left, amount right-aligned), the last row total including tax in bold with a line above it. */

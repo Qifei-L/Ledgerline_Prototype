@@ -72,7 +72,7 @@ else
             @if (open)
             {
                 <FastTab Title="@L.T("General")" Wide="true">
-                    <div class="ll-form-grid">
+                    <div class="ll-form-grid ll-rows">
                         <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Clearable="true" Disabled="posted"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var p in Parties(ctx)) { <MudSelectItem T="string" Value="p.Name">@p.Name</MudSelectItem> }
@@ -87,7 +87,6 @@ else
                             @foreach (var c in ctx.Currencies) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
                         </MudSelect>
                         <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
-                        <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="@L.T("Prices include tax")" Color="Color.Primary" Dense="true" Disabled="posted" />
                         <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="@L.T("External doc. no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         <MudSelect T="string" Value="_terms" ValueChanged="@(v => { _terms = v; _auto?.EditedNow(); })" Label="@L.T("Payment terms")" Placeholder="@(L.T("Per the {0} card", PartyText))" Clearable="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -104,8 +103,8 @@ else
                         @(posted ? L.T("There are already postings; the prepayment % can no longer be changed.") : "")
                     </MudText>
                 </FastTab>
-                <FastTab Title="@L.T("More")" Expanded="@(_docDate != null)">
-                    <div class="ll-form-grid">
+                <FastTab Title="@L.T("More")" Wide="true" Expanded="@(_docDate != null)">
+                    <div class="ll-form-grid ll-rows">
                         <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var r in ctx.ReasonCodes ?? []) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
@@ -113,8 +112,7 @@ else
                         <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
                         <PersonPicker Value="@_person" ValueChanged="@(v => { _person = v; _auto?.EditedNow(); })" Label="@(IsSales ? L.T("Salesperson") : L.T("Purchaser"))" />
                         <DateField Value="_vatDate" ValueChanged="@(d => { _vatDate = d; _auto?.EditedNow(); })" Label="@L.T("VAT date")" Width="100%" />
-                        <DimPicker Dimension="DEPT" Label="@L.T("Department")" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
-                        <DimPicker Dimension="PROJECT" Label="@L.T("Project")" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
+                        <DimsPicker Label="@L.T("Dimension")" Dept="@_dept" Project="@_project" ValueChanged="@(v => { _dept = v.Dept; _project = v.Project; _auto?.EditedNow(); })" />
                     </div>
                     <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
                         @L.T("Every receipt / shipment and invoice posted from the order carries these. Blank document date and VAT date = posting date, the due date is calculated from the document date; lines with no department or project use the ones here.")
@@ -153,6 +151,10 @@ else
 
     <div class="ll-count-head">
         <div class="ll-form-sec" style="margin:0">@L.T("Order lines ({0})", open ? Lines().Count() : order!.Lines.Count)</div>
+        @if (open)
+        {
+            <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="@L.T("Prices include tax")" Color="Color.Primary" Dense="true" Disabled="posted" />
+        }
     </div>
     @* Order lines: DocLines (inline row editing, an empty row is appended automatically) and below it the notes and totals (DocFooter); closed orders are shown read-only in the DataTable. *@
     <div @onfocusout="@(() => _auto?.Flush())">
@@ -471,7 +473,7 @@ else
 
     RenderFragment NoCell(LineEdit line) => __builder =>
     {
-        @(line.LineNo?.ToString() ?? "")
+        @(line.LineNo?.ToString() ?? (_lines.IndexOf(line) + 1).ToString())
     };
 
     RenderFragment ItemCell(LineEdit line) => __builder =>

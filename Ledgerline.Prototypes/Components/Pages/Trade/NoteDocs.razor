@@ -68,7 +68,7 @@ else
             @if (open)
             {
                 <FastTab Title="@L.T("General")" Wide="true">
-                    <div class="ll-form-grid">
+                    <div class="ll-form-grid ll-rows">
                         <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Clearable="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var p in Parties(ctx)) { <MudSelectItem T="string" Value="p.Name">@p.Name</MudSelectItem> }
@@ -89,7 +89,6 @@ else
                         <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
                         <ParallelRateFields Date="_date" DocumentDate="_docDate" Values="_parRates" Totals="_totals?.Parallel"
                                             ValuesChanged="@(v => { _parRates = v; _auto?.EditedNow(); })" />
-                        <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="@L.T("Prices include tax")" Color="Color.Primary" Dense="true" />
                         <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="@L.T("External doc. no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -102,8 +101,7 @@ else
                         {
                             <DateField Value="_due" ValueChanged="@(d => { _due = d; _auto?.EditedNow(); })" Label="@L.T("Due date")" Width="100%" />
                         }
-                        <DimPicker Dimension="DEPT" Label="@L.T("Department")" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
-                        <DimPicker Dimension="PROJECT" Label="@L.T("Project")" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
+                        <DimsPicker Label="@L.T("Dimension")" Dept="@_dept" Project="@_project" ValueChanged="@(v => { _dept = v.Dept; _project = v.Project; _auto?.EditedNow(); })" />
                         @if (!Debit)
                         {
                             <MudCheckBox T="bool" Value="_exact" ValueChanged="@(v => { _exact = v; _auto?.EditedNow(); })" Label="@L.T("Reverse at original cost")" Color="Color.Primary" Dense="true" />
@@ -156,6 +154,10 @@ else
 
     <div class="ll-count-head">
         <div class="ll-form-sec" style="margin:0">@L.T("Lines ({0})", open ? Lines().Count() : doc!.Lines.Count)</div>
+        @if (open)
+        {
+            <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="@L.T("Prices include tax")" Color="Color.Primary" Dense="true" />
+        }
     </div>
     @* Memo lines: DocLines (inline row editing, an empty row is appended automatically) and below it the notes and totals (DocFooter); after posting the lines are shown read-only. *@
     <div @onfocusout="@(() => _auto?.Flush())">
