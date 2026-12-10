@@ -497,8 +497,7 @@ else
 
     // ---------- list ----------
     string _filter = "all";
-    static readonly (string Key, string Label)[] Filters =
-        [("all", L.T("All")), ("open", L.T("Incomplete")), ("toReturn", L.T("To receive / ship")), ("toCredit", L.T("Returned, credit memo pending")), ("completed", L.T("Completed"))];
+    static (string Key, string Label)[] Filters => L.Cached<(string Key, string Label)[]>(() => [("all", L.T("All")), ("open", L.T("Incomplete")), ("toReturn", L.T("To receive / ship")), ("toCredit", L.T("Returned, credit memo pending")), ("completed", L.T("Completed"))]);
 
     public sealed record OrderRow(string No, string Date, string? Contact, string Status, string? OrigInvoice, string? Currency, decimal Qty,
         decimal Returned, decimal Credited, string Docs, bool Exact, string? Reason, string? Ext);

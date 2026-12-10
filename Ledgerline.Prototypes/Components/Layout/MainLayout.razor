@@ -71,7 +71,7 @@ else
                 <a href="/">@L.T("Home")</a>
                 @if (cur != null)
                 {
-                    <span class="sep">›</span><a href="@PageMap.ModuleHome(cur.Module)">@cur.Module</a>
+                    <span class="sep">›</span><a href="@PageMap.ModuleHome(cur.ModuleKey)">@cur.Module</a>
                     <span class="sep">›</span>
                     @if (detail == null) { <span>@cur.Name</span> } else { <a href="@cur.Path">@cur.Name</a> }
                 }

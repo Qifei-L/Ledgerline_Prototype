@@ -7,14 +7,14 @@
 <PageTitle>@L.T("Developer mode")</PageTitle>
 <div class="ll-dev">
     <div class="ll-dev-note">@L.T("Ticked pages appear in the menu, search and settings; unticked ones are hidden. Pages not built are marked \"Not built\", finished ones \"Done\", partly built ones \"Half done\", and pages decided against \"Will not be built\", which cannot be ticked. After ticking, it takes effect when you leave this page.")</div>
-    @foreach (var g in PageMap.Optional.GroupBy(p => p.Module))
+    @foreach (var g in PageMap.Optional.GroupBy(p => p.ModuleKey))
     {
         var all = g.All(PageMap.IsShown);
         var some = g.Any(PageMap.IsShown);
         <section class="ll-dev-group">
             <MudCheckBox T="bool?" Value="@(all ? true : some ? null : false)" TriState="true"
                          ValueChanged="@(_ => Set(g, !all))" Color="Color.Primary"
-                         Label="@(L.T("{0} ({1})", (PageMap.IsTopModule(g.Key) ? g.Key : L.T("Setup · {0}", g.Key)), g.Count()))" Class="ll-dev-head" />
+                         Label="@(L.T("{0} ({1})", (PageMap.IsTopModule(g.Key) ? L.T(g.Key) : L.T("Setup · {0}", L.T(g.Key))), g.Count()))" Class="ll-dev-head" />
             <div class="ll-dev-items">
                 @foreach (var p in g)
                 {

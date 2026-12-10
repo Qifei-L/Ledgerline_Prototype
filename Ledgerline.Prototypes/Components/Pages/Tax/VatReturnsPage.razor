@@ -6,7 +6,7 @@
 <ActionBar />
 <ListViews Page="vat-returns" Presets="Presets" Current="ToDict()" OnUse="@(d => { _status = ViewDict.Str(d, "status"); _stmt = ViewDict.Str(d, "statement"); })" />
 @{ _all = Tax.ReturnList(Book.Me).ToList(); }
-<DataTable T="VatReturn" Items="@(_all.Where(r => (_status == null || r.Status.Text() == _status) && (_stmt == null || r.Template + " / " + r.Statement == _stmt)).OrderByDescending(r => r.Start).ToList())"
+<DataTable T="VatReturn" Items="@(_all.Where(r => (_status == null || L.Same(r.Status.Text(), _status)) && (_stmt == null || r.Template + " / " + r.Statement == _stmt)).OrderByDescending(r => r.Start).ToList())"
            Columns="Cols" PageKey="vat-returns" Style="max-width:1000px" RowHref="@(r => $"/tax/returns/{r.No}")" Toolbar="Bar" />
 
 @code {
@@ -14,11 +14,10 @@
     string? _status, _stmt;
     List<VatReturn> _all = [];
 
-    static readonly (string, Dictionary<string, string>)[] Presets =
-    [
+    static (string, Dictionary<string, string>)[] Presets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         .. Enum.GetValues<VatReturnStatus>().Select(s => (s.Text(), new Dictionary<string, string> { ["status"] = s.Text() })),
-    ];
+    ]);
 
     Dictionary<string, string> ToDict()
     {
@@ -51,8 +50,7 @@
     static decimal Payable(VatReturn r) => r.Lines.Count == 0 ? 0 : r.Lines[^1].Amount;
     static string Time(DateTime? t) => t?.ToString("yyyy-MM-dd HH:mm") ?? "";
 
-    static readonly List<DataCol<VatReturn>> Cols =
-    [
+    static List<DataCol<VatReturn>> Cols => L.Cached<List<DataCol<VatReturn>>>(() => [
         DataCol<VatReturn>.Text("no", L.T("No."), r => r.No, Href: r => $"/tax/returns/{r.No}"),
         DataCol<VatReturn>.Text("period", L.T("Period"), r => r.PeriodNo),
         DataCol<VatReturn>.Text("statement", L.T("Reports"), r => r.Template + " / " + r.Statement),
@@ -60,5 +58,5 @@
         DataCol<VatReturn>.Text("suggested", L.T("Suggested lines time"), r => Time(r.SuggestedAt), MinWidth: 128),
         DataCol<VatReturn>.Text("submitted", L.T("Submitted at"), r => Time(r.SubmittedAt), MinWidth: 128),
         DataCol<VatReturn>.Money("payable", L.T("Tax payable"), r => Payable(r), Sum: false, BlankZero: true),
-    ];
+    ]);
 }

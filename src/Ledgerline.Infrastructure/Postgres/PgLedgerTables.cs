@@ -24,8 +24,8 @@ public sealed class PgExchAdjTable(PgOpContext ctx) : PgAppendTable<ExchAdjRegis
     public int RunCount(DateTime endDate) => ScalarInt($"select count(distinct register_no) from {Table} where end_date = @d", ("d", endDate));
 
     public decimal LastAdjustedAmount(DateTime endDate, int slot, string accountType, string group, string currency, int accountId) =>
-        QueryOne("where end_date = @d and slot = @s and account_type = @t and \"group\" = @g and currency = @c and account_id = @a", "no desc",
-            ("d", endDate), ("s", slot), ("t", accountType), ("g", group), ("c", currency), ("a", accountId))?.AdjustedAmount ?? 0;
+        QueryOne("where end_date = @d and slot = @s and account_type = any(@t) and \"group\" = @g and currency = @c and account_id = @a", "no desc",
+            ("d", endDate), ("s", slot), ("t", L.Forms(accountType)), ("g", group), ("c", currency), ("a", accountId))?.AdjustedAmount ?? 0;
 }
 
 /// Withholding entry (wht_entry, primary key no).

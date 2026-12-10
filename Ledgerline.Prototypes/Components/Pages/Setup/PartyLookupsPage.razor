@@ -31,35 +31,31 @@
             @<DataTable T="GroupCode" Items="x.Item2" Columns="CodeCols" Paging="false" ColumnChooser="false" Style="max-width:720px" />)),
     ];
 
-    static readonly List<DataCol<GroupCode>> CodeCols =
-    [
+    static List<DataCol<GroupCode>> CodeCols => L.Cached<List<DataCol<GroupCode>>>(() => [
         DataCol<GroupCode>.Text("code", L.T("Code"), g => g.Code),
         DataCol<GroupCode>.Text("desc", L.T("Description"), g => g.Description, MinWidth: 160),
-    ];
+    ]);
 
-    static readonly List<DataCol<Salesperson>> PersonCols =
-    [
+    static List<DataCol<Salesperson>> PersonCols => L.Cached<List<DataCol<Salesperson>>>(() => [
         DataCol<Salesperson>.Text("code", L.T("Code"), p => p.Code),
         DataCol<Salesperson>.Text("name", L.T("Full name"), p => p.Name, MinWidth: 140),
         DataCol<Salesperson>.Text("title", L.T("Job title"), p => p.JobTitle, MinWidth: 140),
         DataCol<Salesperson>.Text("email", L.T("Email"), p => p.Email, MinWidth: 180),
         DataCol<Salesperson>.Text("phone", L.T("Phone"), p => p.Phone),
-    ];
+    ]);
 
-    static readonly List<DataCol<PaymentMethod>> MethodCols =
-    [
+    static List<DataCol<PaymentMethod>> MethodCols => L.Cached<List<DataCol<PaymentMethod>>>(() => [
         DataCol<PaymentMethod>.Text("code", L.T("Code"), p => p.Code),
         DataCol<PaymentMethod>.Text("desc", L.T("Description"), p => p.Description, MinWidth: 160),
         DataCol<PaymentMethod>.Text("balType", L.T("Balancing account type"), p => p.BalAccountType),
         DataCol<PaymentMethod>.Text("balNo", L.T("Balancing account no."), p => p.BalAccountNo),
         DataCol<PaymentMethod>.Text("dd", L.T("Direct debit"), p => p.DirectDebit ? L.T("Yes") : ""),
-    ];
+    ]);
 
-    static readonly List<DataCol<ShippingAgent>> AgentCols =
-    [
+    static List<DataCol<ShippingAgent>> AgentCols => L.Cached<List<DataCol<ShippingAgent>>>(() => [
         DataCol<ShippingAgent>.Text("code", L.T("Code"), a => a.Code),
         DataCol<ShippingAgent>.Text("name", L.T("Name"), a => a.Name, MinWidth: 140),
         DataCol<ShippingAgent>.Text("services", L.T("Service (shipping time)"), a => string.Join(L.T("; "), a.Services.Select(s => L.T("{0} {1} ({2})", s.Code, s.Description, s.ShippingTime))), MinWidth: 260, MaxWidth: 480),
         DataCol<ShippingAgent>.Text("url", L.T("Website"), a => a.Url, Default: false),
-    ];
+    ]);
 }

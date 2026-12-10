@@ -174,12 +174,12 @@ public partial class GlBook
         var key = r.EndDate.Date;
         var slots = ValuedSlots(r);
         // Buckets, per currency type: the valuation now (N) against what the key date's earlier runs left in effect (P).
-        var buckets = ExchAdjLinesAll(r).GroupBy(l => (l.Slot, l.AccountType, l.Group, l.Currency, l.ControlAccountId))
+        var buckets = ExchAdjLinesAll(r).GroupBy(l => (l.Slot, AccountType: L.Canon(l.AccountType), l.Group, l.Currency, l.ControlAccountId))
             .ToDictionary(g => g.Key, g => g.ToList());
         foreach (var x in ExchAdjRegisters.OfEndDate(key).Where(x => slots.Contains(x.Slot)
                      && (r.Currencies == null || r.Currencies.Contains(x.Currency))
-                     && (x.AccountType == BankType ? r.Banks : x.AccountType == CvSide.Customer.Text() ? r.Customers : r.Vendors)))
-            buckets.TryAdd((x.Slot, x.AccountType, x.Group, x.Currency, x.AccountId), []);
+                     && (L.Same(x.AccountType, BankType) ? r.Banks : L.Same(x.AccountType, CvSide.Customer.Text()) ? r.Customers : r.Vendors)))
+            buckets.TryAdd((x.Slot, AccountType: L.Canon(x.AccountType), x.Group, x.Currency, x.AccountId), []);
         return buckets
             .Select(b => new ExchAdjPending(b.Key.Slot, b.Key.AccountType, b.Key.Group, b.Key.Currency, b.Key.ControlAccountId,
                 b.Key.AccountType == BankType ? b.Key.ControlAccountId : InfoOf(b.Key.ControlAccountId).FxValuationAccountId,

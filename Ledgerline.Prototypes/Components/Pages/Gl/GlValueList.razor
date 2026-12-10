@@ -70,12 +70,11 @@ else
             (From, To) = DateInput.Range(DateInput.Period.ThisMonth, DateTime.Today);
     }
 
-    static readonly (string, Dictionary<string, string>)[] Presets =
-    [
+    static (string, Dictionary<string, string>)[] Presets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
         (L.T("This year"), new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
-    ];
+    ]);
 
     Dictionary<string, string> ToDict()
     {
@@ -128,8 +127,8 @@ else
         <span>@L.T("of which adjustment") <b class="ll-num">@rows.Where(v => v.IsAdjustment).Sum(v => v.Amount).ToString("N2")</b></span>
     };
     Dictionary<string, List<string>> _drill = new();
-    static readonly AnaLayout DefaultLayout = new()
+    static AnaLayout DefaultLayout => L.Cached<AnaLayout>(() => new()
     {
         Rows = [L.T("Category level 1")], Columns = [L.T("Adjustment")], Values = [new() { Field = L.T("Amount"), Agg = "sum" }]
-    };
+    });
 }

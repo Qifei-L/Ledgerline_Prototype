@@ -51,8 +51,7 @@
         DataCol<PartyAddress>.Text("shipment", L.T("Shipment method"), a => a.ShipmentMethod, Default: cust),
     ];
 
-    static readonly List<DataCol<BankRow>> BankCols =
-    [
+    static List<DataCol<BankRow>> BankCols => L.Cached<List<DataCol<BankRow>>>(() => [
         DataCol<BankRow>.Text("code", L.T("Code"), r => r.B.Code),
         DataCol<BankRow>.Text("name", L.T("Name"), r => r.B.Name, MinWidth: 180),
         DataCol<BankRow>.Text("no", L.T("Bank account no."), r => r.B.BankAccountNo, MinWidth: 150),
@@ -63,10 +62,9 @@
         DataCol<BankRow>.Text("country", L.T("Country/region"), r => r.B.Country, Default: false),
         DataCol<BankRow>.Text("currency", L.T("Currency"), r => r.B.Currency),
         DataCol<BankRow>.Text("preferred", L.T("Preferred"), r => r.Preferred ? L.T("Yes") : ""),
-    ];
+    ]);
 
-    static readonly List<DataCol<PersonRow>> PersonCols =
-    [
+    static List<DataCol<PersonRow>> PersonCols => L.Cached<List<DataCol<PersonRow>>>(() => [
         DataCol<PersonRow>.Text("no", L.T("No."), r => r.P.No),
         DataCol<PersonRow>.Text("name", L.T("Full name"), r => r.P.Name, MinWidth: 120),
         DataCol<PersonRow>.Text("title", L.T("Job title"), r => r.P.JobTitle, MinWidth: 120),
@@ -74,12 +72,11 @@
         DataCol<PersonRow>.Text("mobile", L.T("Mobile phone"), r => r.P.Mobile),
         DataCol<PersonRow>.Text("email", L.T("Email"), r => r.P.Email, MinWidth: 180),
         DataCol<PersonRow>.Text("primary", L.T("Primary contact"), r => r.Primary ? L.T("Yes") : ""),
-    ];
+    ]);
 
-    static readonly List<DataCol<DimRow>> DimCols =
-    [
+    static List<DataCol<DimRow>> DimCols => L.Cached<List<DataCol<DimRow>>>(() => [
         DataCol<DimRow>.Text("dim", L.T("Dimension"), r => r.Dimension),
         DataCol<DimRow>.Text("value", L.T("Dimension value"), r => r.Value),
         DataCol<DimRow>.Text("rule", L.T("Dimension value posting"), r => r.Rule),
-    ];
+    ]);
 }

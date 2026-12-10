@@ -53,18 +53,17 @@
     [SupplyParameterFromQuery(Name = "new")] public bool New { get; set; }
 
     const string AllParties = "all";
-    static readonly (string Key, string Label)[] Sides = [("", L.T("All")), ("sales", L.T("Sales price")), ("purchase", L.T("Purchase price"))];
+    static (string Key, string Label)[] Sides => L.Cached<(string Key, string Label)[]>(() => [("", L.T("All")), ("sales", L.T("Sales price")), ("purchase", L.T("Purchase price"))]);
     string _fSide = "";
     Item? _fItem;
     string? _fContact;
 
     // ---- views and filter ----
-    static readonly (string, Dictionary<string, string>)[] Presets =
-    [
+    static (string, Dictionary<string, string>)[] Presets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("Sales price"), new() { ["side"] = "sales" }),
         (L.T("Purchase price"), new() { ["side"] = "purchase" }),
-    ];
+    ]);
 
     Dictionary<string, string> ToDict()
     {

@@ -114,11 +114,11 @@ else
         return (set, rows, values);
     }
 
-    static readonly AnaLayout DefaultLayout = new()
+    static AnaLayout DefaultLayout => L.Cached<AnaLayout>(() => new()
     {
         Rows = [L.T("Category level 1"), L.T("Category level 2")],
         Values = [new() { Field = L.T("No."), Agg = "count" }, new() { Field = L.T("Stock quantity"), Agg = "sum" }, new() { Field = L.T("Stock value"), Agg = "sum" }]
-    };
+    });
 
     static string BlockedText(string v) => v switch { "any" => L.T("Any blocked"), "none" => L.T("Not blocked"), "blocked" => L.T("Blocked"), "sales" => L.T("Sales blocked"), _ => L.T("Purchases blocked") };
     static string HasStockText(string v) => v == "true" ? L.T("Has") : L.T("Nothing");

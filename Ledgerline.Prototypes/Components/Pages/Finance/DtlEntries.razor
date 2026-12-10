@@ -35,7 +35,7 @@
         var all = Finance.DtlEntryList(Book.Me, side);
         var names = Ledger.Names(Book.Me, perm);
         var refs = Ledger.DocRefs(Book.Me, perm);
-        var rows = all.Rows.Where(x => (Entry == null || x.EntryNo == Entry) && (Contact == null || x.ContactId == Contact) && (_type == null || x.Type.Text() == _type)
+        var rows = all.Rows.Where(x => (Entry == null || x.EntryNo == Entry) && (Contact == null || x.ContactId == Contact) && (_type == null || L.Same(x.Type.Text(), _type))
             && (_from == null || x.Date >= _from) && (_to == null || x.Date <= _to)
             && (DocNo == null || x.DocNo == DocNo) && (DocDate == null || x.Date == DocDate)).ToList();
         _x = rows.ToDictionary(x => x, x =>
@@ -60,12 +60,11 @@
         return i == Contact && _chosen is { } c ? c.Name : "";
     }
 
-    static readonly (string, Dictionary<string, string>)[] Presets =
-    [
+    static (string, Dictionary<string, string>)[] Presets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
         (L.T("Application"), new() { ["type"] = DtlType.Application.Text() }),
-    ];
+    ]);
 
     Dictionary<string, string> ToDict()
     {

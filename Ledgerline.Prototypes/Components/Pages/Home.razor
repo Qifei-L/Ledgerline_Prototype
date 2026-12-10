@@ -235,7 +235,7 @@
             }
         </div>;
 
-    static readonly string[] Starters = [L.T("What is this month's profit"), L.T("Which customers are overdue"), L.T("Items with the most stock now"), L.T("How much VAT is due for last month")];
+    static string[] Starters => L.Cached<string[]>(() => [L.T("What is this month's profit"), L.T("Which customers are overdue"), L.T("Items with the most stock now"), L.T("How much VAT is due for last month")]);
 
     static string Group(DateTime d)
     {

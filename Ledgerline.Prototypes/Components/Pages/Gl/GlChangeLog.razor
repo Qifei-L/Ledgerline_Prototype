@@ -21,8 +21,7 @@
     string? _table, _record;
     DateTime? _from, _to;
 
-    static readonly List<DataCol<Ledgerline.Application.Ledger.ChangeLogView>> Cols =
-    [
+    static List<DataCol<Ledgerline.Application.Ledger.ChangeLogView>> Cols => L.Cached<List<DataCol<Ledgerline.Application.Ledger.ChangeLogView>>>(() => [
         DataCol<Ledgerline.Application.Ledger.ChangeLogView>.Text("time", L.T("Time"), c => c.Time, MinWidth: 128),
         DataCol<Ledgerline.Application.Ledger.ChangeLogView>.Text("type", L.T("Type"), c => c.Type, MinWidth: 44),
         DataCol<Ledgerline.Application.Ledger.ChangeLogView>.Text("table", L.T("Table"), c => c.Table, MinWidth: 100),
@@ -33,5 +32,5 @@
         DataCol<Ledgerline.Application.Ledger.ChangeLogView>.Text("user", L.T("Users"), c => c.User, MinWidth: 80),
         DataCol<Ledgerline.Application.Ledger.ChangeLogView>.Text("channel", L.T("Source"), c => c.Channel, MinWidth: 60),
         DataCol<Ledgerline.Application.Ledger.ChangeLogView>.Int("no", L.T("Seq. no."), c => c.No, Default: false, Id: true),
-    ];
+    ]);
 }

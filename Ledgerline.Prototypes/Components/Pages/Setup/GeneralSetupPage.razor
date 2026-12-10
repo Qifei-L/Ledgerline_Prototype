@@ -71,8 +71,7 @@
 
     /// Which row is split by posting reads: inventory accrual, direct cost applied, overhead applied and purchase price variance are read by the vendor's business group on a purchase receipt, so they belong to "Purchases";
     /// inventory adjustment, inventory variance and production cost variance read the rows with an empty business group.
-    static readonly Section[] Sections =
-    [
+    static Section[] Sections => L.Cached<Section[]>(() => [
         new("sales", L.T("Sales"), false, [
             new("sales", L.T("Sales account"), g => g.SalesAccountId),
             new("cogs", L.T("Cost of sales account"), g => g.CogsAccountId),
@@ -88,7 +87,7 @@
             new("invVar", L.T("Inventory variance account"), g => g.InventoryVarianceAccountId)]),
         new("mfg", L.T("Manufacturing"), true, [
             new("mfgVar", L.T("Production cost variance account"), g => g.MfgVarianceAccountId)]),
-    ];
+    ]);
 
     View _view = new([], [], []);
     int _tab;

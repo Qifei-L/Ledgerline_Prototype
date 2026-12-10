@@ -52,12 +52,11 @@
         return rows;
     }
 
-    static readonly (string, Dictionary<string, string>)[] Presets =
-    [
+    static (string, Dictionary<string, string>)[] Presets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("Not settled"), new() { ["open"] = "1" }),
         (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
-    ];
+    ]);
 
     Dictionary<string, string> ToDict()
     {

@@ -387,13 +387,13 @@ public class ItemFilter
         var s = Search?.Trim();
         // The database first filters out what it can (it only ever gives more, never less), and below everything is still checked in memory against all conditions: the result is the same as filtering the whole table, but a large book does not read unrelated items.
         var candidates = gl.M.Items.Candidates(new Ledgerline.Domain.Tables.ItemPrefilter(s, cats?.ToArray(), none,
-            Type == null ? null : Enum.GetValues<ItemType>().Where(t => t.Text() == Type).ToArray(),
-            Costing == null ? null : Enum.GetValues<CostingMethod>().Where(t => t.Text() == Costing).ToArray(),
+            Type == null ? null : Enum.GetValues<ItemType>().Where(t => L.Same(t.Text(), Type)).ToArray(),
+            Costing == null ? null : Enum.GetValues<CostingMethod>().Where(t => L.Same(t.Text(), Costing)).ToArray(),
             Blocked, GenProd, InvGroup));
         return candidates.Where(i =>
             (string.IsNullOrEmpty(s) || i.No.Contains(s, StringComparison.OrdinalIgnoreCase) || i.Name.Contains(s, StringComparison.OrdinalIgnoreCase) || (i.Barcode != "" && i.Barcode == s)) &&
             (none ? i.Category == null : cats == null || (i.Category != null && cats.Contains(i.Category))) &&
-            (Type == null || i.Type.Text() == Type) &&
+            (Type == null || L.Same(i.Type.Text(), Type)) &&
             (Blocked == null || Blocked switch
             {
                 "any" => i.Blocked || i.SalesBlocked || i.PurchaseBlocked,
@@ -402,7 +402,7 @@ public class ItemFilter
                 _ => true
             }) &&
             (HasStock == null || (gl.ItemQty(i.Id) > 0) == HasStock) &&
-            (Costing == null || i.Costing.Text() == Costing) &&
+            (Costing == null || L.Same(i.Costing.Text(), Costing)) &&
             Is(GenProd, i.GenProd) && Is(InvGroup, i.InvGroup) && (Tax == null || i.SalesTaxIds.Concat(i.PurchaseTaxIds).Any(id => gl.M.Tax(id)?.Code == Tax))).ToList();
     }
 

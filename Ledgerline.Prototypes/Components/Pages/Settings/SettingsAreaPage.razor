@@ -20,9 +20,9 @@ else
                 </a>
             }
         </div>
-        @foreach (var g in PageMap.All.Where(x => x.Module == area.Name).GroupBy(x => x.Group))
+        @foreach (var g in PageMap.All.Where(x => x.ModuleKey == area.NameKey).GroupBy(x => x.GroupKey))
         {
-            <div class="ll-setup-grp">@g.Key</div>
+            <div class="ll-setup-grp">@L.T(g.Key)</div>
             <div class="ll-setup-list">
                 @foreach (var p in g)
                 {

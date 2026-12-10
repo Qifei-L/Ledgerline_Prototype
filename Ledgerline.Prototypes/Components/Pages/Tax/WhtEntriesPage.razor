@@ -48,15 +48,14 @@
     string ContactName(int id) => _contact.GetValueOrDefault(id) ?? "";
     string Acc(int id) => id == 0 ? "" : _acc.GetValueOrDefault(id) ?? "";
 
-    static readonly List<DataCol<WhtFormLine>> FormCols =
-    [
+    static List<DataCol<WhtFormLine>> FormCols => L.Cached<List<DataCol<WhtFormLine>>>(() => [
         DataCol<WhtFormLine>.Text("form", L.T("Return"), l => l.ReturnForm),
         DataCol<WhtFormLine>.Text("revenue", L.T("Income category"), l => l.RevenueType, MinWidth: 140),
         DataCol<WhtFormLine>.Number("pct", L.T("Tax rate %"), l => l.Percent, Format: "0.##"),
         DataCol<WhtFormLine>.Int("count", L.T("Records"), l => l.Count, Sum: true),
         DataCol<WhtFormLine>.Money("base", L.T("Taxable income"), l => l.Base),
         DataCol<WhtFormLine>.Money("amount", L.T("Withholding tax amount"), l => l.Amount),
-    ];
+    ]);
 
     List<DataCol<WhtEntry>> EntryCols => _entryCols ??=
     [

@@ -20,6 +20,6 @@ public sealed class MemExchAdjTable : MemAppendTable<ExchAdjRegister>, IExchAdjT
     public bool AnyOnEndDate(DateTime endDate) => Rows.Any(x => x.EndDate == endDate);
     public int RunCount(DateTime endDate) => Rows.Where(x => x.EndDate == endDate).Select(x => x.RegisterNo).Distinct().Count();
     public decimal LastAdjustedAmount(DateTime endDate, int slot, string accountType, string group, string currency, int accountId) =>
-        Rows.LastOrDefault(x => x.EndDate == endDate && x.Slot == slot && x.AccountType == accountType && x.Group == group && x.Currency == currency && x.AccountId == accountId)
+        Rows.LastOrDefault(x => x.EndDate == endDate && x.Slot == slot && L.Same(x.AccountType, accountType) && x.Group == group && x.Currency == currency && x.AccountId == accountId)
             ?.AdjustedAmount ?? 0;
 }

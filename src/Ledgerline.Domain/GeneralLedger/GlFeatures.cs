@@ -46,7 +46,7 @@ public static class AccKindText
     public static readonly AccKind[] All = Enum.GetValues<AccKind>().Where(k => k != AccKind.None).ToArray();
 
     public static AccKind Parse(string s) =>
-        All.FirstOrDefault(k => k.ToString().Equals(s, StringComparison.OrdinalIgnoreCase) || k.Text() == s) is var k && k != AccKind.None
+        All.FirstOrDefault(k => k.ToString().Equals(s, StringComparison.OrdinalIgnoreCase) || L.Same(k.Text(), s)) is var k && k != AccKind.None
             ? k : throw new ArgumentException(L.T("Unknown account type: {0}", s));
 
     /// The type a code suggests, on the Chinese chart (4-digit first level, 6-digit second): used for accounts that have none yet.

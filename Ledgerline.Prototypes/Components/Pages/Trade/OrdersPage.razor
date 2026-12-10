@@ -430,7 +430,7 @@ else
     // ---------- list ----------
     string _filter = "all";
 
-    static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("open", L.T("Incomplete")), ("done", L.T("Completed"))];
+    static (string Key, string Label)[] Filters => L.Cached<(string Key, string Label)[]>(() => [("all", L.T("All")), ("open", L.T("Incomplete")), ("done", L.T("Completed"))]);
 
     List<OrderView> ListRows() => Trade.Orders(Book.Me, SideKey)
         .Where(o => _filter == "all" || (o.Status == OrderStatus.Open.Text()) == (_filter == "open"))

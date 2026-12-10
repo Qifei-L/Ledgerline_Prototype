@@ -659,7 +659,7 @@ else
 
     // ---------- list ----------
     string _filter = "all";
-    static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("draft", L.T("Draft")), ("posted", L.T("Posted")), ("unapplied", L.T("Posted, not fully applied"))];
+    static (string Key, string Label)[] Filters => L.Cached<(string Key, string Label)[]>(() => [("all", L.T("All")), ("draft", L.T("Draft")), ("posted", L.T("Posted")), ("unapplied", L.T("Posted, not fully applied"))]);
 
     /// One row of the list: a draft or a posted memo. No = draft number (the posted document number for those posted directly with no draft).
     public sealed record NoteRow(string No, string Href, string Date, string Status, string? Contact, int ContactId, string? AppliesTo, string? Reason,

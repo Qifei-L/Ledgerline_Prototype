@@ -73,6 +73,31 @@ public static class L
     public static string? Norm(string? s) => s != null && ZhToKey.Value.TryGetValue(s, out var en) ? en : s;
 
     /// <summary>
+    /// True when the two texts are the same text in the same or in different languages: equal, or the same English source string
+    /// (<see cref="Norm"/>). For a filter or key that arrives from the browser, a saved view or a stored record and is compared with the
+    /// display text of an enum or status, so a language switch between save and read does not break the match.
+    /// </summary>
+    public static bool Same(string? a, string? b) => a == b || (a != null && b != null && Norm(a) == Norm(b));
+
+    /// <summary>
+    /// A stored display text in the current language: Chinese text of a known English source string comes back as the current-language
+    /// text of that string, anything else unchanged. Use it as a grouping / dictionary key over stored texts that may have been written
+    /// in either language.
+    /// </summary>
+    public static string Canon(string s) { var en = Norm(s) ?? s; return !IsChinese ? en : Zh.Value.TryGetValue(en, out var zh) ? zh : s; }
+
+    /// <summary>
+    /// Both spellings (English source and Chinese) of a text that is a known display string, or just the text itself. For a database
+    /// condition on a stored display text that may have been written in either language.
+    /// </summary>
+    public static string[] Forms(string s)
+    {
+        var en = Norm(s) ?? s;
+        var zh = InChinese(en);
+        return zh == en ? [en] : [en, zh];
+    }
+
+    /// <summary>
     /// Stored display text may have been written in either language (users post in the language they use). True when
     /// <paramref name="s"/> starts with one of the English texts or with its Chinese text.
     /// </summary>

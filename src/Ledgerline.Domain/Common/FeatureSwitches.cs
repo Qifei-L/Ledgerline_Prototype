@@ -18,7 +18,7 @@ public static class FeatureSwitches
     public static FeatureLevel ParseLevel(string s)
     {
         foreach (var l in Levels)
-            if (l.ToString().Equals(s.Trim(), StringComparison.OrdinalIgnoreCase) || l.Text() == s.Trim()) return l;
+            if (l.ToString().Equals(s.Trim(), StringComparison.OrdinalIgnoreCase) || L.Same(l.Text(), s.Trim())) return l;
         throw new ArgumentException(L.T("Unknown level: {0} (available: Simple / Standard / Full)", s));
     }
 

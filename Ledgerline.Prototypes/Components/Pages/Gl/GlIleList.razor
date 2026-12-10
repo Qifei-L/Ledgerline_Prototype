@@ -61,12 +61,11 @@
     Dictionary<int, decimal> _cost = new(), _exp = new(), _inv = new();
     decimal Inv(Ile e) => e.FromReceipt ? _inv.GetValueOrDefault(e.No) : e.Qty;
 
-    static readonly (string, Dictionary<string, string>)[] Presets =
-    [
+    static (string, Dictionary<string, string>)[] Presets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
         (L.T("This year"), new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
-    ];
+    ]);
 
     Dictionary<string, string> ToDict()
     {
@@ -148,9 +147,9 @@
     List<DataCol<Ile>>? _cols;
 
     Dictionary<string, List<string>> _drill = new();
-    static readonly AnaLayout DefaultLayout = new()
+    static AnaLayout DefaultLayout => L.Cached<AnaLayout>(() => new()
     {
         Rows = [L.T("Category level 1"), L.T("Item categories")], Columns = [L.T("Inbound/outbound")],
         Values = [new() { Field = L.T("Quantity"), Agg = "sum" }, new() { Field = L.T("Cost amount"), Agg = "sum" }]
-    };
+    });
 }

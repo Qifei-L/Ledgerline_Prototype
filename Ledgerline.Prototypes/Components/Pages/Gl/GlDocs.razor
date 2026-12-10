@@ -26,7 +26,7 @@
     List<GlDoc> Load()
     {
         var d0 = Ledger.DocList(Book.Me, Item);
-        var rows = d0.Docs.Where(d => (_kind == null || d.Kind.Text() == _kind) && (_contact == null || d.ContactId == _contact)
+        var rows = d0.Docs.Where(d => (_kind == null || L.Same(d.Kind.Text(), _kind)) && (_contact == null || d.ContactId == _contact)
             && (_from == null || d.Date >= _from) && (_to == null || d.Date <= _to)).ToList();
         _x = rows.ToDictionary(d => d, d =>
         {
@@ -44,12 +44,11 @@
         return rows;
     }
 
-    static readonly (string, Dictionary<string, string>)[] Presets =
-    [
+    static (string, Dictionary<string, string>)[] Presets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
         (L.T("This year"), new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
-    ];
+    ]);
 
     Dictionary<string, string> ToDict()
     {

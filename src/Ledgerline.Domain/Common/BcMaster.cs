@@ -408,7 +408,7 @@ public static class BookModuleText
     public static BookModule Parse(string s)
     {
         foreach (var m in Enum.GetValues<BookModule>())
-            if (m.ToString().Equals(s.Trim(), StringComparison.OrdinalIgnoreCase) || m.Text() == s.Trim()) return m;
+            if (m.ToString().Equals(s.Trim(), StringComparison.OrdinalIgnoreCase) || L.Same(m.Text(), s.Trim())) return m;
         throw new ArgumentException(L.T("No such module: {0} (available: {1})", s, string.Join(" / ", Enum.GetValues<BookModule>().Select(x => x.Text()))));
     }
 }

@@ -150,7 +150,7 @@ else
     readonly Dictionary<int, ElementReference> _inputs = new();
     string? _shown;
 
-    static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("open", L.T("Not posted")), ("posted", L.T("Posted"))];
+    static (string Key, string Label)[] Filters => L.Cached<(string Key, string Label)[]>(() => [("all", L.T("All")), ("open", L.T("Not posted")), ("posted", L.T("Posted"))]);
 
     /// Warehouses, category tree and default warehouse: for the drop-downs and filter panel, fetched when the page opens.
     record Look(List<(int Id, string Name)> Locations, List<(string Code, int Depth)> Categories, string? DefaultLocation);
@@ -208,12 +208,11 @@ else
     int? _fLoc;
     DateTime? _fFrom, _fTo;
 
-    static readonly (string, Dictionary<string, string>)[] ListPresets =
-    [
+    static (string, Dictionary<string, string>)[] ListPresets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("Not posted"), new() { ["status"] = "open" }),
         (L.T("Posted"), new() { ["status"] = "posted" }),
-    ];
+    ]);
 
     Dictionary<string, string> ListDict()
     {

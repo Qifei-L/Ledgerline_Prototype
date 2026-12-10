@@ -274,13 +274,12 @@
     };
 
     // ---- views and filter ----
-    static readonly (string Key, string Label)[] Sections = [("asset", L.T("Assets")), ("liab", L.T("Liabilities")), ("equity", L.T("Equity")), ("pnl", L.T("Profit and loss"))];
+    static (string Key, string Label)[] Sections => L.Cached<(string Key, string Label)[]>(() => [("asset", L.T("Assets")), ("liab", L.T("Liabilities")), ("equity", L.T("Equity")), ("pnl", L.T("Profit and loss"))]);
 
-    static readonly (string, Dictionary<string, string>)[] Presets =
-    [
+    static (string, Dictionary<string, string>)[] Presets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
         .. Sections.Select(s => (s.Label, new Dictionary<string, string> { ["section"] = s.Key, ["period"] = nameof(DateInput.Period.ThisYear) })),
-    ];
+    ]);
 
     Dictionary<string, string> ToDict()
     {

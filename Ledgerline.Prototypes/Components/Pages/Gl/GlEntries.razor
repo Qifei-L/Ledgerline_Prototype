@@ -43,17 +43,16 @@ else
         _reasonCodes = d.ReasonCodes.ToList();
         return (set, rows);
     }
-    static readonly AnaLayout DefaultLayout = new()
+    static AnaLayout DefaultLayout => L.Cached<AnaLayout>(() => new()
     {
         Rows = [L.T("Top-level account"), L.T("Account")], Columns = [L.T("Year")], Values = [new() { Field = L.T("Net amount"), Agg = "sum" }]
-    };
+    });
 
-    static readonly (string, Dictionary<string, string>)[] Presets =
-    [
+    static (string, Dictionary<string, string>)[] Presets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
         (L.T("This year"), new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
-    ];
+    ]);
 
     Dictionary<string, string> ToDict()
     {

@@ -42,12 +42,11 @@
 
     static string Group(CvSide side, Contact c) => side == CvSide.Customer ? c.CustomerGroup : c.VendorGroup;
 
-    static readonly (string, Dictionary<string, string>)[] Presets =
-    [
+    static (string, Dictionary<string, string>)[] Presets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("Has a balance"), new() { ["balance"] = "1" }),
         (L.T("Has overdue"), new() { ["overdue"] = "1" }),
-    ];
+    ]);
 
     Dictionary<string, string> ToDict()
     {

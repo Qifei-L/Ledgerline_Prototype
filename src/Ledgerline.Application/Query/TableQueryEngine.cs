@@ -630,8 +630,8 @@ public sealed class DatasetQueryService(
         ])
     ]);
 
-    static readonly Dictionary<string, TableDatasetInfo> CatalogByName =
-        Catalog.ToDictionary(d => d.Name, StringComparer.OrdinalIgnoreCase);
+    static Dictionary<string, TableDatasetInfo> CatalogByName =>
+        L.Cached<Dictionary<string, TableDatasetInfo>>(() => Catalog.ToDictionary(d => d.Name, StringComparer.OrdinalIgnoreCase));
 
     /// Lists all dataset schemas exposed by the Unified Table Query Protocol.
     public IReadOnlyList<TableDatasetInfo> ListDatasets() => Catalog;

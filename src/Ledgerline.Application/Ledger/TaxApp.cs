@@ -144,7 +144,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
     public IReadOnlyList<VatEntryView> VatEntries(Caller c, DateTime? from, DateTime? to, string? type, string? taxCode, bool? closed, string? doc, string? tag) =>
         exec.Read(c, Permissions.TaxRead, gl =>
             gl.VatEntries.VatDateBetween(from, to)
-                .Where(v => (type == null || v.Type.Text() == type || v.Type.ToString().Equals(type, StringComparison.OrdinalIgnoreCase))
+                .Where(v => (type == null || L.Same(v.Type.Text(), type) || v.Type.ToString().Equals(type, StringComparison.OrdinalIgnoreCase))
                     && (taxCode == null || gl.TaxCodeOf(v).Equals(taxCode, StringComparison.OrdinalIgnoreCase))
                     && (closed == null || v.Closed == closed) && (doc == null || v.DocNo == doc) && (tag == null || v.Tags.Contains(tag)))
                 .Select(v => LedgerViews.Vat(gl, v)).ToList());
@@ -269,7 +269,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
                 catch (ArgumentException e) { return new VatEntryListData([], true, l?.RowNo, l?.Description, e.Message); }
             }
             return new VatEntryListData(gl.VatEntries.VatDateBetween(f.From, f.To).Where(v => (f.No == null || v.No == f.No)
-                    && (f.Type == null || v.Type.Text() == f.Type)
+                    && (f.Type == null || L.Same(v.Type.Text(), f.Type))
                     && (f.TaxCode == null || gl.TaxCodeOf(v).Equals(f.TaxCode, StringComparison.OrdinalIgnoreCase))
                     && (f.Closed == null || v.Closed == (f.Closed == "true"))
                     && (string.IsNullOrWhiteSpace(f.Doc) || v.DocNo.Equals(f.Doc.Trim(), StringComparison.OrdinalIgnoreCase)))

@@ -80,7 +80,7 @@ else
     }
 
     // ---- Bank account: views and filter ----
-    static readonly (string, Dictionary<string, string>)[] AccPresets = [(L.T("All"), new())];
+    static (string, Dictionary<string, string>)[] AccPresets => L.Cached<(string, Dictionary<string, string>)[]>(() => [(L.T("All"), new())]);
 
     Dictionary<string, string> AccDict()
     {
@@ -101,12 +101,11 @@ else
     };
 
     // ---- Bank entries: views and filter ----
-    static readonly (string, Dictionary<string, string>)[] EntryPresets =
-    [
+    static (string, Dictionary<string, string>)[] EntryPresets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("Not reconciled"), new() { ["open"] = "1" }),
         (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
-    ];
+    ]);
 
     Dictionary<string, string> EntryDict()
     {

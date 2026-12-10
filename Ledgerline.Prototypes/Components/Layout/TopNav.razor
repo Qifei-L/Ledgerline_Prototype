@@ -18,8 +18,8 @@
     {
         var mod = PageMap.Modules[i];
         <div class="ll-navitem">
-            <a href="@PageMap.ModuleHome(mod)" class="ll-tab @(mod == Current?.Module ? "active" : "")">
-                <span>@mod</span>
+            <a href="@PageMap.ModuleHome(mod)" class="ll-tab @(mod == Current?.ModuleKey ? "active" : "")">
+                <span>@L.T(mod)</span>
                 <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Class="ll-tab-caret" />
             </a>
             <div class="ll-mega">@ModuleMenu(mod)</div>
@@ -81,8 +81,8 @@
 
     RenderFragment ModuleMenu(string mod) => __builder =>
     {
-        var groups = PageMap.All.Where(x => x.Module == mod).GroupBy(x => x.Group).ToList();
-        var recent = _recent.Select(PageMap.Page).Where(p => p != null && p.Module == mod).Take(3).ToList();
+        var groups = PageMap.All.Where(x => x.ModuleKey == mod).GroupBy(x => x.GroupKey).ToList();
+        var recent = _recent.Select(PageMap.Page).Where(p => p != null && p.ModuleKey == mod).Take(3).ToList();
         if (recent.Count > 0)
         {
             <div class="ll-mega-recent">
@@ -97,7 +97,7 @@
             @foreach (var g in groups)
             {
                 <div class="ll-mega-col">
-                    <div class="ll-menu-grp">@g.Key</div>
+                    <div class="ll-menu-grp">@L.T(g.Key)</div>
                     @foreach (var p in g)
                     {
                         @* Financial reports: each of the book's reports by its own name, in the book's order, instead of the one list link. *@

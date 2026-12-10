@@ -321,15 +321,14 @@ else
     string? _fFrom, _fTo;
     DateTime? _fStart, _fEnd;
 
-    static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("open", L.T("Not posted")), ("shipped", L.T("Shipped")), ("received", L.T("Received"))];
+    static (string Key, string Label)[] Filters => L.Cached<(string Key, string Label)[]>(() => [("all", L.T("All")), ("open", L.T("Not posted")), ("shipped", L.T("Shipped")), ("received", L.T("Received"))]);
 
-    static readonly (string, Dictionary<string, string>)[] ListPresets =
-    [
+    static (string, Dictionary<string, string>)[] ListPresets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("Not posted"), new() { ["status"] = "open" }),
         (L.T("In transit"), new() { ["status"] = "shipped" }),
         (L.T("Received"), new() { ["status"] = "received" }),
-    ];
+    ]);
 
     static string? StatusOf(string key) => key switch
     {

@@ -27,12 +27,11 @@
     [SupplyParameterFromQuery(Name = "sel")] public string? Sel { get; set; }
     string? _drill;
 
-    static readonly (string, Dictionary<string, string>)[] Presets =
-    [
+    static (string, Dictionary<string, string>)[] Presets => L.Cached<(string, Dictionary<string, string>)[]>(() => [
         (L.T("All"), new()),
         (L.T("Open"), new() { ["closed"] = "false" }),
         (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
-    ];
+    ]);
 
     Dictionary<string, string> ToDict()
     {
