@@ -1678,6 +1678,7 @@
  "Deduct prepayment {0} → {1}": "扣预付款 {0} → {1}",
  "Deductible input tax (negative, to be added on the next line)": "可抵扣进项（取负数，供下一行相加）",
  "Deep groove ball bearing": "深沟球轴承",
+ "Default": "默认",
  "Default / specified value code (required for SameCode)": "默认/限定值代码（SameCode必填）",
  "Default company": "默认公司",
  "Default costing method": "默认成本核算方法",
