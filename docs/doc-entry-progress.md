@@ -23,8 +23,7 @@ Goal: the invoice page's entry design (FastTab header, `DocLines` inline row edi
 | PhysCountsPage | partly (generated lines, no DocLines) | own confirmation | yes |
 | ApplicationDocs | partly (tick panels, no DocLines) | PostPreviewDialog, `ApplicationDocPostPreview` | yes, by ledger effect (no REST draft exists) |
 
-Screenshots: `D:
-epos\Ledgerline_Prototype-i18n-harness\docentry\shots\<doc>-en.png`.
+Screenshots: `D:/repos/Ledgerline_Prototype-i18n-harness/docentry/shots/<doc>-en.png`.
 
 ## Application layer additions (pure mapping, no new posting logic)
 
