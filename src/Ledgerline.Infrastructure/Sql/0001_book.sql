@@ -372,7 +372,7 @@ create table if not exists fin_row_line (
     row_def_name text not null references fin_row_def (name) on delete cascade, pos integer not null,
     row_no text, description text, totaling_type text, totaling text, row_type text, amount_type text, show text,
     show_opposite_sign boolean, bold boolean, italic boolean, underline boolean, double_underline boolean,
-    new_page boolean, indentation integer, dim1_totaling text, dim2_totaling text,
+    new_page boolean, indentation integer, dim1_totaling text, dim2_totaling text, expand_accounts boolean,
     primary key (row_def_name, pos)
 );
 

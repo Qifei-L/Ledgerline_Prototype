@@ -3,7 +3,6 @@ namespace Ledgerline.Domain.Abstractions.BookStore;
 /// "Data other than the ledger snapshot" in the whole-book lifecycle (postgres mode: all business module tables in the book schema other than the ledger snapshot tables):
 /// copying a book, resetting a book, backup and restore, changing the book code and deleting a book all have to carry them.
 /// The ledger snapshot itself still goes through IBookStore; this only handles the module tables, the rows in the management database that point to this book, and the mapping between the book code and the storage area (schema) name.
-/// json / pure in-memory mode uses NoBookLifecycleStore: it does nothing, as before.
 public interface IBookLifecycleStore
 {
     /// Whether the book's data is stored in a database (true in postgres mode; false in json / pure in-memory mode).
@@ -31,17 +30,4 @@ public interface IBookLifecycleStore
 
     /// Delete a book: drop the whole storage area of the book and delete all the rows in the management database that point to this book, in one transaction.
     void DeleteBook(int bookId);
-}
-
-/// The lifecycle that does nothing (json / pure in-memory mode).
-public sealed class NoBookLifecycleStore : IBookLifecycleStore
-{
-    public bool Persistent => false;
-    public void CheckCodeFree(string code, int? excludeBookId = null) { }
-    public void CopyModuleData(int sourceBookId, int targetBookId, bool includeTransactions) { }
-    public void ClearModuleData(int bookId) { }
-    public byte[]? ExportModuleData(int bookId) => null;
-    public void ImportModuleData(int bookId, byte[] data) { }
-    public void RenameBook(int bookId, string oldCode, string newCode) { }
-    public void DeleteBook(int bookId) { }
 }

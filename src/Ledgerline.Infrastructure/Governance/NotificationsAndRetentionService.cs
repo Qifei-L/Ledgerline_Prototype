@@ -39,7 +39,7 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
         ILogger<InMemoryNotificationService>? logger = null,
         INotificationStore? store = null)
     {
-        _store = store ?? new InMemoryNotificationStore();
+        _store = store ?? throw new ArgumentNullException(nameof(store));
         _users = users;
         _memberships = memberships;
         _logger = logger;
@@ -443,8 +443,8 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
         IRetentionPolicyStore? policies = null,
         IRetentionPurgeStore? purged = null)
     {
-        _policies = policies ?? new InMemoryRetentionPolicyStore();
-        _purged = purged ?? new InMemoryRetentionPurgeStore();
+        _policies = policies ?? throw new ArgumentNullException(nameof(policies));
+        _purged = purged ?? throw new ArgumentNullException(nameof(purged));
         _notifications = notifications;
         _authAuditStore = authAuditStore;
         _jobQueueStore = jobQueueStore;

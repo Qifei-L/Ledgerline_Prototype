@@ -176,7 +176,7 @@ public sealed class McpDispatcherService(
     static ApprovalRequirement TaxSetup => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Creates/changes tax types only; nothing is posted")));
 
     /// Where the tickets of the two-step confirmation are kept: in memory by default; in postgres mode they switch to a table of the management database.
-    readonly IMcpTicketStore _tickets = ticketStore ?? new InMemoryMcpTicketStore();
+    readonly IMcpTicketStore _tickets = ticketStore ?? throw new ArgumentNullException(nameof(ticketStore));
     readonly object _ticketLock = new();
 
     static readonly IReadOnlyList<McpToolDefinition> ToolCatalog =

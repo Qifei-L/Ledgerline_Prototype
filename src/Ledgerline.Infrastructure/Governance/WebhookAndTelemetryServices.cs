@@ -48,7 +48,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
         ILogger<InMemoryWebhookService>? logger = null,
         IWebhookStore? store = null)
     {
-        _store = store ?? new InMemoryWebhookStore();
+        _store = store ?? throw new ArgumentNullException(nameof(store));
         _logger = logger;
 
         if (httpClient != null)
@@ -562,7 +562,7 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
 
     public InMemoryTelemetryCollector(ITelemetryStore? store = null, ILogger<InMemoryTelemetryCollector>? logger = null)
     {
-        _store = store ?? new InMemoryTelemetryStore();
+        _store = store ?? throw new ArgumentNullException(nameof(store));
         _logger = logger;
         if (!_store.IsPersistent) return;
         try

@@ -32,11 +32,3 @@ public interface ITelemetryStore
     /// In one transaction replace the state in the database with this one: counts overwritten, samples replaced as a whole, slow operations appended with the new ones, and those pushed out by the ring buffer trimmed.
     void Save(TelemetryState state);
 }
-
-/// The default implementation: stores nothing (json / pure in-memory mode, as before).
-public sealed class InMemoryTelemetryStore : ITelemetryStore
-{
-    public bool IsPersistent => false;
-    public TelemetryState? Load() => null;
-    public void Save(TelemetryState state) { }
-}

@@ -622,15 +622,14 @@ public sealed class MultiBookManager(
     {
         var singleCatalog = SingleCatalogOf(rec, seedDemoData);
 
-        // A ledger store factory is registered (postgres / direct mode): each book uses its own store; if the database has it, it is loaded, and only if not is the template data used and one copy saved.
-        // When none is registered it stays a pure in-memory store, as before.
+        // Each book uses its own database store: if the database has the book it is loaded; only if not is the template data used and one copy saved.
         IBookStore store;
         IBookStore? external = null;
         if (_direct) store = StoreOf(rec.Id);
         else
         {
-            external = storeFactory?.Create(rec.Code);
-            store = external ?? new InMemoryBookStore { CurrentCompany = rec.Code };
+            external = storeFactory?.Create(rec.Code) ?? throw new InvalidOperationException(L.T("No book store factory is registered"));
+            store = external;
             _stores[rec.Id] = store;
         }
         var gl = new GlBook(singleCatalog, rec.Code);

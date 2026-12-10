@@ -31,6 +31,29 @@ public partial class GlBook
         finally { _stockFree--; }
     }
 
+    /// Trial run of a posting that also changes its own document, draft or order in place (status, posted document numbers,
+    /// delivered / invoiced quantities, counted quantities): DryRun cuts back only what the ledger appended or recorded with Touch,
+    /// so the record is copied first and every property put back afterwards (the same copy-and-restore the order posting uses on
+    /// failure). No change-log lines are written while it runs. With no record (number not found) it is a plain DryRun, whose
+    /// posting then reports the missing record as the error.
+    public PostingPreview DryRunKeeping<T>(string what, T? record, Func<object?> post) where T : class
+    {
+        if (record == null) return DryRun(what, post);
+        var before = System.Text.Json.JsonSerializer.Serialize(record);
+        var quiet = M.Quiet;
+        M.Quiet = true;
+        try { return DryRun(what, post); }
+        finally
+        {
+            M.Quiet = quiet;
+            var back = System.Text.Json.JsonSerializer.Deserialize<T>(before)!;
+            foreach (var p in typeof(T).GetProperties())
+                if (p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0
+                    && !p.IsDefined(typeof(System.Text.Json.Serialization.JsonIgnoreAttribute), true))
+                    p.SetValue(record, p.GetValue(back));
+        }
+    }
+
     /// Run a posting, collect what it appended, then cut everything back (lists, number series, indexes, changed records).
     public PostingPreview DryRun(string what, Func<object?> post)
     {

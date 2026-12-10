@@ -5,30 +5,30 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// Which storage to use: Ledgerline:Store = json (default, exactly as before), postgres (Ledgerline:Postgres:ConnectionString)
-/// or direct (the same connection string; the ledger is not kept resident in memory, one database transaction per operation, see DirectBookStore).
+/// Which storage to use: everything is in PostgreSQL (Ledgerline:Postgres:ConnectionString). Ledgerline:Store = direct (default:
+/// the ledger is not kept resident in memory, one database transaction per operation, see DirectBookStore) or postgres (the ledger
+/// kept resident and saved to the database). There is no file / in-memory storage.
 public static class StoreMode
 {
-    /// Data is kept in PostgreSQL (the two modes postgres and direct): the management database, module tables, backups etc. all go through the database the same way.
-    public static bool IsPostgres(IServiceProvider sp) =>
-        string.Equals(Mode(sp), "postgres", StringComparison.OrdinalIgnoreCase) || IsDirect(sp);
+    /// direct: the ledger itself is not kept resident in memory; each operation loads, writes back and commits.
+    public static bool IsDirect(IServiceProvider sp) => Mode(sp) == "direct";
 
-    /// direct: the ledger itself is not kept resident in memory either; each operation loads, writes back and commits.
-    public static bool IsDirect(IServiceProvider sp) =>
-        string.Equals(Mode(sp), "direct", StringComparison.OrdinalIgnoreCase);
-
-    static string? Mode(IServiceProvider sp) => sp.GetService<IConfiguration>()?["Ledgerline:Store"];
+    static string Mode(IServiceProvider sp)
+    {
+        var mode = (sp.GetService<IConfiguration>()?["Ledgerline:Store"] ?? "direct").Trim().ToLowerInvariant();
+        return mode is "direct" or "postgres"
+            ? mode
+            : throw new InvalidOperationException(L.T("Ledgerline:Store must be direct or postgres, not {0}", mode));
+    }
 
     public static string ConnectionString(IServiceProvider sp) =>
         sp.GetService<IConfiguration>()?["Ledgerline:Postgres:ConnectionString"]
-        ?? throw new InvalidOperationException(L.T("Ledgerline:Store=postgres / direct needs Ledgerline:Postgres:ConnectionString to be configured"));
+        ?? throw new InvalidOperationException(L.T("Ledgerline:Postgres:ConnectionString must be configured"));
 
-    /// Register a storage port: postgres mode uses the Pg implementation, other modes use the original in-memory implementation.
-    public static IServiceCollection AddStore<TPort, TMemory, TPg>(this IServiceCollection services)
-        where TPort : class where TMemory : class, TPort where TPg : class, TPort =>
-        services.AddSingleton<TPort>(sp => IsPostgres(sp)
-            ? ActivatorUtilities.CreateInstance<TPg>(sp)
-            : ActivatorUtilities.CreateInstance<TMemory>(sp));
+    /// Register a storage port with its PostgreSQL implementation.
+    public static IServiceCollection AddStore<TPort, TPg>(this IServiceCollection services)
+        where TPort : class where TPg : class, TPort =>
+        services.AddSingleton<TPort>(sp => ActivatorUtilities.CreateInstance<TPg>(sp));
 }
 
 /// One PostgreSQL database: one management area (schema mgmt) plus one schema per book (book_&lt;lowercase code&gt;).

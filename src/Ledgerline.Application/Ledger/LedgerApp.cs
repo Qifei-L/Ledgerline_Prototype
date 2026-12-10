@@ -269,7 +269,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     /// The posting confirmation (PostPreviewDialog) of a voucher draft: a trial posting, the entries it would write as Find entries shows them.
     public PostPreviewView VoucherPostPreview(Caller c, string no) =>
-        exec.Read(c, Permissions.GlRead, gl => PostPreviewView.Of(gl, gl.DryRun(L.T("Voucher {0}", no), () => VoucherOps.PostVoucher(gl, no))));
+        exec.Read(c, Permissions.GlRead, gl => PostPreviewView.Of(gl, gl.DryRunKeeping(L.T("Voucher {0}", no), gl.M.Vouchers.ByNo(no), () => VoucherOps.PostVoucher(gl, no))));
 
     /// The voucher document page (read-only for the UI): reason codes.
     public VoucherPageData VoucherPage(Caller c) =>

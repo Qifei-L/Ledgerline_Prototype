@@ -26,7 +26,7 @@ public sealed class EmailService : IEmailService
     {
         _sender = sender;
         _books = books;
-        _store = store ?? new InMemoryEmailStore();
+        _store = store ?? throw new ArgumentNullException(nameof(store));
 
         // Seed built-in DEFAULT account (no SMTP host configured -> safe local outbox mode)
         // If the database already has accounts (restart in postgres mode) they are not added again, otherwise what the administrator changed would be overwritten and what was deleted would come back.

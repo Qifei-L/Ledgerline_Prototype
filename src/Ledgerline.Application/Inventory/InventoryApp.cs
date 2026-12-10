@@ -414,7 +414,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Read(c, Permissions.InventoryCost, gl =>
         {
             gl.M.RequireModule(BookModule.Inventory);
-            return Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRun(no, () => RevalDraftOps.PostDraft(gl, no)));
+            return Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRunKeeping(no, gl.M.RevalDrafts.ByNo(no), () => RevalDraftOps.PostDraft(gl, no)));
         });
 
     // ---------- Physical count ----------
@@ -478,7 +478,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             gl.M.RequireModule(BookModule.Inventory);
-            return Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRun(no, () => { WarehouseOps.SetCounted(gl, no, r, version); return WarehouseOps.PostCount(gl, no); }));
+            return Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRunKeeping(no, gl.M.PhysCounts.ByNo(no), () => { WarehouseOps.SetCounted(gl, no, r, version); return WarehouseOps.PostCount(gl, no); }));
         });
 
     // ---------- Inventory receipts, inventory shipments ----------
@@ -513,7 +513,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
 
     /// The posting confirmation (PostPreviewDialog) of a receipt / shipment draft: a trial posting, the entries it would write as Find entries shows them.
     public Ledgerline.Application.Ledger.PostPreviewView InvDocPostPreview(Caller c, string no) =>
-        exec.Read(c, Permissions.InventoryRead, gl => Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRun(no, () => InvDocOps.PostDoc(gl, no))));
+        exec.Read(c, Permissions.InventoryRead, gl => Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRunKeeping(no, gl.M.InvDocs.ByNo(no), () => InvDocOps.PostDoc(gl, no))));
 
     // ---------- Transfer orders ----------
 
@@ -549,7 +549,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     /// The posting confirmation (PostPreviewDialog) of a transfer draft: a trial run of posting it (or, two-step, of shipping it).
     public Ledgerline.Application.Ledger.PostPreviewView TransferPostPreview(Caller c, string no, bool twoSteps) =>
         exec.Read(c, Permissions.InventoryRead, gl => Ledgerline.Application.Ledger.PostPreviewView.Of(gl,
-            gl.DryRun(no, () => twoSteps ? InvDocOps.ShipTransfer(gl, no) : InvDocOps.PostTransfer(gl, no))));
+            gl.DryRunKeeping(no, gl.M.Transfers.ByNo(no), () => twoSteps ? InvDocOps.ShipTransfer(gl, no) : InvDocOps.PostTransfer(gl, no))));
 
     /// Two-step transfer, step two: in-transit warehouse -> transfer-in warehouse.
     public TransferView ReceiveTransfer(Caller c, string no, DateTime date) =>
@@ -558,7 +558,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
 
     /// The receiving confirmation (PostPreviewDialog): a trial receipt on that date, the entries it would write.
     public Ledgerline.Application.Ledger.PostPreviewView ReceiveTransferPostPreview(Caller c, string no, DateTime date) =>
-        exec.Read(c, Permissions.InventoryRead, gl => Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRun(no, () => InvDocOps.ReceiveTransfer(gl, no, date))));
+        exec.Read(c, Permissions.InventoryRead, gl => Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRunKeeping(no, gl.M.Transfers.ByNo(no), () => InvDocOps.ReceiveTransfer(gl, no, date))));
 
     // ---------- Assembly ----------
 

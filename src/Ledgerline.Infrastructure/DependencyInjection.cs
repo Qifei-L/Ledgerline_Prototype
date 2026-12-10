@@ -38,20 +38,20 @@ public static class DependencyInjection
         string? dataDirectory = null)
     {
         // Management database: organizations, users, roles, members, book registry, tokens, audit, preferences, devices, job queue
-        // The storage mode is chosen by Ledgerline:Store: json (default, memory + file snapshot, as before) or postgres (Ledgerline:Postgres:ConnectionString).
+        // Everything is in PostgreSQL (Ledgerline:Postgres:ConnectionString); Ledgerline:Store picks direct (default) or postgres for the ledger.
         services.AddSingleton(sp => new PgDatabase(sp));
         services.AddSingleton<PgAppSettings>();
-        services.AddStore<IBookRegistryStore, InMemoryBookRegistryStore, PostgresBookRegistryStore>();
-        services.AddStore<IUserStore, InMemoryUserStore, PostgresUserStore>();
-        services.AddStore<IRoleStore, InMemoryRoleStore, PostgresRoleStore>();
-        services.AddStore<IMembershipStore, InMemoryMembershipStore, PostgresMembershipStore>();
-        services.AddStore<IRefreshTokenStore, InMemoryRefreshTokenStore, PostgresRefreshTokenStore>();
-        services.AddStore<IUserPreferenceStore, InMemoryUserPreferenceStore, PostgresUserPreferenceStore>();
-        services.AddStore<IAuthAuditStore, InMemoryAuthAuditStore, PostgresAuthAuditStore>();
-        services.AddStore<IOrgStore, InMemoryOrgStore, PostgresOrgStore>();
-        services.AddStore<IApiTokenStore, InMemoryApiTokenStore, PostgresApiTokenStore>();
-        services.AddStore<ISyncDeviceStore, InMemorySyncDeviceStore, PostgresSyncDeviceStore>();
-        services.AddStore<IJobQueueStore, InMemoryJobQueueStore, PostgresJobQueueStore>();
+        services.AddStore<IBookRegistryStore, PostgresBookRegistryStore>();
+        services.AddStore<IUserStore, PostgresUserStore>();
+        services.AddStore<IRoleStore, PostgresRoleStore>();
+        services.AddStore<IMembershipStore, PostgresMembershipStore>();
+        services.AddStore<IRefreshTokenStore, PostgresRefreshTokenStore>();
+        services.AddStore<IUserPreferenceStore, PostgresUserPreferenceStore>();
+        services.AddStore<IAuthAuditStore, PostgresAuthAuditStore>();
+        services.AddStore<IOrgStore, PostgresOrgStore>();
+        services.AddStore<IApiTokenStore, PostgresApiTokenStore>();
+        services.AddStore<ISyncDeviceStore, PostgresSyncDeviceStore>();
+        services.AddStore<IJobQueueStore, PostgresJobQueueStore>();
 
         // Book database: the ledger itself + the in-book stores of each business module
         services.AddSingleton<IBookStore>(sp =>
@@ -60,58 +60,50 @@ public static class DependencyInjection
                 DirectBookStore.SetupCacheBooks = cap;   // How many books the setup cache keeps at most (default 32)
             return StoreMode.IsDirect(sp)
                 ? new DirectBookStore(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<PgAppSettings>(), "current_company")
-                : StoreMode.IsPostgres(sp)
-                    ? new PostgresBookStore(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<PgAppSettings>(), "current_company")
-                    : new JsonBookStore(dataDirectory);
+                : new PostgresBookStore(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<PgAppSettings>(), "current_company");
         });
         services.AddSingleton<IBookStoreFactory>(sp => StoreMode.IsDirect(sp)
             ? new DirectBookStoreFactory(sp.GetRequiredService<PgDatabase>())
-            : StoreMode.IsPostgres(sp)
-                ? new PostgresBookStoreFactory(sp.GetRequiredService<PgDatabase>())
-                : new NoBookStoreFactory());
-        // The lifecycle of a whole book (copy, reset, backup, restore, change code, delete): postgres mode brings all module tables, other modes do nothing
-        services.AddSingleton<IBookLifecycleStore>(sp => StoreMode.IsPostgres(sp)
-            ? new PostgresBookLifecycle(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<IBlobStorage>())
-            : new NoBookLifecycleStore());
-        services.AddStore<INoSeriesStore,InMemoryNoSeriesStore, PostgresNoSeriesStore>();
-        services.AddStore<IApprovalStore, InMemoryApprovalStore, PostgresApprovalStore>();
-        services.AddStore<IBankImportStore, InMemoryBankImportStore, PostgresBankImportStore>();
-        services.AddStore<IPaymentMatchStore, InMemoryPaymentMatchStore, PostgresPaymentMatchStore>();
-        services.AddStore<IFixedAssetStore, InMemoryFixedAssetStore, PostgresFixedAssetStore>();
-        services.AddStore<IFileAttachmentStore, InMemoryFileAttachmentStore, PostgresFileAttachmentStore>();
-        services.AddStore<IDocumentHistoryStore, InMemoryDocumentHistoryStore, PostgresDocumentHistoryStore>();
-        services.AddStore<ITradeExtStore, InMemoryTradeExtStore, PostgresTradeExtStore>();
-        services.AddStore<IWmsStore, InMemoryWmsStore, PostgresWmsStore>();
-        services.AddStore<IProjectAndResourceStore, InMemoryProjectAndResourceStore, PostgresProjectAndResourceStore>();
-        services.AddStore<IManufacturingStore, InMemoryManufacturingStore, PostgresManufacturingStore>();
-        services.AddStore<IServiceManagementStore, InMemoryServiceManagementStore, PostgresServiceManagementStore>();
+            : new PostgresBookStoreFactory(sp.GetRequiredService<PgDatabase>()));
+        // The lifecycle of a whole book (copy, reset, backup, restore, change code, delete), with all module tables
+        services.AddSingleton<IBookLifecycleStore>(sp => new PostgresBookLifecycle(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<IBlobStorage>()));
+        services.AddStore<INoSeriesStore, PostgresNoSeriesStore>();
+        services.AddStore<IApprovalStore, PostgresApprovalStore>();
+        services.AddStore<IBankImportStore, PostgresBankImportStore>();
+        services.AddStore<IPaymentMatchStore, PostgresPaymentMatchStore>();
+        services.AddStore<IFixedAssetStore, PostgresFixedAssetStore>();
+        services.AddStore<IFileAttachmentStore, PostgresFileAttachmentStore>();
+        services.AddStore<IDocumentHistoryStore, PostgresDocumentHistoryStore>();
+        services.AddStore<ITradeExtStore, PostgresTradeExtStore>();
+        services.AddStore<IWmsStore, PostgresWmsStore>();
+        services.AddStore<IProjectAndResourceStore, PostgresProjectAndResourceStore>();
+        services.AddStore<IManufacturingStore, PostgresManufacturingStore>();
+        services.AddStore<IServiceManagementStore, PostgresServiceManagementStore>();
 
-        // State that the platform used to keep in service memory: backups, data residency, the development outbox (the runtime log is in the runtime part below)
-        services.AddStore<IBackupStore, InMemoryBackupStore, PostgresBackupStore>();
-        services.AddStore<IResidencyStore, InMemoryResidencyStore, PostgresResidencyStore>();
-        services.AddStore<IOutboxMailStore, MemoryOutboxMailStore, PostgresOutboxMailStore>();
-        services.AddStore<INotificationStore, InMemoryNotificationStore, PostgresNotificationStore>();
-        services.AddStore<IRetentionPolicyStore, InMemoryRetentionPolicyStore, PostgresRetentionPolicyStore>();
-        services.AddStore<IRetentionPurgeStore, InMemoryRetentionPurgeStore, PostgresRetentionPurgeStore>();
-        services.AddStore<IWebhookStore, InMemoryWebhookStore, PostgresWebhookStore>();
-        services.AddStore<ISecretVaultStore, InMemorySecretVaultStore, PostgresSecretVaultStore>();
-        services.AddStore<IEmailStore, InMemoryEmailStore, PostgresEmailStore>();
-        services.AddStore<IMcpTicketStore, InMemoryMcpTicketStore, PostgresMcpTicketStore>();
-        services.AddStore<IBcConfigStore, InMemoryBcConfigStore, PostgresBcConfigStore>();
+        // Platform state: backups, data residency, the development outbox (the runtime log is in the runtime part below)
+        services.AddStore<IBackupStore, PostgresBackupStore>();
+        services.AddStore<IResidencyStore, PostgresResidencyStore>();
+        services.AddStore<IOutboxMailStore, PostgresOutboxMailStore>();
+        services.AddStore<INotificationStore, PostgresNotificationStore>();
+        services.AddStore<IRetentionPolicyStore, PostgresRetentionPolicyStore>();
+        services.AddStore<IRetentionPurgeStore, PostgresRetentionPurgeStore>();
+        services.AddStore<IWebhookStore, PostgresWebhookStore>();
+        services.AddStore<ISecretVaultStore, PostgresSecretVaultStore>();
+        services.AddStore<IEmailStore, PostgresEmailStore>();
+        services.AddStore<IMcpTicketStore, PostgresMcpTicketStore>();
+        services.AddStore<IBcConfigStore, PostgresBcConfigStore>();
 
         // Security & token services
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
 
-        // Files blob backend (Memory or LocalDisk); in postgres mode "Memory" is replaced by the file_blob table in the book database, LocalDisk as before
+        // Files blob backend: the file_blob table in the book database, or LocalDisk
         services.AddSingleton<IBlobStorage>(sp =>
         {
             var opts = sp.GetRequiredService<IOptions<LedgerlineRuntimeOptions>>().Value;
             if (opts.BlobMode == BlobBackendMode.LocalDisk)
                 return new LocalDiskBlobStorage(opts.BlobDirectory);
-            return StoreMode.IsPostgres(sp)
-                ? new PostgresBlobStorage(sp.GetRequiredService<PgDatabase>())
-                : new InMemoryBlobStorage();
+            return new PostgresBlobStorage(sp.GetRequiredService<PgDatabase>());
         });
 
         // Rate sources: adding a source = writing a class in Platform/BuiltInRateSourceProviders.cs + one registration line here
@@ -129,9 +121,7 @@ public static class DependencyInjection
         services.AddSingleton<IBookClock, BookTimeZoneClock>();
         services.AddSingleton<ISnapshotUpgradeRunner, SnapshotUpgradeRunner>();
         services.AddSingleton<IEmbeddedDatabaseManager, LocalEmbeddedPgManager>();
-        services.AddSingleton<IRuntimeLogStore>(sp => StoreMode.IsPostgres(sp)
-            ? ActivatorUtilities.CreateInstance<PostgresRuntimeLogStore>(sp)
-            : ActivatorUtilities.CreateInstance<InMemoryRuntimeLogStore>(sp));
+        services.AddStore<IRuntimeLogStore, PostgresRuntimeLogStore>();
         services.AddSingleton<ILoggerProvider, DailyRollingFileLoggerProvider>();
 
         // Mail & PDF
@@ -144,7 +134,7 @@ public static class DependencyInjection
         services.AddSingleton<IRetentionPolicyService, InMemoryRetentionPolicyService>();
         services.AddSingleton<IWebhookService, InMemoryWebhookService>();
         // Telemetry: the request path only updates memory; in postgres mode the background writes the state to the management database every 60 seconds and reads it back at startup (TelemetryFlushWorker)
-        services.AddStore<ITelemetryStore, InMemoryTelemetryStore, PostgresTelemetryStore>();
+        services.AddStore<ITelemetryStore, PostgresTelemetryStore>();
         services.AddSingleton<InMemoryTelemetryCollector>();
         services.AddSingleton<ITelemetryCollector>(sp => sp.GetRequiredService<InMemoryTelemetryCollector>());
         services.AddHostedService<TelemetryFlushWorker>();

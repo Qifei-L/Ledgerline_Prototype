@@ -7,85 +7,11 @@ using Microsoft.Extensions.Options;
 
 namespace Ledgerline.Infrastructure.Logging;
 
-/// Thread-safe bounded ring buffer holding the most recent 2,000 structured runtime log entries.
-public sealed class InMemoryRuntimeLogStore : IRuntimeLogStore
+/// Runtime log levels: the spelling stored and the rank used to filter by minimum level.
+public static class RuntimeLogLevels
 {
+    /// How many recent runtime log entries are kept.
     public const int DefaultCapacity = 2000;
-
-    readonly object _lock = new();
-    readonly LogRecordEntry[] _ring;
-    int _head;
-    int _count;
-    long _nextId = 1;
-
-    [ActivatorUtilitiesConstructor]
-    public InMemoryRuntimeLogStore()
-        : this(DefaultCapacity)
-    {
-    }
-
-    public InMemoryRuntimeLogStore(int capacity)
-    {
-        _ring = new LogRecordEntry[Math.Clamp(capacity, 100, 50_000)];
-    }
-
-    public LogRecordEntry Append(string level, string category, string message, string? exception = null)
-    {
-        var normalizedLevel = NormalizeLevel(level);
-        var entry = new LogRecordEntry(
-            Id: 0,
-            TimestampUtc: DateTime.UtcNow,
-            Level: normalizedLevel,
-            Category: category?.Trim() ?? "",
-            Message: message ?? "",
-            Exception: string.IsNullOrWhiteSpace(exception) ? null : exception);
-
-        lock (_lock)
-        {
-            entry = entry with { Id = _nextId++ };
-            if (_count < _ring.Length)
-            {
-                var idx = (_head + _count) % _ring.Length;
-                _ring[idx] = entry;
-                _count++;
-            }
-            else
-            {
-                _ring[_head] = entry;
-                _head = (_head + 1) % _ring.Length;
-            }
-        }
-
-        return entry;
-    }
-
-    public IReadOnlyList<LogRecordEntry> Query(string? minLevel = null, string? categoryPrefix = null, int limit = 100)
-    {
-        var minRank = string.IsNullOrWhiteSpace(minLevel) ? 0 : LevelRank(minLevel);
-        var catPrefix = categoryPrefix?.Trim();
-        var take = Math.Clamp(limit, 1, _ring.Length);
-
-        var results = new List<LogRecordEntry>(Math.Min(take, 256));
-
-        lock (_lock)
-        {
-            // Traverse from newest to oldest
-            for (var i = _count - 1; i >= 0 && results.Count < take; i--)
-            {
-                var entry = _ring[(_head + i) % _ring.Length];
-                if (LevelRank(entry.Level) < minRank)
-                    continue;
-
-                if (!string.IsNullOrEmpty(catPrefix)
-                    && !entry.Category.StartsWith(catPrefix, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                results.Add(entry);
-            }
-        }
-
-        return results;
-    }
 
     internal static string NormalizeLevel(string? level) => (level?.Trim().ToLowerInvariant()) switch
     {

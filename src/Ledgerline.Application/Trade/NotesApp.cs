@@ -208,7 +208,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
     /// The posting confirmation (PostPreviewDialog) of a return order step: a trial run of crediting it, or of receiving (sales) / shipping
     /// (purchase) the returned goods, with the same lines.
     public PostPreviewView ReturnPostPreview(Caller c, string no, bool credit, bool sales, ReturnActionReq r) =>
-        exec.Read(c, Permissions.TradeRead, gl => PostPreviewView.Of(gl, gl.DryRun(no, () => credit
+        exec.Read(c, Permissions.TradeRead, gl => PostPreviewView.Of(gl, gl.DryRunKeeping(no, gl.M.ReturnOrders.ByNo(no, true), () => credit
             ? (object?)ReturnOrderOps.CreditReturnOrder(gl, no, r)
             : sales ? ReturnOrderOps.ReceiveSalesReturn(gl, no, r) : ReturnOrderOps.ShipPurchaseReturn(gl, no, r))));
 

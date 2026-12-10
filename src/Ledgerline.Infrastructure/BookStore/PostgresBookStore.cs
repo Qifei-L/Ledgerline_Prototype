@@ -193,9 +193,3 @@ public sealed class PostgresBookStoreFactory(PgDatabase db) : IBookStoreFactory
 {
     public IBookStore? Create(string companyCode) => new PostgresBookStore(db, companyCode);
 }
-
-/// json mode: no separate store, the book uses a pure in-memory store (as before).
-public sealed class NoBookStoreFactory : IBookStoreFactory
-{
-    public IBookStore? Create(string companyCode) => null;
-}

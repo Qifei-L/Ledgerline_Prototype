@@ -37,7 +37,7 @@ public sealed class ChainedSecretProvider : ISecretProvider
 
     public ChainedSecretProvider(ISecretVaultStore? vault = null)
     {
-        _vault = vault ?? new InMemorySecretVaultStore();
+        _vault = vault ?? throw new ArgumentNullException(nameof(vault));
         var envMaster = Environment.GetEnvironmentVariable(MasterKeyEnv);
         _masterKey = !string.IsNullOrWhiteSpace(envMaster)
             ? SHA256.HashData(Encoding.UTF8.GetBytes(envMaster.Trim()))

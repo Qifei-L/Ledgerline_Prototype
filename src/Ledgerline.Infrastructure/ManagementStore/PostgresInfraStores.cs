@@ -141,7 +141,7 @@ public sealed class PostgresRuntimeLogStore : IRuntimeLogStore, IDisposable
     readonly Task _loop;
     long _lastId;
 
-    public PostgresRuntimeLogStore(PgDatabase db, int capacity = InMemoryRuntimeLogStore.DefaultCapacity)
+    public PostgresRuntimeLogStore(PgDatabase db, int capacity = RuntimeLogLevels.DefaultCapacity)
     {
         _db = db;
         _capacity = Math.Clamp(capacity, 100, 50_000);
@@ -163,7 +163,7 @@ public sealed class PostgresRuntimeLogStore : IRuntimeLogStore, IDisposable
         var entry = new LogRecordEntry(
             Id: Interlocked.Increment(ref _lastId),
             TimestampUtc: DateTime.UtcNow,
-            Level: InMemoryRuntimeLogStore.NormalizeLevel(level),
+            Level: RuntimeLogLevels.NormalizeLevel(level),
             Category: category?.Trim() ?? "",
             Message: message ?? "",
             Exception: string.IsNullOrWhiteSpace(exception) ? null : exception);
@@ -174,7 +174,7 @@ public sealed class PostgresRuntimeLogStore : IRuntimeLogStore, IDisposable
     public IReadOnlyList<LogRecordEntry> Query(string? minLevel = null, string? categoryPrefix = null, int limit = 100)
     {
         Flush();
-        var minRank = string.IsNullOrWhiteSpace(minLevel) ? 0 : InMemoryRuntimeLogStore.LevelRank(minLevel);
+        var minRank = string.IsNullOrWhiteSpace(minLevel) ? 0 : RuntimeLogLevels.LevelRank(minLevel);
         var prefix = categoryPrefix?.Trim();
         var take = Math.Clamp(limit, 1, _capacity);
 
@@ -208,7 +208,7 @@ public sealed class PostgresRuntimeLogStore : IRuntimeLogStore, IDisposable
                         w.StartRow();
                         w.Write(e.Id, NpgsqlDbType.Bigint);
                         w.Write(DateTime.SpecifyKind(e.TimestampUtc, DateTimeKind.Utc), NpgsqlDbType.TimestampTz);
-                        w.Write((short)InMemoryRuntimeLogStore.LevelRank(e.Level), NpgsqlDbType.Smallint);
+                        w.Write((short)RuntimeLogLevels.LevelRank(e.Level), NpgsqlDbType.Smallint);
                         w.Write(e.Level, NpgsqlDbType.Text);
                         w.Write(e.Category, NpgsqlDbType.Text);
                         w.Write(e.Message, NpgsqlDbType.Text);

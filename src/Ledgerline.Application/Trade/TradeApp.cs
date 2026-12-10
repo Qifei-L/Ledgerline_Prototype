@@ -184,7 +184,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
 
     /// The posting confirmation (PostPreviewDialog) of an order posting: a trial run of the same step, the entries it would write.
     public PostPreviewView OrderPostPreview(Caller c, string no, OrderPostStep step, OrderPostReq r) =>
-        exec.Read(c, Permissions.TradeRead, gl => PostPreviewView.Of(gl, gl.DryRun(no, () => step switch
+        exec.Read(c, Permissions.TradeRead, gl => PostPreviewView.Of(gl, gl.DryRunKeeping(no, gl.M.Orders.ByNo(no, true), () => step switch
         {
             OrderPostStep.Receive => (object?)OrderOps.Receive(gl, no, r),
             OrderPostStep.Ship => OrderOps.ShipSales(gl, no, r),
@@ -194,7 +194,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
 
     /// The posting confirmation of a prepayment invoice: a trial run, the entries it would write.
     public PostPreviewView PrepaymentPostPreview(Caller c, string no, PrepaymentInvoiceReq r) =>
-        exec.Read(c, Permissions.TradeRead, gl => PostPreviewView.Of(gl, gl.DryRun(no, () => gl.PostPrepaymentInvoice(no, r))));
+        exec.Read(c, Permissions.TradeRead, gl => PostPreviewView.Of(gl, gl.DryRunKeeping(no, gl.M.Orders.ByNo(no, true), () => gl.PostPrepaymentInvoice(no, r))));
 
     public DocRefView UndoReceipt(Caller c, string no, CancelReq? r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.TradeReceiptUndone,

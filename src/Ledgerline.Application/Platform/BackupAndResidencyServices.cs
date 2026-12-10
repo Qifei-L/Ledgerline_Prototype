@@ -54,7 +54,7 @@ public sealed class InMemorySnapshotBackupService : IBackupService
         _registry = registry;
         _upgradeRunner = upgradeRunner;
         _lifecycle = lifecycle;
-        _backups = backups ?? new InMemoryBackupStore();
+        _backups = backups ?? throw new ArgumentNullException(nameof(backups));
         _defaultRetention = Math.Max(1, options?.Value.BackupRetentionCount ?? 7);
     }
 
@@ -179,7 +179,7 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
     public InMemoryDataResidencyService(IBookRegistryStore registry, IResidencyStore? store = null)
     {
         _registry = registry;
-        _explicit = store ?? new InMemoryResidencyStore();
+        _explicit = store ?? throw new ArgumentNullException(nameof(store));
     }
 
     public IReadOnlyList<DataRegionDef> ListRegions() => BuiltInRegions;

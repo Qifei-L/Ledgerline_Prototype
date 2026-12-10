@@ -166,7 +166,7 @@ public sealed class BcConfigService(
     /// Each book's setup (user posting window, dimensions and rules, units of measure, variants): a working copy in memory, written to the store immediately when changed.
     readonly ConcurrentDictionary<BookId, BookBcConfigState> _states = new();
     /// The setup store: in memory by default; in postgres mode it switches to tables of the book database (read back from the tables after a restart).
-    readonly IBcConfigStore _bc = bcStore ?? new InMemoryBcConfigStore();
+    readonly IBcConfigStore _bc = bcStore ?? throw new ArgumentNullException(nameof(bcStore));
     int _bcSubscribed;
 
     BookCommandExecutor exec => lazyExec.Value;

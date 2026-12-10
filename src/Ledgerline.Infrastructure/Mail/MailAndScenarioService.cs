@@ -17,27 +17,6 @@ public interface IOutboxMailStore
     IReadOnlyList<DispatchedEmail> List();
 }
 
-public sealed class MemoryOutboxMailStore : IOutboxMailStore
-{
-    readonly object _gate = new();
-    readonly List<DispatchedEmail> _items = [];
-
-    public void Add(DispatchedEmail mail, int keep)
-    {
-        lock (_gate)
-        {
-            _items.Add(mail);
-            if (_items.Count > keep)
-                _items.RemoveRange(0, _items.Count - keep);
-        }
-    }
-
-    public IReadOnlyList<DispatchedEmail> List()
-    {
-        lock (_gate) return _items.ToList();
-    }
-}
-
 /// Safe development mail sender that records deliveries in memory without contacting any external SMTP server.
 public sealed class InMemoryOutboxMailSender : IMailSender
 {
@@ -45,7 +24,7 @@ public sealed class InMemoryOutboxMailSender : IMailSender
 
     public InMemoryOutboxMailSender(IOutboxMailStore? store = null)
     {
-        _store = store ?? new MemoryOutboxMailStore();
+        _store = store ?? throw new ArgumentNullException(nameof(store));
     }
 
     public IReadOnlyList<DispatchedEmail> Dispatched => _store.List();
