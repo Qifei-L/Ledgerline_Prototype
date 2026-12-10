@@ -824,9 +824,13 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
 
     /// 仓库页：仓库（界面只读）、每个仓库每个商品不为零的结存数量、国家/地区、名称表、商品单位（按商品系统号）。
     public LocationListData LocationList(Caller c) =>
-        exec.Read(c, Permissions.InventoryRead, gl => new LocationListData(gl.M.Locations.ToList(),
-            gl.Iles.NonZeroStock(),
-            gl.M.Countries.ToList(), Ledger.NamesView.Of(gl), gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, i => i.Unit)));
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            var stock = gl.Iles.NonZeroStock();
+            var items = stock.Select(s => s.Item).Distinct().ToList();   // 页面上只有有结存的商品：名称和单位按这些取
+            return new LocationListData(gl.M.Locations.ToList(), stock, gl.M.Countries.ToList(), Ledger.NamesView.Of(gl, items, []),
+                gl.M.Items.ByIds(items).ToDictionary(i => (int)i.Id, i => i.Unit));
+        });
 
     /// 商品分类账列表：按筛选取商品分类账分录（新的在前，已作废的按「显示已冲销」隐藏，界面只读）、分析模式的字段，
     /// 每条分录的成本合计 / 预期成本 / 已开票数量（按分录号），入库分录的剩余数量，名称表。
@@ -876,7 +880,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                     }
                 }
             }
-            return new IleListData(rows, Ledger.AnalysisApp.Materialized(Analysis.For(gl, "ile"), rows), cost, exp, inv, rem, Ledger.NamesView.Of(gl));
+            return new IleListData(rows, Ledger.AnalysisApp.Materialized(Analysis.For(gl, "ile"), rows), cost, exp, inv, rem,
+                Ledger.NamesView.Of(gl));   // 全部商品 / 往来方的名称，但只读 id + 名称两列（不载入对象）；测试台基线的 ile list 步骤转储了整份名称表，所以不能只带页面上出现的
         });
 
     /// 价值分录列表：按筛选取价值分录（新的在前，已作废的按「显示已冲销」隐藏，界面只读）和分析模式的字段；
@@ -1096,7 +1101,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 list.Add(new("已过账", v.Date, v.DocNo, src != null ? $"/gl/doc/{src.DocId}" : null, v.ItemId, "按最新入库成本重算", v.InvAccountId, v.OffsetAccountId, v.Amount, v.IleNo.Value));
             }
             var it = item is { } id ? gl.M.ItemById(id) : null;
-            return new AdjustListData(list.OrderBy(r => r.Status == "待调整" ? 0 : 1).ThenByDescending(r => r.Date).ToList(), it?.No, it?.Name, Ledger.NamesView.Of(gl));
+            return new AdjustListData(list.OrderBy(r => r.Status == "待调整" ? 0 : 1).ThenByDescending(r => r.Date).ToList(), it?.No, it?.Name, Ledger.NamesView.Of(gl, list.Select(r => r.ItemId), []));
         });
 
     /// 新建重估页的选项（界面只读）：仓库、原因代码、科目（按代码）、商品类别、存货商品（按编号）。

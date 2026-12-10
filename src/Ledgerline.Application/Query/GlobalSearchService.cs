@@ -98,7 +98,15 @@ public sealed class GlobalSearchService(
             if (canGl && Wants(KindDocument))
             {
                 var kindTexts = Enum.GetValues<GlKind>().Select(k => (k, k.Text())).ToList();
-                foreach (var d in gl.Docs.PostedSearchCandidates(term, tokens, kindTexts))
+                var candidates = gl.Docs.PostedSearchCandidates(term, tokens, kindTexts).Where(x => x.Posted).ToList();
+                // 这些单据的往来方一次取回（不是每个往来方单独查一次）。
+                var wanted = candidates.Select(x => (int)x.ContactId).Where(i => i != 0 && !contactsById.ContainsKey(i)).Distinct().ToList();
+                if (wanted.Count > 0)
+                {
+                    foreach (var ct in gl.M.Contacts.ByIds(wanted)) contactsById[ct.Id] = ct;
+                    foreach (var i in wanted) contactsById.TryAdd(i, null);
+                }
+                foreach (var d in candidates)
                 {
                     if (!d.Posted) continue;
                     var contact = ContactOf(d.ContactId);

@@ -378,6 +378,18 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
         return res;
     }
 
+    /// 两列（整数 id、文字）的结果：id → 名称。
+    protected Dictionary<int, string> IdNames(string sql, params (string Name, object? Value)[] args)
+    {
+        Flush();
+        var res = new Dictionary<int, string>();
+        using var cmd = new NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
+        foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
+        using var r = cmd.ExecuteReader();
+        while (PgStats.Read(r)) res[r.GetInt32(0)] = r.GetString(1);
+        return res;
+    }
+
     protected List<int> Ints(string sql, params (string Name, object? Value)[] args)
     {
         Flush();

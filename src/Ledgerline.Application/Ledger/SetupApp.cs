@@ -102,7 +102,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
     /// 一般过账设置页：设置行（按业务组、产品组排，界面只读）、一般业务 / 产品过账组、名称表（科目名和代码）。
     public GeneralSetupListData GeneralSetupList(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => new GeneralSetupListData(
-            gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd).ToList(), gl.M.GenBusGroups.ToList(), gl.M.GenProdGroups.ToList(), NamesView.Of(gl)));
+            gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd).ToList(), gl.M.GenBusGroups.ToList(), gl.M.GenProdGroups.ToList(), NamesView.OfSetup(gl)));
 
     /// 付款条件 / 银行账户过账组页（界面只读）：银行过账组和银行账户、付款 / 催款 / 财务费用条件、付款容差、客户和供应商过账组、
     /// 每个付款条件用到它的往来方名（按条件代码）、名称表（科目名和代码）。
@@ -112,7 +112,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
             gl.M.PaymentTolerancePct, gl.M.MaxPaymentTolerance, gl.M.CustomerGroups.ToList(), gl.M.VendorGroups.ToList(),
             gl.M.PaymentTermsList.Select(t => t.Code).Distinct().ToDictionary(code => code,
                 code => string.Join("、", gl.M.Contacts.ScanAll().Where(x => x.PaymentTerms == code).Select(x => x.Name))),
-            NamesView.Of(gl)));
+            NamesView.OfSetup(gl)));
 }
 
 /// 付款条件 / 银行账户过账组页（界面只读）：银行过账组、银行账户、付款 / 催款 / 财务费用条件、付款容差 % 和最大金额、

@@ -94,6 +94,8 @@ public sealed record PartyCardData(Contact Contact, DateTime AsOf, GlBook.CvStat
     IReadOnlyDictionary<string, string> Lookups);
 /// 客户 / 供应商列表（界面只读）：工作日期、往来方和统计。
 public sealed record PartyListData(DateTime AsOf, IReadOnlyList<(Contact Contact, GlBook.CvStats Stats)> Rows);
+/// 客户 / 供应商列表的一页：这一页的往来方和统计、符合筛选的总数。
+public sealed record PartyListPageData(DateTime AsOf, IReadOnlyList<(Contact Contact, GlBook.CvStats Stats)> Rows, int Total);
 /// 币种页（界面只读）：本位币、币种、按币种代码的汇率和（未结客户分录数, 未结供应商分录数, 银行账户数）、名称表。
 public sealed record CurrencyPageData(string BaseCurrency, List<Currency> Currencies, IReadOnlyDictionary<string, List<ExchRate>> Rates,
     IReadOnlyDictionary<string, (int OpenCustomer, int OpenVendor, int Banks)> Counts, NamesView Names);
@@ -730,13 +732,36 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 });
         });
 
-    /// 客户 / 供应商列表：这一边的往来方（界面只读）和各自截至工作日期的统计。
+    /// 客户 / 供应商列表：这一边的往来方（界面只读）和各自截至工作日期的统计。统计一条 SQL 汇总，不是每个往来方两条。
     public PartyListData PartyList(Caller c, CvSide side) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
             var asOf = gl.WorkDate;
-            return new PartyListData(asOf, (side == CvSide.Customer ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors())
-                .Select(x => (x, gl.Stats(side, x.Id, asOf))).ToList());
+            var contacts = (side == CvSide.Customer ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).ToList();
+            var stats = gl.StatsOf(side, asOf, contacts.Select(x => (int)x.Id).ToList(), all: true);
+            return new PartyListData(asOf, contacts.Select(x => (x, stats[x.Id])).ToList());
+        });
+
+    /// 客户 / 供应商列表的一页：按编码或名称包含 search 筛（空 = 全部），排序 "name"（追加顺序，默认）或 "balance"（余额大的在前），
+    /// 跳过 skip 个取 take 个，并给出符合条件的总数。筛选、分页在数据库里做；按余额排序时一条 SQL 汇总全部往来方的余额，再只取这一页的往来方。
+    public PartyListPageData PartyListPage(Caller c, CvSide side, string? search, string? sort, int skip, int take) =>
+        exec.Read(c, ReadPerm(side), gl =>
+        {
+            var asOf = gl.WorkDate;
+            var customer = side == CvSide.Customer;
+            var q = search?.Trim() ?? "";
+            skip = Math.Max(0, skip); take = Math.Clamp(take, 1, 500);
+            if (sort != "balance")
+            {
+                var (rows, total) = gl.M.Contacts.Page(customer, q, skip, take);
+                var st = gl.StatsOf(side, asOf, rows.Select(x => (int)x.Id).ToList());
+                return new PartyListPageData(asOf, rows.Select(x => (x, st[x.Id])).ToList(), total);
+            }
+            var ids = gl.M.Contacts.PartyIds(customer, q);
+            var stAll = gl.StatsOf(side, asOf, ids, all: true);
+            var pageIds = ids.Select((id, i) => (id, i)).OrderByDescending(t => stAll[t.id].Balance).ThenBy(t => t.i).Skip(skip).Take(take).Select(t => t.id).ToList();
+            var byId = gl.M.Contacts.ByIds(pageIds).ToDictionary(x => (int)x.Id);
+            return new PartyListPageData(asOf, pageIds.Select(id => (byId[id], stAll[id])).ToList(), ids.Count);
         });
 
     /// 这一边的往来方（客户或供应商，界面只读）。
@@ -778,7 +803,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             gl.M.Currencies.ToDictionary(x => x.Code, x => gl.M.ExchRates.OfCurrency(x.Code).OrderByDescending(r => r.StartingDate).ToList()),
             gl.M.Currencies.ToDictionary(x => x.Code, x => (gl.CvEntries.CountOpen(x.Code, CvSide.Customer),
                 gl.CvEntries.CountOpen(x.Code, CvSide.Vendor), gl.M.BankAccounts.Count(b => b.Currency == x.Code))),
-            NamesView.Of(gl)));
+            NamesView.OfSetup(gl)));
 
     /// 汇率调整页的行（界面只读）：截至 end 的外币余额和重估差额。
     public IReadOnlyList<ExchAdjLine> ExchAdjLines(Caller c, DateTime end) =>
@@ -790,7 +815,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public IReadOnlyList<ExchAdjListRow> ExchAdjList(Caller c, DateTime end) =>
         exec.Read(c, Permissions.SettingsRead, gl =>
         {
-            var n = NamesView.Of(gl);
+            var n = NamesView.OfSetup(gl);
             string Acc(int id) => id == 0 ? "（未设）" : n.Acc(id);
             string Offset(string cur, decimal valuation)
             {

@@ -72,3 +72,14 @@ public sealed class MemCvTable : ICvTable
         _rows.Where(e => e.Date <= key && (e.Side == CvSide.Customer ? customers : vendors) && (currencies == null || currencies.Contains(e.Currency)))
             .OrderBy(e => e.Side).ThenBy(e => e.No).ToList();
 }
+
+/// 一个往来方的统计（卡片侧栏数字，本位币，截至某天）；字段同 GlBook.CvStats。
+public sealed record CvPartyStats(decimal Balance, decimal BalanceDue, decimal InvoicedThisYear, decimal PaidThisYear, DateTime? LastPayment,
+    decimal LastPaymentAmount, int OpenInvoices, int OverdueInvoices, decimal DiscountsThisYear);
+
+/// 往来方统计的批量取法（数据库实现一条 SQL 汇总全部往来方；内存实现没有，调用方一个个算）。
+public interface ICvPartyStats
+{
+    /// 这一方各往来方截至 asOf 的统计（contactIds 为 null = 全部）；没有分录的往来方不在结果里。
+    Dictionary<int, CvPartyStats> PartyStats(CvSide side, DateTime asOf, ICollection<int>? contactIds);
+}

@@ -93,9 +93,24 @@ public sealed record NamesView(IReadOnlyDictionary<int, string> AccountLabels, I
 
     public static NamesView Of(GlBook gl) => new(
         gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Label), gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Code),
-        gl.M.Contacts.ScanAll().ToDictionary(x => (int)x.Id, x => x.Name), gl.M.Locations.ToDictionary(x => (int)x.Id, x => x.Name),
-        gl.M.Items.ScanAll().ToDictionary(x => (int)x.Id, x => x.Name),
+        gl.M.Contacts.NamesById(null), gl.M.Locations.ToDictionary(x => (int)x.Id, x => x.Name),
+        gl.M.Items.NamesById(null),
         gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Code), gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Name));
+
+    /// 只带页面上出现的商品和往来方的名称（别的名称对照照旧是全部）：大账套里不把全部商品 / 往来方的名称读出来。
+    public static NamesView Of(GlBook gl, IEnumerable<int> itemIds, IEnumerable<int> contactIds)
+    {
+        var items = itemIds.Where(i => i != 0).ToHashSet();
+        var contacts = contactIds.Where(i => i != 0).ToHashSet();
+        return new(
+            gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Label), gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Code),
+            gl.M.Contacts.NamesById(contacts), gl.M.Locations.ToDictionary(x => (int)x.Id, x => x.Name),
+            gl.M.Items.NamesById(items),
+            gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Code), gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Name));
+    }
+
+    /// 只用科目、仓库、税种名称的页面：不带商品和往来方。
+    public static NamesView OfSetup(GlBook gl) => Of(gl, [], []);
 }
 
 /// 总账分录表上的链接：调整成本改的原单据（单号 → 系统号），冲销关系里另一条分录的单据号（分录号 → 单号）。

@@ -728,4 +728,19 @@ public partial class GlBook
             es.Count(e => e.DocType == CvDocType.Invoice && Rem(e) != 0),
             es.Count(e => e.DocType == CvDocType.Invoice && Rem(e) != 0 && e.DueDate < asOf), disc);
     }
+
+    static readonly CvStats NoStats = new(0, 0, 0, 0, null, 0, 0, 0, 0);
+
+    /// 一批往来方的 Stats（contactIds 为 null = 这一方全部往来方）。数据库实现一条 SQL 汇总；内存实现一个个算。没有分录的往来方给全零。
+    public Dictionary<int, CvStats> StatsOf(CvSide side, DateTime asOf, IReadOnlyCollection<int> contactIds, bool all = false)
+    {
+        if (CvEntries is Ledgerline.Domain.Tables.ICvPartyStats bulk)
+        {
+            var rows = bulk.PartyStats(side, asOf, all ? null : contactIds.ToArray());
+            return contactIds.Distinct().ToDictionary(id => id, id => rows.TryGetValue(id, out var r)
+                ? new CvStats(r.Balance, r.BalanceDue, r.InvoicedThisYear, r.PaidThisYear, r.LastPayment, r.LastPaymentAmount, r.OpenInvoices, r.OverdueInvoices, r.DiscountsThisYear)
+                : NoStats);
+        }
+        return contactIds.Distinct().ToDictionary(id => id, id => Stats(side, id, asOf));
+    }
 }

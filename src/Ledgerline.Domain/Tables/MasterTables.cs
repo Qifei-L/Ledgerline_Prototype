@@ -6,6 +6,10 @@ namespace Ledgerline.Domain.Tables;
 public interface IItemTable : IRowTable<Item>
 {
     Item? ById(int id);
+    /// 这些 Id 的商品（一次取，没有的不给）。
+    List<Item> ByIds(ICollection<int> ids);
+    /// Id → 名称（ids 为 null = 全部）。只取这两列，不载入商品对象。
+    Dictionary<int, string> NamesById(ICollection<int>? ids);
     /// 名称完全相同的第一件商品。
     Item? ByName(string name);
     Item? ByNameIgnoreCase(string name);
@@ -46,6 +50,8 @@ public sealed class MemItemTable : MemRowTable<Item>, IItemTable
         _idxCount = Rows.Count;
     }
     public Item? ById(int id) { Index(); return _byId!.GetValueOrDefault(id); }
+    public List<Item> ByIds(ICollection<int> ids) => Rows.Where(i => ids.Contains(i.Id)).ToList();
+    public Dictionary<int, string> NamesById(ICollection<int>? ids) => Rows.Where(i => ids == null || ids.Contains(i.Id)).ToDictionary(i => (int)i.Id, i => i.Name);
     public Item? ByName(string name) { Index(); return _byName!.GetValueOrDefault(name); }
     public Item? ByNameIgnoreCase(string name) => Rows.FirstOrDefault(i => i.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     public Item? ByNo(string no) => Rows.FirstOrDefault(i => i.No == no);
@@ -68,6 +74,10 @@ public sealed class MemItemTable : MemRowTable<Item>, IItemTable
 public interface IContactTable : IRowTable<Contact>
 {
     Contact? ById(int id);
+    /// 这些 Id 的往来方（一次取，没有的不给）。
+    List<Contact> ByIds(ICollection<int> ids);
+    /// Id → 名称（ids 为 null = 全部）。只取这两列，不载入往来方对象。
+    Dictionary<int, string> NamesById(ICollection<int>? ids);
     Contact? ByName(string name);
     /// 名称完全相同的全部往来方（名称可以重复）。
     List<Contact> AllByName(string name);
@@ -88,6 +98,10 @@ public interface IContactTable : IRowTable<Contact>
     IEnumerable<Contact> Parties();
     /// 编码或名称含 q（不分大小写；q 为空 = 全部）的客户（customer = true）或供应商，按追加顺序取前 take 个。
     IReadOnlyList<Contact> Search(bool customer, string q, int take);
+    /// 同 Search 的筛选，按追加顺序跳过 skip 个取 take 个，并给出符合条件的总数（列表页分页）。
+    (List<Contact> Rows, int Total) Page(bool customer, string q, int skip, int take);
+    /// 同样的筛选，只要 Id（追加顺序）。
+    List<int> PartyIds(bool customer, string q);
     /// 全局搜索的候选：编码、名称、检索名、名称 2、税号、城市、国家、邮箱、电话里含搜索词（或多词搜索时每个词）的往来方；允许多给，不会少给。
     IEnumerable<Contact> SearchCandidates(string term, string[] tokens);
 }
@@ -95,6 +109,8 @@ public interface IContactTable : IRowTable<Contact>
 public sealed class MemContactTable : MemRowTable<Contact>, IContactTable
 {
     public Contact? ById(int id) => Rows.FirstOrDefault(c => c.Id == id);
+    public List<Contact> ByIds(ICollection<int> ids) => Rows.Where(c => ids.Contains(c.Id)).ToList();
+    public Dictionary<int, string> NamesById(ICollection<int>? ids) => Rows.Where(c => ids == null || ids.Contains(c.Id)).ToDictionary(c => (int)c.Id, c => c.Name);
     public Contact? ByName(string name) => Rows.FirstOrDefault(c => c.Name == name);
     public List<Contact> AllByName(string name) => Rows.Where(c => c.Name == name).ToList();
     public Contact? ByNameIgnoreCase(string name) => Rows.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -109,6 +125,13 @@ public sealed class MemContactTable : MemRowTable<Contact>, IContactTable
     public IEnumerable<Contact> SearchCandidates(string term, string[] tokens) => Rows;
     public IReadOnlyList<Contact> Search(bool customer, string q, int take) =>
         Rows.Where(x => (customer ? x.IsCustomer : x.IsVendor) && (q == "" || x.Code.Contains(q, StringComparison.OrdinalIgnoreCase) || x.Name.Contains(q, StringComparison.OrdinalIgnoreCase))).Take(take).ToList();
+    public List<int> PartyIds(bool customer, string q) =>
+        Rows.Where(x => (customer ? x.IsCustomer : x.IsVendor) && (q == "" || x.Code.Contains(q, StringComparison.OrdinalIgnoreCase) || x.Name.Contains(q, StringComparison.OrdinalIgnoreCase))).Select(x => (int)x.Id).ToList();
+    public (List<Contact> Rows, int Total) Page(bool customer, string q, int skip, int take)
+    {
+        var all = Rows.Where(x => (customer ? x.IsCustomer : x.IsVendor) && (q == "" || x.Code.Contains(q, StringComparison.OrdinalIgnoreCase) || x.Name.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
+        return (all.Skip(skip).Take(take).ToList(), all.Count);
+    }
     public IEnumerable<Contact> Vendors() => Rows.Where(x => x.IsVendor);
     public IEnumerable<Contact> Parties() => Rows.Where(x => x.IsCustomer || x.IsVendor);
 }

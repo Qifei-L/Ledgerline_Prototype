@@ -1,5 +1,6 @@
 using Ledgerline.Domain.GeneralLedger;
 using Ledgerline.Domain.Tables;
+using Npgsql;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
@@ -420,7 +421,7 @@ public sealed class PgEntryTable : PgAppendTable<GlEntry>, IEntryTable
 /// 客户 / 供应商分类账分录（cv_entry）。号在每一方各自编（主键 side + no），所以"位置"用 pos 列（号 = pos + 1）：
 /// Count / After / TrimTo 是按位置；Find(side, no) 先查身份表（一方 + 号）再查库。索引：cv_entry_pos_ix (pos)、cv_entry_side_ix (side, pos)、
 /// cv_entry_contact_ix (contact_id, side)、cv_entry_doc_ix (doc_no)、cv_entry_txn_ix (transaction_no)、cv_entry_open_ix (contact_id) where open。
-public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable
+public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable, ICvPartyStats
 {
     readonly Dictionary<CvEntry, int> _pos;
     readonly Dictionary<(CvSide, int), CvEntry> _bySideNo = new();
@@ -484,6 +485,66 @@ public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable
         Query("where date <= @d and ((side = @sc and @cu) or (side = @sv and @ve)) and (@cur::text[] is null or currency = any(@cur))",
             "side, no", ("d", key), ("sc", Db("side", CvSide.Customer)), ("sv", Db("side", CvSide.Vendor)), ("cu", customers), ("ve", vendors),
             ("cur", currencies?.ToArray()));
+
+    /// 全部往来方的统计，一条 SQL：每条分录的明细分录先按分录汇总（截至 asOf 的金额、本位币金额、本年的付款折扣），再按往来方汇总；
+    /// 最后一笔付款另取一条。口径和 CvLedger.Stats 一样（未冲销 = 没标冲销也不是冲销分录；余额包括冲销了的分录）。
+    public Dictionary<int, CvPartyStats> PartyStats(CvSide side, DateTime asOf, ICollection<int>? contactIds)
+    {
+        Ctx.FlushAll();
+        var cv = Table;
+        var dtl = PgRows.Q(Ctx.Schema, "dtl_entry");
+        var es = "not coalesce(e.reversed, false) and coalesce(e.reversal_of_no, 0) = 0";
+        var partyFilter = contactIds == null ? "" : " and e.contact_id = any(@ids)";
+        var entryFilter = contactIds == null ? "" : $" and d.entry_no in (select no from {cv} where side = @s and contact_id = any(@ids))";
+        var year = new DateTime(asOf.Year, 1, 1);
+        var sql = $@"with d as (
+    select d.entry_no, sum(d.amount) amt, sum(d.amount_lcy) lcy,
+           coalesce(sum(d.amount_lcy) filter (where d.type = @disc and d.date >= @y), 0) disc
+    from {dtl} d where d.side = @s and d.date <= @a{entryFilter} group by d.entry_no)
+select e.contact_id,
+  coalesce(sum(coalesce(d.lcy, 0)), 0),
+  coalesce(sum(coalesce(d.lcy, 0)) filter (where {es} and coalesce(e.due_date, date '0001-01-01') < @a), 0),
+  coalesce(sum(e.amount_lcy) filter (where {es} and e.doc_type = @inv and e.date >= @y and e.date <= @a), 0),
+  coalesce(sum(e.amount_lcy) filter (where {es} and e.doc_type = @pay and e.date >= @y and e.date <= @a), 0),
+  coalesce(sum(coalesce(d.disc, 0)) filter (where {es}), 0),
+  count(*) filter (where {es} and e.doc_type = @inv and coalesce(d.amt, 0) <> 0),
+  count(*) filter (where {es} and e.doc_type = @inv and coalesce(d.amt, 0) <> 0 and coalesce(e.due_date, date '0001-01-01') < @a)
+from {cv} e left join d on d.entry_no = e.no
+where e.side = @s{partyFilter} group by e.contact_id";
+        var res = new Dictionary<int, (decimal, decimal, decimal, decimal, decimal, int, int)>();
+        void Args(NpgsqlCommand cmd)
+        {
+            cmd.Parameters.AddWithValue("s", Db("side", side)!);
+            cmd.Parameters.AddWithValue("a", asOf);
+            cmd.Parameters.AddWithValue("y", year);
+            cmd.Parameters.AddWithValue("disc", nameof(DtlType.PaymentDiscount));   // dtl_entry.type 存的是枚举名
+            cmd.Parameters.AddWithValue("inv", Db("doc_type", CvDocType.Invoice)!);
+            cmd.Parameters.AddWithValue("pay", Db("doc_type", CvDocType.Payment)!);
+            if (contactIds != null) cmd.Parameters.AddWithValue("ids", contactIds.ToArray());
+        }
+        using (var cmd = new NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx))
+        {
+            Args(cmd);
+            using var r = cmd.ExecuteReader();
+            while (PgStats.Read(r))
+                res[r.GetInt32(0)] = (r.GetDecimal(1), r.GetDecimal(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), (int)r.GetInt64(6), (int)r.GetInt64(7));
+        }
+        var last = new Dictionary<int, (DateTime, decimal)>();
+        using (var cmd = new NpgsqlCommand($@"select distinct on (e.contact_id) e.contact_id, e.date, e.amount_lcy from {cv} e
+where e.side = @s and {es} and e.doc_type = @pay and e.date <= @a{partyFilter} order by e.contact_id, e.date desc, e.pos", Ctx.Conn, Ctx.Tx))
+        {
+            Args(cmd);
+            using var r = cmd.ExecuteReader();
+            while (PgStats.Read(r)) last[r.GetInt32(0)] = (PgRows.Norm(r.GetValue(1)) is DateTime dt ? dt : Convert.ToDateTime(r.GetValue(1)), r.GetDecimal(2));
+        }
+        var all = new Dictionary<int, CvPartyStats>();
+        foreach (var (id, v) in res)
+        {
+            last.TryGetValue(id, out var l);
+            all[id] = new CvPartyStats(v.Item1, v.Item2, v.Item3, v.Item4, last.ContainsKey(id) ? l.Item1 : null, last.ContainsKey(id) ? l.Item2 : 0m, v.Item6, v.Item7, v.Item5);
+        }
+        return all;
+    }
 }
 
 /// 明细客户 / 供应商分类账分录（dtl_entry，No = 位置，客户和供应商共用）+ 平行币种子表（dtl_entry_parallel）。

@@ -702,7 +702,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     public IReadOnlyList<CloseListRow> CloseList(Caller c) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
-            var n = NamesView.Of(gl);
+            var n = NamesView.OfSetup(gl);
             string Retained() { try { return n.Acc(gl.RetainedEarningsId); } catch (ArgumentException) { return "（未设 4104）"; } }
             var runs = gl.Registers.OfSource("CLOSEINC")
                 .Select(r => (Reg: r, Lines: gl.Entries.RangeByNo(r.From, r.To).ToList())).Where(x => x.Lines.Count > 0).ToList();

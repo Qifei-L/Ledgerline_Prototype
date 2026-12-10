@@ -11,6 +11,9 @@ namespace Ledgerline.Infrastructure.Postgres;
 public sealed class PgItemTable(PgOpContext ctx) : PgRowTable<Item>(ctx, "item"), IItemTable
 {
     public Item? ById(int id) => Loaded(id) ?? QueryOne("where id = @i", "pos", ("i", id));
+    public List<Item> ByIds(ICollection<int> ids) => ids.Count == 0 ? [] : Query("where id = any(@i)", "pos", ("i", ids.ToArray()));
+    public Dictionary<int, string> NamesById(ICollection<int>? ids) =>
+        ids == null ? IdNames($"select id, name from {Table}") : ids.Count == 0 ? new() : IdNames($"select id, name from {Table} where id = any(@i)", ("i", ids.ToArray()));
     public Item? ByName(string name) => QueryOne("where name = @n", "pos", ("n", name));
     public Item? ByNameIgnoreCase(string name) => QueryOne("where lower(name) = lower(@n)", "pos", ("n", name));
     public Item? ByNo(string no) => QueryOne("where no = @n", "pos", ("n", no));
@@ -38,6 +41,9 @@ public sealed class PgItemTable(PgOpContext ctx) : PgRowTable<Item>(ctx, "item")
 public sealed class PgContactTable(PgOpContext ctx) : PgRowTable<Contact>(ctx, "contact"), IContactTable
 {
     public Contact? ById(int id) => Loaded(id) ?? QueryOne("where id = @i", "pos", ("i", id));
+    public List<Contact> ByIds(ICollection<int> ids) => ids.Count == 0 ? [] : Query("where id = any(@i)", "pos", ("i", ids.ToArray()));
+    public Dictionary<int, string> NamesById(ICollection<int>? ids) =>
+        ids == null ? IdNames($"select id, name from {Table}") : ids.Count == 0 ? new() : IdNames($"select id, name from {Table} where id = any(@i)", ("i", ids.ToArray()));
     public Contact? ByName(string name) => QueryOne("where name = @n", "pos", ("n", name));
     public List<Contact> AllByName(string name) => Query("where name = @n", "pos", ("n", name));
     public Contact? ByNameIgnoreCase(string name) => QueryOne("where lower(name) = lower(@n)", "pos", ("n", name));
@@ -57,6 +63,13 @@ public sealed class PgContactTable(PgOpContext ctx) : PgRowTable<Contact>(ctx, "
     }
     public IReadOnlyList<Contact> Search(bool customer, string q, int take) =>
         QueryPage($"where {(customer ? "is_customer" : "is_vendor")} and (@q = '' or strpos(lower(code), lower(@q)) > 0 or strpos(lower(name), lower(@q)) > 0)", "pos", 0, take, ("q", q));
+    public List<int> PartyIds(bool customer, string q) =>
+        Ints($"select id from {Table} where {(customer ? "is_customer" : "is_vendor")} and (@q = '' or strpos(lower(code), lower(@q)) > 0 or strpos(lower(name), lower(@q)) > 0) order by pos", ("q", q));
+    public (List<Contact> Rows, int Total) Page(bool customer, string q, int skip, int take)
+    {
+        var where = $"where {(customer ? "is_customer" : "is_vendor")} and (@q = '' or strpos(lower(code), lower(@q)) > 0 or strpos(lower(name), lower(@q)) > 0)";
+        return (QueryPage(where, "pos", skip, take, ("q", q)), ScalarInt($"select count(*) from {Table} {where}", ("q", q)));
+    }
     public IEnumerable<Contact> Vendors() => Query("where is_vendor");
     public IEnumerable<Contact> Parties() => Query("where is_customer or is_vendor");
 }
