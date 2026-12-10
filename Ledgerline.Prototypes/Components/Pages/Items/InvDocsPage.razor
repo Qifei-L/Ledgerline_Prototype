@@ -143,19 +143,10 @@ else
         </MudText>
     }
 
-    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post the {0}", KindName)</MudText></TitleContent>
-        <DialogContent>
-            <MudText Class="mb-2">@L.T("By {0} in {1} {2}:", _date?.ToString("yyyy-MM-dd"), _location, IsReceipt ? L.T("Goods receipt") : L.T("Shipping"))</MudText>
-            <MudText>@L.T("{0} lines, total quantity {1}, about", Lines().Count(), Lines().Sum(l => l.Qty).ToString("0.###")) <b>@Lines().Sum(Amount).ToString("N2")</b></MudText>
-            <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@L.T("The amount is estimated at the current unit cost; the actual is the cost after posting.")</MudText>
-            <CorrectionBanner DraftNo="@_no" Chain="true" />
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Post")</MudButton>
-        </DialogActions>
-    </MudDialog>
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@L.T("Post the {0}", KindName)" Date="_date" PartyLabel="@L.T("Location")" Party="@_location"
+                       DraftNo="@_no" Preview="_preview" OnPost="Post">
+        <MudText>@L.T("{0} lines, total quantity {1}", Lines().Count(), Lines().Sum(l => l.Qty).ToString("0.###"))</MudText>
+    </PostPreviewDialog>
 }
 
 @code {
@@ -212,6 +203,7 @@ else
     DateTime? _date, _docDate;
     string? _location, _genBus, _reason, _memo, _err, _dept, _project;
     bool _confirm;
+    Ledgerline.Application.Ledger.PostPreviewView? _preview;
     string? _shown, _posted;
     /// The draft being edited: from the address, or set when a new one is first saved (the address is then
     /// replaced without a page navigation, so this page keeps No = "new").
@@ -533,6 +525,11 @@ else
             if (t == TrackingCode.Serial && l.Qty != 1) { _err = L.T("Line {0}: {1} is tracked by serial no., so the quantity per line can only be 1", n, l.Item.Name); return; }
             if (IsReceipt && t == TrackingCode.LotExpiry && l.Expiry == null) { _err = L.T("Line {0}: {1} needs an expiry date", n, l.Item.Name); return; }
         }
+        // Save what is not saved yet, then try the posting once from the draft to give the confirmation (nothing is saved).
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        if (_no is not { } no) return;
+        try { _preview = Inventory.InvDocPostPreview(Book.Me, no); }
+        catch (Exception ex) { _err = ex.Message; return; }
         _confirm = true;
     }
 

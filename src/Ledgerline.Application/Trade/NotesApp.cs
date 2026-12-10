@@ -98,6 +98,10 @@ public sealed class NotesApp(BookCommandExecutor exec)
             gl => DraftOf(gl, NoteOps.SaveNoteDraft(gl, kind, no, r)), v => v.No);
     }
 
+    /// The posting confirmation (PostPreviewDialog) of a memo draft: the same trial posting, the entries it would write as Find entries shows them.
+    public PostPreviewView NotePostPreview(Caller c, string no) =>
+        exec.Read(c, Permissions.TradeRead, gl => PostPreviewView.Of(gl, NoteOps.PreviewNoteDraft(gl, no)));
+
     /// The draft's totals: trial-post the draft once (the same path as posting, and for a correction the original is reversed first), and take the total including tax from the party entry; tax amount = total including tax - excluding tax.
     public NoteTotalsView NoteTotals(Caller c, string no) =>
         exec.Read(c, Permissions.TradeRead, gl =>
@@ -200,6 +204,13 @@ public sealed class NotesApp(BookCommandExecutor exec)
     public PostedNoteView CreditReturn(Caller c, string no, ReturnActionReq? r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => ReturnCreditApproval(gl, no, r)), AuditAction.TradeReturnOrderCredited,
             gl => PostedOf(gl, ReturnOrderOps.CreditReturnOrder(gl, no, r)), v => $"{no} → {v.No}");
+
+    /// The posting confirmation (PostPreviewDialog) of a return order step: a trial run of crediting it, or of receiving (sales) / shipping
+    /// (purchase) the returned goods, with the same lines.
+    public PostPreviewView ReturnPostPreview(Caller c, string no, bool credit, bool sales, ReturnActionReq r) =>
+        exec.Read(c, Permissions.TradeRead, gl => PostPreviewView.Of(gl, gl.DryRun(no, () => credit
+            ? (object?)ReturnOrderOps.CreditReturnOrder(gl, no, r)
+            : sales ? ReturnOrderOps.ReceiveSalesReturn(gl, no, r) : ReturnOrderOps.ShipPurchaseReturn(gl, no, r))));
 
     public ReturnDocView UndoReturnReceipt(Caller c, string no, UndoLinesReq? r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Undo sales return receipt")), AuditAction.TradeReturnReceiptUndone,

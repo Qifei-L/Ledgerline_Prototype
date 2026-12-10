@@ -35,7 +35,7 @@ else if ((_cur = LoadCount()) is { } count)
             @if (open)
             {
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="@(() => Delete(count))">@L.T("Deleted")</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => _confirm = true)">@L.T("Post")</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => AskPost(count))">@L.T("Post")</MudButton>
             }
         </Actions>
         <ChildContent>
@@ -92,26 +92,16 @@ else if ((_cur = LoadCount()) is { } count)
         </DocFooter>
     </div>
 
-    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post {0}", count.No)</MudText></TitleContent>
-        <DialogContent>
-            @if (lossN + gainN == 0)
-            {
-                <MudText>@L.T("The counted and book quantities all agree; after posting no adjustment document is created and the count document is marked posted.")</MudText>
-            }
-            else
-            {
-                <MudText Class="mb-2">@L.T("One stock adjustment document will be created by {0}:", count.Date.ToString("yyyy-MM-dd"))</MudText>
-                <MudText>@L.T("Shortage {0} lines, about", lossN) <b class="ll-neg">@loss.ToString("N2")</b></MudText>
-                <MudText>@L.T("Overage {0} lines, about", gainN) <b class="ll-pos">@gain.ToString("N2")</b></MudText>
-                <MudText Typo="Typo.caption" Style="color:var(--ll-muted)">@L.T("The amount is estimated at the current unit cost; the actual is the cost after posting.")</MudText>
-            }
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Post(count))">@L.T("Post")</MudButton>
-        </DialogActions>
-    </MudDialog>
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@L.T("Post {0}", count.No)" Date="count.Date" Preview="_preview" OnPost="@(() => Post(count))">
+        @if (lossN + gainN == 0)
+        {
+            <MudText>@L.T("The counted and book quantities all agree; after posting no adjustment document is created and the count document is marked posted.")</MudText>
+        }
+        else
+        {
+            <MudText>@L.T("Shortage {0} lines, overage {1} lines", lossN, gainN)</MudText>
+        }
+    </PostPreviewDialog>
 }
 else
 {
@@ -145,6 +135,7 @@ else
     [Parameter] public string? No { get; set; }
 
     bool _dlg, _includeZero, _onlyDiff, _confirm;
+    Ledgerline.Application.Ledger.PostPreviewView? _preview;
     DateTime? _date = DateTime.Today;
     string? _location, _category, _err;
     string _filter = "all";
@@ -455,6 +446,16 @@ else
         _counted.Clear();
         _costs.Clear();
         return null;
+    }
+
+    /// Before posting: save what is not saved yet, then try the same save-and-post once to give the confirmation (nothing is saved).
+    void AskPost(CountView c)
+    {
+        _err = null;
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        try { _preview = Inventory.PhysCountPostPreview(Book.Me, c.No, Changes(c), _version); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _confirm = true;
     }
 
     /// Post: whatever is still waiting is saved first, then the count posts.

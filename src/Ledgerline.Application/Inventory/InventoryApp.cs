@@ -409,6 +409,14 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return RevalDraft(gl, RevalDraftOps.PostDraft(gl, no).Draft);
         }, v => string.Join(",", v.PostedDocuments));
 
+    /// The posting confirmation (PostPreviewDialog) of a revaluation draft: a trial posting, the entries it would write.
+    public Ledgerline.Application.Ledger.PostPreviewView RevalDraftPostPreview(Caller c, string no) =>
+        exec.Read(c, Permissions.InventoryCost, gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRun(no, () => RevalDraftOps.PostDraft(gl, no)));
+        });
+
     // ---------- Physical count ----------
 
     public IReadOnlyList<PhysCountView> PhysCounts(Caller c) =>
@@ -465,6 +473,14 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return Count(gl, gl.Atomic(() => { WarehouseOps.SetCounted(gl, no, r, version); return WarehouseOps.PostCount(gl, no); }));
         }, v => v.No);
 
+    /// The posting confirmation (PostPreviewDialog) of a count: a trial run of the same save-and-post, the adjustment entries it would write.
+    public Ledgerline.Application.Ledger.PostPreviewView PhysCountPostPreview(Caller c, string no, List<PhysCountLineReq> r, int? version = null) =>
+        exec.Read(c, Permissions.InventoryRead, gl =>
+        {
+            gl.M.RequireModule(BookModule.Inventory);
+            return Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRun(no, () => { WarehouseOps.SetCounted(gl, no, r, version); return WarehouseOps.PostCount(gl, no); }));
+        });
+
     // ---------- Inventory receipts, inventory shipments ----------
 
     public IReadOnlyList<InvDocView> InvDocs(Caller c, string? kind) =>
@@ -494,6 +510,10 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
     public InvDocView PostInvDoc(Caller c, string no) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Inventory receipts and issues")), AuditAction.InventoryInvDocPosted,
             gl => InvDoc(gl, InvDocOps.PostDoc(gl, no)), v => v.No);
+
+    /// The posting confirmation (PostPreviewDialog) of a receipt / shipment draft: a trial posting, the entries it would write as Find entries shows them.
+    public Ledgerline.Application.Ledger.PostPreviewView InvDocPostPreview(Caller c, string no) =>
+        exec.Read(c, Permissions.InventoryRead, gl => Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRun(no, () => InvDocOps.PostDoc(gl, no))));
 
     // ---------- Transfer orders ----------
 
@@ -526,10 +546,19 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Inventory transfer")), AuditAction.InventoryTransferShipped,
             gl => Transfer(gl, InvDocOps.ShipTransfer(gl, no)), v => v.No);
 
+    /// The posting confirmation (PostPreviewDialog) of a transfer draft: a trial run of posting it (or, two-step, of shipping it).
+    public Ledgerline.Application.Ledger.PostPreviewView TransferPostPreview(Caller c, string no, bool twoSteps) =>
+        exec.Read(c, Permissions.InventoryRead, gl => Ledgerline.Application.Ledger.PostPreviewView.Of(gl,
+            gl.DryRun(no, () => twoSteps ? InvDocOps.ShipTransfer(gl, no) : InvDocOps.PostTransfer(gl, no))));
+
     /// Two-step transfer, step two: in-transit warehouse -> transfer-in warehouse.
     public TransferView ReceiveTransfer(Caller c, string no, DateTime date) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Inventory transfer")), AuditAction.InventoryTransferReceived,
             gl => Transfer(gl, InvDocOps.ReceiveTransfer(gl, no, date)), v => v.No);
+
+    /// The receiving confirmation (PostPreviewDialog): a trial receipt on that date, the entries it would write.
+    public Ledgerline.Application.Ledger.PostPreviewView ReceiveTransferPostPreview(Caller c, string no, DateTime date) =>
+        exec.Read(c, Permissions.InventoryRead, gl => Ledgerline.Application.Ledger.PostPreviewView.Of(gl, gl.DryRun(no, () => InvDocOps.ReceiveTransfer(gl, no, date))));
 
     // ---------- Assembly ----------
 

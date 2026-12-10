@@ -38,11 +38,16 @@
 .ll-company-sel .mud-input.mud-input-outlined { height: 32px; }
 .ll-company-sel .mud-input-slot { height: 30px !important; line-height: 30px !important; padding-top: 0 !important; padding-bottom: 0 !important; font-size: var(--ll-fs-sm) !important; color: var(--ll-ink); }
 
-.ll-qsearch { margin-left: 12px; }
+/* The search is a 32px box showing only its icon; focused, its input opens to the left over the bar. */
+.ll-qsearch { margin-left: 12px; width: 32px; flex: none; }
+.ll-qsearch-icon { left: 8px; }
 .ll-qsearch-in { box-sizing: border-box; }
+.ll-qsearch-in:not(:focus) { padding-right: 0; cursor: pointer; }
+.ll-qsearch-in:not(:focus)::placeholder { color: transparent; }
+.ll-qsearch-in:focus { position: absolute; right: 0; width: 260px; z-index: 1400; }
 .ll-user-menu { margin-left: 8px; }
-.ll-user-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
-.ll-user-caret { margin-right: -4px; }
+/* The user button is only the avatar: a 32px square like the other bar boxes. */
+.ll-user-btn { width: 32px; padding: 0; justify-content: center; }
 /* User menu: every row starts 12px in, as the menu items do; the language row is a label with the switch on the right; sign-out is set off by a line. */
 .ll-user-menu-list { min-width: 200px; }
 .ll-lang-menu { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 35px; padding: 0 12px; font-size: var(--ll-fs-sm); color: var(--ll-ink); }
@@ -50,11 +55,5 @@
 @media (max-width: 1439.95px) {
     .ll-tab { padding: 0 8px; }
     .ll-brand { margin-right: 12px; }
-    /* The search is a small box showing only its icon; focused, its input opens to the left over the bar. */
-    .ll-qsearch { width: 34px; flex: none; }
-    .ll-qsearch-in:not(:focus) { padding-right: 0; }
-    .ll-qsearch-in:not(:focus)::placeholder { color: transparent; }
-    .ll-qsearch-in:focus { position: absolute; right: 0; width: 260px; z-index: 1400; }
     .ll-company-sel { width: 150px; }
-    .ll-user-name { max-width: 96px; }
 }

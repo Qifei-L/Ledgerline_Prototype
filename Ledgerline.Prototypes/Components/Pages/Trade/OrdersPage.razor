@@ -228,9 +228,10 @@ else
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _postOpen = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="@(_postLines.Count == 0)" OnClick="Post">@ModeText(_mode)</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="@(_postLines.Count == 0)" OnClick="AskPostOrder">@L.T("Next")</MudButton>
         </DialogActions>
     </MudDialog>
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@ModeText(_mode)" Date="_postDate" Preview="_preview" PostText="@ModeText(_mode)" OnPost="Post" />
 
     <MudDialog @bind-Visible="_prepOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
         <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Prepayment invoices")</MudText></TitleContent>
@@ -243,9 +244,10 @@ else
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _prepOpen = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="PostPrepayment">@L.T("Post")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="AskPostPrepayment">@L.T("Next")</MudButton>
         </DialogActions>
     </MudDialog>
+    <PostPreviewDialog @bind-Visible="_prepConfirm" Title="@L.T("Prepayment invoices")" Date="_postDate" Preview="_prepPreview" OnPost="PostPrepayment" />
 }
 
 @code {
@@ -673,7 +675,8 @@ else
     }
 
     PostMode _mode;
-    bool _postOpen, _prepOpen;
+    bool _postOpen, _prepOpen, _confirm, _prepConfirm;
+    Ledgerline.Application.Ledger.PostPreviewView? _preview, _prepPreview;
     DateTime? _postDate;
     string? _postExt;
     List<PostLine> _postLines = [];
@@ -751,11 +754,9 @@ else
         _postOpen = true;
     }
 
-    void Post()
+    /// The request of the quantities dialog: the lines with a quantity, tracking, date and external no.
+    OrderPostReq PostReq(DateTime date)
     {
-        _postOpen = false;
-        _err = null;
-        if (_no is not { } no || _postDate is not { } date) return;
         var lines = _postLines.Where(p => p.Qty != 0).Select(p =>
         {
             var t = p.Track?.Trim();
@@ -764,7 +765,33 @@ else
                 Serial: p.Tracking == TrackingCode.Serial && !string.IsNullOrEmpty(t) ? t : null,
                 Expiry: p.Tracking == TrackingCode.LotExpiry ? p.Expiry : null);
         }).ToList();
-        var req = new OrderPostReq(date, lines, string.IsNullOrWhiteSpace(_postExt) ? null : _postExt.Trim());
+        return new OrderPostReq(date, lines, string.IsNullOrWhiteSpace(_postExt) ? null : _postExt.Trim());
+    }
+
+    /// From the quantities dialog to the posting confirmation: a trial run of the same step with those quantities (nothing is saved).
+    void AskPostOrder()
+    {
+        _err = null;
+        if (_no is not { } no || _postDate is not { } date) return;
+        var step = _mode switch
+        {
+            PostMode.Receive => TradeApp.OrderPostStep.Receive,
+            PostMode.Ship => TradeApp.OrderPostStep.Ship,
+            PostMode.InvoiceShipped => TradeApp.OrderPostStep.InvoiceShipment,
+            _ => TradeApp.OrderPostStep.Invoice,
+        };
+        try { _preview = Trade.OrderPostPreview(Book.Me, no, step, PostReq(date)); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _postOpen = false;
+        _confirm = true;
+    }
+
+    void Post()
+    {
+        _confirm = false;
+        _err = null;
+        if (_no is not { } no || _postDate is not { } date) return;
+        var req = PostReq(date);
         DocRefView d;
         try
         {
@@ -790,9 +817,20 @@ else
         _prepOpen = true;
     }
 
+    /// From the prepayment dialog to the posting confirmation: a trial run of the prepayment invoice (nothing is saved).
+    void AskPostPrepayment()
+    {
+        _err = null;
+        if (_no is not { } no || _postDate is not { } date) return;
+        try { _prepPreview = Trade.PrepaymentPostPreview(Book.Me, no, new PrepaymentInvoiceReq(date, string.IsNullOrWhiteSpace(_postExt) ? null : _postExt.Trim())); }
+        catch (Exception ex) { _err = ex.Message; return; }
+        _prepOpen = false;
+        _prepConfirm = true;
+    }
+
     void PostPrepayment()
     {
-        _prepOpen = false;
+        _prepConfirm = false;
         _err = null;
         if (_no is not { } no || _postDate is not { } date) return;
         DocRefView d;

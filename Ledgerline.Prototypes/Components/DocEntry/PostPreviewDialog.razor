@@ -32,7 +32,7 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">@L.T("Cancel")</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="OnPost" Disabled="@(Preview?.Error != null)">@(ThenNew ? L.T("Post and new") : L.T("Post"))</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="OnPost" Disabled="@(Preview?.Error != null)">@(PostText ?? (ThenNew ? L.T("Post and new") : L.T("Post")))</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -59,6 +59,8 @@
     [Parameter] public Ledgerline.Application.Ledger.PostPreviewView? Preview { get; set; }
     /// Post and new instead of Post.
     [Parameter] public bool ThenNew { get; set; }
+    /// Another word on the Post button (a two-step transfer ships).
+    [Parameter] public string? PostText { get; set; }
     /// Anything the page adds between the totals and the entries (for example, what each line of a receipt applies to).
     [Parameter] public RenderFragment? ChildContent { get; set; }
     /// The Post button.

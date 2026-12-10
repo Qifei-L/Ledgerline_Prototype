@@ -882,6 +882,10 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public PostingPreview ExchAdjPostingPreview(Caller c, DateTime end) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.PreviewExchAdj(new ExchAdjReq(end)));
 
+    /// The same trial run in the shape of the posting confirmation (PostPreviewDialog).
+    public PostPreviewView ExchAdjPostPreview(Caller c, DateTime end) =>
+        exec.Read(c, Permissions.SettingsRead, gl => PostPreviewView.Of(gl, gl.PreviewExchAdj(new ExchAdjReq(end))));
+
     /// Application status: which entries each customer / vendor entry was applied to (or paid off by), and how much (read-only for the UI).
     public IReadOnlyDictionary<(CvSide, int), IReadOnlyList<AppliedPart>> Applied(Caller c, CvSide side, IReadOnlyCollection<CvEntry> rows) =>
         exec.Read(c, ReadPerm(side), gl => (IReadOnlyDictionary<(CvSide, int), IReadOnlyList<AppliedPart>>)

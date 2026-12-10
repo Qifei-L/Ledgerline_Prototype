@@ -145,32 +145,18 @@ else
         }
     </div>
 
-    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(ctx.TwoSteps ? L.T("Shipping") : L.T("Post stock transfer"))</MudText></TitleContent>
-        <DialogContent>
-            <MudText Class="mb-2">@L.T("By {0}, transfer from {1} to {2}:", _date?.ToString("yyyy-MM-dd"), _from, ctx.TwoSteps ? L.T("In-transit warehouse {0}", ctx.Transit) : _to)</MudText>
-            <MudText>@L.T("{0} lines, total quantity {1}", Lines().Count(), Lines().Sum(l => l.Qty).ToString("0.###"))</MudText>
-            @if (ctx.TwoSteps) { <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@L.T("After the goods arrive, click \"Receive\" on this transfer so they enter {0}.", _to)</MudText> }
-            <CorrectionBanner DraftNo="@_no" Chain="true" />
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Post(ctx.TwoSteps))">@(ctx.TwoSteps ? L.T("Ship") : L.T("Post"))</MudButton>
-        </DialogActions>
-    </MudDialog>
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@(ctx.TwoSteps ? L.T("Shipping") : L.T("Post stock transfer"))" Date="_date" DraftNo="@_no"
+                       Preview="_preview" PostText="@(ctx.TwoSteps ? L.T("Ship") : null)" OnPost="@(() => Post(ctx.TwoSteps))">
+        <MudText>@L.T("Transfer from {0} to {1}", _from, ctx.TwoSteps ? L.T("In-transit warehouse {0}", ctx.Transit) : _to)</MudText>
+        <MudText>@L.T("{0} lines, total quantity {1}", Lines().Count(), Lines().Sum(l => l.Qty).ToString("0.###"))</MudText>
+    </PostPreviewDialog>
 
-    <MudDialog @bind-Visible="_receive" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Goods receipt")</MudText></TitleContent>
-        <DialogContent>
-            <DateField @bind-Value="_receiptDate" Label="@L.T("Receipt date")" Required="true" Width="100%" />
-            <MudText Class="mt-2">@L.T("Receive from in-transit warehouse {0} into {1}.", doc?.InTransit, doc?.To)</MudText>
-            @if (_dlgErr != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_dlgErr</MudAlert> }
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _receive = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Receive" Disabled="@(_receiptDate == null)">@L.T("Goods receipt")</MudButton>
-        </DialogActions>
-    </MudDialog>
+    @* Receiving (two-step, step two): the receipt date is chosen in the confirmation itself; each date change runs the trial receipt again. *@
+    <PostPreviewDialog @bind-Visible="_receive" Title="@L.T("Goods receipt")" Date="_receiptDate" Preview="_recvPreview" PostText="@L.T("Goods receipt")" OnPost="Receive">
+        <DateField Value="_receiptDate" ValueChanged="@((DateTime? d) => { _receiptDate = d; ReceivePreview(); })" Label="@L.T("Receipt date")" Required="true" Width="240px" />
+        <MudText Class="mt-2">@L.T("Receive from in-transit warehouse {0} into {1}.", doc?.InTransit, doc?.To)</MudText>
+        @if (_dlgErr != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_dlgErr</MudAlert> }
+    </PostPreviewDialog>
 }
 
 <MudDialog @bind-Visible="_settings" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
@@ -234,6 +220,7 @@ else
     DateTime? _date, _receiptDate, _docDate;
     string? _from, _to, _memo, _err, _dlgErr, _transit, _reason, _dept, _project;
     bool _confirm, _receive, _settings;
+    Ledgerline.Application.Ledger.PostPreviewView? _preview, _recvPreview;
     int _steps = 1;
     string? _shown, _posted;
     /// The transfer being edited: from the address, or set when a new one is first saved (the address is then
@@ -547,6 +534,11 @@ else
             if (t != TrackingCode.None && l.Track.Trim() == "") { _err = L.T("Line {0} {1} needs {2}", n, l.Item.Name, (t == TrackingCode.Serial ? L.T("Serial no.") : L.T("Lot no."))); return; }
             if (t == TrackingCode.Serial && l.Qty != 1) { _err = L.T("Line {0}: {1} is tracked by serial no., so the quantity per line can only be 1", n, l.Item.Name); return; }
         }
+        // Save what is not saved yet, then try the posting (or shipping) once from the draft to give the confirmation (nothing is saved).
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        if (_no is not { } no) return;
+        try { _preview = Inventory.TransferPostPreview(Book.Me, no, ctx.TwoSteps); }
+        catch (Exception ex) { _err = ex.Message; return; }
         _confirm = true;
     }
 
@@ -566,12 +558,23 @@ else
     void AskReceive()
     {
         _dlgErr = null; _receiptDate = DateTime.Today;
+        ReceivePreview();
         _receive = true;
+    }
+
+    /// Trial receipt on the chosen date (nothing is saved).
+    void ReceivePreview()
+    {
+        _recvPreview = null;
+        if (_receiptDate is not { } d || _no is not { } no) return;
+        try { _recvPreview = Inventory.ReceiveTransferPostPreview(Book.Me, no, d); }
+        catch (Exception ex) { _dlgErr = ex.Message; }
     }
 
     void Receive()
     {
         _dlgErr = null;
+        if (_receiptDate == null) return;
         TransferView t;
         try { t = Inventory.ReceiveTransfer(Book.Me, _no!, _receiptDate!.Value); }
         catch (Exception ex) { _dlgErr = ex.Message; return; }

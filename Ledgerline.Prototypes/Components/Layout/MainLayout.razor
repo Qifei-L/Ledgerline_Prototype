@@ -49,14 +49,11 @@ else
         </div>
         <TopNav Current="cur" />
         @* Current user: my settings, the console (organization administrators), the language, and sign-out (sign-out is an ordinary form submit; the server clears the cookie). *@
-        @* The activator is our own button (same box as the company picker and search); MudBlazor 9 passes the menu context to toggle it.
-           The name is cut with an ellipsis inside its own span, so the icon and the caret always show. *@
+        @* The activator is our own button, only the avatar (the name shows on hover); MudBlazor 9 passes the menu context to toggle it. *@
         <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" Class="ll-user-menu" PopoverClass="ll-user-menu-list">
             <ActivatorContent Context="menu">
-                <button type="button" class="ll-bar-ctl ll-user-btn" @onclick="@(e => menu.ToggleAsync(e))" title="@_user">
-                    <MudIcon Icon="@Icons.Material.Outlined.AccountCircle" Size="Size.Small" />
-                    <span class="ll-user-name">@_user</span>
-                    <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" Class="ll-user-caret" />
+                <button type="button" class="ll-bar-ctl ll-user-btn" @onclick="@(e => menu.ToggleAsync(e))" title="@_user" aria-label="@_user">
+                    <MudIcon Icon="@Icons.Material.Outlined.AccountCircle" />
                 </button>
             </ActivatorContent>
             <ChildContent>

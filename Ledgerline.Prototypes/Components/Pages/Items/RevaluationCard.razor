@@ -216,20 +216,11 @@ else
         </DialogActions>
     </MudDialog>
 
-    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post inventory revaluation")</MudText></TitleContent>
-        <DialogContent>
-            <MudText Class="mb-2">@L.T("By {0} in {1}:", _date?.ToString("yyyy-MM-dd"), _location ?? L.T("All warehouses"))</MudText>
-            <MudText>@L.T("Decrease {0} lines,", Totals().OutN)<b class="ll-neg">@Totals().Out.ToString("N2")</b></MudText>
-            <MudText>@L.T("Increase {0} lines,", Totals().InN)<b class="ll-pos">@Totals().In.ToString("N2")</b></MudText>
-            @{ var none = _lines.Count(l => l.Item != null) - ToPost().Count(); }
-            @if (none > 0) { <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@L.T("{0} lines with no difference are not posted.", none)</MudText> }
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Post")</MudButton>
-        </DialogActions>
-    </MudDialog>
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@L.T("Post inventory revaluation")" Date="_date" PartyLabel="@L.T("Location")" Party="@(_location ?? L.T("All warehouses"))"
+                       Preview="_preview" OnPost="Post">
+        <MudText>@L.T("Decrease {0} lines,", Totals().OutN)<b class="ll-neg">@Totals().Out.ToString("N2")</b></MudText>
+        <MudText>@L.T("Increase {0} lines,", Totals().InN)<b class="ll-pos">@Totals().In.ToString("N2")</b></MudText>
+    </PostPreviewDialog>
 }
 
 @code {
@@ -238,6 +229,7 @@ else
     DateTime? _date = DateTime.Today;
     string? _location, _variance, _reason, _err, _category, _note, _dept, _project;
     bool _calc, _confirm, _updateStd;
+    Ledgerline.Application.Ledger.PostPreviewView? _preview;
     string? _shown;
     /// The draft being edited: from the address, or set when a new one is first saved (the address is then
     /// replaced without a page navigation, so this page keeps No = "new").
@@ -420,6 +412,11 @@ else
         _err = null;
         foreach (var (l, n) in _lines.Select((l, n) => (l, n + 1)))
             if (l.Item != null && l.Error != null) { _err = L.T("Line {0} {1}: {2}", n, l.Item.Name, l.Error); return; }
+        // Save what is not saved yet, then try the posting once from the draft to give the confirmation (nothing is saved).
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        if (_no is not { } no) return;
+        try { _preview = Inventory.RevalDraftPostPreview(Book.Me, no); }
+        catch (Exception ex) { _err = ex.Message; return; }
         _confirm = true;
     }
 

@@ -137,18 +137,9 @@ else
         }
     </div>
 
-    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post voucher")</MudText></TitleContent>
-        <DialogContent>
-            <MudText Class="mb-2">@L.T("Post by {0}:", _date?.ToString("yyyy-MM-dd"))</MudText>
-            <MudText>@L.T("{0} lines, total debit", Lines().Count()) <b>@dr.ToString("N2")</b>@L.T(", total credit") <b>@cr.ToString("N2")</b></MudText>
-            <CorrectionBanner DraftNo="@_no" Chain="true" />
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Post")</MudButton>
-        </DialogActions>
-    </MudDialog>
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@L.T("Post voucher")" Date="_date" DraftNo="@_no" Preview="_preview" OnPost="Post">
+        <MudText>@L.T("{0} lines, total debit", Lines().Count()) <b>@dr.ToString("N2")</b>@L.T(", total credit") <b>@cr.ToString("N2")</b></MudText>
+    </PostPreviewDialog>
 
     @* Tax and allocation of one line: either with tax (input / output, tax code, tax base of a full-amount tax) or allocated to several accounts, one of the two. *@
     <MudDialog @bind-Visible="_detailOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
@@ -250,6 +241,7 @@ else
     DateTime? _date, _vatDate, _docDate;
     string? _reason, _memo, _err, _dept, _project;
     bool _confirm, _detailOpen;
+    PostPreviewView? _preview;
     LineEdit? _detail;
 
     /// How many items are filled in under "More" (the tab is open when there are any).
@@ -615,9 +607,14 @@ else
         return null;
     }
 
+    /// Before posting: save what is not saved yet, then try the posting once from the draft to give the confirmation (nothing is saved).
     void AskPost()
     {
         _err = null;
+        if (_auto?.Flush() == false) { _err = _auto.Error; return; }
+        if (_no is not { } no) return;
+        try { _preview = Ledger.VoucherPostPreview(Book.Me, no); }
+        catch (Exception ex) { _err = ex.Message; return; }
         _confirm = true;
     }
 

@@ -173,31 +173,19 @@ else
         }
     </div>
 
-    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post the {0}", SideText)</MudText></TitleContent>
-        <DialogContent>
-            @if (_totals is { Error: { } why })
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@L.T("Post the {0}", SideText)" Date="_date" PartyLabel="@PartyText" Party="@_contact"
+                       DraftNo="@_no" Preview="_preview" OnPost="Post">
+        @if (_totals is { Error: null } t)
+        {
+            <MudText>@L.T("{0} lines, excl. tax", Lines().Count()) <b>@t.Net.ToString("N2")</b>@L.T(", tax") <b>@t.Tax.ToString("N2")</b>@L.T(", total incl. tax") <b>@t.Total.ToString("N2")</b> @t.Currency</MudText>
+            @if (t.TotalLcy is { } lcy) { <MudText>@L.T("Local currency") <b>@lcy.ToString("N2")</b> @t.BaseCurrency</MudText> }
+            @foreach (var pt in t.Parallel ?? [])
             {
-                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@L.T("Posting would be rejected: {0}", why)</MudAlert>
+                var pr = _parRates != null && _parRates.TryGetValue(pt.Currency, out var typedRate) ? L.T("Per the rate on the document {0:#,0.######}", typedRate) : L.T("Per rate table");
+                <MudText Typo="Typo.body2">@L.T("{0} total", pt.Currency) <b>@pt.Gross.ToString($"N{pt.Decimals}")</b>@L.T(", tax") <b>@pt.Tax.ToString($"N{pt.Decimals}")</b>@L.T("({0})", pr)</MudText>
             }
-            else if (_totals is { } t)
-            {
-                <MudText Class="mb-2">@L.T("Post by {0}{1}:", _date?.ToString("yyyy-MM-dd"), _contact == null ? "" : L.T(", {0} {1}", PartyText, _contact))</MudText>
-                <MudText>@L.T("{0} lines, excl. tax", Lines().Count()) <b>@t.Net.ToString("N2")</b>@L.T(", tax") <b>@t.Tax.ToString("N2")</b>@L.T(", total incl. tax") <b>@t.Total.ToString("N2")</b> @t.Currency</MudText>
-                @if (t.TotalLcy is { } lcy) { <MudText>@L.T("Local currency") <b>@lcy.ToString("N2")</b> @t.BaseCurrency</MudText> }
-                @foreach (var pt in t.Parallel ?? [])
-                {
-                    var pr = _parRates != null && _parRates.TryGetValue(pt.Currency, out var typedRate) ? L.T("Per the rate on the document {0:#,0.######}", typedRate) : L.T("Per rate table");
-                    <MudText Typo="Typo.body2">@L.T("{0} total", pt.Currency) <b>@pt.Gross.ToString($"N{pt.Decimals}")</b>@L.T(", tax") <b>@pt.Tax.ToString($"N{pt.Decimals}")</b>@L.T("({0})", pr)</MudText>
-                }
-            }
-            <CorrectionBanner DraftNo="@_no" Chain="true" />
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_totals?.Error != null)">@L.T("Post")</MudButton>
-        </DialogActions>
-    </MudDialog>
+        }
+    </PostPreviewDialog>
 
     @* Additional fee allocation dialog: allocation method, which receipts / purchase invoices to allocate to (none picked = the referenced original invoice). *@
     <ChargeAssignDialog @bind-Visible="_assignOpen" Charge="@_assignLine?.Charge" Qty="@(_assignLine?.Qty ?? 0)" Method="_assignLine?.AssignMethod"
@@ -426,6 +414,7 @@ else
     int? _version;
     AutoSave? _auto;
     NoteTotalsView? _totals;
+    Ledgerline.Application.Ledger.PostPreviewView? _preview;
     PostedNoteView? _posted;
 
     protected override void OnParametersSet()
@@ -1068,8 +1057,10 @@ else
     {
         _err = null;
         if (_auto?.Flush() == false) { _err = _auto.Error; return; }
-        if (_no == null) return;
+        if (_no is not { } no) return;
         LoadTotals();
+        try { _preview = Notes.NotePostPreview(Book.Me, no); }
+        catch (Exception ex) { _err = ex.Message; return; }
         _confirm = true;
     }
 

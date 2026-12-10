@@ -87,28 +87,41 @@ else
         <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility" Disabled="@(pending.Count == 0)"
                    OnClick="@(() => _preview = Finance.ExchAdjPostingPreview(Book.Me, _end!.Value))">@L.T("Preview posting")</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.PlayArrow"
-                   Disabled="@(pending.Count == 0)" OnClick="@(() => PostAdjust(pending))">@L.T("Run foreign currency revaluation")</MudButton>
+                   Disabled="@(pending.Count == 0)" OnClick="@(() => AskAdjust(pending))">@L.T("Run foreign currency revaluation")</MudButton>
     </ActionBar>
     <div class="ll-count-head">
         <StatusSwitch @bind-Value="_exStatus" Options="@([L.T("To revalue"), L.T("Posted")])" Statuses="@exAll.Select(r => r.Status)" />
     </div>
     <DataTable T="Fin.ExchAdjListRow" Items="@exAll.Where(r => _exStatus == "" || r.Status == _exStatus).ToList()" Columns="ExCols" PageKey="exch-adj"
                Empty="@(_exStatus == L.T("To revalue") ? L.T("No foreign-currency balances to revalue as of this date") : L.T("No foreign currency revaluations yet"))" />
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@L.T("Run foreign currency revaluation")" Date="_end" Preview="_postPreview" OnPost="PostAdjust">
+        <MudText>@_confirmText</MudText>
+    </PostPreviewDialog>
 }
 
 @code {
     PostingPreview? _preview;
     DateTime? _end;
     string _exStatus = "";
+    bool _confirm;
+    string _confirmText = "";
+    Ledgerline.Application.Ledger.PostPreviewView? _postPreview;
 
-    /// Run foreign-currency revaluation: states the cut-off date, the number of lines and the total local-currency difference; after confirmation it posts on the cut-off date and reverses the next day. When rejected (period not open, no change) the reason is reported.
-    async Task PostAdjust(IReadOnlyList<Fin.ExchAdjListRow> changed)
+    /// Run foreign-currency revaluation: the confirmation states the number of groups, the total local-currency difference and the reversal
+    /// date, and lists the entries a trial run would write; Post posts on the cut-off date and reverses the next day.
+    void AskAdjust(IReadOnlyList<Fin.ExchAdjListRow> changed)
     {
         if (_end is not { } end) return;
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Run foreign currency revaluation"),
-            L.T("Revalue {1} groups of foreign currency balances as of {0:yyyy-MM-dd}; this posting totals {2:N2}. Posted on {3:yyyy-MM-dd}, automatically reversed on {4:yyyy-MM-dd}.", end, changed.Count, changed.Sum(l => l.Amount), end, end.AddDays(1)),
-            yesText: L.T("Post"), cancelText: L.T("Cancel"));
-        if (ok != true) return;
+        _confirmText = L.T("Revalue {0} groups of foreign currency balances; this posting totals {1:N2}, automatically reversed on {2:yyyy-MM-dd}.", changed.Count, changed.Sum(l => l.Amount), end.AddDays(1));
+        _postPreview = Finance.ExchAdjPostPreview(Book.Me, end);
+        _confirm = true;
+    }
+
+    /// When rejected (period not open, no change) the reason is reported.
+    void PostAdjust()
+    {
+        _confirm = false;
+        if (_end is not { } end) return;
         try
         {
             var regs = Finance.AdjustExchRates(Book.Me, new ExchAdjReq(end));

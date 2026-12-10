@@ -299,9 +299,10 @@ else
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="@(() => _actOpen = false)">@L.T("Cancel")</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="RunAction" Disabled="@(!_actLines.Any(a => a.Qty > 0m))">@L.T("Post")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="AskAction" Disabled="@(!_actLines.Any(a => a.Qty > 0m))">@L.T("Next")</MudButton>
     </DialogActions>
 </MudDialog>
+<PostPreviewDialog @bind-Visible="_actConfirm" Title="@ActTitle" Date="@(_actDate ?? Ctx().PostDate)" Preview="_actPreview" OnPost="RunAction" />
 
 @code {
     [Parameter] public string? SideSeg { get; set; }
@@ -834,7 +835,8 @@ else
         public DateTime? Expiry { get; set; }
     }
 
-    bool _actOpen;
+    bool _actOpen, _actConfirm;
+    Ledgerline.Application.Ledger.PostPreviewView? _actPreview;
     ActionKind _act;
     DateTime? _actDate;
     string? _actExt, _actReason, _actErr;
@@ -864,10 +866,9 @@ else
         _actOpen = true;
     }
 
-    void RunAction()
+    /// The request of the action dialog: the lines with a quantity, tracking, date, external no. and reason.
+    ReturnActionReq ActionReq()
     {
-        _actErr = null;
-        if (_no is not { } no) return;
         var lines = _actLines.Where(a => a.Qty > 0m).Select(a =>
         {
             var track = a.Track?.Trim();
@@ -876,7 +877,26 @@ else
                 a.Tracking == TrackingCode.Serial && !string.IsNullOrEmpty(track) ? track : null,
                 a.Tracking == TrackingCode.LotExpiry ? a.Expiry : null);
         }).ToList();
-        var req = new ReturnActionReq(_actDate ?? Ctx().PostDate, lines, string.IsNullOrWhiteSpace(_actExt) ? null : _actExt.Trim(), _actReason);
+        return new ReturnActionReq(_actDate ?? Ctx().PostDate, lines, string.IsNullOrWhiteSpace(_actExt) ? null : _actExt.Trim(), _actReason);
+    }
+
+    /// From the action dialog to the posting confirmation: a trial run of the same step with those lines (nothing is saved).
+    void AskAction()
+    {
+        _actErr = null;
+        if (_no is not { } no) return;
+        try { _actPreview = Notes.ReturnPostPreview(Book.Me, no, _act == ActionKind.Credit, IsSales, ActionReq()); }
+        catch (Exception ex) { _actErr = ex.Message; return; }
+        _actOpen = false;
+        _actConfirm = true;
+    }
+
+    void RunAction()
+    {
+        _actConfirm = false;
+        _actErr = null;
+        if (_no is not { } no) return;
+        var req = ActionReq();
         string msg;
         try
         {
@@ -891,7 +911,7 @@ else
                 msg = L.T("{0} posted {1} {2}", no, doc.Type, doc.No);
             }
         }
-        catch (Exception ex) { _actErr = ex.Message; return; }
+        catch (Exception ex) { _actErr = ex.Message; _actOpen = true; return; }
         _actOpen = false;
         _auto?.Reset();
         Snackbar.Add(msg, Severity.Success);

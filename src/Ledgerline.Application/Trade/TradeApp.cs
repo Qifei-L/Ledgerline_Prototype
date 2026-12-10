@@ -179,6 +179,23 @@ public sealed class TradeApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Check(gl => PrepaymentApproval(gl, no, r)), AuditAction.TradeOrderPrepaymentInvoiced,
             gl => Ref(gl.PostPrepaymentInvoice(no, r)), v => $"{no} → {v.No}");
 
+    /// Which of the order postings above a confirmation is for.
+    public enum OrderPostStep { Receive, Ship, InvoiceShipment, Invoice }
+
+    /// The posting confirmation (PostPreviewDialog) of an order posting: a trial run of the same step, the entries it would write.
+    public PostPreviewView OrderPostPreview(Caller c, string no, OrderPostStep step, OrderPostReq r) =>
+        exec.Read(c, Permissions.TradeRead, gl => PostPreviewView.Of(gl, gl.DryRun(no, () => step switch
+        {
+            OrderPostStep.Receive => (object?)OrderOps.Receive(gl, no, r),
+            OrderPostStep.Ship => OrderOps.ShipSales(gl, no, r),
+            OrderPostStep.InvoiceShipment => OrderOps.InvoiceSales(gl, no, r),
+            _ => OrderOps.Order(gl.M, no).Side == OrderSide.Sales ? (object?)OrderOps.ShipAndInvoice(gl, no, r) : OrderOps.InvoicePurchase(gl, no, r),
+        })));
+
+    /// The posting confirmation of a prepayment invoice: a trial run, the entries it would write.
+    public PostPreviewView PrepaymentPostPreview(Caller c, string no, PrepaymentInvoiceReq r) =>
+        exec.Read(c, Permissions.TradeRead, gl => PostPreviewView.Of(gl, gl.DryRun(no, () => gl.PostPrepaymentInvoice(no, r))));
+
     public DocRefView UndoReceipt(Caller c, string no, CancelReq? r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.TradeReceiptUndone,
             gl => Ref(OrderOps.UndoReceipt(gl, no, r)), v => $"{no} → {v.No}");
