@@ -1426,6 +1426,7 @@ h1:focus { outline: none; }
 .ll-line-table th.ll-lc-stock { width: 120px; }
 .ll-line-table th.ll-lc-lot { width: 170px; }
 .ll-line-table th.ll-lc-est { width: 160px; }
+.ll-line-table th.ll-lc-onh { width: 230px; }
 .ll-line-table th.ll-lc-act { width: 76px; }
 /* Totals row: the invoice discount % on the left (a small underlined input), the totals on the right. */
 .ll-line-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -1453,6 +1454,7 @@ h1:focus { outline: none; }
     .ll-line-table th.ll-lc-stock { width: 110px; }
     .ll-line-table th.ll-lc-lot { width: 150px; }
     .ll-line-table th.ll-lc-est { width: 150px; }
+    .ll-line-table th.ll-lc-onh { width: 200px; }
 }
 /* Window narrower than 1400: columns are tightened again, so that it also fits on a tablet in landscape (1024) without a horizontal scrollbar. */
 @media (max-width: 1399.95px) {
@@ -1473,6 +1475,7 @@ h1:focus { outline: none; }
     .ll-line-table th.ll-lc-stock { width: 96px; }
     .ll-line-table th.ll-lc-lot { width: 136px; }
     .ll-line-table th.ll-lc-est { width: 136px; }
+    .ll-line-table th.ll-lc-onh { width: 170px; }
     /* At this small size: the tag has no border and no left / right space, only the text, so the two tax codes still fit. */
     .ll-line-table .mud-chip.ll-tag { padding: 0; border: 0; }
     .ll-line-table .ll-tags { gap: 6px; }
