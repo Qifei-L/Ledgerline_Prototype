@@ -1,0 +1,50 @@
+@using Ledgerline.Application.Trade
+
+@* The vertical totals block under the document lines (inside DocFooter), one item per row, amounts right-aligned: line amount, extra rows (the page's own, e.g. a whole-document discount), amount excluding tax, each tax amount, total including tax;
+   a foreign-currency document also lists the local currency. Totals come from a trial posting (draft) or from the entries that were posted; when they cannot be worked out (or there are none) the tax amount and total show "-"
+   and the reason is written at the bottom. *@
+@{
+    var t0 = Totals;
+    var cur = t0?.Currency is { } tc ? $" {tc}" : "";
+}
+<dl class="ll-doc-totals">
+    <dt>@(Included ? L.T("Line amount (incl. tax)") : L.T("Line amount"))</dt><dd>@((t0?.LineNet ?? LineNet).ToString("N2"))@cur</dd>
+    @Extra
+    @if (t0 is { Error: null } t)
+    {
+        if (t.Currency != null)
+        {
+            <dt class="grand">@L.T("Total including tax")</dt><dd class="grand">@(t.Gross?.ToString("N2"))@cur</dd>
+            <dt class="sub">@L.T("Local currency excl. tax")</dt><dd class="sub">@(t.NetLcy?.ToString("N2"))</dd>
+            @foreach (var part in TaxRows(t)) { <dt class="sub">@L.T("Local currency {0}", part.Name)</dt><dd class="sub">@part.Amount.ToString("N2")</dd> }
+            <dt class="sub">@L.T("Local currency total incl. tax")</dt><dd class="sub">@(t.GrossLcy?.ToString("N2"))</dd>
+        }
+        else
+        {
+            <dt>@L.T("Amount excl. tax")</dt><dd>@(t.NetLcy?.ToString("N2"))</dd>
+            @foreach (var part in TaxRows(t)) { <dt>@part.Name</dt><dd>@part.Amount.ToString("N2")</dd> }
+            <dt class="grand">@L.T("Total including tax")</dt><dd class="grand">@(t.GrossLcy?.ToString("N2"))</dd>
+        }
+    }
+    else
+    {
+        <dt>@L.T("Tax amount")</dt><dd class="none">—</dd>
+        <dt class="grand">@L.T("Total including tax")</dt><dd class="grand none">—</dd>
+        @if (t0?.Error is { } why) { <dd class="why">@why</dd> }
+    }
+</dl>
+
+@code {
+    /// The totals as posting makes them; null when there are none.
+    [Parameter] public DocTotalsView? Totals { get; set; }
+    /// The lines' amount shown when there are no totals.
+    [Parameter] public decimal LineNet { get; set; }
+    /// Prices include tax: the first row says "(incl. tax)".
+    [Parameter] public bool Included { get; set; }
+    /// Rows the page adds under the line amount (each a dt / dd pair).
+    [Parameter] public RenderFragment? Extra { get; set; }
+
+    /// Tax rows in the totals: separated by tax category (VAT, withholding tax and other taxes, one row each); when there is no tax, one row "Tax amount 0.00". Local currency.
+    static IEnumerable<(string Name, decimal Amount)> TaxRows(DocTotalsView t) =>
+        t.TaxByCategory is { Count: > 0 } parts ? parts.Select(x => (x.Category, x.AmountLcy)) : [(L.T("Tax amount"), t.TaxLcy ?? 0)];
+}
