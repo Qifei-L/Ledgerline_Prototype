@@ -2,7 +2,7 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.TaxApp Tax
 
-<PageTitle>增值税申报</PageTitle>
+<PageTitle>@L.T("VAT return")</PageTitle>
 <ActionBar />
 <ListViews Page="vat-returns" Presets="Presets" Current="ToDict()" OnUse="@(d => { _status = ViewDict.Str(d, "status"); _stmt = ViewDict.Str(d, "statement"); })" />
 @{ _all = Tax.ReturnList(Book.Me).ToList(); }
@@ -16,7 +16,7 @@
 
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
-        ("全部", new()),
+        (L.T("All"), new()),
         .. Enum.GetValues<VatReturnStatus>().Select(s => (s.Text(), new Dictionary<string, string> { ["status"] = s.Text() })),
     ];
 
@@ -31,13 +31,13 @@
     RenderFragment Bar => __builder =>
     {
         var active = new List<(string, Action)>();
-        if (_status != null) active.Add(($"状态 {_status}", () => _status = null));
-        if (_stmt != null) active.Add(($"报表 {_stmt}", () => _stmt = null));
+        if (_status != null) active.Add((L.T("Status {0}", _status), () => _status = null));
+        if (_stmt != null) active.Add((L.T("Report {0}", _stmt), () => _stmt = null));
         <FilterButton Active="active" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="_status" Label="状态" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_status" Label="@L.T("Status")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var s in Enum.GetValues<VatReturnStatus>()) { <MudSelectItem T="string" Value="@s.Text()">@s.Text()</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="_stmt" Label="报表" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_stmt" Label="@L.T("Reports")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var s in _all.Select(r => r.Template + " / " + r.Statement).Distinct()) { <MudSelectItem T="string" Value="s">@s</MudSelectItem> }
             </MudSelect>
         </FilterButton>
@@ -53,12 +53,12 @@
 
     static readonly List<DataCol<VatReturn>> Cols =
     [
-        DataCol<VatReturn>.Text("no", "编号", r => r.No, Href: r => $"/tax/returns/{r.No}"),
-        DataCol<VatReturn>.Text("period", "期间", r => r.PeriodNo),
-        DataCol<VatReturn>.Text("statement", "报表", r => r.Template + " / " + r.Statement),
-        DataCol<VatReturn>.Text("status", "状态", r => r.Status.Text(), Cell: Status),
-        DataCol<VatReturn>.Text("suggested", "建议行时间", r => Time(r.SuggestedAt), MinWidth: 128),
-        DataCol<VatReturn>.Text("submitted", "提交时间", r => Time(r.SubmittedAt), MinWidth: 128),
-        DataCol<VatReturn>.Money("payable", "应纳税额", r => Payable(r), Sum: false, BlankZero: true),
+        DataCol<VatReturn>.Text("no", L.T("No."), r => r.No, Href: r => $"/tax/returns/{r.No}"),
+        DataCol<VatReturn>.Text("period", L.T("Period"), r => r.PeriodNo),
+        DataCol<VatReturn>.Text("statement", L.T("Reports"), r => r.Template + " / " + r.Statement),
+        DataCol<VatReturn>.Text("status", L.T("Status"), r => r.Status.Text(), Cell: Status),
+        DataCol<VatReturn>.Text("suggested", L.T("Suggested lines time"), r => Time(r.SuggestedAt), MinWidth: 128),
+        DataCol<VatReturn>.Text("submitted", L.T("Submitted at"), r => Time(r.SubmittedAt), MinWidth: 128),
+        DataCol<VatReturn>.Money("payable", L.T("Tax payable"), r => Payable(r), Sum: false, BlankZero: true),
     ];
 }

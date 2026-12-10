@@ -2,7 +2,7 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.TaxApp Tax
 
-<PageTitle>增值税申报期间</PageTitle>
+<PageTitle>@L.T("VAT return periods")</PageTitle>
 <ActionBar />
 <DataTable T="VatReturnPeriod" Items="@Load()" Columns="Cols" PageKey="vat-periods" Style="max-width:900px" />
 
@@ -26,13 +26,13 @@
 
     List<DataCol<VatReturnPeriod>> Cols => _cols ??=
     [
-        DataCol<VatReturnPeriod>.Text("no", "期间", p => p.No),
-        DataCol<VatReturnPeriod>.Date("start", "开始", p => p.Start),
-        DataCol<VatReturnPeriod>.Date("end", "结束", p => p.End),
-        DataCol<VatReturnPeriod>.Date("due", "到期日", p => p.Due),
-        DataCol<VatReturnPeriod>.Text("status", "状态", p => p.Status.Text(), Cell: Status),
-        DataCol<VatReturnPeriod>.Text("return", "增值税申报", p => p.ReturnNo ?? "", Href: p => $"/tax/returns/{p.ReturnNo}"),
-        DataCol<VatReturnPeriod>.Int("open", "未结分录", p => OpenCount(p), BlankZero: true,
+        DataCol<VatReturnPeriod>.Text("no", L.T("Period"), p => p.No),
+        DataCol<VatReturnPeriod>.Date("start", L.T("Start"), p => p.Start),
+        DataCol<VatReturnPeriod>.Date("end", L.T("End"), p => p.End),
+        DataCol<VatReturnPeriod>.Date("due", L.T("Due date"), p => p.Due),
+        DataCol<VatReturnPeriod>.Text("status", L.T("Status"), p => p.Status.Text(), Cell: Status),
+        DataCol<VatReturnPeriod>.Text("return", L.T("VAT return"), p => p.ReturnNo ?? "", Href: p => $"/tax/returns/{p.ReturnNo}"),
+        DataCol<VatReturnPeriod>.Int("open", L.T("Entries still open"), p => OpenCount(p), BlankZero: true,
             Href: p => $"/tax/entries?from={p.Start:yyyy-MM-dd}&to={p.End:yyyy-MM-dd}&closed=false"),
     ];
     List<DataCol<VatReturnPeriod>>? _cols;

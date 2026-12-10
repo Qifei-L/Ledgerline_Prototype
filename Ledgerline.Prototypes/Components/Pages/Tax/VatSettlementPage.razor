@@ -2,30 +2,30 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.TaxApp TaxApp
 
-<PageTitle>计算并过账增值税结算</PageTitle>
+<PageTitle>@L.T("Calculate and post VAT settlement")</PageTitle>
 <ActionBar />
 @{ var view = Load(_period); _view = view; }
 <MudStack Row="true" Spacing="2" Class="mb-2" AlignItems="AlignItems.End">
-    <MudSelect T="string" @bind-Value="_period" Label="期间" Dense="true" Margin="Margin.Dense" Style="max-width:180px">
-        @foreach (var p in view.Periods) { <MudSelectItem T="string" Value="p.No">@p.No（@p.Status.Text()）</MudSelectItem> }
+    <MudSelect T="string" @bind-Value="_period" Label="@L.T("Period")" Dense="true" Margin="Margin.Dense" Style="max-width:180px">
+        @foreach (var p in view.Periods) { <MudSelectItem T="string" Value="p.No">@L.T("{0} ({1})", p.No, p.Status.Text())</MudSelectItem> }
     </MudSelect>
 </MudStack>
 @if (view.Per is { } per && view.S is { } s)
 {
-    <MudText Typo="Typo.subtitle1" Class="mb-1">测算：@per.No 的未结分录</MudText>
+    <MudText Typo="Typo.subtitle1" Class="mb-1">@L.T("Trial calculation: open entries of {0}", per.No)</MudText>
     @if (s.Lines.Count == 0)
     {
-        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4" Style="max-width:900px">这个期间没有未结的增值税分录@(per.Status == VatPeriodStatus.Closed ? "（已经结算过，见下面的结算记录）" : "")。</MudAlert>
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4" Style="max-width:900px">@L.T("This period has no open VAT entries{0}.", per.Status == VatPeriodStatus.Closed ? L.T("(already settled; see the settlement records below)") : "")</MudAlert>
     }
     else
     {
         _per = per;
         <DataTable T="SettleLine" Items="s.Lines" Columns="LineCols" PageKey="vat-settle-lines" Style="max-width:1000px" Class="mb-1" />
-        <MudText Typo="Typo.body2" Class="mb-4"><b>@view.SettlementAccount：@(s.NetPayable >= 0 ? "应交增值税" : "留抵（可退）") @(s.NetPayable >= 0 ? "贷 " : "借 ")<span class="ll-num">@Math.Abs(s.NetPayable).ToString("N2")</span></b></MudText>
+        <MudText Typo="Typo.body2" Class="mb-4"><b>@L.T("{0}: {1} {2}", view.SettlementAccount, s.NetPayable >= 0 ? L.T("VAT payable") : L.T("Carried forward credit (refundable)"), s.NetPayable >= 0 ? L.T("Credit ") : L.T("Debit "))<span class="ll-num">@Math.Abs(s.NetPayable).ToString("N2")</span></b></MudText>
     }
 }
 
-<MudText Typo="Typo.subtitle1" Class="mb-1">已过账的结算</MudText>
+<MudText Typo="Typo.subtitle1" Class="mb-1">@L.T("Settlements posted")</MudText>
 <DataTable T="GlRegister" Items="view.Regs" Columns="RegCols" PageKey="vat-settlements" Style="max-width:1000px" Detail="RegEntries" />
 
 @code {
@@ -58,32 +58,32 @@
         return new(d.Periods, per, s, lines, d.SettlementAccount, regs, regsX);
     }
 
-    static string DrCr(decimal v) => (v >= 0 ? "贷 " : "借 ") + Math.Abs(v).ToString("N2");
+    static string DrCr(decimal v) => (v >= 0 ? L.T("Credit ") : L.T("Debit ")) + Math.Abs(v).ToString("N2");
 
     string EntriesHref(SettleLine l) => _per == null ? "" :
         $"/tax/entries?from={_per.Start:yyyy-MM-dd}&to={_per.End:yyyy-MM-dd}&closed=false&tax={Uri.EscapeDataString(l.TaxCode)}&type={l.Type.Text()}";
 
     List<DataCol<SettleLine>> LineCols => _lineCols ??=
     [
-        DataCol<SettleLine>.Text("account", "科目", l => _view.Lines[l].Account, MinWidth: 160),
-        DataCol<SettleLine>.Text("tax", "税种", l => _view.Lines[l].Tax),
-        DataCol<SettleLine>.Text("type", "类型", l => l.Type.Text()),
-        DataCol<SettleLine>.Text("calc", "计税方式", l => l.AmountType.Text()),
-        DataCol<SettleLine>.Int("count", "分录数", l => l.Count, Sum: true, Href: EntriesHref),
-        DataCol<SettleLine>.Money("base", "税基", l => l.Base),
-        DataCol<SettleLine>.Money("amount", "税额", l => l.Amount),
-        DataCol<SettleLine>.Text("settle", "结算时记", l => DrCr(l.Amount), CellClass: l => "ll-dt-num"),
+        DataCol<SettleLine>.Text("account", L.T("Account"), l => _view.Lines[l].Account, MinWidth: 160),
+        DataCol<SettleLine>.Text("tax", L.T("Tax type"), l => _view.Lines[l].Tax),
+        DataCol<SettleLine>.Text("type", L.T("Type"), l => l.Type.Text()),
+        DataCol<SettleLine>.Text("calc", L.T("Tax method"), l => l.AmountType.Text()),
+        DataCol<SettleLine>.Int("count", L.T("Entry count"), l => l.Count, Sum: true, Href: EntriesHref),
+        DataCol<SettleLine>.Money("base", L.T("Tax base"), l => l.Base),
+        DataCol<SettleLine>.Money("amount", L.T("Tax amount"), l => l.Amount),
+        DataCol<SettleLine>.Text("settle", L.T("Recorded on settlement"), l => DrCr(l.Amount), CellClass: l => "ll-dt-num"),
     ];
     List<DataCol<SettleLine>>? _lineCols;
 
     List<DataCol<GlRegister>> RegCols => _regCols ??=
     [
-        DataCol<GlRegister>.Int("no", "过账记录", r => r.No, Format: "'#'0", Href: r => $"/gl/entries?register={r.No}", Id: true),
-        DataCol<GlRegister>.Text("what", "说明", r => r.What, MinWidth: 200),
-        DataCol<GlRegister>.Text("doc", "单据号", r => _view.RegsX[r].FirstDoc),
-        DataCol<GlRegister>.Date("date", "过账日期", r => _view.RegsX[r].FirstDate),
-        DataCol<GlRegister>.Text("settle", "结算科目", r => DrCr(_view.RegsX[r].Settled), CellClass: r => "ll-dt-num"),
-        DataCol<GlRegister>.Int("count", "分录", r => r.To - r.From + 1),
+        DataCol<GlRegister>.Int("no", L.T("Posting record"), r => r.No, Format: "'#'0", Href: r => $"/gl/entries?register={r.No}", Id: true),
+        DataCol<GlRegister>.Text("what", L.T("Description"), r => r.What, MinWidth: 200),
+        DataCol<GlRegister>.Text("doc", L.T("Document no."), r => _view.RegsX[r].FirstDoc),
+        DataCol<GlRegister>.Date("date", L.T("Posting date"), r => _view.RegsX[r].FirstDate),
+        DataCol<GlRegister>.Text("settle", L.T("Settlement account"), r => DrCr(_view.RegsX[r].Settled), CellClass: r => "ll-dt-num"),
+        DataCol<GlRegister>.Int("count", L.T("Entries"), r => r.To - r.From + 1),
     ];
     List<DataCol<GlRegister>>? _regCols;
 

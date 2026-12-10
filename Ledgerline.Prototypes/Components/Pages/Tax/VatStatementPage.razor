@@ -15,17 +15,17 @@
     var cur = view.Cur;
     var co = view.Co;
 }
-<PageTitle>增值税申报报表 · @co.Name</PageTitle>
+<PageTitle>@L.T("VAT return report · {0}", co.Name)</PageTitle>
 
 @if (cur == null)
 {
     <section class="ll-rep-sheet">
         <header class="ll-rep-header">
-            <h1 class="ll-rep-title">增值税申报报表</h1>
+            <h1 class="ll-rep-title">@L.T("VAT return report")</h1>
             <div class="ll-rep-company">@co.Name</div>
         </header>
         <div style="text-align:center;padding:40px 16px;color:var(--ll-muted);font-size:var(--ll-fs-base)">
-            当前账簿尚未配置增值税报表模板。
+            @L.T("No VAT report template is set up in the current book.")
         </div>
     </section>
     return;
@@ -60,15 +60,15 @@
 
         <div class="ll-search" style="width:146px">
             <MudSelect T="string" Value="_period" ValueChanged="OnPeriodChanged"
-                       Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Placeholder="快捷期间">
-                <MudSelectItem T="string" Value="@("")">自定义日期</MudSelectItem>
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Placeholder="@L.T("Quick periods")">
+                <MudSelectItem T="string" Value="@("")">@L.T("Custom dates")</MudSelectItem>
                 @foreach (var p in view.Periods)
                 {
-                    <MudSelectItem T="string" Value="p.No">@p.No（@p.Status.Text()）</MudSelectItem>
+                    <MudSelectItem T="string" Value="p.No">@L.T("{0} ({1})", p.No, p.Status.Text())</MudSelectItem>
                 }
                 @foreach (var y in view.Periods.Select(p => p.Start.Year).Distinct().OrderByDescending(y => y))
                 {
-                    <MudSelectItem T="string" Value="@y.ToString()">@y 全年</MudSelectItem>
+                    <MudSelectItem T="string" Value="@y.ToString()">@L.T("Full year {0}", y)</MudSelectItem>
                 }
             </MudSelect>
         </div>
@@ -76,19 +76,19 @@
         <DateRangeFilter From="_from" FromChanged="OnFromChanged" To="_to" ToChanged="OnToChanged" Required="true" Label="" />
 
         <MudToggleGroup T="string" @bind-Value="_sel" Color="Color.Primary" Size="Size.Small" Outlined="true">
-            <MudToggleItem Value="@("all")" Text="全部" />
-            <MudToggleItem Value="@("open")" Text="未结" />
-            <MudToggleItem Value="@("closed")" Text="已结" />
+            <MudToggleItem Value="@("all")" Text="@L.T("All")" />
+            <MudToggleItem Value="@("open")" Text="@L.T("Open")" />
+            <MudToggleItem Value="@("closed")" Text="@L.T("Settled (alias)")" />
         </MudToggleGroup>
 
-        <MudCheckBox T="bool" @bind-Value="_showAll" Label="含配置行与列" Color="Color.Primary" Dense="true" Class="ma-0" />
+        <MudCheckBox T="bool" @bind-Value="_showAll" Label="@L.T("Includes configured rows and columns")" Color="Color.Primary" Dense="true" Class="ma-0" />
         @if (view.Currencies.Count > 1)
         {
             <div class="ll-search" style="width:120px">
                 <MudSelect T="string" @bind-Value="_currency" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
                     @foreach (var c in view.Currencies)
                     {
-                        <MudSelectItem T="string" Value="c">@c@(c == co.Currency ? "（本位币）" : "")</MudSelectItem>
+                        <MudSelectItem T="string" Value="c">@c@(c == co.Currency ? L.T("(local currency)") : "")</MudSelectItem>
                     }
                 </MudSelect>
             </div>
@@ -98,10 +98,10 @@
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" disabled="@(rows == null)"
                 @onclick="@(() => ExportCsv(cur, visibleRows, from, to, fmt, displayCurrency))">
-            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> @L.T("Export CSV")
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
-            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> @L.T("Print / PDF")
         </button>
     </div>
 </div>
@@ -109,29 +109,29 @@
 @* ---------- Formal Statutory Tax Return Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <h1 class="ll-rep-title">增值税申报报表</h1>
+        <h1 class="ll-rep-title">@L.T("VAT return report")</h1>
         <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
-        <span>报表模板：<b>@cur.Template / @cur.Name</b></span>
-        <span>申报期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b>（分录口径：<b>@SelLabel(_sel)</b>）</span>
+        <span>@L.T("Report template:")<b>@cur.Template / @cur.Name</b></span>
+        <span>@L.T("Return period:")<b>@L.T("{0} ~ {1}", from.ToString(L.T("Written date format yyyy-MM-dd")), to.ToString(L.T("Written date format yyyy-MM-dd")))</b>@L.T("(entry basis:")<b>@SelLabel(_sel)</b>@L.T(")")</span>
         <span>
-            币种：<b>@displayCurrency</b>
+            @L.T("Currency:")<b>@displayCurrency</b>
             @if (isParallel)
             {
-                <span>（每笔分录按它自己日期的汇率换算）</span>
+                <span>@L.T("(each entry is converted at the rate of its own date)")</span>
             }
         </span>
         <span>
-            状态：
+            @L.T("Status:")
             @if (err != null)
             {
-                <span class="ll-rep-check-err">报表计算异常</span>
+                <span class="ll-rep-check-err">@L.T("Report calculation error")</span>
             }
             else
             {
-                <span class="ll-rep-check-ok">按增值税日期归集 · 共 @visibleRows.Count 行</span>
+                <span class="ll-rep-check-ok">@L.T("Collected by VAT date · {0} lines in total", visibleRows.Count)</span>
             }
         </span>
     </div>
@@ -150,27 +150,27 @@
                 @if (_showAll)
                 {
                     <tr>
-                        <th class="c" style="width:66px">栏号</th>
-                        <th class="l" style="width:68px">行号</th>
-                        <th class="l">申报项目说明</th>
-                        <th class="l" style="width:88px">类型</th>
-                        <th class="l" style="width:68px">过账类型</th>
-                        <th class="l">税码 / 标签</th>
-                        <th class="l" style="width:74px">金额类型</th>
-                        <th class="l">科目 / 行合计 / 公式</th>
-                        <th class="c" style="width:52px">反号</th>
-                        <th class="c" style="width:52px">打印</th>
-                        <th class="r gl-sep" style="width:142px">金额（@displayCurrency）</th>
+                        <th class="c" style="width:66px">@L.T("Box no.")</th>
+                        <th class="l" style="width:68px">@L.T("Line no.")</th>
+                        <th class="l">@L.T("Return item description")</th>
+                        <th class="l" style="width:88px">@L.T("Type")</th>
+                        <th class="l" style="width:68px">@L.T("Posting type")</th>
+                        <th class="l">@L.T("Tax code / tag")</th>
+                        <th class="l" style="width:74px">@L.T("Amount type")</th>
+                        <th class="l">@L.T("Account / row total / formula")</th>
+                        <th class="c" style="width:52px">@L.T("Reverse sign")</th>
+                        <th class="c" style="width:52px">@L.T("Print")</th>
+                        <th class="r gl-sep" style="width:142px">@L.T("Amount in {0}", displayCurrency)</th>
                     </tr>
                 }
                 else
                 {
                     <tr>
-                        <th class="c" style="width:78px">栏号</th>
-                        <th class="l" style="width:78px">行号</th>
-                        <th class="l">申报项目说明</th>
-                        <th class="l" style="width:290px">计税规则 / 公式口径</th>
-                        <th class="r gl-sep" style="width:162px">税基 / 税额（@displayCurrency）</th>
+                        <th class="c" style="width:78px">@L.T("Box no.")</th>
+                        <th class="l" style="width:78px">@L.T("Line no.")</th>
+                        <th class="l">@L.T("Return item description")</th>
+                        <th class="l" style="width:290px">@L.T("Tax rule / formula basis")</th>
+                        <th class="r gl-sep" style="width:162px">@L.T("Tax base / tax amount ({0})", displayCurrency)</th>
                     </tr>
                 }
             </thead>
@@ -179,7 +179,7 @@
                 {
                     <tr>
                         <td colspan="@(_showAll ? 11 : 5)" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
-                            当前模板暂无可显示的申报行
+                            @L.T("The current template has no return lines to show")
                         </td>
                     </tr>
                 }
@@ -228,8 +228,8 @@
                                     <td class="ll-rep-code" style="font-size:var(--ll-fs-sm)">@TaxFilter(l)</td>
                                     <td style="font-size:var(--ll-fs-sm);color:var(--ll-text-2)">@AmountType(l)</td>
                                     <td class="ll-rep-code" style="font-size:var(--ll-fs-sm)">@Totaling(l)</td>
-                                    <td style="text-align:center;font-size:var(--ll-fs-sm);color:var(--ll-muted)">@(l.CalcOpposite ? "是" : "—")</td>
-                                    <td style="text-align:center;font-size:var(--ll-fs-sm);color:var(--ll-muted)">@(l.Print ? "是" : "否")</td>
+                                    <td style="text-align:center;font-size:var(--ll-fs-sm);color:var(--ll-muted)">@(l.CalcOpposite ? L.T("Yes") : "—")</td>
+                                    <td style="text-align:center;font-size:var(--ll-fs-sm);color:var(--ll-muted)">@(l.Print ? L.T("Yes") : L.T("No"))</td>
                                 }
                                 else
                                 {
@@ -243,7 +243,7 @@
                                         {
                                             if (href != null)
                                             {
-                                                <a href="@href" class="ll-rep-drill" style="color:var(--ll-muted-2)" title="点击穿透明细">@a.ToString(fmt)</a>
+                                                <a href="@href" class="ll-rep-drill" style="color:var(--ll-muted-2)" title="@L.T("Click to drill into details")">@a.ToString(fmt)</a>
                                             }
                                             else
                                             {
@@ -252,7 +252,7 @@
                                         }
                                         else if (href != null)
                                         {
-                                            <a href="@href" class="ll-rep-drill" title="@(l.Type == VatStmtLineType.AccountTotaling ? "点击查看对应总账科目分录" : "点击查看对应税务分录明细")">@a.ToString(fmt)</a>
+                                            <a href="@href" class="ll-rep-drill" title="@(l.Type == VatStmtLineType.AccountTotaling ? L.T("Click to view the entries of the corresponding G/L account") : L.T("Click to view the details of the corresponding tax entries"))">@a.ToString(fmt)</a>
                                         }
                                         else
                                         {
@@ -273,8 +273,8 @@
     }
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 报表模板：@cur.Template / @cur.Name</span>
-        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+        <span>@L.T("Reporting entity: {0} ({1} · {2}) · Report template: {3} / {4}", co.Name, co.Country, co.Currency, cur.Template, cur.Name)</span>
+        <span>@L.T("Prepared at: {0} · Ledgerline ERP", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))</span>
     </footer>
 </section>
 
@@ -371,13 +371,13 @@
 
     static string SelLabel(string sel) => sel switch
     {
-        "open"   => "仅未结分录",
-        "closed" => "仅已结分录",
-        _        => "全部分录"
+        "open"   => L.T("Open entries only"),
+        "closed" => L.T("Settled entries only"),
+        _        => L.T("All entries")
     };
 
     static string TaxFilter(VatStatementLine l) => l.Type == VatStmtLineType.VatEntryTotaling
-        ? (l.TaxCodes == "" ? "（不限税码）" : l.TaxCodes)
+        ? (l.TaxCodes == "" ? L.T("(any tax code)") : l.TaxCodes)
         : l.Type == VatStmtLineType.TagTotaling ? l.Tags : "";
 
     static string AmountType(VatStatementLine l) => l.Type is VatStmtLineType.VatEntryTotaling or VatStmtLineType.TagTotaling
@@ -388,7 +388,7 @@
     {
         VatStmtLineType.AccountTotaling => l.AccountTotaling,
         VatStmtLineType.Formula         => l.Formula,
-        VatStmtLineType.CarryForward    => $"上期第 {l.CarryBox} 栏",
+        VatStmtLineType.CarryForward    => L.T("Box {0} of the previous period", l.CarryBox),
         _                               => l.RowTotaling
     };
 
@@ -396,21 +396,21 @@
 
     static string RuleSummary(VatStatementLine l)
     {
-        var opp = l.CalcOpposite ? " · 反号" : "";
+        var opp = l.CalcOpposite ? L.T(" · sign reversed") : "";
         return l.Type switch
         {
             VatStmtLineType.VatEntryTotaling =>
                 $"{(string.IsNullOrEmpty(PostingType(l)) ? "" : PostingType(l) + " ")}{AmountType(l)} [{TaxFilter(l)}]{opp}",
             VatStmtLineType.TagTotaling =>
-                $"标签 {l.Tags} · {AmountType(l)}{opp}",
+                L.T("Tag {0} · {1}{2}", l.Tags, AmountType(l), opp),
             VatStmtLineType.AccountTotaling =>
-                $"科目 {l.AccountTotaling}{opp}",
+                L.T("Account {0}{1}", l.AccountTotaling, opp),
             VatStmtLineType.RowTotaling =>
-                $"行合计 {l.RowTotaling}{opp}",
+                L.T("Row total {0}{1}", l.RowTotaling, opp),
             VatStmtLineType.Formula =>
-                $"公式 {l.Formula}{opp}",
+                L.T("Formula {0}{1}", l.Formula, opp),
             VatStmtLineType.CarryForward =>
-                $"上期结转（第 {l.CarryBox} 栏）{opp}",
+                L.T("Carried forward from the previous period (box {0}) {1}", l.CarryBox, opp),
             _ => ""
         };
     }
@@ -427,7 +427,7 @@
 
     async Task PrintReport()
     {
-        Output.Printed(Book.Me, "增值税申报报表");
+        Output.Printed(Book.Me, L.T("VAT return report"));
         await JS.InvokeVoidAsync("window.print");
     }
 
@@ -435,7 +435,7 @@
     {
         var numFmt = fmt.Replace("N", "F");
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"栏号,行号,申报项目说明,类型,计税规则/公式,金额({currency})");
+        sb.AppendLine(L.T("Box no.,Line no.,Return item description,Type,Tax rule / formula,Amount ({0})", currency));
         foreach (var r in rows)
         {
             var l = r.Line;
@@ -447,7 +447,7 @@
         var b64 = Convert.ToBase64String(bomBytes);
         var safeName = $"{cur.Template}_{cur.Name}".Replace(" ", "_");
         var fileName = $"VatStatement_{_companyCode}_{safeName}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
-        Output.Exported(Book.Me, "增值税申报报表", fileName);
+        Output.Exported(Book.Me, L.T("VAT return report"), fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

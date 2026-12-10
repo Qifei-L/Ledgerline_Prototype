@@ -2,7 +2,7 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.TaxApp TaxApp
 
-<PageTitle>增值税分录</PageTitle>
+<PageTitle>@L.T("VAT entries list")</PageTitle>
 <ActionBar />
 <ListViews Page="vat-entries" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{ var rows = Rows(); }
@@ -29,9 +29,9 @@
 
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
-        ("全部", new()),
-        ("未结", new() { ["closed"] = "false" }),
-        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        (L.T("All"), new()),
+        (L.T("Open"), new() { ["closed"] = "false" }),
+        (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
     ];
 
     Dictionary<string, string> ToDict()
@@ -60,17 +60,17 @@
     RenderFragment Bar => __builder =>
     {
         <FilterButton Active="Active()" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="Type" Label="类型" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                @foreach (var t in new[] { "销售", "采购", "结算" }) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
+            <MudSelect T="string" @bind-Value="Type" Label="@L.T("Type")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var t in new[] { L.T("Sales"), L.T("Purchases"), L.T("Settlement") }) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
             </MudSelect>
-            <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
-            <DateRangeFilter Label="增值税日期" @bind-From="From" @bind-To="To" />
-            <MudSelect T="string" @bind-Value="TaxCode" Label="税种" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudTextField @bind-Value="Doc" Label="@L.T("Document no.")" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <DateRangeFilter Label="@L.T("VAT date")" @bind-From="From" @bind-To="To" />
+            <MudSelect T="string" @bind-Value="TaxCode" Label="@L.T("Tax type")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var t in _taxes) { <MudSelectItem T="string" Value="t.Code">@t.Label</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="Closed" Label="已结" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       ToStringFunc="@(v => v == "true" ? "已结" : v == "false" ? "未结" : "")">
-                <MudSelectItem T="string" Value="@("false")">未结</MudSelectItem><MudSelectItem T="string" Value="@("true")">已结</MudSelectItem>
+            <MudSelect T="string" @bind-Value="Closed" Label="@L.T("Settled (alias)")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(v => v == "true" ? L.T("Settled (alias)") : v == "false" ? L.T("Open") : "")">
+                <MudSelectItem T="string" Value="@("false")">@L.T("Open")</MudSelectItem><MudSelectItem T="string" Value="@("true")">@L.T("Settled (alias)")</MudSelectItem>
             </MudSelect>
         </FilterButton>
     };
@@ -78,13 +78,13 @@
     List<(string Label, Action Clear)> Active()
     {
         var l = new List<(string, Action)>();
-        if (From != null || To != null) l.Add(($"增值税日期 {ViewDict.RangeText(From, To)}", () => { From = null; To = null; }));
-        if (Type != null) l.Add(($"类型 {Type}", () => Type = null));
-        if (!string.IsNullOrWhiteSpace(Doc)) l.Add(($"单据 {Doc}", () => Doc = null));
-        if (TaxCode != null) l.Add(($"税种 {TaxCode}", () => TaxCode = null));
-        if (Closed != null) l.Add((Closed == "true" ? "已结" : "未结", () => Closed = null));
-        if (No != null) l.Add(($"分录 #{No}", () => No = null));
-        if (Line != null) l.Add(("报表行钻取", () => Line = null));
+        if (From != null || To != null) l.Add((L.T("VAT date {0}", ViewDict.RangeText(From, To)), () => { From = null; To = null; }));
+        if (Type != null) l.Add((L.T("Type {0}", Type), () => Type = null));
+        if (!string.IsNullOrWhiteSpace(Doc)) l.Add((L.T("Document {0}", Doc), () => Doc = null));
+        if (TaxCode != null) l.Add((L.T("Tax type {0}", TaxCode), () => TaxCode = null));
+        if (Closed != null) l.Add((Closed == "true" ? L.T("Settled (alias)") : L.T("Open"), () => Closed = null));
+        if (No != null) l.Add((L.T("Entry #{0}", No), () => No = null));
+        if (Line != null) l.Add((L.T("Report line drill-down"), () => Line = null));
         return l;
     }
 
@@ -98,10 +98,10 @@
         _drill = null;
         if (d.Drill)
         {
-            _drill = d.Error ?? $"增值税报表 {Template} / {Name} 第 {d.RowNo} 行「{d.Description}」在 {From:yyyy-MM-dd} ~ {To:yyyy-MM-dd}（{SelText(Sel)}）的增值税分录";
+            _drill = d.Error ?? L.T("VAT entries of VAT report {0} / {1} line {2} \"{3}\" from {4:yyyy-MM-dd} ~ {5:yyyy-MM-dd} ({6})", Template, Name, d.RowNo, d.Description, From, To, SelText(Sel));
         }
         return d.Rows;
     }
 
-    public static string SelText(string? s) => s switch { "open" => "未结", "closed" => "已结", _ => "全部" };
+    public static string SelText(string? s) => s switch { "open" => L.T("Open"), "closed" => L.T("Settled (alias)"), _ => L.T("All") };
 }

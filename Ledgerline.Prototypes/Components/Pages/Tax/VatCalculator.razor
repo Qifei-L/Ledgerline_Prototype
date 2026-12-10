@@ -3,45 +3,45 @@
 @inject Ledgerline.Application.Ledger.TaxApp TaxApp
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
-<PageTitle>税额试算</PageTitle>
+<PageTitle>@L.T("Tax trial calculation")</PageTitle>
 <ActionBar />
 @{
     var (taxes, s, c, err) = Load();
 }
 <MudStack Row="true" Spacing="2" Class="mb-2" Wrap="Wrap.Wrap" AlignItems="AlignItems.End">
-    <MudSelect T="int" @bind-Value="_taxId" Label="税种" Dense="true" Margin="Margin.Dense" Style="min-width:260px">
+    <MudSelect T="int" @bind-Value="_taxId" Label="@L.T("Tax type")" Dense="true" Margin="Margin.Dense" Style="min-width:260px">
         @foreach (var v in taxes) { <MudSelectItem T="int" Value="v.Id">@v.Label</MudSelectItem> }
     </MudSelect>
-    <MudSelect T="TaxUse" @bind-Value="_use" Label="用途" Dense="true" Margin="Margin.Dense" Style="max-width:110px">
-        <MudSelectItem T="TaxUse" Value="TaxUse.Sale">销售</MudSelectItem>
-        <MudSelectItem T="TaxUse" Value="TaxUse.Purchase">采购</MudSelectItem>
+    <MudSelect T="TaxUse" @bind-Value="_use" Label="@L.T("Purpose")" Dense="true" Margin="Margin.Dense" Style="max-width:110px">
+        <MudSelectItem T="TaxUse" Value="TaxUse.Sale">@L.T("Sales")</MudSelectItem>
+        <MudSelectItem T="TaxUse" Value="TaxUse.Purchase">@L.T("Purchases")</MudSelectItem>
     </MudSelect>
-    <MudSelect T="TaxDoc" @bind-Value="_doc" Label="单据" Dense="true" Margin="Margin.Dense" Style="max-width:140px">
-        <MudSelectItem T="TaxDoc" Value="TaxDoc.Invoice">发票</MudSelectItem>
-        <MudSelectItem T="TaxDoc" Value="TaxDoc.CreditMemo">贷项通知单</MudSelectItem>
+    <MudSelect T="TaxDoc" @bind-Value="_doc" Label="@L.T("Document")" Dense="true" Margin="Margin.Dense" Style="max-width:140px">
+        <MudSelectItem T="TaxDoc" Value="TaxDoc.Invoice">@L.T("Invoice")</MudSelectItem>
+        <MudSelectItem T="TaxDoc" Value="TaxDoc.CreditMemo">@L.T("Credit memo")</MudSelectItem>
     </MudSelect>
-    <MudNumericField T="decimal" @bind-Value="_amount" Label="行金额" Margin="Margin.Dense" Style="max-width:160px" />
-    <MudSwitch T="bool" @bind-Value="_incl" Label="金额含税（凭证行）" Color="Color.Primary" />
+    <MudNumericField T="decimal" @bind-Value="_amount" Label="@L.T("Line amount")" Margin="Margin.Dense" Style="max-width:160px" />
+    <MudSwitch T="bool" @bind-Value="_incl" Label="@L.T("Amount including tax (voucher line)")" Color="Color.Primary" />
 </MudStack>
-@if (s == null) { <MudAlert Severity="Severity.Info" Dense="true">这家公司还没有配置税种。</MudAlert> }
+@if (s == null) { <MudAlert Severity="Severity.Info" Dense="true">@L.T("No tax types are set up for this company yet.")</MudAlert> }
 @if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
 @if (s != null && c != null)
 {
     <MudPaper Class="pa-3 mb-2" Elevation="0" Outlined="true">
         <MudSimpleTable Dense="true" Class="ll-kvt">
             <tbody>
-                <tr><td style="width:180px">税种</td><td>@s.Label（@s.AmountType.Text()@(s.PriceIncluded ? "，价格含税" : "")）@s.Clause</td></tr>
-                <tr><td>税基</td><td>@c.Base.ToString("N2")</td></tr>
-                <tr><td>税额</td><td>@c.TaxAmount.ToString("N2")</td></tr>
-                <tr><td>对方收 / 付的税</td><td>@c.Charged.ToString("N2")</td></tr>
-                <tr><td>计入本行成本</td><td>@c.IntoLine.ToString("N2")</td></tr>
-                <tr><td>实现时机</td><td>@s.Trigger.Text()@(s.TaxPaymentForm == "" ? "" : $"（{s.TaxPaymentForm}）")</td></tr>
+                <tr><td style="width:180px">@L.T("Tax type")</td><td>@L.T("{0} ({1}{2}) {3}", s.Label, s.AmountType.Text(), s.PriceIncluded ? L.T(", prices include tax") : "", s.Clause)</td></tr>
+                <tr><td>@L.T("Tax base")</td><td>@c.Base.ToString("N2")</td></tr>
+                <tr><td>@L.T("Tax amount")</td><td>@c.TaxAmount.ToString("N2")</td></tr>
+                <tr><td>@L.T("Tax received / paid by the counterparty")</td><td>@c.Charged.ToString("N2")</td></tr>
+                <tr><td>@L.T("Charged to the cost of this line")</td><td>@c.IntoLine.ToString("N2")</td></tr>
+                <tr><td>@L.T("Realization time")</td><td>@s.Trigger.Text()@(s.TaxPaymentForm == "" ? "" : L.T("({0})", s.TaxPaymentForm))</td></tr>
             </tbody>
         </MudSimpleTable>
     </MudPaper>
     _tax = s;
     <DataTable T="TaxPart" Items="c.Parts" Columns="PartCols" PageKey="vat-calc-parts" Search="false" Paging="false" MaxHeight="none"
-               Empty="@($"这一税种没有{_use.Text()}的分配行")" />
+               Empty="@(L.T("This tax type has no allocation lines for {0}", _use.Text()))" />
 }
 
 @code {
@@ -70,20 +70,20 @@
     }
 
     string Label(int id) => _acc.TryGetValue(id, out var l) ? l : "";
-    string Account(TaxPart p) => (p.Rep.AccountId == 0 ? "本行科目" : Label(p.Rep.AccountId)) + (p.Rep.IsNonDeductible ? "（不可抵扣）" : "");
+    string Account(TaxPart p) => (p.Rep.AccountId == 0 ? L.T("This line's account") : Label(p.Rep.AccountId)) + (p.Rep.IsNonDeductible ? L.T("(non-deductible)") : "");
     string Unrealized(TaxPart p) => _tax != null && _tax.Trigger != TaxTrigger.Invoice && p.Rep.Unrealized
         ? Label(_use == TaxUse.Sale ? _tax.UnrealizedSalesAccountId : _tax.UnrealizedPurchAccountId) : "";
 
     List<DataCol<TaxPart>> PartCols => _partCols ??=
     [
-        DataCol<TaxPart>.Int("index", "分配行", p => p.Index + 1, Id: true),
+        DataCol<TaxPart>.Int("index", L.T("Allocation lines"), p => p.Index + 1, Id: true),
         DataCol<TaxPart>.Number("pct", "%", p => p.Rep.Percent, Format: "0.##"),
-        DataCol<TaxPart>.Text("type", "税务分录类型", p => p.EntryType.Text()),
-        DataCol<TaxPart>.Money("base", "税基", p => p.Base),
-        DataCol<TaxPart>.Money("amount", "税额", p => p.Amount),
-        DataCol<TaxPart>.Text("account", "科目", p => Account(p), MinWidth: 160),
-        DataCol<TaxPart>.Text("unrealized", "先记", p => Unrealized(p)),
-        DataCol<TaxPart>.Text("tags", "标签", p => string.Join(", ", p.Rep.Tags)),
+        DataCol<TaxPart>.Text("type", L.T("Tax entry type"), p => p.EntryType.Text()),
+        DataCol<TaxPart>.Money("base", L.T("Tax base"), p => p.Base),
+        DataCol<TaxPart>.Money("amount", L.T("Tax amount"), p => p.Amount),
+        DataCol<TaxPart>.Text("account", L.T("Account"), p => Account(p), MinWidth: 160),
+        DataCol<TaxPart>.Text("unrealized", L.T("Posted first"), p => Unrealized(p)),
+        DataCol<TaxPart>.Text("tags", L.T("Tag"), p => string.Join(", ", p.Rep.Tags)),
     ];
     List<DataCol<TaxPart>>? _partCols;
 

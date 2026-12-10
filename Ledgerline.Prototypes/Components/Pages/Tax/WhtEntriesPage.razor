@@ -3,24 +3,24 @@
 @inject NavigationManager Nav
 @inject Ledgerline.Application.Ledger.TaxApp TaxApp
 
-<PageTitle>预扣税分录</PageTitle>
+<PageTitle>@L.T("Withholding tax entries list")</PageTitle>
 <ActionBar />
 @{ var (lines, rows, taxes) = Load(); }
 <div class="ll-filters">
     <DateRangeFilter @bind-From="_from" @bind-To="_to" />
-    <MudSelect T="string" @bind-Value="_form" Label="申报表" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:140px">
+    <MudSelect T="string" @bind-Value="_form" Label="@L.T("Return")" Clearable="true" Dense="true" Margin="Margin.Dense" Style="width:140px">
         @foreach (var f in taxes.Select(w => w.ReturnForm).Where(x => x != "").Distinct()) { <MudSelectItem T="string" Value="f">@f</MudSelectItem> }
     </MudSelect>
 </div>
-<MudText Typo="Typo.subtitle2" Class="mt-2 mb-1">按申报表汇总</MudText>
-<DataTable T="WhtFormLine" Items="lines" Columns="FormCols" PageKey="wht-report" Groupable="true" GroupBy="form" Empty="这段时间没有预扣税分录" Style="max-width:900px" />
+<MudText Typo="Typo.subtitle2" Class="mt-2 mb-1">@L.T("Summarize by return")</MudText>
+<DataTable T="WhtFormLine" Items="lines" Columns="FormCols" PageKey="wht-report" Groupable="true" GroupBy="form" Empty="@L.T("No withholding tax entries in this period")" Style="max-width:900px" />
 
-<MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">预扣税分录</MudText>
-@if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">只看单据 @DocNo　<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">看全部</MudLink></MudText> }
+<MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">@L.T("Withholding tax entries list")</MudText>
+@if (DocNo != null) { <MudText Typo="Typo.body2" Class="mb-1">@L.T("Only document {0} ", DocNo)<MudLink Href="@(new Uri(Nav.Uri).AbsolutePath)">@L.T("Show all")</MudLink></MudText> }
 <DataTable T="WhtEntry" Items="rows" Columns="EntryCols" PageKey="wht-entries" ShowDetail="true" Groupable="true" />
 
-<MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">预扣税种配置</MudText>
-<DataTable T="Tax" Items="taxes" Columns="SetupCols" PageKey="wht-setup" Empty="这家公司没有设预扣税" Style="max-width:1000px" />
+<MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">@L.T("Withholding tax type setup")</MudText>
+<DataTable T="Tax" Items="taxes" Columns="SetupCols" PageKey="wht-setup" Empty="@L.T("This company has no withholding tax set up")" Style="max-width:1000px" />
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? DocNo { get; set; }
@@ -50,42 +50,42 @@
 
     static readonly List<DataCol<WhtFormLine>> FormCols =
     [
-        DataCol<WhtFormLine>.Text("form", "申报表", l => l.ReturnForm),
-        DataCol<WhtFormLine>.Text("revenue", "收入类型", l => l.RevenueType, MinWidth: 140),
-        DataCol<WhtFormLine>.Number("pct", "税率 %", l => l.Percent, Format: "0.##"),
-        DataCol<WhtFormLine>.Int("count", "条数", l => l.Count, Sum: true),
-        DataCol<WhtFormLine>.Money("base", "所得额", l => l.Base),
-        DataCol<WhtFormLine>.Money("amount", "预扣税额", l => l.Amount),
+        DataCol<WhtFormLine>.Text("form", L.T("Return"), l => l.ReturnForm),
+        DataCol<WhtFormLine>.Text("revenue", L.T("Income category"), l => l.RevenueType, MinWidth: 140),
+        DataCol<WhtFormLine>.Number("pct", L.T("Tax rate %"), l => l.Percent, Format: "0.##"),
+        DataCol<WhtFormLine>.Int("count", L.T("Records"), l => l.Count, Sum: true),
+        DataCol<WhtFormLine>.Money("base", L.T("Taxable income"), l => l.Base),
+        DataCol<WhtFormLine>.Money("amount", L.T("Withholding tax amount"), l => l.Amount),
     ];
 
     List<DataCol<WhtEntry>> EntryCols => _entryCols ??=
     [
         DataCol<WhtEntry>.Int("no", "#", w => w.No, Id: true),
-        DataCol<WhtEntry>.Date("date", "日期", w => w.Date),
-        DataCol<WhtEntry>.Text("type", "类型", w => w.Type.Text()),
-        DataCol<WhtEntry>.Text("doc", "付款单", w => w.DocNo, Href: w => DocHref(w.DocNo)),
-        DataCol<WhtEntry>.Text("invoice", "发票", w => w.InvoiceNo, Href: w => DocHref(w.InvoiceNo)),
-        DataCol<WhtEntry>.Text("contact", "往来方", w => ContactName(w.ContactId), MinWidth: 120),
-        DataCol<WhtEntry>.Text("regNo", "税号", w => w.VatRegNo),
-        DataCol<WhtEntry>.Text("form", "申报表", w => w.ReturnForm),
-        DataCol<WhtEntry>.Text("revenue", "收入类型", w => w.RevenueType),
-        DataCol<WhtEntry>.Money("base", "所得额", w => w.Base),
+        DataCol<WhtEntry>.Date("date", L.T("Date"), w => w.Date),
+        DataCol<WhtEntry>.Text("type", L.T("Type"), w => w.Type.Text()),
+        DataCol<WhtEntry>.Text("doc", L.T("Payment document"), w => w.DocNo, Href: w => DocHref(w.DocNo)),
+        DataCol<WhtEntry>.Text("invoice", L.T("Invoice"), w => w.InvoiceNo, Href: w => DocHref(w.InvoiceNo)),
+        DataCol<WhtEntry>.Text("contact", L.T("Customer/vendor"), w => ContactName(w.ContactId), MinWidth: 120),
+        DataCol<WhtEntry>.Text("regNo", L.T("Tax no."), w => w.VatRegNo),
+        DataCol<WhtEntry>.Text("form", L.T("Return"), w => w.ReturnForm),
+        DataCol<WhtEntry>.Text("revenue", L.T("Income category"), w => w.RevenueType),
+        DataCol<WhtEntry>.Money("base", L.T("Taxable income"), w => w.Base),
         DataCol<WhtEntry>.Number("pct", "%", w => w.Percent, Format: "0.##"),
-        DataCol<WhtEntry>.Money("amount", "税额", w => w.Amount),
-        DataCol<WhtEntry>.Text("account", "科目", w => _acc[w.AccountId], MinWidth: 150),
-        DataCol<WhtEntry>.Text("cert", "凭证号", w => w.CertificateNo),
+        DataCol<WhtEntry>.Money("amount", L.T("Tax amount"), w => w.Amount),
+        DataCol<WhtEntry>.Text("account", L.T("Account"), w => _acc[w.AccountId], MinWidth: 150),
+        DataCol<WhtEntry>.Text("cert", L.T("Voucher no."), w => w.CertificateNo),
     ];
     List<DataCol<WhtEntry>>? _entryCols;
 
     List<DataCol<Tax>> SetupCols => _setupCols ??=
     [
-        DataCol<Tax>.Text("code", "税码", w => w.Code),
-        DataCol<Tax>.Text("name", "名称", w => w.Name, MinWidth: 140),
+        DataCol<Tax>.Text("code", L.T("Tax code"), w => w.Code),
+        DataCol<Tax>.Text("name", L.T("Name"), w => w.Name, MinWidth: 140),
         DataCol<Tax>.Number("pct", "%", w => w.Rate * 100, Format: "0.##"),
-        DataCol<Tax>.Text("payable", "应付预扣税科目", w => Acc(w.PayableAccountId) + TagText(w, TaxUse.Purchase), MinWidth: 160),
-        DataCol<Tax>.Text("prepaid", "预付预扣税科目", w => Acc(w.PrepaidAccountId) + TagText(w, TaxUse.Sale), MinWidth: 160),
-        DataCol<Tax>.Text("revenue", "收入类型", w => w.RevenueType),
-        DataCol<Tax>.Text("form", "申报表", w => w.ReturnForm),
+        DataCol<Tax>.Text("payable", L.T("Withholding tax payable account"), w => Acc(w.PayableAccountId) + TagText(w, TaxUse.Purchase), MinWidth: 160),
+        DataCol<Tax>.Text("prepaid", L.T("Prepaid withholding tax account"), w => Acc(w.PrepaidAccountId) + TagText(w, TaxUse.Sale), MinWidth: 160),
+        DataCol<Tax>.Text("revenue", L.T("Income category"), w => w.RevenueType),
+        DataCol<Tax>.Text("form", L.T("Return"), w => w.ReturnForm),
     ];
     List<DataCol<Tax>>? _setupCols;
 
