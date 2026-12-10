@@ -2,7 +2,7 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.PartyCardApp PartyCards
 
-<PageTitle>客户 / 供应商代码表</PageTitle>
+<PageTitle>@L.T("Customer / vendor code tables")</PageTitle>
 <ActionBar />
 @{ var k = Load(); }
 <LookupBook Pages="Pages(k)" />
@@ -16,50 +16,50 @@
         var m = PartyCards.Lookups(Book.Me);
         return new(m.Salespeople.ToList(), m.PaymentMethods.ToList(), m.ShippingAgents.ToList(),
         [
-            ("运输方式", m.ShipmentMethods.ToList()), ("客户价格组", m.CustomerPriceGroups.ToList()), ("客户折扣组", m.CustomerDiscGroups.ToList()),
-            ("责任中心", m.ResponsibilityCenters.ToList()), ("服务区域", m.ServiceZones.ToList()), ("单据发送方式", m.DocumentSendingProfiles.ToList()),
-            ("语言", m.Languages.ToList()), ("国家/地区", m.Countries.ToList()), ("基础日历", m.BaseCalendars.ToList()),
+            (L.T("Shipment method"), m.ShipmentMethods.ToList()), (L.T("Customer price group"), m.CustomerPriceGroups.ToList()), (L.T("Customer discount group"), m.CustomerDiscGroups.ToList()),
+            (L.T("Responsibility center"), m.ResponsibilityCenters.ToList()), (L.T("Service zone"), m.ServiceZones.ToList()), (L.T("Document sending profile"), m.DocumentSendingProfiles.ToList()),
+            (L.T("Language"), m.Languages.ToList()), (L.T("Country/region"), m.Countries.ToList()), (L.T("Base calendar"), m.BaseCalendars.ToList()),
         ]);
     }
 
     List<LookupBook.LookupPage> Pages(Lists m) =>
     [
-        new("销售员 / 采购员", m.Salespeople.Count, @<DataTable T="Salesperson" Items="m.Salespeople" Columns="PersonCols" PageKey="lk-salespeople" Paging="false" />),
-        new("付款方式", m.PaymentMethods.Count, @<DataTable T="PaymentMethod" Items="m.PaymentMethods" Columns="MethodCols" PageKey="lk-payment-methods" Paging="false" />),
-        new("承运商", m.ShippingAgents.Count, @<DataTable T="ShippingAgent" Items="m.ShippingAgents" Columns="AgentCols" PageKey="lk-shipping-agents" Paging="false" />),
+        new(L.T("Salesperson / purchaser"), m.Salespeople.Count, @<DataTable T="Salesperson" Items="m.Salespeople" Columns="PersonCols" PageKey="lk-salespeople" Paging="false" />),
+        new(L.T("Payment method"), m.PaymentMethods.Count, @<DataTable T="PaymentMethod" Items="m.PaymentMethods" Columns="MethodCols" PageKey="lk-payment-methods" Paging="false" />),
+        new(L.T("Carrier"), m.ShippingAgents.Count, @<DataTable T="ShippingAgent" Items="m.ShippingAgents" Columns="AgentCols" PageKey="lk-shipping-agents" Paging="false" />),
         .. m.Simple.Select(x => new LookupBook.LookupPage(x.Item1, x.Item2.Count,
             @<DataTable T="GroupCode" Items="x.Item2" Columns="CodeCols" Paging="false" ColumnChooser="false" Style="max-width:720px" />)),
     ];
 
     static readonly List<DataCol<GroupCode>> CodeCols =
     [
-        DataCol<GroupCode>.Text("code", "代码", g => g.Code),
-        DataCol<GroupCode>.Text("desc", "说明", g => g.Description, MinWidth: 160),
+        DataCol<GroupCode>.Text("code", L.T("Code"), g => g.Code),
+        DataCol<GroupCode>.Text("desc", L.T("Description"), g => g.Description, MinWidth: 160),
     ];
 
     static readonly List<DataCol<Salesperson>> PersonCols =
     [
-        DataCol<Salesperson>.Text("code", "代码", p => p.Code),
-        DataCol<Salesperson>.Text("name", "姓名", p => p.Name, MinWidth: 140),
-        DataCol<Salesperson>.Text("title", "职务", p => p.JobTitle, MinWidth: 140),
-        DataCol<Salesperson>.Text("email", "电子邮件", p => p.Email, MinWidth: 180),
-        DataCol<Salesperson>.Text("phone", "电话", p => p.Phone),
+        DataCol<Salesperson>.Text("code", L.T("Code"), p => p.Code),
+        DataCol<Salesperson>.Text("name", L.T("Full name"), p => p.Name, MinWidth: 140),
+        DataCol<Salesperson>.Text("title", L.T("Job title"), p => p.JobTitle, MinWidth: 140),
+        DataCol<Salesperson>.Text("email", L.T("Email"), p => p.Email, MinWidth: 180),
+        DataCol<Salesperson>.Text("phone", L.T("Phone"), p => p.Phone),
     ];
 
     static readonly List<DataCol<PaymentMethod>> MethodCols =
     [
-        DataCol<PaymentMethod>.Text("code", "代码", p => p.Code),
-        DataCol<PaymentMethod>.Text("desc", "说明", p => p.Description, MinWidth: 160),
-        DataCol<PaymentMethod>.Text("balType", "对方科目类型", p => p.BalAccountType),
-        DataCol<PaymentMethod>.Text("balNo", "对方科目编号", p => p.BalAccountNo),
-        DataCol<PaymentMethod>.Text("dd", "直接借记", p => p.DirectDebit ? "是" : ""),
+        DataCol<PaymentMethod>.Text("code", L.T("Code"), p => p.Code),
+        DataCol<PaymentMethod>.Text("desc", L.T("Description"), p => p.Description, MinWidth: 160),
+        DataCol<PaymentMethod>.Text("balType", L.T("Balancing account type"), p => p.BalAccountType),
+        DataCol<PaymentMethod>.Text("balNo", L.T("Balancing account no."), p => p.BalAccountNo),
+        DataCol<PaymentMethod>.Text("dd", L.T("Direct debit"), p => p.DirectDebit ? L.T("Yes") : ""),
     ];
 
     static readonly List<DataCol<ShippingAgent>> AgentCols =
     [
-        DataCol<ShippingAgent>.Text("code", "代码", a => a.Code),
-        DataCol<ShippingAgent>.Text("name", "名称", a => a.Name, MinWidth: 140),
-        DataCol<ShippingAgent>.Text("services", "服务（运输时间）", a => string.Join("；", a.Services.Select(s => s.Code + " " + s.Description + "（" + s.ShippingTime + "）")), MinWidth: 260, MaxWidth: 480),
-        DataCol<ShippingAgent>.Text("url", "网址", a => a.Url, Default: false),
+        DataCol<ShippingAgent>.Text("code", L.T("Code"), a => a.Code),
+        DataCol<ShippingAgent>.Text("name", L.T("Name"), a => a.Name, MinWidth: 140),
+        DataCol<ShippingAgent>.Text("services", L.T("Service (shipping time)"), a => string.Join(L.T("; "), a.Services.Select(s => L.T("{0} {1} ({2})", s.Code, s.Description, s.ShippingTime))), MinWidth: 260, MaxWidth: 480),
+        DataCol<ShippingAgent>.Text("url", L.T("Website"), a => a.Url, Default: false),
     ];
 }

@@ -2,7 +2,7 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
-<PageTitle>原因代码</PageTitle>
+<PageTitle>@L.T("Reason code")</PageTitle>
 <ActionBar />
 <DataTable T="GroupCode" Items="Load()" Columns="Cols" PageKey="reason-codes" Style="max-width:640px" RowHref="@(c => $"/gl/entries?reason={c.Code}")" />
 
@@ -19,9 +19,9 @@
 
     List<DataCol<GroupCode>> Cols => _cols ??=
     [
-        DataCol<GroupCode>.Text("code", "代码", c => c.Code),
-        DataCol<GroupCode>.Text("desc", "说明", c => c.Description, MinWidth: 200),
-        DataCol<GroupCode>.Int("entries", "总账分录", c => _count[c.Code], Href: c => $"/gl/entries?reason={c.Code}"),
+        DataCol<GroupCode>.Text("code", L.T("Code"), c => c.Code),
+        DataCol<GroupCode>.Text("desc", L.T("Description"), c => c.Description, MinWidth: 200),
+        DataCol<GroupCode>.Int("entries", L.T("G/L entries"), c => _count[c.Code], Href: c => $"/gl/entries?reason={c.Code}"),
     ];
     List<DataCol<GroupCode>>? _cols;
 }

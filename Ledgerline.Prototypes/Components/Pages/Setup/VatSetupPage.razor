@@ -2,14 +2,14 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.TaxApp TaxApp
 
-<PageTitle>税种配置</PageTitle>
+<PageTitle>@L.T("Tax setup")</PageTitle>
 <ActionBar>
-    <MudButton Href="/tax/calculator" Variant="Variant.Outlined" Size="Size.Small">税额试算</MudButton>
+    <MudButton Href="/tax/calculator" Variant="Variant.Outlined" Size="Size.Small">@L.T("Tax trial calculation")</MudButton>
 </ActionBar>
 <DataTable T="Tax" Items="Load()" Columns="Cols" PageKey="vat-setup" Groupable="true" RowClass="@(t => t.Blocked ? "muted" : null)" />
 
 @code {
-    static string Calc(Tax t) => t.AmountType.Text() + (t.PriceIncluded ? "，含税" : "") + (t.IncludeBaseAmount ? "，税上加税" : "") + (t.IsReverseCharge ? "，反向征收" : "");
+    static string Calc(Tax t) => t.AmountType.Text() + (t.PriceIncluded ? L.T(", incl. tax") : "") + (t.IncludeBaseAmount ? L.T(", tax on tax") : "") + (t.IsReverseCharge ? L.T(", reverse charge") : "");
 
     /// 分配行文字、科目名称、分录数，在账套锁里和税种一起取出。
     sealed record Extra(string RepText, int Entries);
@@ -33,7 +33,7 @@
         <div style="white-space:normal;min-width:320px">
             @foreach (var x in t.Repartition)
             {
-                <div>@x.Use.Text()@(x.Doc == TaxDoc.CreditMemo ? "贷项" : "") @x.Percent.ToString("0.##")% → @(x.AccountId == 0 ? "本行科目" : _acc[x.AccountId])@(x.IsNonDeductible ? "（不可抵扣）" : "")@(x.Unrealized ? "（未实现）" : "")
+                <div>@x.Use.Text()@(x.Doc == TaxDoc.CreditMemo ? L.T("Credit (alias)") : "") @x.Percent.ToString("0.##")% → @(x.AccountId == 0 ? L.T("This line's account") : _acc[x.AccountId])@(x.IsNonDeductible ? L.T("(non-deductible)") : "")@(x.Unrealized ? L.T("(unrealized)") : "")
                     @if (x.Tags.Count > 0) { <span style="color:var(--ll-muted)"> [@string.Join(", ", x.Tags)]</span> }</div>
             }
         </div>
@@ -41,16 +41,16 @@
 
     List<DataCol<Tax>> Cols => _cols ??=
     [
-        DataCol<Tax>.Int("id", "系统ID", t => t.Id, Id: true),
-        DataCol<Tax>.Text("code", "税码", t => t.Code),
-        DataCol<Tax>.Text("name", "名称", t => t.Name, MinWidth: 160),
-        DataCol<Tax>.Text("cat", "分类", t => t.Category.Text()),
-        DataCol<Tax>.Number("rate", "税率 %", t => t.Rate * 100, Format: "0.##"),
-        DataCol<Tax>.Text("calc", "计税方式", t => Calc(t)),
-        DataCol<Tax>.Text("rep", "分配行（用途 单据 % → 科目 [标签]）", t => RepText(t), Cell: Repartition, MinWidth: 320, MaxWidth: 640),
-        DataCol<Tax>.Text("trigger", "实现时机", t => t.Trigger.Text()),
-        DataCol<Tax>.Text("blocked", "冻结", t => t.Blocked ? "是" : ""),
-        DataCol<Tax>.Int("entries", "分录", t => _x[t].Entries, BlankZero: true),
+        DataCol<Tax>.Int("id", L.T("System ID"), t => t.Id, Id: true),
+        DataCol<Tax>.Text("code", L.T("Tax code"), t => t.Code),
+        DataCol<Tax>.Text("name", L.T("Name"), t => t.Name, MinWidth: 160),
+        DataCol<Tax>.Text("cat", L.T("Class"), t => t.Category.Text()),
+        DataCol<Tax>.Number("rate", L.T("Tax rate %"), t => t.Rate * 100, Format: "0.##"),
+        DataCol<Tax>.Text("calc", L.T("Tax method"), t => Calc(t)),
+        DataCol<Tax>.Text("rep", L.T("Allocation lines (purpose document % → account [tag])"), t => RepText(t), Cell: Repartition, MinWidth: 320, MaxWidth: 640),
+        DataCol<Tax>.Text("trigger", L.T("Realization time"), t => t.Trigger.Text()),
+        DataCol<Tax>.Text("blocked", L.T("Blocked"), t => t.Blocked ? L.T("Yes") : ""),
+        DataCol<Tax>.Int("entries", L.T("Entries"), t => _x[t].Entries, BlankZero: true),
     ];
     List<DataCol<Tax>>? _cols;
 }

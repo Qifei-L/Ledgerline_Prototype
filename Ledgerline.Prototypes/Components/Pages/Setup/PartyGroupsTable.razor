@@ -7,13 +7,13 @@
 <DataTable T="PartyGroup" Items="Load()" Columns="Cols" PageKey="@(Side == CvSide.Customer ? "customer-groups" : "vendor-groups")" Style="max-width:1000px" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@($"{Kind}过账组 {_g?.Code}")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(L.T("{0} posting group {1}", Kind, _g?.Code))</MudText></TitleContent>
     <DialogContent>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
         <MudStack Spacing="3">
-            <MudTextField T="string" @bind-Value="_desc" Label="说明" Variant="Variant.Outlined" Margin="Margin.Dense" />
-            <MudSelect T="string" MultiSelection="true" @bind-SelectedValues="_alts" Label="备选组" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       MultiSelectionTextFunc="@(v => string.Join("、", v))">
+            <MudTextField T="string" @bind-Value="_desc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudSelect T="string" MultiSelection="true" @bind-SelectedValues="_alts" Label="@L.T("Alternative group")" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       MultiSelectionTextFunc="@(v => string.Join(L.T(" / "), v))">
                 @foreach (var x in _groups.Where(x => x.Code != _g?.Code))
                 {
                     <MudSelectItem T="string" Value="@x.Code">@Option(x)</MudSelectItem>
@@ -22,15 +22,15 @@
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">保存</MudButton>
+        <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">@L.T("Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     [Parameter, EditorRequired] public CvSide Side { get; set; }
 
-    string Kind => Side == CvSide.Customer ? "客户" : "供应商";
+    string Kind => Side == CvSide.Customer ? L.T("Customer") : L.T("Vendor");
 
     /// 科目名称和组里的往来方，和组一起取出。
     sealed record Extra(string Account, string Members);
@@ -51,10 +51,10 @@
 
     List<DataCol<PartyGroup>> Cols => _cols ??=
     [
-        DataCol<PartyGroup>.Text("code", $"{Kind}过账组", g => g.Code),
-        DataCol<PartyGroup>.Text("desc", "说明", g => g.Description, MinWidth: 140),
-        DataCol<PartyGroup>.Text("account", Side == CvSide.Customer ? "应收账款科目" : "应付账款科目", g => _x[g].Account, MinWidth: 160),
-        DataCol<PartyGroup>.Text("alts", "备选组", g => string.Join("、", g.Alternatives), MinWidth: 140),
+        DataCol<PartyGroup>.Text("code", L.T("{0} posting group", Kind), g => g.Code),
+        DataCol<PartyGroup>.Text("desc", L.T("Description"), g => g.Description, MinWidth: 140),
+        DataCol<PartyGroup>.Text("account", Side == CvSide.Customer ? L.T("Receivables account") : L.T("Payables account"), g => _x[g].Account, MinWidth: 160),
+        DataCol<PartyGroup>.Text("alts", L.T("Alternative group"), g => string.Join(L.T(" / "), g.Alternatives), MinWidth: 140),
         DataCol<PartyGroup>.Text("members", Kind, g => _x[g].Members, MinWidth: 200),
         DataCol<PartyGroup>.Text("edit", "", g => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
@@ -67,7 +67,7 @@
 
     RenderFragment EditCell(PartyGroup g) => __builder =>
     {
-        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(g))" />
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="@L.T("Edit")" OnClick="@(() => Open(g))" />
     };
 
     void Open(PartyGroup g)
@@ -82,6 +82,6 @@
         try { Setup.PutPartyGroupAlternatives(Book.Me, Side, new PartyGroupAltReq(_g!.Code, _desc ?? "", _alts.ToList())); }
         catch (Exception ex) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已保存 {_g.Code}", Severity.Success);
+        Snackbar.Add(L.T("Saved {0}", _g.Code), Severity.Success);
     }
 }
