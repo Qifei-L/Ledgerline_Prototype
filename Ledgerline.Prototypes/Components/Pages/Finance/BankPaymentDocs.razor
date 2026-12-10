@@ -552,7 +552,7 @@ else
 
     RenderFragment TypeEdit(LineEdit line) => __builder =>
     {
-        <MudSelect T="bool" Value="line.IsAccount" ValueChanged="@(v => SetType(line, v))" Variant="Variant.Text" Margin="Margin.Dense" Dense="true"
+        <MudSelect T="bool" RelativeWidth="DropdownWidth.Adaptive" Value="line.IsAccount" ValueChanged="@(v => SetType(line, v))" Variant="Variant.Text" Margin="Margin.Dense" Dense="true"
                    ToStringFunc="@(a => a ? L.T("Account") : Party)">
             <MudSelectItem T="bool" Value="false">@Party</MudSelectItem>
             <MudSelectItem T="bool" Value="true">@L.T("Account")</MudSelectItem>
@@ -598,7 +598,7 @@ else
         else
         {
             <div class="d-flex align-center gap-1">
-                <MudSelect T="int" Value="line.ContactId" ValueChanged="@(id => PickParty(line, id))" Variant="Variant.Text" Margin="Margin.Dense" Dense="true"
+                <MudSelect T="int" RelativeWidth="DropdownWidth.Adaptive" Value="line.ContactId" ValueChanged="@(id => PickParty(line, id))" Variant="Variant.Text" Margin="Margin.Dense" Dense="true"
                            ToStringFunc="@(id => ctx.Parties.FirstOrDefault(p => p.Id == id)?.Name ?? "")" Style="flex:1">
                     @foreach (var p in ctx.Parties.OrderBy(p => p.Name)) { <MudSelectItem T="int" Value="p.Id">@p.Name</MudSelectItem> }
                 </MudSelect>

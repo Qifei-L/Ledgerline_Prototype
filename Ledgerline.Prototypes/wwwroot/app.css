@@ -1710,6 +1710,8 @@ html[lang="en"] .ll-line-table th.ll-lc-rqty { white-space: nowrap; }
 .mud-input.mud-input-outlined.mud-input-margin-dense input::placeholder { font-size: var(--ll-fs-sm); }
 .mud-popover .mud-list-item { min-height: 0; padding: 5px 14px; font-size: var(--ll-fs-sm); line-height: 1.4; }
 .mud-popover .mud-list-item .mud-list-item-text { margin: 0; }
+/* A dropdown allowed to grow past its field (RelativeWidth Adaptive, used in line-table cells): options stay on one line. */
+.mud-popover-adaptive-width .mud-list-item .mud-list-item-text { white-space: nowrap; }
 .mud-picker .mud-input, .mud-picker input { font-size: var(--ll-fs-sm); }
 .mud-popover .mud-list-item .mud-typography,
 .mud-popover .mud-list-item .mud-list-item-text { font-size: var(--ll-fs-sm); line-height: 1.4; }
@@ -1725,7 +1727,7 @@ html[lang="en"] .ll-form-grid.ll-rows { --ll-row-label: 160px; }
 .ll-rows .mud-input-control > .mud-input-control-input-container { display: flex; flex-direction: row; align-items: center; min-height: 28px; }
 .ll-rows .mud-input-control > .mud-input-control-input-container > label.mud-input-label {
     position: static; order: -1; flex: 0 0 var(--ll-row-label); margin-right: 12px; padding: 0; max-width: none; background: none;
-    transform: none !important; font-size: var(--ll-fs-sm); line-height: 20px; color: var(--ll-gray-600) !important; pointer-events: none;
+    transform: none !important; font-size: var(--ll-fs-sm); line-height: 20px; color: var(--ll-gray-600) !important; pointer-events: auto; cursor: default;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ll-rows .mud-input-control > .mud-input-control-input-container > .mud-input { flex: 1 1 0; min-width: 0; margin: 0; border-bottom: 1px solid transparent; font-size: var(--ll-fs-sm); }

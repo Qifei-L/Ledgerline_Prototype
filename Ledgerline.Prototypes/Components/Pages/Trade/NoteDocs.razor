@@ -736,7 +736,7 @@ else
 
     RenderFragment TypeEdit(LineEdit line) => __builder =>
     {
-        <MudSelect T="string" Value="line.Type" ValueChanged="@(v => SetType(line, v))" Variant="Variant.Text" Margin="Margin.Dense" Dense="true"
+        <MudSelect T="string" RelativeWidth="DropdownWidth.Adaptive" Value="line.Type" ValueChanged="@(v => SetType(line, v))" Variant="Variant.Text" Margin="Margin.Dense" Dense="true"
                    ToStringFunc="TypeText">
             <MudSelectItem T="string" Value="@("Item")">@L.T("Item")</MudSelectItem>
             @if (Debit) { <MudSelectItem T="string" Value="@("Charge")">@L.T("Item charge")</MudSelectItem> }

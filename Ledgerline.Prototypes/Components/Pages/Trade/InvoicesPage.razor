@@ -900,7 +900,7 @@ else
         }
         else
         {
-            <MudSelect T="string" Value="@KindOf(line)" ValueChanged="@(k => SetKind(line, k))" Variant="Variant.Text" Margin="Margin.Dense" Dense="true">
+            <MudSelect T="string" RelativeWidth="DropdownWidth.Adaptive" Value="@KindOf(line)" ValueChanged="@(k => SetKind(line, k))" Variant="Variant.Text" Margin="Margin.Dense" Dense="true">
                 <MudSelectItem T="string" Value="@("Item")">@L.T("Item")</MudSelectItem>
                 @if (!IsSales || line.Type == "Charge")
                 {

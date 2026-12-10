@@ -104,3 +104,13 @@
         }
     }, true);
 })();
+
+// Label-left form rows (.ll-rows): the label is only a caption. A click on it must not open the dropdown /
+// date picker of its field (the label sits inside the field's clickable area), so the click stops here.
+(function () {
+    function onLabel(e) {
+        var t = e.target;
+        if (t && t.closest && t.closest('.ll-rows label.mud-input-label')) { e.stopPropagation(); e.preventDefault(); }
+    }
+    ['mousedown', 'mouseup', 'click'].forEach(function (n) { window.addEventListener(n, onLabel, true); });
+})();
