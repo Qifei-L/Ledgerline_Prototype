@@ -10,12 +10,12 @@
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
 
-<PageTitle>首页 · @_co.Name</PageTitle>
+<PageTitle>@L.T("Home · {0}", _co.Name)</PageTitle>
 
 <div class="ll-ai">
     <aside class="ll-ai-side">
         <button type="button" class="ll-ai-new" @onclick="NewChat">
-            <MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />新对话
+            <MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />@L.T("New chat")
         </button>
         @{
             var all = AiChatStore.List(BookCode);
@@ -25,17 +25,17 @@
         {
             <div class="ll-ai-search">
                 <MudIcon Icon="@Icons.Material.Filled.Search" Size="Size.Small" />
-                <input placeholder="搜索对话" @bind="_q" @bind:event="oninput" />
+                <input placeholder="@L.T("Search chats")" @bind="_q" @bind:event="oninput" />
             </div>
         }
         <div class="ll-ai-hist-list">
             @if (all.Count == 0)
             {
-                <div class="ll-ai-empty">还没有对话</div>
+                <div class="ll-ai-empty">@L.T("No chats yet")</div>
             }
             else if (chats.Count == 0)
             {
-                <div class="ll-ai-empty">没有找到</div>
+                <div class="ll-ai-empty">@L.T("Not found")</div>
             }
             @foreach (var g in chats.GroupBy(c => Group(c.Updated)))
             {
@@ -46,15 +46,15 @@
                     @if (_renaming == id)
                     {
                         <input class="ll-ai-rename" @ref="_renameRef" @bind="_renameText" @bind:event="oninput"
-                               @onkeydown="RenameKey" @onblur="RenameDone" aria-label="对话名称" />
+                               @onkeydown="RenameKey" @onblur="RenameDone" aria-label="@L.T("Chat name")" />
                     }
                     else
                     {
                         <div class="ll-ai-hist @(_chat?.Id == id ? "active" : "")" @onclick="@(() => Open(id))" title="@c.Title">
                             <div class="ll-ai-hist-title">@c.Title</div>
                             <span class="ll-ai-hist-tools" @onclick:stopPropagation="true">
-                                <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" OnClick="@(() => StartRename(id))" aria-label="改名" />
-                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" OnClick="@(() => Delete(id))" aria-label="删除" />
+                                <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" OnClick="@(() => StartRename(id))" aria-label="@L.T("Rename")" />
+                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" OnClick="@(() => Delete(id))" aria-label="@L.T("Deleted")" />
                             </span>
                         </div>
                     }
@@ -67,7 +67,7 @@
         @if (_chat == null || _chat.Messages.Count == 0)
         {
             <div class="ll-ai-welcome">
-                <div class="ll-ai-hello">有什么可以帮你？</div>
+                <div class="ll-ai-hello">@L.T("How can I help?")</div>
                 <div class="ll-ai-sub">@_co.Name</div>
                 @Input()
                 <div class="ll-ai-starters">
@@ -92,10 +92,10 @@
                         {
                             <div class="ll-ai-msg user">
                                 <div class="ll-ai-edit">
-                                    <textarea rows="1" @bind="_editText" @bind:event="oninput" aria-label="修改问题"></textarea>
+                                    <textarea rows="1" @bind="_editText" @bind:event="oninput" aria-label="@L.T("Edit question")"></textarea>
                                     <div class="ll-ai-edit-bar">
-                                        <button type="button" class="ll-ai-edit-cancel" @onclick="CancelEdit">取消</button>
-                                        <button type="button" class="ll-ai-edit-send" disabled="@(_busy || string.IsNullOrWhiteSpace(_editText))" @onclick="SendEdit">发送</button>
+                                        <button type="button" class="ll-ai-edit-cancel" @onclick="CancelEdit">@L.T("Cancel")</button>
+                                        <button type="button" class="ll-ai-edit-send" disabled="@(_busy || string.IsNullOrWhiteSpace(_editText))" @onclick="SendEdit">@L.T("Send")</button>
                                     </div>
                                 </div>
                             </div>
@@ -110,7 +110,7 @@
                                         @if (!_busy)
                                         {
                                             <button type="button" class="ll-ai-act" @onclick="@(() => StartEdit(idx))">
-                                                <MudIcon Icon="@Icons.Material.Outlined.Edit" />修改
+                                                <MudIcon Icon="@Icons.Material.Outlined.Edit" />@L.T("Changed")
                                             </button>
                                         }
                                     </div>
@@ -135,13 +135,13 @@
                                         @if (!m.Failed)
                                         {
                                             <button type="button" class="ll-ai-act" @onclick="@(() => Copy(text))">
-                                                <MudIcon Icon="@Icons.Material.Outlined.ContentCopy" />复制
+                                                <MudIcon Icon="@Icons.Material.Outlined.ContentCopy" />@L.T("Copy")
                                             </button>
                                         }
                                         @if (last && _busy == false)
                                         {
                                             <button type="button" class="ll-ai-act" @onclick="Regenerate">
-                                                <MudIcon Icon="@Icons.Material.Outlined.Refresh" />@(m.Failed ? "重试" : "重新回答")
+                                                <MudIcon Icon="@Icons.Material.Outlined.Refresh" />@(m.Failed ? L.T("Retry") : L.T("Answer again"))
                                             </button>
                                         }
                                     </div>
@@ -220,27 +220,27 @@
                     }
                 </div>
             }
-            <textarea rows="1" placeholder="输入问题，@@ 引用单据、客户、商品；Enter 发送，Shift+Enter 换行" @bind="_text" @bind:event="oninput"></textarea>
+            <textarea rows="1" placeholder="@L.T("Type a question; {0} refers to documents, customers and items; Enter sends, Shift+Enter adds a line", "@")" @bind="_text" @bind:event="oninput"></textarea>
             @if (_busy)
             {
-                <button type="button" class="ll-ai-send stop" @onclick="Stop" aria-label="停止" title="停止回答">
+                <button type="button" class="ll-ai-send stop" @onclick="Stop" aria-label="@L.T("Stop")" title="@L.T("Stop answering")">
                     <MudIcon Icon="@Icons.Material.Filled.Stop" Size="Size.Small" />
                 </button>
             }
             else
             {
-                <button type="button" class="ll-ai-send" disabled="@string.IsNullOrWhiteSpace(_text)" @onclick="Send" aria-label="发送">
+                <button type="button" class="ll-ai-send" disabled="@string.IsNullOrWhiteSpace(_text)" @onclick="Send" aria-label="@L.T("Send")">
                     <MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" />
                 </button>
             }
         </div>;
 
-    static readonly string[] Starters = ["本月利润是多少", "哪些客户的款逾期了", "现在库存最多的商品", "上个月要交多少增值税"];
+    static readonly string[] Starters = [L.T("What is this month's profit"), L.T("Which customers are overdue"), L.T("Items with the most stock now"), L.T("How much VAT is due for last month")];
 
     static string Group(DateTime d)
     {
         var days = (DateTime.Today - d.Date).Days;
-        return days <= 0 ? "今天" : days == 1 ? "昨天" : days < 7 ? "近 7 天" : "更早";
+        return days <= 0 ? L.T("Today") : days == 1 ? L.T("Yesterday") : days < 7 ? L.T("Last 7 days") : L.T("Earlier");
     }
 
     List<AiChat> Filter(List<AiChat> all)
@@ -445,8 +445,8 @@
         bool ok;
         try { ok = await JS.InvokeAsync<bool>("llAiCopy", text); }
         catch (JSException) { ok = false; }
-        if (ok) Snackbar.Add("已复制", Severity.Normal);
-        else Snackbar.Add("浏览器不让复制，请选中文字后按 Ctrl+C", Severity.Warning);
+        if (ok) Snackbar.Add(L.T("Copied"), Severity.Normal);
+        else Snackbar.Add(L.T("The browser does not allow copying; select the text and press Ctrl+C"), Severity.Warning);
     }
 
     async Task Send()
@@ -492,11 +492,11 @@
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            chat.Messages.Add(new("assistant", "已停止回答。", DateTime.Now, Failed: true));
+            chat.Messages.Add(new("assistant", L.T("Answer stopped."), DateTime.Now, Failed: true));
         }
         catch (Exception ex)
         {
-            chat.Messages.Add(new("assistant", $"出错了：{ex.Message}", DateTime.Now, Failed: true));
+            chat.Messages.Add(new("assistant", L.T("Error: {0}", ex.Message), DateTime.Now, Failed: true));
         }
         finally
         {

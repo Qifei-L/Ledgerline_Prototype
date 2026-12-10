@@ -2,7 +2,7 @@
 
 @* 菜单里还没做的页面：先占位，显示它是什么（中英文名、一句话说明）。 *@
 @{ var p = PageMap.Page("/todo/" + Slug); }
-<PageTitle>@(p?.Name ?? "未做的页面")</PageTitle>
+<PageTitle>@(p?.Name ?? L.T("Page not built"))</PageTitle>
 <div class="ll-todo">
     <MudIcon Icon="@(p?.Icon ?? Icons.Material.Outlined.Construction)" Class="ll-todo-icon" />
     <div class="ll-todo-name">@(p?.Name ?? Slug)</div>
@@ -11,7 +11,7 @@
         <div class="ll-todo-en">@p.En</div>
         <div class="ll-todo-what">@p.What</div>
     }
-    <div class="ll-todo-note">这个页面还没做，先占位。</div>
+    <div class="ll-todo-note">@L.T("This page is not built yet; it is a placeholder.")</div>
 </div>
 
 @code {
