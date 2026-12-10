@@ -18,24 +18,24 @@ public record FrColDefReq(string? Description, List<FrColLineReq> Lines);
 public record FrReportReq(string? Description, string RowDefinition, string ColumnDefinition, string? DateFilter, string? DeptFilter, string? ProjectFilter);
 public record FrCopyReq(string NewName, bool CopyDefinitions = false);
 
-/// 报表一格的钻取（界面只读）：钻取结果、这一列的舍入因子。
+/// Drill-down of one report cell (read-only for the UI): the drill-down result, the rounding factor of this column.
 public sealed record FrCellDrill(FrDrill Drill, FrRounding Rounding, int Decimals = 2);
-/// 财务报表页的抬头（界面只读）：报表、全部报表名、部门、项目、今天、工作日期，
-/// 和可以出报表的币种（本位币在前，然后是账套的平行币种）。
+/// The heading of the financial reports page (read-only for the UI): the report, all report names, departments, projects, today, work date,
+/// and the currencies the report can be produced in (local currency first, then the book's parallel currencies).
 public sealed record FinReportHeadData(FinancialReport? Report, List<string> ReportNames, List<string> Depts, List<string> Projects, DateTime Today, DateTime WorkDate,
     List<string> Currencies);
-/// 财务报表页的结果（界面只读，已算好）：行 / 列定义、显示的列、每行显不显示、按（行, 列）的格、按列序号的日期范围文字，
-/// 和金额的小数位（按出报表的币种）。
+/// The result of the financial reports page (read-only for the UI, already worked out): row / column definitions, the columns shown, whether each row is shown, the cells by (row, column), the date range text by column number,
+/// and the amount decimals (by the currency of the report).
 public sealed record FinReportResult(FrRowDef Rows, FrColDef Cols, List<int> VisibleCols, IReadOnlyList<bool> ShowRows,
     IReadOnlyDictionary<(int, int), FrCell> Cells, IReadOnlyDictionary<int, string> ColRanges, int Decimals = 2)
 {
     public FrCell Cell(int r, int c) => Cells[(r, c)];
     public bool ShowRow(int r) => ShowRows[r];
 }
-/// 按维度科目分析表页（界面只读）：部门 / 项目值、按（科目系统号, 列）的金额、科目表、按合计科目代码的明细科目系统号。
+/// The analysis by dimension and account page (read-only for the UI): department / project values, amounts by (account system id, column), the chart of accounts, the detail account system ids by total account code.
 public sealed record DimAnalysisData(List<string> Values, IReadOnlyDictionary<(int, string), decimal> Cells,
     List<(Account Acc, AccInfo Info, int Indent)> Chart, IReadOnlyDictionary<string, List<int>> TotalingAccounts);
-/// 预算执行矩阵页（界面只读）：按（科目系统号, 月）的实际发生额、这一年的预算行、要列的科目、可选年份、可选部门。
+/// The budget execution matrix page (read-only for the UI): actuals by (account system id, month), this year's budget rows, the accounts to list, selectable years, selectable departments.
 public sealed record BudgetMatrixData(IReadOnlyDictionary<(int, int), decimal> Actual, List<BudgetEntry> Budgets, List<Account> Accounts,
     List<int> Years, List<string?> Depts);
 public sealed record FinReportView(string Name, string Description, string RowDefinition, string ColumnDefinition, string DateFilter, string DeptFilter,
@@ -58,7 +58,7 @@ public sealed record FrDrillView(string Kind, decimal? Value, string? Error, str
 public sealed record FrLabelValueView(string Label, string Value);
 public sealed record FrRefView(string Label, decimal? Value, string? Error);
 
-/// 下钻的一行：总账分录，或预算行。
+/// One drill-down row: a G/L entry, or a budget row.
 [JsonDerivedType(typeof(FrDrillEntryView))]
 [JsonDerivedType(typeof(FrDrillBudgetView))]
 public abstract record FrDrillLineView;
@@ -66,7 +66,7 @@ public sealed record FrDrillEntryView(int EntryNo, string Date, string Doc, stri
     decimal Amount) : FrDrillLineView;
 public sealed record FrDrillBudgetView(string Month, string Account, string? Dept, decimal Amount) : FrDrillLineView;
 
-/// 财务报表应用层：报表、行定义、列定义（定义只在这里改，页面只读），运行和下钻。
+/// The financial reports application layer: reports, row definitions, column definitions (definitions are only changed here, pages are read-only), running and drilling down.
 public sealed class FinReportApp(BookCommandExecutor exec)
 {
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
@@ -117,7 +117,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
                     : new FrDrillBudgetView(l.Budget!.Month.ToString("yyyy-MM"), gl.M.AccLabel(l.Budget.AccountId), l.Budget.Dept, l.Amount)).ToList());
         });
 
-    // ---------- 行定义、列定义 ----------
+    // ---------- Row definitions, column definitions ----------
 
     public IReadOnlyList<FrRowDefView> RowDefinitions(Caller c) =>
         exec.Read(c, Permissions.ReportsRead, gl => gl.M.FinRowDefs.Select(RowDefOf).ToList());
@@ -144,7 +144,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Report definition maintenance")), AuditAction.ReportColumnDefinitionCopied,
             gl => FinReports.CopyColDef(gl.M, name, r.NewName).Name, v => $"{name} → {v}");
 
-    // ---------- 读请求、抄出只读数据 ----------
+    // ---------- Read requests, copying out read-only data ----------
 
     static FinancialReport Find(GlBook gl, string name) =>
         gl.M.FinReports.FirstOrDefault(r => r.Name == name) ?? throw new ArgumentException(L.T("Financial report not found: {0}", name));
@@ -186,9 +186,9 @@ public sealed class FinReportApp(BookCommandExecutor exec)
         return c;
     }
 
-    // ---------- 界面 ----------
+    // ---------- UI ----------
 
-    /// 钻取页：报表一格（按行、列的位置）背后的筛选和分录 / 预算 / 公式引用，和这一列的舍入因子（界面只读）。没有这一格时报「没有这一格」。
+    /// The drill-down page: the filter and entries / budget / formula references behind one report cell (by row and column position), and the rounding factor of this column (read-only for the UI). If there is no such cell it reports "no such cell".
     public FrCellDrill DrillCell(Caller c, string name, FrFilters f, int row, int col) =>
         exec.Read(c, Permissions.ReportsRead, gl =>
         {
@@ -197,8 +197,8 @@ public sealed class FinReportApp(BookCommandExecutor exec)
             return new FrCellDrill(calc.Drill(row, col), calc.Cols.Lines[col].RoundingFactor, calc.Decimals);
         });
 
-    /// 预算执行矩阵页（界面只读）：这一年按（科目, 月）的实际发生额（借 − 贷，不含结账分录，dept 有值时只要这个部门）、这一年的预算行、
-    /// 要列的明细科目（损益类或有预算的，按科目表顺序）、可选的年份（分录、预算、工作日期、今天，新的在前）和部门。
+    /// The budget execution matrix page (read-only for the UI): this year's actuals by (account, month) (debit - credit, excluding closing entries, only this department when dept has a value), this year's budget rows,
+    /// the detail accounts to list (profit-and-loss ones or those with a budget, in chart-of-accounts order), selectable years (entries, budget, work date, today, newest first) and departments.
     public BudgetMatrixData BudgetMatrix(Caller c, int year, string? dept) =>
         exec.Read(c, Permissions.ReportsRead, gl =>
         {
@@ -216,7 +216,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
             return new BudgetMatrixData(actual, budgets, accounts, years, depts);
         });
 
-    /// 财务报表页的抬头（界面只读）：这张报表（没有时为 null）、全部报表名、用过的部门（分录和预算里的）和项目（按名称排）、今天、工作日期。
+    /// The heading of the financial reports page (read-only for the UI): this report (null when there is none), all report names, departments used (in entries and budget) and projects (sorted by name), today, work date.
     public FinReportHeadData FinReportHead(Caller c, string name) =>
         exec.Read(c, Permissions.ReportsRead, gl => new FinReportHeadData(gl.M.FinReports.FirstOrDefault(r => r.Name == name),
             gl.M.FinReports.Select(r => r.Name).ToList(),
@@ -225,8 +225,8 @@ public sealed class FinReportApp(BookCommandExecutor exec)
             gl.Today(), gl.WorkDate,
             [gl.Company.Currency, .. gl.M.ParallelCurrencies.OrderBy(p => p.Slot).Select(p => p.Currency)]));
 
-    /// 财务报表页的结果（界面只读）：在读里把每一格、每行显不显示、每列的日期范围都算好。
-    /// 行 / 列定义找不到时报 ArgumentException（页面照旧显示这条错误）。
+    /// The result of the financial reports page (read-only for the UI): every cell, whether each row is shown, and the date range of each column are all worked out inside the read.
+    /// When the row / column definition is not found it reports ArgumentException (the page shows this error as before).
     public FinReportResult FinReportRun(Caller c, string name, FrFilters f) =>
         exec.Read(c, Permissions.ReportsRead, gl =>
         {
@@ -240,16 +240,16 @@ public sealed class FinReportApp(BookCommandExecutor exec)
             return new FinReportResult(calc.Rows, calc.Cols, visible, show, cells, ranges, calc.Decimals);
         });
 
-    /// 按维度科目分析表页（界面只读）。dim 是「部门」「项目」或「期间」；months 是「期间」的各列（yyyy-MM）。
-    /// 给出：用过的部门 / 项目值（按名称排）、按（科目系统号, 列）的金额（发生额不含结账分录，余额算到截止日或那个月末；
-    /// 部门 / 项目为空的记在「（空）」）、科目表（带类型和缩进）、每个合计科目包含的明细科目系统号（按科目代码）。
+    /// The analysis by dimension and account page (read-only for the UI). dim is "department", "project" or "period"; months are the columns of "period" (yyyy-MM).
+    /// Gives: the department / project values used (sorted by name), amounts by (account system id, column) (turnover excludes closing entries, balances are worked out to the cut-off date or to that month end;
+    /// those with no department / project go to "(empty)"), the chart of accounts (with type and indentation), the detail account system ids that each total account contains (by account code).
     public DimAnalysisData DimensionAnalysis(Caller c, string dim, bool balance, DateTime from, DateTime to, IReadOnlyList<string> months) =>
         exec.Read(c, Permissions.ReportsRead, gl =>
         {
             var values = L.Norm(dim) == "Period" ? [] : (L.Norm(dim) == "Department" ? gl.Entries.DistinctDepts() : gl.Entries.DistinctProjects())
                 .Distinct().OrderBy(v => v).ToList();
             var d = new Dictionary<(int, string), decimal>();
-            // 整表扫描（剩余）：维度分析逐条分录按维度累计。
+            // Full table scan (remaining): the dimension analysis accumulates entry by entry by dimension.
             foreach (var e in gl.Entries.ScanAll())
             {
                 string key;

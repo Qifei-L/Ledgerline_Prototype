@@ -6,54 +6,54 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Ledger;
 
-/// 收款单 / 付款单：草稿或已过账。Direction 是「收款单」或「付款单」；PostedDocument 是过账出的普通凭证单号（未过账时为 null）；
-/// Total 是各行金额合计；Summary 是各行的往来方 / 科目（列表用）。
+/// Receipt document / payment document: draft or posted. Direction is "receipt document" or "payment document"; PostedDocument is the number of the ordinary voucher it posted (null when unposted);
+/// Total is the total of the line amounts; Summary is each line's party / account (for lists).
 public sealed record PaymentDocView(int Id, string No, string Direction, string Date, int BankAccountId, string? Bank, string? BankCurrency,
     string? Currency, string Description, string? ExtDocNo, string? ReasonCode, string Status, string? PostedDocument,
     IReadOnlyList<PaymentLineView> Lines, decimal Total, string Summary, string? DocumentDate = null, decimal? CurrencyRate = null)
 {
-    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    /// Version: add 1 on every save; it is sent back when saving, and refused if someone else changed it first.
     public int Version { get; init; } = 1;
 }
 
-/// 收付款单的一行。Type 是 customer / vendor / account，TypeText 是客户 / 供应商 / 科目；Contact 是往来方名称，Account 是科目编号，
-/// AccountLabel 是「编号 名称」；PostedEntryNo 是过账时这行写下的客户 / 供应商分类账分录号（科目行、未过账时为 null）。
-/// AppliesTo 是这行选的「核销到」；过账后 Entry 是这行写下的分录，Applied 是它现在核销到的分录和金额（含事后在核销单上核销的）。
-/// Deferral 是科目行上选的递延模板代码（空 = 不递延），DeferralStart / DeferralPeriods 是行上改的开始日期、期数（空 = 按模板）。
+/// One line of a receipt / payment document. Type is customer / vendor / account, TypeText is customer / vendor / account (display text); Contact is the party name, Account is the account number,
+/// AccountLabel is "number name"; PostedEntryNo is the customer / vendor ledger entry number this line wrote when posting (null for account lines and when unposted).
+/// AppliesTo is the "apply to" this line picked; after posting, Entry is the entry this line wrote and Applied is the entries and amounts it is now applied to (including applications made later on an application document).
+/// Deferral is the deferral template code picked on an account line (empty = no deferral), DeferralStart / DeferralPeriods are the start date and number of periods changed on the line (empty = per template).
 public sealed record PaymentLineView(int LineNo, string Type, string TypeText, int ContactId, string? Contact, string? Account, string? AccountLabel,
     string Description, string? Dept, string? Project, decimal Amount, int? PostedEntryNo,
     IReadOnlyList<PaymentApplyView>? AppliesTo = null, CvEntry? Entry = null, IReadOnlyList<AppliedPart>? Applied = null,
     string? Deferral = null, string? DeferralStart = null, int? DeferralPeriods = null);
 
-/// 收付款单一行的「核销到」：分录号、填的金额（null = 全部），Entry 是这条分录（找不到时为 null；已结清的也给出）。
+/// The "apply to" of one line of a receipt / payment document: the entry number, the amount filled in (null = all), and Entry is that entry (null when not found; settled ones are given too).
 public sealed record PaymentApplyView(int EntryNo, decimal? Amount, ApplicationEntryView? Entry);
 
-/// 过账预览里会核销的一条：第几行、往来方、核销到的分录（凭证类型、单据号、币种），核销金额，付款折扣 / 容差（没有为 0）。
+/// One application in the posting preview: which line, the party, the entry applied to (document type, document number, currency), the amount applied, the payment discount / tolerance (0 when none).
 public sealed record PaymentApplyPreview(int LineNo, string? Contact, int EntryNo, string DocType, string DocNo, string? Currency,
     decimal Amount, decimal Discount);
 
-/// 过账预览里一个往来行写下的收付款分录：第几行、往来方、金额、其中本次核销掉的（都按单据币种，正数）。
+/// The receipt / payment entry written by one party line in the posting preview: which line, the party, the amount, and how much of it is applied this time (all in the document currency, positive).
 public sealed record PaymentLinePreview(int LineNo, string? Contact, string? Currency, decimal Amount, decimal Applied);
 
-/// 收付款单的过账预览：会记的分录，每个往来行的收付款分录，和每行会核销的分录。
+/// Posting preview of a receipt / payment document: the entries that will be recorded, the receipt / payment entry of each party line, and the entries each line will apply.
 public sealed record PaymentPostPreview(PostingPreview Posting, IReadOnlyList<PaymentLinePreview> Lines, IReadOnlyList<PaymentApplyPreview> Applied);
 
-/// 转账单：草稿或已过账。AmountIn 只在两个账户币种不同时有。
+/// Transfer voucher: draft or posted. AmountIn only exists when the two accounts have different currencies.
 public sealed record TransferDocView(int Id, string No, string Date, int FromBankAccountId, string? FromBank, string? FromCurrency,
     int ToBankAccountId, string? ToBank, string? ToCurrency, decimal Amount, decimal? AmountIn, string Description, string? ReasonCode,
     string? Dept, string? Project, string Status, string? PostedDocument, string? DocumentDate = null)
 {
-    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    /// Version: add 1 on every save; it is sent back when saving, and refused if someone else changed it first.
     public int Version { get; init; } = 1;
 }
 
-/// 收付款单、转账单页（界面只读）：往来方（收款单为客户、付款单为供应商；转账单为空）、银行账户、币种代码、原因代码、本位币。
+/// The receipt / payment document and transfer voucher pages (read-only for the UI): parties (customers for a receipt document, vendors for a payment document; empty for a transfer voucher), bank accounts, currency codes, reason codes, local currency.
 public sealed record BankDocsPageData(IReadOnlyList<Contact> Parties, IReadOnlyList<BankAccount> Banks, IReadOnlyList<string> Currencies,
     IReadOnlyList<GroupCode> ReasonCodes, string BaseCurrency);
 
-/// 银行交易：收款单、付款单、转账单的草稿、过账和预览。每个方法经过 BookCommandExecutor（权限、锁、过账前审批），写操作记审计。
-/// 收款单 / 付款单过账走 GlBook.PostPaymentVoucher（一张单据、一笔银行分录；审批检查和审计动作与直接收付款相同）；
-/// 转账单过账走 GlBook.PostBankTransfer。
+/// Bank transactions: drafts, posting and preview of receipt documents, payment documents and transfer vouchers. Every method goes through BookCommandExecutor (permissions, lock, approval before posting), and writes are audited.
+/// Receipt / payment documents post through GlBook.PostPaymentVoucher (one document, one bank entry; approval check and audit action are the same as a direct receipt / payment);
+/// transfer vouchers post through GlBook.PostBankTransfer.
 public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService access)
 {
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
@@ -62,7 +62,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
     /// The permission the direct payment itself asks for (FinanceApp.DirectPayment).
     static string WritePerm(PaymentDirection d) => d == PaymentDirection.Receipt ? Permissions.ArWrite : Permissions.ApWrite;
 
-    /// 有科目行的收付款单（存草稿、过账）还要有过账总账的权限。
+    /// A receipt / payment document with account lines (saving the draft, posting) also needs permission to post to the G/L.
     void RequireGlPost(Caller c, bool accountLines)
     {
         if (accountLines) access.RequirePermission(c.UserId, c.BookId, Permissions.GlPost);
@@ -71,7 +71,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
     static PaymentDirection DirectionOf(string no) =>
         BankDocOps.DirectionOf(no) ?? throw new ArgumentException(L.T("Receipt/payment document not found: {0}", no));
 
-    // ---------- 收款单 / 付款单 ----------
+    // ---------- Receipt documents / Payment documents ----------
 
     public IReadOnlyList<PaymentDocView> PaymentDocs(Caller c, PaymentDirection dir) =>
         exec.Read(c, ReadPerm(dir), gl => gl.M.PaymentDocs.ScanAll().Where(d => d.Direction == dir).Select(d => Payment(gl, d)).ToList());
@@ -91,7 +91,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
         exec.Write(c, WritePerm(DirectionOf(no)), ApprovalRequirement.Exempt(L.T("Receipt/payment draft")), AuditAction.FinancePaymentDocDeleted,
             gl => new DeletedView<string>(BankDocOps.DeletePayment(gl.M, no).No), v => v.Deleted);
 
-    /// 过账：一张单据，往来行按选的「核销到」一起核销（核销不了整张不过账）；审批检查（直接收付款类型、单据合计、草稿编号）和审计动作与直接收付款相同。
+    /// Post: one document, with party lines applied together by the picked "apply to" (if they cannot be applied the whole document is not posted); the approval check (direct receipt / payment type, document total, draft number) and audit action are the same as a direct receipt / payment.
     public PaymentDocView PostPaymentDoc(Caller c, string no) =>
         exec.Write(c, WritePerm(DirectionOf(no)), ApprovalRequirement.Check(gl => PaymentApproval(gl, no)),
             AuditAction.FinanceDirectPaymentPosted, gl =>
@@ -100,7 +100,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
                 return Payment(gl, BankDocOps.PostPayment(gl, no));
             }, v => $"{v.No} → {v.PostedDocument}");
 
-    /// 审批按直接收付款查：金额是单据合计，币种是单据的，单号是草稿编号。
+    /// Approval is checked as a direct receipt / payment: the amount is the document total, the currency is the document's, and the number is the draft number.
     static PostingApprovalCheck PaymentApproval(GlBook gl, string no)
     {
         var r = BankDocOps.PaymentReq(gl.M, no);
@@ -108,16 +108,16 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
             r.Lines.Sum(l => l.Amount), r.Bank, r.Description, DocNo: no, CurrencyCode: r.CurrencyCode));
     }
 
-    /// 过账前的预览：按草稿试过账一遍（同一个过账），算完全部退回，不保存。
+    /// Preview before posting: try posting once from the draft (the same posting), everything is rolled back after working it out, nothing is saved.
     public PostingPreview PaymentDocPreview(Caller c, string no) =>
         exec.Read(c, ReadPerm(DirectionOf(no)), gl =>
             gl.DryRun($"{BankDocOps.TableOf(DirectionOf(no))} {no}", () => BankDocOps.PostWithDeferrals(gl, no)));
 
-    /// 过账前的预览（界面用）：同上，再从试过账写下的明细分录里列出每行会核销哪些分录、各多少。
+    /// Preview before posting (for the UI): same as above, and from the detail entries written by the trial posting it lists which entries each line will apply and how much each.
     public PaymentPostPreview PaymentDocPostPreview(Caller c, string no) =>
         exec.Read(c, ReadPerm(DirectionOf(no)), gl =>
         {
-            // 和过账同一个函数：选了递延的科目行，递延分录也在预览里。
+            // The same function as posting: for account lines with a deferral picked, the deferral entries are also in the preview.
             var p = gl.DryRun($"{BankDocOps.TableOf(DirectionOf(no))} {no}", () => BankDocOps.PostWithDeferrals(gl, no));
             if (p.Error != null) return new PaymentPostPreview(p, [], []);
             var d = gl.M.PaymentDocs.ByNo(no) ?? throw new InvalidOperationException("Sequence contains no matching element");
@@ -149,7 +149,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
     public BankDocsPageData PaymentPage(Caller c, PaymentDirection dir) =>
         exec.Read(c, ReadPerm(dir), gl => Page(gl, (dir == PaymentDirection.Receipt ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).ToList()));
 
-    // ---------- 转账单 ----------
+    // ---------- Transfer vouchers ----------
 
     public IReadOnlyList<TransferDocView> TransferDocs(Caller c) =>
         exec.Read(c, Permissions.BankRead, gl => gl.M.TransferDocs.ScanAll().Select(d => Transfer(gl, d)).ToList());
@@ -166,7 +166,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Transfer draft")), AuditAction.FinanceBankTransferDeleted,
             gl => new DeletedView<string>(BankDocOps.DeleteTransfer(gl.M, no).No), v => v.Deleted);
 
-    /// 过账：一张普通凭证；审批按「直接收付款」类型、转出金额和转出账户的币种查。
+    /// Post: one ordinary voucher; approval is checked by the "direct receipt / payment" type, the transfer-out amount and the currency of the transfer-out account.
     public TransferDocView PostTransferDoc(Caller c, string no) =>
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Check(gl => TransferApproval(gl, no)),
             AuditAction.FinanceBankTransferPosted, gl => Transfer(gl, BankDocOps.PostTransfer(gl, no)), v => $"{v.No} → {v.PostedDocument}");
@@ -185,7 +185,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
         return new PostingApprovalCheck(ApprovalDocType.DirectPayment, no, r.Amount, cur == "" ? gl.M.Company.Currency : cur);
     }
 
-    // ---------- 抄出只读数据 ----------
+    // ---------- Copying out read-only data ----------
 
     static BankDocsPageData Page(GlBook gl, IReadOnlyList<Contact> parties) =>
         new(parties, gl.M.BankAccounts.ToList(), gl.M.Currencies.Select(x => x.Code).ToList(), gl.M.ReasonCodes.ToList(), gl.M.Company.Currency);

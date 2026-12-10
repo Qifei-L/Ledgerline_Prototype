@@ -10,16 +10,16 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Inventory;
 
-/// 存货功能开关的请求：一个开关，或者一个档位（简单 / 标准 / 完整）。
+/// The request for the inventory feature switches: one switch, or one level (Simple / Standard / Full).
 public sealed record InvFeaturesReq(string? Level = null, string? Feature = null, bool? On = null);
 
-/// 存货应用层：界面和 API 都从这里读写存货。每个方法先经过 BookCommandExecutor 授权（写还记审计），
-/// 返回的是只读数据，不交出账本里的原对象。
+/// The inventory application layer: the UI and the API both read and write inventory from here. Every method is first authorized through BookCommandExecutor (writes are also audited),
+/// and what is returned is read-only data; the original objects in the ledger are not handed out.
 public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
 {
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
 
-    // ---------- 商品附加费 ----------
+    // ---------- Item charges ----------
 
     public IReadOnlyList<ItemChargeView> ItemCharges(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.M.ItemCharges.Select(x => Charge(gl, x)).ToList(); });
@@ -38,15 +38,15 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new DeletedView<string>(InventoryCostOps.DeleteCharge(gl, id).No);
         }, v => v.Deleted);
 
-    // ---------- 存货设置、存货功能开关 ----------
+    // ---------- Inventory setup, inventory feature switches ----------
 
     public InventorySettingsView InventorySettings(Caller c) => exec.Read(c, Permissions.InventoryRead, Settings);
 
-    /// 存货报表页的页脚：账簿允许过账的起止日期（界面只读，按存货读取权限）。
+    /// The footer of the inventory report pages: the start and end dates the book allows posting (read-only for the UI, by inventory read permission).
     public (DateTime From, DateTime To) PostingWindow(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => (gl.AllowFrom, gl.AllowTo));
 
-    /// 系统设置页的存货部分（界面只读，按设置读取权限）：存货设置、全部仓库、全部商品。
+    /// The inventory part of the system settings page (read-only for the UI, by setup read permission): inventory setup, all warehouses, all items.
     public SettingsInventoryData SettingsInventory(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => new SettingsInventoryData(Settings(gl), gl.M.Locations.ToList(), gl.M.Items.ScanAll().ToList()));
 
@@ -67,7 +67,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return Features(gl, c.BookId);
         }, v => v.LevelName);
 
-    // ---------- 价值分录、商品应用 ----------
+    // ---------- Value entries, item applications ----------
 
     public IReadOnlyList<ValueEntryView> ValueEntries(Caller c, string? item, int? itemLedgerEntry, string? doc) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
@@ -91,7 +91,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 .ToList();
         });
 
-    // ---------- 存货报表 ----------
+    // ---------- Inventory reports ----------
 
     public ReceivedNotInvoicedView ReceivedNotInvoiced(Caller c, DateTime asOf) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
@@ -122,13 +122,13 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 rows.Sum(r => r.Actual) + expectedPosted - glInv - glInterim);
         });
 
-    /// 存货报表页用的总账科目行：系统号、代码 / 名称（找不到科目时为 null）、显示文字、截至日余额。
+    /// The G/L account row used by the inventory report pages: system id, code / name (null when the account is not found), display text, balance as of the date.
     static InvAccountRow AccRow(GlBook gl, int a, DateTime asOf) =>
         gl.M.Acc(a) is { } acc ? new InvAccountRow(a, acc.Code, acc.Name, gl.M.AccLabel(a), gl.BalanceAt(a, asOf))
             : new InvAccountRow(a, null, null, gl.M.AccLabel(a), gl.BalanceAt(a, asOf));
 
-    /// 存货估值—成本构成表页（界面只读）：截至估值日按商品（按仓库时按商品 + 仓库）拆直接成本 / 间接成本 / 重估 / 尾差 / 差异，
-    /// 价值分录按成本日期或过账日期取数；另给存货科目余额和仓库名称。算法照原页面搬来，没有改。
+    /// The inventory valuation - cost specification page (read-only for the UI): as of the valuation date, by item (by item + warehouse when by warehouse), split into direct cost / indirect cost / revaluation / rounding / variance,
+    /// with value entries taken by cost date or posting date; also gives the inventory account balances and warehouse names. The algorithm was moved over from the original page and not changed.
     public CostSpecData InventoryCostSpec(Caller c, DateTime asOf, bool byValuation, bool byLoc) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -183,7 +183,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                         break;
                 }
             }
-            // Outbound entries take cost out as one amount, so the cumulative 间接成本 entries overstate what is still in stock.
+            // Outbound entries take cost out as one amount, so the cumulative indirect cost entries overstate what is still in stock.
             // The stock on hand carries indirect cost in the share the purchases did (indirect ÷ (direct + indirect) of what came in).
             foreach (var (k, ind) in inbInd)
             {
@@ -212,8 +212,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 gl.M.Locations.ToDictionary(l => (int)l.Id, l => gl.M.LocName(l.Id)));
         });
 
-    /// 收货未开票明细表页（界面只读）：未开票收货行、暂估存货科目、全部应计科目（按代码排）、收货用到的应计科目系统号、
-    /// 是否「预期成本过账到总账」、行里的商品（按系统号）和供应商名称（按联系人系统号）。
+    /// The received-not-invoiced details page (read-only for the UI): uninvoiced receipt lines, the interim inventory account, all accrual accounts (sorted by code), the system ids of the accrual accounts used by receipts,
+    /// whether "expected cost is posted to G/L", the items on the rows (by system id) and vendor names (by contact system id).
     public RniPageData ReceivedNotInvoicedPage(Caller c, DateTime asOf) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -232,8 +232,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 receiptAccruals, gl.M.InvSetup.ExpectedCostPostingToGl, items, vendors);
         });
 
-    /// 存货估值报表页（界面只读）：截至日的估值行（含零库存时补上没有分录的库存商品）、存货科目和暂估科目、已过账到总账的预期成本；
-    /// 按仓库时另给按仓库拆开的行（数量看商品分类账的仓库，金额看价值分录所属分类账分录的仓库）。算法照原页面搬来，没有改。
+    /// The inventory valuation report page (read-only for the UI): valuation rows as of the date (with zero stock, stock items with no entries are added), inventory accounts and interim accounts, the expected cost already posted to the G/L;
+    /// when by warehouse, also the rows split by warehouse (quantity follows the warehouse of the item ledger entry, amount follows the warehouse of the ledger entry the value entry belongs to). The algorithm was moved over from the original page and not changed.
     public InvValPageData InventoryValuationPage(Caller c, DateTime asOf, bool includeZero, bool byLoc) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -289,9 +289,9 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 gl.ExpectedPostedToGl(asOf), locGroups);
         });
 
-    /// 商品附加费分配明细表页（界面只读）：期间内已过账的采购附加费价值分录（不含调整）、行里的商品（按系统号）、
-    /// 每笔分录的费用单据 / 供应商 / 目标入库分录 / 分摊方法和分摊基数文字（按价值分录号）、附加费描述（按编号）。
-    /// 分摊基数文字照原页面算法搬来，没有改。
+    /// The item charge allocation details page (read-only for the UI): the purchase item-charge value entries posted in the period (adjustments excluded), the items on the rows (by system id),
+    /// for each entry its charge document / vendor / target receipt entry / allocation method and allocation base text (by value entry number), and the item charge descriptions (by number).
+    /// The allocation base text was moved over from the original page's algorithm and not changed.
     public ChargeSpecData ItemChargesSpec(Caller c, DateTime? from, DateTime? to) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -371,7 +371,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 rows.Select(r => new InventoryReconciliationLine(r.AccountCode, r.AccountName, r.Bucket, r.SubledgerValue, r.GlBalance, r.Difference)).ToList());
         });
 
-    // ---------- 重估 ----------
+    // ---------- Revaluation ----------
 
     public InventoryRevalPreview PreviewRevaluation(Caller c, InventoryRevalReq r) =>
         exec.Read(c, Permissions.InventoryCost, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.PreviewRevaluation(r); });
@@ -383,7 +383,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return gl.PostRevaluation(r);
         }, v => v.DocNo);
 
-    // ---------- 存货重估草稿（存货重估页：先存草稿，再过账；过账走上面同一个 PostRevaluation） ----------
+    // ---------- Inventory revaluation drafts (the inventory revaluation page: save the draft first, then post; posting goes through the same PostRevaluation above) ----------
 
     public RevalDraftView RevalDraft(Caller c, string no) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
@@ -392,7 +392,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return RevalDraft(gl, gl.M.RevalDrafts.ByNo(no) ?? throw new ArgumentException(L.T("Inventory revaluation not found: {0}", no)));
         });
 
-    /// no = null 新建；否则改这张未过账的存货重估。
+    /// no = null creates a new one; otherwise changes this unposted inventory revaluation.
     public RevalDraftView SaveRevalDraft(Caller c, string? no, RevalDraftReq r) =>
         exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt(L.T("Cost adjustment")), AuditAction.InventoryRevaluationDraftSaved,
             gl => RevalDraft(gl, RevalDraftOps.SaveDraft(gl.M, no, r)), v => v.No);
@@ -401,7 +401,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt(L.T("Cost adjustment")), AuditAction.InventoryRevaluationDraftDeleted,
             gl => new DeletedView<string>(RevalDraftOps.DeleteDraft(gl.M, no).No), v => v.Deleted);
 
-    /// 过账存货重估：和直接过账重估同一权限、同一审批口径、同一审计动作；有差额的行各生成一张重估单据，一起成功或一起不过账。
+    /// Post an inventory revaluation: the same permission, approval basis and audit action as posting a revaluation directly; each line with a difference generates one revaluation document, and they succeed together or none is posted.
     public RevalDraftView PostRevalDraft(Caller c, string no) =>
         exec.Write(c, Permissions.InventoryCost, ApprovalRequirement.Exempt(L.T("Cost adjustment")), AuditAction.InventoryRevaluationPosted, gl =>
         {
@@ -409,7 +409,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return RevalDraft(gl, RevalDraftOps.PostDraft(gl, no).Draft);
         }, v => string.Join(",", v.PostedDocuments));
 
-    // ---------- 实物盘点 ----------
+    // ---------- Physical count ----------
 
     public IReadOnlyList<PhysCountView> PhysCounts(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.M.PhysCounts.ScanAll().Select(x => Count(gl, x)).ToList(); });
@@ -435,7 +435,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return Count(gl, gl.Atomic(() => WarehouseOps.SetCounted(gl, no, r, version)));
         }, v => v.No);
 
-    /// 盘点单表头：原因代码、部门、项目、对方科目（草稿保存，过账时才检查）。
+    /// The count's header: reason code, department, project, offset account (saved on the draft, checked only at posting).
     public PhysCountView SetPhysCountHeader(Caller c, string no, PhysCountHeaderReq r) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Physical inventory")), AuditAction.InventoryPhysCountCounted, gl =>
         {
@@ -457,7 +457,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return Count(gl, WarehouseOps.PostCount(gl, no));
         }, v => v.No);
 
-    /// 盘点单页的「过账」：先存还没保存的实盘数，再过账；一起成功或一起不做。
+    /// "Post" on the count page: first save the counted quantities not yet saved, then post; they succeed together or neither is done.
     public PhysCountView SaveAndPostPhysCount(Caller c, string no, List<PhysCountLineReq> r, int? version = null) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Physical inventory")), AuditAction.InventoryPhysCountPosted, gl =>
         {
@@ -465,7 +465,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return Count(gl, gl.Atomic(() => { WarehouseOps.SetCounted(gl, no, r, version); return WarehouseOps.PostCount(gl, no); }));
         }, v => v.No);
 
-    // ---------- 库存收货单、库存发货单 ----------
+    // ---------- Inventory receipts, inventory shipments ----------
 
     public IReadOnlyList<InvDocView> InvDocs(Caller c, string? kind) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
@@ -482,7 +482,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return InvDoc(gl, gl.M.InvDocs.ByNo(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no)));
         });
 
-    /// no = null 新建；否则改这张未过账的单据。
+    /// no = null creates a new one; otherwise changes this unposted document.
     public InvDocView SaveInvDoc(Caller c, string? no, InvDocReq r) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Inventory receipts and issues")), AuditAction.InventoryInvDocSaved,
             gl => InvDoc(gl, InvDocOps.SaveDoc(gl.M, no, r)), v => v.No);
@@ -495,7 +495,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Inventory receipts and issues")), AuditAction.InventoryInvDocPosted,
             gl => InvDoc(gl, InvDocOps.PostDoc(gl, no)), v => v.No);
 
-    // ---------- 调拨单 ----------
+    // ---------- Transfer orders ----------
 
     public IReadOnlyList<TransferView> Transfers(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Inventory); return gl.M.Transfers.ScanAll().Select(t => Transfer(gl, t)).ToList(); });
@@ -507,7 +507,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return Transfer(gl, gl.M.Transfers.ByNo(no) ?? throw new ArgumentException(L.T("Transfer order not found: {0}", no)));
         });
 
-    /// no = null 新建；否则改这张未过账的调拨单。
+    /// no = null creates a new one; otherwise changes this unposted transfer order.
     public TransferView SaveTransfer(Caller c, string? no, TransferReq r) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Inventory transfer")), AuditAction.InventoryTransferSaved,
             gl => Transfer(gl, InvDocOps.SaveTransfer(gl.M, no, r)), v => v.No);
@@ -516,22 +516,22 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Inventory transfer")), AuditAction.InventoryTransferDeleted,
             gl => new DeletedView<string>(InvDocOps.DeleteTransfer(gl.M, no).No), v => v.Deleted);
 
-    /// 一步调拨：直接从调出仓库到调入仓库。
+    /// One-step transfer: straight from the transfer-out warehouse to the transfer-in warehouse.
     public TransferView PostTransfer(Caller c, string no) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Inventory transfer")), AuditAction.InventoryTransferPosted,
             gl => Transfer(gl, InvDocOps.PostTransfer(gl, no)), v => v.No);
 
-    /// 两步调拨第一步：调出仓库 → 在途仓库。
+    /// Two-step transfer, step one: transfer-out warehouse -> in-transit warehouse.
     public TransferView ShipTransfer(Caller c, string no) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Inventory transfer")), AuditAction.InventoryTransferShipped,
             gl => Transfer(gl, InvDocOps.ShipTransfer(gl, no)), v => v.No);
 
-    /// 两步调拨第二步：在途仓库 → 调入仓库。
+    /// Two-step transfer, step two: in-transit warehouse -> transfer-in warehouse.
     public TransferView ReceiveTransfer(Caller c, string no, DateTime date) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Inventory transfer")), AuditAction.InventoryTransferReceived,
             gl => Transfer(gl, InvDocOps.ReceiveTransfer(gl, no, date)), v => v.No);
 
-    // ---------- 组装 ----------
+    // ---------- Assembly ----------
 
     public IReadOnlyList<BomView> Boms(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => { gl.M.RequireModule(BookModule.Manufacturing); return gl.M.Boms.ScanAll().Select(b => Bom(gl, b)).ToList(); });
@@ -560,7 +560,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return Assembly(gl, gl.Atomic(() => WarehouseOps.Assemble(gl, r)));
         }, v => v.No);
 
-    // ---------- 补货 ----------
+    // ---------- Replenishment ----------
 
     public IReadOnlyList<PlanningView> Plannings(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => gl.M.Plannings.ScanAll().Select(p => Planning(gl, p)).ToList());
@@ -581,12 +581,12 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             gl => WarehouseOps.CarryOut(gl, date, location).Select(o => TradeViews.Order(gl, o)).ToList(),
             v => string.Join(",", v.Select(o => o.No)));
 
-    /// 补货计划页的「生成采购订单」：全部订单一起生成，有一张出错就都不生成；返回订单号。
+    /// "Generate purchase orders" on the replenishment plan page: all orders are generated together, and if one fails none is generated; returns the order numbers.
     public List<string> CarryOutPlanningAll(Caller c, DateTime date, string? location) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Replenishment plan")), AuditAction.InventoryPlanningCarriedOut,
             gl => gl.Atomic(() => WarehouseOps.CarryOut(gl, date, location)).Select(o => o.No).ToList(), v => string.Join(",", v));
 
-    // ---------- 仓库 ----------
+    // ---------- Warehouses ----------
 
     public LocationView AddLocation(Caller c, LocationReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.InventoryLocationCreated,
@@ -603,7 +603,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new LocationCodeView(l.Id, l.Code, l.Name);
         }, v => v.Code);
 
-    // ---------- 商品类别、商品模板 ----------
+    // ---------- Item categories, item templates ----------
 
     public IReadOnlyList<CategoryView> Categories(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
@@ -633,7 +633,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.InventoryTemplateDeleted,
             gl => new DeletedView<string>(GlOps.DeleteTemplate(gl.M, id).Code), v => v.Deleted);
 
-    // ---------- 商品 ----------
+    // ---------- Items ----------
 
     public ItemListView Items(Caller c, ItemFilter filter, string? view, string? sort, bool? desc, int? page, int? pageSize) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
@@ -679,8 +679,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new ItemSavedView(ItemOf(gl, i), L.T("Affects later postings only"));
         }, v => v.Item.No);
 
-    /// 新建 / 编辑商品页的「保存」：新建（id 为空）或按系统号改商品，再存或删它的补货参数（planning 为空且 removePlanning 时删掉已有的）；
-    /// 一起成功或一起不做。
+    /// "Save" on the new / edit item page: create (id empty) or change the item by system id, then save or delete its replenishment parameters (delete the existing ones when planning is empty and removePlanning is set);
+    /// they succeed together or neither is done.
     public ItemView SaveItemCard(Caller c, int? id, ItemReq r, PlanningReq? planning, bool removePlanning) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Master data maintenance")),
             id == null ? AuditAction.InventoryItemCreated : AuditAction.InventoryItemSaved, gl => gl.Atomic(() =>
@@ -701,9 +701,9 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return ItemOf(gl, i);
         }), v => v.No);
 
-    /// 商品卡片页（界面只读）：没有这个商品时为 null。给出卡片上要显示的全部数字和名称：成本是否已调整、库存数量 / 价值 / 单位成本、
-    /// 按仓库的库存、按科目的库存价值、最近直接成本、利润率、带出的单价、税种文字、价格行、物料清单与用作组件、补货参数、
-    /// 今年（year）和全部的统计、在库批号 / 序列号、采购在途、销售待发、最近 5 笔进出、仓库和联系人名称。
+    /// The item card page (read-only for the UI): null when there is no such item. Gives all the numbers and names the card shows: whether the cost is adjusted, stock quantity / value / unit cost,
+    /// stock by warehouse, stock value by account, latest direct cost, profit margin, the unit price brought out, tax code text, price rows, bill of materials and use as a component, replenishment parameters,
+    /// statistics for this year (year) and for all time, lots / serial numbers in stock, purchases in transit, sales waiting to ship, the latest 5 inbound / outbound movements, warehouse and contact names.
     public ItemCardData? ItemCard(Caller c, int id, int year) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -740,12 +740,12 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new DeletedView<string>($"{i.No} {i.Name}");
         }, v => v.Deleted);
 
-    /// 批量生成示例商品和进出（演示、压测用）。
+    /// Bulk-generate sample items and movements (for demos and stress tests).
     public object BulkItems(Caller c, BulkItemsReq? r) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Bulk import")), AuditAction.InventoryItemsBulkGenerated,
             gl => Ledgerline.Application.Bulk.BulkItems.Run(gl, r ?? new BulkItemsReq()), _ => $"{(r ?? new BulkItemsReq()).Count}");
 
-    /// 商品台账：一个商品的数量、价值和每条商品分录（含价值分录）。
+    /// Item register: one item's quantity, value and every item entry (including value entries).
     public ItemLedgerView ItemLedger(Caller c, string item) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -761,7 +761,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 }).ToList());
         });
 
-    /// 缺货检查：一个商品在一个仓库的库存，和要卖的数量比。
+    /// Stock-out check: an item's stock at a warehouse against the quantity to be sold.
     public StockCheckView StockCheck(Caller c, string name, decimal? qty, string? location) =>
         exec.Read(c, Permissions.ArRead, gl =>
         {
@@ -773,7 +773,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 isShort && gl.M.SalesSetup.StockoutWarning, isShort && gl.M.InvSetup.PreventNegativeInventory);
         });
 
-    // ---------- 存货过账设置、调整成本 ----------
+    // ---------- Inventory posting setup, adjust cost ----------
 
     public int PutInventorySetup(Caller c, InventorySetupReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.InventoryPostingSetupSaved, gl =>
@@ -792,18 +792,18 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new AdjustCostView(sw.ElapsedMilliseconds, n, gl.Entries.Count - e0, n == 0 ? null : gl.Registers.Last()!.No);
         }, v => v.Register?.ToString() ?? "");
 
-    /// 库存调整单页的「过账」：调整单不走审批；整张单一处出错整笔退回。返回单号。
+    /// "Post" on the inventory adjustment page: adjustments do not go through approval; if one part of the document fails the whole is rolled back. Returns the document number.
     public string PostAdjustment(Caller c, DocReq r) =>
         exec.Write(c, Permissions.InventoryWrite, ApprovalRequirement.Exempt(L.T("Stock adjustment")), AuditAction.LedgerDocumentPosted,
             gl => gl.Atomic(() => GlOps.Post(gl, r)).No, v => v);
 
-    // ---------- 界面 ----------
+    // ---------- UI ----------
 
-    /// 选商品用：全部商品（界面只读）。
+    /// For picking an item: all items (read-only for the UI).
     public IReadOnlyList<Item> ItemChoices(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => gl.M.Items.ScanAll().ToList());
 
-    /// 存货过账设置页：设置行（按仓库、存货过账组排，界面只读）、存货过账组、用到的科目名（按科目系统号）。
+    /// The inventory posting setup page: setup rows (sorted by warehouse and inventory posting group, read-only for the UI), inventory posting groups, and the account names used (by account system id).
     public InventorySetupListData InventorySetupList(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl =>
         {
@@ -812,7 +812,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 rows.SelectMany(x => new[] { (int)x.InventoryAccountId, (int)x.InterimAccountId }).Distinct().ToDictionary(a => a, a => gl.M.AccLabel(a)));
         });
 
-    /// 盘点表打印页：盘点单（界面只读）、行上的商品（按商品系统号）、仓库名；没有时为 null。
+    /// The count sheet print page: the count (read-only for the UI), the items on the rows (by item system id), warehouse names; null when there is none.
     public PhysCountPrintData? PhysCountPrint(Caller c, string no) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -822,28 +822,28 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new PhysCountPrintData(count, items, gl.M.LocName(count.LocationId));
         });
 
-    /// 仓库页：仓库（界面只读）、每个仓库每个商品不为零的结存数量、国家/地区、名称表、商品单位（按商品系统号）。
+    /// The warehouse page: warehouses (read-only for the UI), the non-zero balance quantity of each item in each warehouse, countries / regions, the name table, item units (by item system id).
     public LocationListData LocationList(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             var stock = gl.Iles.NonZeroStock();
-            var items = stock.Select(s => s.Item).Distinct().ToList();   // 页面上只有有结存的商品：名称和单位按这些取
+            var items = stock.Select(s => s.Item).Distinct().ToList();   // Only items with a balance are on the page: names and units are taken by those
             return new LocationListData(gl.M.Locations.ToList(), stock, gl.M.Countries.ToList(), Ledger.NamesView.Of(gl, items, []),
                 gl.M.Items.ByIds(items).ToDictionary(i => (int)i.Id, i => i.Unit));
         });
 
-    /// 商品分类账列表：按筛选取商品分类账分录（新的在前，已作废的按「显示已冲销」隐藏，界面只读）、分析模式的字段，
-    /// 每条分录的成本合计 / 预期成本 / 已开票数量（按分录号），入库分录的剩余数量，名称表。
-    /// 剩余数量：先进先出 / 指定成本读成本应用记录；平均 / 标准成本按仓库先进先出冲减（与 BC 一样）。
+    /// The item register list: item ledger entries by the filter (newest first, voided ones hidden by "Show reversed", read-only for the UI), the fields of analysis mode,
+    /// each entry's total cost / expected cost / invoiced quantity (by entry number), the remaining quantity of receipt entries, and the name table.
+    /// Remaining quantity: FIFO / specific cost read the cost application records; average / standard cost reduce by warehouse FIFO (same as BC).
     public IleListData IleList(Caller c, string? doc, int? item, int? location, DateTime? from, DateTime? to) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
             var cancelled = gl.CancelledDocs();
             var queried = gl.Iles.Filter(new IleQuery(doc, item, location, from, to));
             var rows = queried.OrderByDescending(e => e.Date).ThenByDescending(e => e.No).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)).ToList();
-            // 只算筛出来的这些分录（含被隐藏的已作废分录）要用的：成本 / 预期 / 已开票数量按分录号在数据库里汇总；剩余数量要同商品的全部分录
-            // （先进先出 / 指定成本读成本应用记录，平均 / 标准成本按仓库先进先出冲减），所以只取这些商品的分录。
-            var (cost, exp, inv) = gl.Values.SumsByIle(queried.Select(e => (int)e.No).Append(0).ToHashSet());   // 0 = 没有商品分类账分录的价值分录（原来的合计里有这一项）
+            // Only works out what is needed for the entries that were filtered out (including hidden voided entries): cost / expected / invoiced quantity are summed in the database by entry number; the remaining quantity needs all entries of the same item
+            // (FIFO / specific cost read the cost application records, average / standard cost reduce by warehouse FIFO), so only the entries of these items are taken.
+            var (cost, exp, inv) = gl.Values.SumsByIle(queried.Select(e => (int)e.No).Append(0).ToHashSet());   // 0 = value entries that have no item ledger entry (the original totals have this item)
             var byItem = new Dictionary<int, List<Ile>>();
             void LoadItem(int itemId) { if (!byItem.ContainsKey(itemId)) byItem[itemId] = gl.Iles.OfItem(itemId).ToList(); }
             foreach (var itemId in queried.Select(e => (int)e.ItemId).Distinct().ToList()) LoadItem(itemId);
@@ -881,11 +881,11 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 }
             }
             return new IleListData(rows, Ledger.AnalysisApp.Materialized(Analysis.For(gl, "ile"), rows), cost, exp, inv, rem,
-                Ledger.NamesView.Of(gl));   // 全部商品 / 往来方的名称，但只读 id + 名称两列（不载入对象）；测试台基线的 ile list 步骤转储了整份名称表，所以不能只带页面上出现的
+                Ledger.NamesView.Of(gl));   // The names of all items / parties, but only the id + name columns are read (objects are not loaded); the test bench baseline's ile list step dumped the whole name table, so it cannot be limited to those that appear on the page
         });
 
-    /// 价值分录列表：按筛选取价值分录（新的在前，已作废的按「显示已冲销」隐藏，界面只读）和分析模式的字段；
-    /// ile 有值时带上那条商品分类账分录、它的商品名和全部价值分录。
+    /// The value entry list: value entries by the filter (newest first, voided ones hidden by "Show reversed", read-only for the UI) and the fields of analysis mode;
+    /// when ile has a value, bring that item ledger entry, its item name and all its value entries.
     public ValueListData ValueList(Caller c, string? doc, int? item, int? ile, string? charge, DateTime? from, DateTime? to) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -903,7 +903,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new ValueListData(rows, Ledger.AnalysisApp.Materialized(Analysis.For(gl, "values"), rows), one, oneItem, oneValues);
         });
 
-    /// 商品类别页（界面只读）：全部类别、类别树（带层级）、本级和含下级的商品数（按类别代码）、每个类别到根的路径、商品总数、没有类别的商品数。
+    /// The item categories page (read-only for the UI): all categories, the category tree (with levels), the item count at this level and including sub-levels (by category code), each category's path to the root, the total item count, the count of items without a category.
     public CategoryPageData CategoryPage(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -913,16 +913,16 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 gl.M.Items.Count, gl.M.Items.ScanAll().Count(i => i.Category == null));
         });
 
-    /// 商品模板页（界面只读）：模板、类别树、一般产品 / 存货过账组、税种、每个模板的销售 / 采购税种文字（按代码）、默认成本核算方法。
+    /// The item templates page (read-only for the UI): templates, category tree, general product / inventory posting groups, tax codes, the sales / purchase tax text of each template (by code), the default costing method.
     public TemplatePageData TemplatePage(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => new TemplatePageData(gl.M.Templates.ToList(), gl.M.CategoryTree(),
             gl.M.GenProdGroups.ToList(), gl.M.InvGroups.ToList(), gl.M.Taxes.ToList(),
             gl.M.Templates.ToDictionary(t => t.Code, t => (gl.M.TaxLabels(t.SalesTaxIds), gl.M.TaxLabels(t.PurchaseTaxIds))),
             gl.M.InvSetup.DefaultCostingMethod));
 
-    /// 商品列表页（界面只读）：按筛选的商品、这些商品的分析字段（在读里算好）、每个商品的库存价值 / 数量 / 单位成本 / 税种文字、
-    /// 未完成订单的采购在途和销售待发、按（商品, 仓库）的库存、再订货点、仓库、类别树和含下级的商品数、没有类别的商品数、
-    /// 过账组和税种代码、保存的视图。
+    /// The item list page (read-only for the UI): items by the filter, the analysis fields of these items (worked out in the read), each item's stock value / quantity / unit cost / tax code text,
+    /// purchases in transit and sales waiting to ship of unfinished orders, stock by (item, warehouse), reorder point, warehouses, category tree and item counts including sub-levels, the count of items without a category,
+    /// posting groups and tax codes, saved views.
     public ItemListData ItemList(Caller c, ItemFilter f) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -949,8 +949,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 gl.Views.Where(v => v.Page == "items").Select(v => (v.Name, new Dictionary<string, string>(v.Filters))).ToList());
         });
 
-    /// 新建 / 编辑商品页（界面只读）：要编辑的商品（id 为空或找不到时为 null）和它的补货参数、补货供应商名、模板、类别树、
-    /// 一般产品 / 存货过账组、税种、供应商名称（按名称排）、补货计划开关、默认成本核算方法。
+    /// The new / edit item page (read-only for the UI): the item to edit (null when the id is empty or not found) and its replenishment parameters, replenishment vendor name, templates, category tree,
+    /// general product / inventory posting groups, tax codes, vendor names (sorted by name), the replenishment plan switch, the default costing method.
     public ItemEditFormData ItemEditForm(Caller c, int? id) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -962,8 +962,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 gl.M.InvFeatureOn(InvFeature.Planning), gl.M.InvSetup.DefaultCostingMethod);
         });
 
-    /// 实物盘点页（界面只读）：盘点单（日期、编号新的在前）、仓库名称、默认仓库、类别树和每个类别到根的路径、商品（按系统号）、
-    /// 存货商品当前单位成本、已过账盘点单按（单号, 商品）的调整单据金额、有没有批号 / 序列号行、名称表。
+    /// The physical count page (read-only for the UI): counts (by date, newest numbers first), warehouse names, default warehouse, category tree and each category's path to the root, items (by system id),
+    /// the current unit cost of inventory items, the adjustment document amounts of posted counts by (document number, item), whether there are lot / serial rows, the name table.
     public PhysCountPageData PhysCountPage(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -980,8 +980,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 Ledger.NamesView.Of(gl));
         });
 
-    /// 库存调整单页（界面只读）：已过账的调整单（日期新的在前）和每张单的仓库、来源和来源链接、增加 / 减少金额、冲销文字；
-    /// 新建时用的仓库、原因代码、默认仓库、每个仓库（"" = 全部）每个商品的现有数量、每个商品的当前单位成本。
+    /// The inventory adjustment page (read-only for the UI): posted adjustment documents (newest date first) and each document's warehouse, source and source link, increase / decrease amounts, reversal text;
+    /// the warehouses, reason codes and default warehouse used when creating, the existing quantity of each item in each warehouse ("" = all), and the current unit cost of each item.
     public AdjustmentPageData AdjustmentPage(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -1012,16 +1012,16 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, gl.UnitCost));
         });
 
-    /// 库存收货单 / 发货单页（界面只读）：仓库名称、一般业务过账组、原因代码、默认仓库（库存设置的默认仓库，没有时为第一个）、
-    /// 商品（按系统号）的「编号 名称」。
+    /// The inventory receipt / shipment page (read-only for the UI): warehouse names, general business posting groups, reason codes, the default warehouse (the default warehouse of the inventory setup, or the first one when there is none),
+    /// and the "number name" of items (by system id).
     public InvDocPageData InvDocPage(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => new InvDocPageData(gl.M.Locations.Select(l => l.Name).ToList(),
             gl.M.GenBusGroups.ToList(), gl.M.ReasonCodes.ToList(),
             gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name,
             gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, i => $"{i.No} {i.Name}")));
 
-    /// 调拨单页（界面只读）：多仓库功能开没开、调拨步数、在途仓库名称、仓库名称、默认仓库（库存设置的，没有时为空）、
-    /// 商品（按系统号）的「编号 名称」。
+    /// The transfer order page (read-only for the UI): whether the multi-warehouse feature is on, the transfer steps, the in-transit warehouse name, warehouse names, the default warehouse (from the inventory setup, empty when there is none),
+    /// and the "number name" of items (by system id).
     public TransferPageData TransferPage(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -1032,7 +1032,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 gl.M.LocationById(s.DefaultLocationId)?.Name, gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, i => $"{i.No} {i.Name}"));
         });
 
-    /// 一个商品在某仓库（名称找不到或为空时 = 全部仓库）的现有数量，和它的当前单位成本（找不到商品时为 0）。
+    /// One item's existing quantity at a warehouse (when the name is not found or empty = all warehouses), and its current unit cost (0 when the item is not found).
     public (decimal OnHand, decimal UnitCost) ItemStock(Caller c, int itemId, string? location) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -1042,13 +1042,13 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 item == null ? 0m : gl.UnitCost(item));
         });
 
-    /// 一张已过账单据按商品记的价值金额（取正数）。
+    /// The value amount a posted document recorded per item (taken as a positive number).
     public Dictionary<int, decimal> DocValueAmounts(Caller c, string? docNo) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
             gl.Values.OfDocNo(docNo).GroupBy(v => v.ItemId.Value).ToDictionary(g => g.Key, g => Math.Abs(g.Sum(v => v.Amount))));
 
-    /// 物料清单与组装页（界面只读）：物料清单、组装记录（日期新的在前）、仓库、默认仓库（库存设置的默认仓库，没有时为第一个）、
-    /// 每个仓库（键为仓库名，"" 为全部）每个商品的现有数量、商品（按系统号）、名称表。
+    /// The bill of materials and assembly page (read-only for the UI): bills of materials, assembly records (newest date first), warehouses, default warehouse (the default warehouse of the inventory setup, or the first one when there is none),
+    /// the existing quantity of each item in each warehouse (key is the warehouse name, "" = all), items (by system id), the name table.
     public AssemblyPageData AssemblyPage(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -1064,8 +1064,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 stock, gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id), Ledger.NamesView.Of(gl));
         });
 
-    /// 补货计划页（界面只读）：补货建议、补货参数、供应商名称（按名称）、仓库名称、默认收货仓库（库存设置的默认仓库，没有时为第一个）、
-    /// 用到的商品（按系统号）、往来方名称。
+    /// The replenishment plan page (read-only for the UI): replenishment suggestions, replenishment parameters, vendor names (by name), warehouse names, the default receiving warehouse (the default warehouse of the inventory setup, or the first one when there is none),
+    /// the items used (by system id), party names.
     public PlanningPageData PlanningPage(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => new PlanningPageData(WarehouseOps.Suggest(gl), gl.M.Plannings.ScanAll().ToList(),
             gl.M.Contacts.Vendors().OrderBy(x => x.Name).Select(x => x.Name).ToList(),
@@ -1073,8 +1073,8 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             gl.M.LocationById(gl.M.InvSetup.DefaultLocationId)?.Name ?? gl.M.Locations.FirstOrDefault()?.Name,
             gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id), gl.M.Contacts.ScanAll().ToDictionary(x => (int)x.Id, x => x.Name)));
 
-    /// 调整成本页（界面只读）：待调整的成本差额和已过账的调整（item 有值时只看这个商品），待调整的在前、日期新的在前；
-    /// 那个商品的编号和名称、名称表。待调整的「原因」是商品最近一次在这条分录日期以前、但在它的成本定下之后过账的入库成本变化。
+    /// The adjust cost page (read-only for the UI): cost differences to adjust and posted adjustments (only this item when item has a value), those to adjust first, newest date first;
+    /// that item's number and name, the name table. The "reason" for a pending adjustment is the item's latest inbound cost change posted before this entry's date but after its cost was fixed.
     public AdjustListData AdjustList(Caller c, int? item) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -1104,21 +1104,21 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new AdjustListData(list.OrderBy(r => L.Norm(r.Status) == "To adjust" ? 0 : 1).ThenByDescending(r => r.Date).ToList(), it?.No, it?.Name, Ledger.NamesView.Of(gl, list.Select(r => r.ItemId), []));
         });
 
-    /// 新建重估页的选项（界面只读）：仓库、原因代码、科目（按代码）、商品类别、存货商品（按编号）。
+    /// Options of the new revaluation page (read-only for the UI): warehouses, reason codes, accounts (by code), item categories, inventory items (by number).
     public RevaluationFormData RevaluationForm(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => new RevaluationFormData(gl.M.Locations.ToList(), gl.M.ReasonCodes.ToList(),
             gl.M.Accounts.OrderBy(a => a.Code).ToList(),
             gl.M.Items.ScanAll().Select(i => i.Category).OfType<string>().Where(x => x != "").Distinct().OrderBy(x => x).ToList(),
             gl.M.Items.Inventory().OrderBy(i => i.No, StringComparer.Ordinal).ToList()));
 
-    /// 商品附加费页（界面只读）：附加费、一般产品过账组、税种、每个附加费已分配到商品的金额（按编号）。
+    /// The item charges page (read-only for the UI): additional fees, general product posting groups, tax codes, the amount each additional fee has been allocated to items (by number).
     public ItemChargeListData ItemChargeList(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => new ItemChargeListData(gl.M.ItemCharges.ToList(), gl.M.GenProdGroups.ToList(), gl.M.Taxes.ToList(),
             gl.Values.ScanAll().Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo!).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount)),
             gl.M.ItemCharges.ToDictionary(x => x.No, x => gl.M.TaxLabels(x.TaxIds))));
 
-    /// 存货重估列表（界面只读，新的在前）：每张存货重估（草稿，未过账或已过账）一行；不是从存货重估过账的重估单据（如经接口直接过账的）
-    /// 也各列一行、算已过账。商品、仓库、原因代码、重估金额（已过账的，按过账单据记的价值合计）、差异科目、过账单据。
+    /// The inventory revaluation list (read-only for the UI, newest first): one row per inventory revaluation (draft, unposted or posted); revaluation documents that were not posted from an inventory revaluation (for instance posted directly through the interface)
+    /// also get a row each and count as posted. Items, warehouse, reason code, revaluation amount (for posted ones, the total value recorded on the posted documents), difference account, posted documents.
     public IReadOnlyList<RevalListRow> RevaluationList(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -1150,15 +1150,15 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return (IReadOnlyList<RevalListRow>)rows.OrderByDescending(r => r.Date).ThenByDescending(r => r.Id).ToList();
         });
 
-    /// 收发存汇总表：期间内每个商品的期初、收入、发出、期末（界面只读）。
+    /// Stock summary report: each item's opening, receipts, issues and closing in the period (read-only for the UI).
     public List<MovementRow> InventoryMovement(Caller c, DateTime from, DateTime to) =>
         exec.Read(c, Permissions.InventoryRead, gl => gl.InventoryMovement(from, to));
 
-    /// 商品销售毛利表：期间内每个商品的销售收入、成本、毛利（界面只读）。
+    /// Item sales margin report: each item's sales revenue, cost and gross margin in the period (read-only for the UI).
     public List<SalesMarginRow> SalesMargin(Caller c, DateTime from, DateTime to) =>
         exec.Read(c, Permissions.InventoryRead, gl => gl.SalesMargin(from, to));
 
-    /// 存货明细账：存货商品（按编号）和选中商品的明细账；没选时为全部存货商品中期间内有结存或有收发的（界面只读）。
+    /// Stock ledger: inventory items (by number) and the ledger of the selected items; when none is selected, all inventory items that have a balance or movements in the period (read-only for the UI).
     public StockCardsData StockCards(Caller c, DateTime from, DateTime to, IReadOnlyCollection<int> selected) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -1171,7 +1171,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new StockCardsData(items, cards);
         });
 
-    /// 库龄分析表：截至日期（空时为工作日期）和那天的库龄行（界面只读）。
+    /// Inventory aging report: the as-of date (the work date when empty) and the aging rows on that day (read-only for the UI).
     public InventoryAgingData InventoryAging(Caller c, DateTime? asOf) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -1179,7 +1179,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new InventoryAgingData(date, gl.InventoryAging(date));
         });
 
-    /// 批号/序列号列表：按批号或序列号追踪的商品（按编号，界面只读），在库的批号 / 序列号个数、在库数量、最近到期日。
+    /// The lot / serial number list: items tracked by lot or serial number (by number, read-only for the UI), the count of lots / serial numbers in stock, quantity in stock, the nearest expiry date.
     public IReadOnlyList<TrackingItemRow> TrackingList(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => gl.M.Items.ScanAll()
             .Where(i => i.Tracking != TrackingCode.None)
@@ -1190,7 +1190,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             })
             .OrderBy(r => r.Item.No).ToList());
 
-    /// 批号/序列号页：商品（界面只读）、在库的批 / 序列号（带按批和仓库合计的成本）、有批号或序列号的商品分录和每条的成本、仓库名；没有这个商品时为 null。
+    /// The lot / serial number page: the item (read-only for the UI), lots / serial numbers in stock (with cost totaled by lot and warehouse), item entries that have lot or serial numbers and the cost of each, warehouse names; null when there is no such item.
     public TrackingData? Tracking(Caller c, int itemId) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -1203,12 +1203,12 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return new TrackingData(item, lots, rows, cost, locs);
         });
 
-    /// 选仓库用：全部仓库（界面只读）。
+    /// For picking a warehouse: all warehouses (read-only for the UI).
     public IReadOnlyList<Location> LocationChoices(Caller c) =>
         exec.Read(c, Permissions.InventoryRead, gl => gl.M.Locations.ToList());
 
-    /// 价值分录表上的单据链接：价值分录号 → 打开的单据系统号。
-    /// 和商品分类账分录同一张单据的、或调整分录（「调整成本 SI-033」），打开做出那条商品分类账分录的单据；其余按单号找。
+    /// The document link on the value entry table: value entry number -> the system id of the document that opens.
+    /// An entry that belongs to the same document as the item ledger entry, or an adjustment entry ("Adjust cost SI-033"), opens the document that made that item ledger entry; the rest are found by document number.
     public IReadOnlyDictionary<int, int> ValueDocIds(Caller c, IReadOnlyCollection<ValueEntry> rows) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
         {
@@ -1221,17 +1221,17 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
             return (IReadOnlyDictionary<int, int>)ids;
         });
 
-    /// 面包屑上的商品名：编号 + 名称；没有这个商品时为 null。
+    /// The item name in the breadcrumb: number + name; null when there is no such item.
     public string? ItemTitle(Caller c, int id) =>
         exec.Read(c, Permissions.InventoryRead, gl => gl.M.ItemById(id) is { } i ? $"{i.No} {i.Name}".Trim() : null);
 
-    /// 扫条码：条码完全相同的第一个商品；没有时为 null。
+    /// Scan a barcode: the first item whose barcode is exactly the same; null when there is none.
     public ItemRefView? ItemByBarcode(Caller c, string barcode) =>
         exec.Read(c, Permissions.InventoryRead, gl => gl.M.Items.ByBarcode(barcode) is { } i
             ? new ItemRefView(i.Id, i.No, i.Name, i.Barcode)
             : null);
 
-    // ---------- 抄数据（只在锁里调用） ----------
+    // ---------- Copying data (only called inside the lock) ----------
 
     static Dictionary<string, string> ViewFilters(GlBook gl, string page, string name) =>
         ItemFilter.Predefined.FirstOrDefault(p => p.Name == name).Filters
@@ -1270,7 +1270,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
         d.Lines.Select(l => new InvDocLineView(l.LineNo, l.ItemId, gl.M.ItemById(l.ItemId)?.Name ?? "", l.Qty, l.UnitCost, l.LotNo, l.SerialNo, l.Expiry?.ToString("yyyy-MM-dd"),
             l.Dept, l.Project)).ToList(), d.Dept, d.Project, d.DocumentDate?.ToString("yyyy-MM-dd")) with { Version = d.Version };
 
-    /// 存货重估草稿：录入的内容；过账后每行带上它生成的重估单据和重估金额（这张单据记的价值合计）。
+    /// Inventory revaluation draft: what was entered; after posting each line carries the revaluation document it generated and the revaluation amount (the total value this document recorded).
     static RevalDraftView RevalDraft(GlBook gl, RevalDraft d)
     {
         var posted = d.PostedDocNos.ToHashSet();

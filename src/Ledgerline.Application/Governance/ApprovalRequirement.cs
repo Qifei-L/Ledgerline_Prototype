@@ -35,7 +35,7 @@ public sealed record ApprovalRequirement : PreWriteContext
     }
 }
 
-/// 审批功能挂在统一入口上的写前钩子：调用方声明了审批检查的，在锁里、命令执行前确认单据已审批。
+/// Pre-write hook of approval on the unified entry: when the caller declared an approval check, confirm that the document is approved inside the lock and before the command runs.
 public sealed class ApprovalPreWriteHook(ApprovalService approvals) : IBookPreWriteHook
 {
     public void BeforeWrite(int bookId, GlBook gl, PreWriteContext context)

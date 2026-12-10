@@ -6,8 +6,8 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Governance;
 
-/// 编号序列和审批（规则、代理、审批单）的应用层入口：调用方授权、加锁、审计都经统一入口，API 只转发。
-/// 编号和审批的数据存在账套外面，规则本身仍在 NumberingService / ApprovalService 里。
+/// The application-layer entry for numbering sequences and approval (rules, delegates, approval documents): caller authorization, locking and audit all go through the unified entry, and the API only forwards.
+/// The data of numbering and approval lives outside the book, while the rules themselves are still in NumberingService / ApprovalService.
 public sealed class GovernanceApp(
     BookCommandExecutor exec,
     NumberingService numbering,
@@ -16,7 +16,7 @@ public sealed class GovernanceApp(
 {
     static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Changes number series or approval data only; nothing is posted")));
 
-    // ---------- 编号序列 ----------
+    // ---------- Numbering sequences ----------
 
     public IReadOnlyList<NoSeries> NoSeries(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, _ => numbering.List(c.BookId));
@@ -36,14 +36,14 @@ public sealed class GovernanceApp(
     public NoSeriesAllocationResult PreviewNextNo(Caller c, string code, DateTime? date) =>
         exec.Read(c, Permissions.BooksRead, _ => numbering.PreviewNext(c.BookId, code, date));
 
-    /// 手工编号校验；reserve 时会占用这个号，算写。
+    /// Manual number validation; when reserving, the number is taken, so it counts as a write.
     public ManualNoValidationResult ValidateManualNo(Caller c, string code, string number, bool reserve) =>
         reserve
             ? exec.Write(c, Permissions.BooksRead, NoPosting, AuditAction.GovernanceNoSeriesReserved,
                 _ => numbering.ValidateManual(c.BookId, code, number, true), v => $"{v.SeriesCode} {v.Number}")
             : exec.Read(c, Permissions.BooksRead, _ => numbering.ValidateManual(c.BookId, code, number, false));
 
-    // ---------- 审批规则 ----------
+    // ---------- Approval rules ----------
 
     public IReadOnlyList<ApprovalRule> ApprovalRules(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, _ => approvals.ListRules(c.BookId));
@@ -63,12 +63,12 @@ public sealed class GovernanceApp(
             return id;
         }, x => $"#{x}");
 
-    // ---------- 审批代理 ----------
+    // ---------- Approval delegates ----------
 
     public IReadOnlyList<ApprovalDelegate> ApprovalDelegates(Caller c) =>
         exec.Read(c, Permissions.BooksRead, _ => approvals.ListDelegates(c.BookId));
 
-    /// 给自己设代理只要账套读权限，给别人设要设置管理权限；本账套要开着“审批代理”功能。
+    /// Setting a delegate for oneself needs only book read permission, for another person it needs setup management permission; this book must have the "approval delegate" feature on.
     public ApprovalDelegate CreateApprovalDelegate(Caller c, CreateApprovalDelegateReq r) =>
         exec.Write(c, r.UserId == c.UserId ? Permissions.BooksRead : Permissions.SettingsManage, NoPosting,
             AuditAction.GovernanceApprovalDelegateCreated, gl =>
@@ -77,7 +77,7 @@ public sealed class GovernanceApp(
                 return approvals.CreateDelegate(c.BookId, r);
             }, x => $"#{x.Id}");
 
-    /// 删自己的代理只要账套读权限，删别人的要设置管理权限。
+    /// Deleting one's own delegate needs only book read permission, deleting another person's needs setup management permission.
     public int DeleteApprovalDelegate(Caller c, int id) =>
         exec.Write(c, Permissions.BooksRead, NoPosting, AuditAction.GovernanceApprovalDelegateDeleted, _ =>
         {
@@ -89,7 +89,7 @@ public sealed class GovernanceApp(
             return id;
         }, x => $"#{x}");
 
-    // ---------- 审批单 ----------
+    // ---------- Approval documents ----------
 
     public IReadOnlyList<ApprovalRequest> ApprovalRequests(Caller c, string? status) =>
         exec.Read(c, Permissions.BooksRead, _ =>

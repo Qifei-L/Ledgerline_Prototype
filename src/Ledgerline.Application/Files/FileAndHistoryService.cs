@@ -23,14 +23,14 @@ public sealed record RelinkFileReq(
     string? EntityCode,
     List<string>? Tags = null);
 
-/// 单据附件区的一个文件：From = 从哪张单据带过来（只读；null = 这张单据自己的），CanDelete = 现在能不能删。
+/// One file in a document's attachments area: From = which document it was brought over from (read-only; null = this document's own), CanDelete = whether it can be deleted now.
 public sealed record DocFileView(int Id, string FileName, string ContentType, long SizeBytes, string UploadedBy, DateTime UploadedAtUtc,
     string? From, bool CanDelete);
 
-/// 一张单据的附件区：自己的文件在前，带过来的在后。CanAdd = 这个人能加附件；Posted = 单据已过账（自己的文件也不能删）。
+/// The attachments area of one document: its own files first, those brought over after. CanAdd = this person can add attachments; Posted = the document is posted (its own files cannot be deleted either).
 public sealed record DocFilesView(IReadOnlyList<DocFileView> Files, bool CanAdd, bool Posted);
 
-/// 单据附件挂在哪类单据上（附件的 EntityType；EntityCode = 单号）。草稿挂草稿号，已过账单据挂过账单号。
+/// Which kind of document the attachments hang on (the attachment's EntityType; EntityCode = document number). A draft hangs on the draft number, a posted document on the posted number.
 public static class DocFileKinds
 {
     public const string Voucher = "VOUCHER";
@@ -45,7 +45,7 @@ public static class DocFileKinds
     public const string Transfer = "TRANSFER";
     public const string PhysCount = "PHYS-COUNT";
     public const string Revaluation = "REVALUATION";
-    /// 已过账单据（单据卡片 /gl/doc）。
+    /// A posted document (document card /gl/doc).
     public const string Posted = "GL-DOC";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -59,7 +59,7 @@ public sealed record CreateArchiveReq(
     string? Reason = null);
 
 /// Book-scoped File Center service with SHA-256 content-addressed deduplication (ported from Rust core/files).
-/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、审计）。
+/// Every method goes through BookCommandExecutor (permissions, this book's lock, audit).
 public sealed class FileCenterService(
     IBlobStorage blobs,
     IFileAttachmentStore store,
@@ -237,10 +237,10 @@ public sealed class FileCenterService(
             return store.ListByEntity(caller.BookId, normalizedType, entityId, entityCode?.Trim());
         });
 
-    // ---------- 单据上的附件（单据页面的附件区） ----------
+    // ---------- Attachments on documents (the attachments area of a document page) ----------
 
-    /// 一张单据的附件：自己的在前，再加带过来的（只读）——已过账单据带上过出它的草稿 / 订单的文件，
-    /// 更正单带上原单（连同过出原单的草稿）的文件。文件不挪，只在列出时按单据的来源找。
+    /// The attachments of one document: its own first, then those brought over (read-only) - a posted document brings the files of the draft / order that issued it,
+    /// a correction document brings the files of the original (together with the draft that issued the original). Files are not moved; they are only looked up by the document's origin when listed.
     public DocFilesView DocFiles(Caller caller, string kind, string no) =>
         exec.Read(caller, Permissions.BooksRead, gl =>
         {
@@ -261,7 +261,7 @@ public sealed class FileCenterService(
             return new DocFilesView(files, canWrite, posted);
         });
 
-    /// 给一张单据加附件（草稿或已过账单据都可以加；单据要存在）。
+    /// Add an attachment to a document (drafts and posted documents can both have them; the document must exist).
     public StoredAttachment AddDocFile(Caller caller, string kind, string no, string fileName, string? contentType, byte[] content)
     {
         var type = NormalizeDocKind(kind);
@@ -307,8 +307,8 @@ public sealed class FileCenterService(
         };
     }
 
-    /// 这张单据已经过账（订单、退货订单：已经过出过单据）：它的附件不能删、不能改挂，留作审计依据。
-    /// 不是单据附件的文件（别的 EntityType）不受影响。
+    /// This document is already posted (an order or return order: it has already issued documents): its attachments cannot be deleted or re-attached, and are kept as audit evidence.
+    /// Files that are not document attachments (other EntityType) are not affected.
     static bool DocLocked(GlBook gl, string type, string no)
     {
         if (string.IsNullOrWhiteSpace(no)) return false;
@@ -332,7 +332,7 @@ public sealed class FileCenterService(
         };
     }
 
-    /// 带过来的文件在哪：已过账单据 → 过出它的草稿 / 订单；更正单 → 原单（核销单是原核销单）和过出原单的草稿。
+    /// Where the brought-over files come from: posted document -> the draft / order that issued it; correction document -> the original (for an application document, the original application document) and the draft that issued the original.
     static IEnumerable<(string Type, string Code, string Label)> Inherited(GlBook gl, string type, string no)
     {
         if (type == DocFileKinds.Posted)
@@ -351,7 +351,7 @@ public sealed class FileCenterService(
             if (!(t == type && code == no)) yield return (t, code, L.T("{0} (original document {1})", label, orig));
     }
 
-    /// 过出这张已过账单据的草稿、订单（按草稿上记的过账单号找）。
+    /// The draft / order that issued this posted document (found by the posted number recorded on the draft).
     static IEnumerable<(string Type, string Code, string Label)> Sources(BcMaster m, string docNo)
     {
         foreach (var x in m.Vouchers.OfPostedDocNo(docNo))
@@ -378,8 +378,8 @@ public sealed class FileCenterService(
             yield return (DocFileKinds.Revaluation, x.No, L.T("Inventory revaluation {0}", x.No));
     }
 
-    /// 上传、关联、删除文件：先要能看这本账，再要有任一写权限（过账、往来、银行、存货、购销、税务、设置、账套管理）。
-    /// 给统一入口的是调用方有的第一个写权限。
+    /// Upload, link and delete files: first one must be able to see this book, then have any write permission (posting, parties, bank, inventory, trade, tax, setup, book management).
+    /// What is given to the unified entry is the first write permission the caller has.
     string WritePermission(Caller c)
     {
         access.RequirePermission(c.UserId, c.BookId, Permissions.BooksRead);
@@ -441,7 +441,7 @@ public sealed class FileCenterService(
 }
 
 /// Immutable document archive versioning and field-level audit change log service (ported from Rust core/history).
-/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、审计）。
+/// Every method goes through BookCommandExecutor (permissions, this book's lock, audit).
 public sealed class DocumentHistoryService(
     IDocumentHistoryStore store,
     AccessControlService access,
@@ -496,7 +496,7 @@ public sealed class DocumentHistoryService(
             return store.ListArchives(caller.BookId, normType, normNo);
         });
 
-    /// 写归档：先要是在用的用户、能看这本账，再要有任一写权限。给统一入口的是调用方有的第一个写权限。
+    /// Writing the archive: first one must be an active user able to see this book, then have any write permission. What is given to the unified entry is the first write permission the caller has.
     string WritePermission(Caller c)
     {
         access.RequireActiveUser(c.UserId);

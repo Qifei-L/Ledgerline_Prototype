@@ -31,7 +31,7 @@ public sealed record PartyLookupsView(IReadOnlyList<Salesperson> Salespeople, IR
     IReadOnlyList<GroupCode> Countries, IReadOnlyList<GroupCode> ServiceZones, IReadOnlyList<GroupCode> DocumentSendingProfiles,
     IReadOnlyList<GroupCode> BaseCalendars);
 
-/// 完整的客户 / 供应商卡片和它用到的查找表（销售员、付款方式、运输方式……）。
+/// The complete customer / vendor card and the lookup tables it uses (salesperson, payment method, shipping method ...).
 public sealed class PartyCardApp(BookCommandExecutor exec)
 {
     static string? N(string s) => s == "" ? null : s;
@@ -53,7 +53,7 @@ public sealed class PartyCardApp(BookCommandExecutor exec)
                 Snapshot.CopyAll(m.ServiceZones), Snapshot.CopyAll(m.DocSendingProfiles), Snapshot.CopyAll(m.BaseCalendars));
         });
 
-    /// 新建或修改一行查找表；返回保存后的那一行（各表的行形状不同）。
+    /// Create or change one row of a lookup table; returns the row after saving (the row shape differs by table).
     public object PutLookup(Caller c, string table, string code, LookupReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinancePartyLookupSaved,
             gl => Snapshot.Copy(PartyCardOps.PutLookup(gl.M, table, code, r)), _ => $"{table} / {code}");

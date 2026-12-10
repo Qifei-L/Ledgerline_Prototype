@@ -6,24 +6,24 @@ using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Application.Ledger;
 
-/// 冲销 的结果：Status = 已冲销 / 冲销待审批；Done = 每一步过了什么（冲销单号、冲销的核销）；ApprovalRequest = 待审批的申请号。
+/// Result of a reversal: Status = Reversed / Reversal pending approval; Done = what each step did (reversal document number, applications reversed); ApprovalRequest = the number of the request pending approval.
 public sealed record PostedReversalView(string No, string Status, IReadOnlyList<string> Done, int? ApprovalRequest);
 
-/// 已过账单据上的 冲销 / 更正 状态（界面只读）：本身是不是冲销单、被谁冲销（单号、单据系统号，0 = 没有单据）、
-/// 未过账的更正单、冲销审批（待审批 / 已批准 / 已驳回，没有为 null）。
+/// The reversal / correction status of a posted document (read-only for the UI): whether it is itself a reversal document, who reversed it (number, document system id, 0 = no document),
+/// the unposted correction document, the reversal approval (pending / approved / rejected, null if none).
 public sealed record PostedDocState(string No, bool IsReversal, string? ReversedByNo, int ReversedByDocId,
     CorrectionDraftRef? OpenCorrection, string? ReversalApproval);
 
-/// 已过账单据的两个动作：冲销、更正（docs/architecture-and-roadmap.md §3.3）。
-/// 冲销用原单过账的权限和审批（审批单号「冲销 单号」，按原单过账的审批类型和金额）：要审批时先成为待审批的申请，
-/// 批准后再点一次冲销就执行；不用审批时确认后直接执行。更正只建一张更正草稿，原单不动，草稿过账时才冲销原单。
+/// The two actions of a posted document: reversal and correction (docs/architecture-and-roadmap.md section 3.3).
+/// Reversal uses the permission and approval of posting the original (the approval document number is "Reversal document number", by the approval type and amount of the original posting): when approval is needed it first becomes a pending request,
+/// and after approval clicking reversal again executes it; when no approval is needed it executes directly after confirmation. Correction only creates a correction draft, the original is untouched, and the original is reversed only when the draft is posted.
 public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService approvals)
 {
-    /// 冲销计划：连锁（从后往前，单据本身最后）、默认冲销日期、能不能选日期、做不了的原因、会过的分录（试过账再退回）。
+    /// Reversal plan: the chain (from last to first, the document itself last), the default reversal date, whether the date can be picked, the reason it cannot be done, the entries that would post (trial posting, then rolled back).
     public ReversalPlan Plan(Caller c, string no, DateTime? date = null) =>
         exec.Read(c, Permissions.GlRead, gl => PostedDocOps.Plan(gl, no, date));
 
-    /// 冲销：要审批而还没批准时提交审批（待审批），批准了或不用审批时，连锁和单据在一次写入里冲销。
+    /// Reversal: when approval is needed and not yet granted submit it for approval (pending approval); when approved or not needed, the chain and the document are reversed in one write.
     public PostedReversalView Reverse(Caller c, string no, PostedReverseReq? r)
     {
         var (source, amount, currency) = exec.Read(c, Permissions.GlRead, gl =>
@@ -53,7 +53,7 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
         }
     }
 
-    /// 更正：建一张照原单复制的更正草稿（已经有未过账的就打开那张），原单不动。
+    /// Correction: create a correction draft copied from the original (open the unposted one if there already is one), the original is untouched.
     public CorrectionDraftRef StartCorrection(Caller c, string no)
     {
         var source = exec.Read(c, Permissions.GlRead, gl => PostedDocOps.Plan(gl, PostedDocOps.CorrectionTarget(gl, no)).Source);
@@ -61,11 +61,11 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
             gl => PostedDocOps.StartCorrection(gl, no), v => $"{v.CorrectsNo} → {v.No}");
     }
 
-    /// 更正对话框：这张单据为什么没有更正单（只能冲销后重新录），能更正时为 null。
+    /// The correction dialog: why this document has no correction document (can only be reversed and entered again); null when it can be corrected.
     public string? CorrectionBlocked(Caller c, string no) =>
         exec.Read(c, Permissions.GlRead, gl => PostedDocOps.CorrectionBlocked(gl, no));
 
-    /// 单据卡片上的 冲销 / 更正 状态。
+    /// The reversal / correction status on the document card.
     public PostedDocState State(Caller c, string no)
     {
         var (state, source, amount, currency) = exec.Read(c, Permissions.GlRead, gl =>
@@ -98,11 +98,11 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
         return state;
     }
 
-    /// 草稿列表上的「更正」标记：草稿号 → 它更正的已过账单据号。
+    /// The "Correction" mark on the draft list: draft number -> the number of the posted document it corrects.
     public IReadOnlyDictionary<string, string> CorrectionLinks(Caller c) =>
         exec.Read(c, Permissions.BooksRead, gl => PostedDocOps.CorrectionLinks(gl.M));
 
-    /// 一张草稿是不是更正单（更正自哪张、是否未过账）。
+    /// Whether a draft is a correction document (which one it corrects, whether it is unposted).
     public CorrectionDraftRef? CorrectionOf(Caller c, string draftNo) =>
         exec.Read(c, Permissions.BooksRead, gl => PostedDocOps.CorrectionOf(gl.M, draftNo));
 
@@ -112,7 +112,7 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
 
     static PostedReversalView View(ReversalDone d) => new(d.No, L.T("Reversed"), d.Done, null);
 
-    /// 原单过账用的权限。
+    /// The permission for posting the original.
     static string Permission(PostedSource s) => s switch
     {
         PostedSource.SalesInvoice or PostedSource.CustomerBill or PostedSource.Receipt => Permissions.ArWrite,
@@ -124,7 +124,7 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
         _ => Permissions.GlPost
     };
 
-    /// 原单过账的审批类型；原单过账不用审批的（库存单据、核销单）冲销也不用。
+    /// The approval type of posting the original; for originals that need no approval to post (inventory documents, application documents) the reversal needs none either.
     static PostingApprovalCheck? Approval(string no, PostedSource s, decimal amount, string currency)
     {
         ApprovalDocType? t = s switch

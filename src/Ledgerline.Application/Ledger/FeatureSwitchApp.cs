@@ -20,13 +20,13 @@ public sealed record TradeFeatureView(string Feature, string Name, bool On, IRea
 public sealed record ModuleFeaturesView(string Level, string LevelName, IReadOnlyList<ModuleFeatureView> Features);
 public sealed record ModuleFeatureView(string Feature, string Module, string Name, bool On, IReadOnlyList<string> InUse);
 
-/// 往来与购销功能开关（应收应付 + 销售采购）和模块功能开关：一个功能，或一个级别（简单 / 标准 / 完整）一次全设。
-/// 关掉一个功能前要看还有什么在用它：账本里的，加上各模块服务（制造、服务、仓储、固定资产、项目、审批、BC 设置）里的。
+/// Party and trade feature switches (receivables / payables + sales / purchases) and module feature switches: one feature, or one level (Simple / Standard / Full) to set them all at once.
+/// Before turning off a feature, check what still uses it: what is in the ledger, plus what is in the module services (manufacturing, service, warehouse, fixed assets, projects, approval, BC setup).
 public sealed class FeatureSwitchApp(
     BookCommandExecutor exec, TradeExtService ext, ManufacturingService mfg, ServiceManagementService svc, WmsService wms,
     FixedAssetService fa, ProjectAndResourceService proj, ApprovalService approvals, BcConfigService bc)
 {
-    // ---------- 往来与购销 ----------
+    // ---------- Party and trade ----------
 
     public TradeFeaturesView TradeFeatures(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => Trade(gl, f => ext.TradeFeatureUse(c.BookId, f)));
@@ -44,7 +44,7 @@ public sealed class FeatureSwitchApp(
         Enum.GetValues<TradeFeature>().Select(f => new TradeFeatureView(f.ToString(), f.Text(), gl.M.TradeFeatureOn(f),
             gl.TradeFeatureUse(f).Concat(other(f)).ToList())).ToList());
 
-    // ---------- 模块功能 ----------
+    // ---------- Module features ----------
 
     public ModuleFeaturesView ModuleFeatures(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => Modules(gl, f => ModuleUse(c.BookId, f)));
@@ -62,7 +62,7 @@ public sealed class FeatureSwitchApp(
         Enum.GetValues<ModuleFeature>().Select(f => new ModuleFeatureView(f.ToString(), f.Module(), f.Text(), gl.M.ModuleFeatureOn(f),
             gl.ModuleFeatureUse(f).Concat(other(f)).ToList())).ToList());
 
-    /// 各模块服务里还在用这个模块功能的东西（数据不在账本里的那些）。
+    /// What in the module services still uses this module feature (the data that is not in the ledger).
     List<string> ModuleUse(int bookId, ModuleFeature f)
     {
         var rows = mfg.ModuleFeatureUse(bookId, f)

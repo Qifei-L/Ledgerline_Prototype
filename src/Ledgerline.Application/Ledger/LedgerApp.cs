@@ -9,16 +9,16 @@ using System.Text.Json.Serialization;
 
 namespace Ledgerline.Application.Ledger;
 
-/// 模块开关: module = Trade / Inventory / Manufacturing / ... or its Chinese name.
+/// Module switches: module = Trade / Inventory / Manufacturing / ... or its Chinese name.
 public record ModuleSwitchReq(string Module, bool On);
 
 public sealed record AccountView(int Id, string Code, string Name, string Label);
 public sealed record AccountPickView(int Id, string Code, string Name, string Label, bool Posting, AccKind Kind = AccKind.None);
 public sealed record AccountCodeView(int Id, string Code, string Name);
 public sealed record AccountSettingsView(string Code, bool Blocked, bool DirectPosting, string? FxValuationAccount);
-/// 科目卡片。PartyAccount: a customer / vendor posting group's receivables or payables account (only these take an
-/// 汇率重估调整科目). HasEntries: it has G/L entries, so it cannot be deleted. DimsOn: 维度规则 is on, so default dimensions can be set.
-/// Kind: 科目类型 (None on heading and total rows). Uses: the posting groups that use it as their control account; while
+/// Account card. PartyAccount: a customer / vendor posting group's receivables or payables account (only these take an
+/// exchange rate revaluation adjustment account). HasEntries: it has G/L entries, so it cannot be deleted. DimsOn: dimension rules are on, so default dimensions can be set.
+/// Kind: account type (None on heading and total rows). Uses: the posting groups that use it as their control account; while
 /// there are any, its type stays. DirectPosting is as it applies: off on every control type.
 public sealed record AccountCardView(int Id, string Code, string Name, bool Posting, bool Blocked, bool DirectPosting, string? Dept, string? Project,
     bool PartyAccount, string? FxValuationAccount, bool HasEntries, bool DimsOn, AccKind Kind, IReadOnlyList<string> Uses);
@@ -27,7 +27,7 @@ public sealed record ChartRowView(int Id, string Code, string Name, string Type,
 public sealed record ModuleView(string Module, string Name, bool On);
 public sealed record TimeRegisterView(string User, string Date, string FirstAt, string LastAt, int Minutes, int Postings);
 public sealed record GlSettingsView(bool ShowReversed, string CorrectionDefault, string AllowFrom, string AllowTo);
-/// Time 是这本账时区的时间（有实际 UTC 时刻的按它换算，旧记录用原来记的时间）；User 没有记下人的显示「—」；Channel 是 页面 / 接口 / MCP / AI / 后台任务。
+/// Time is the time in this book's time zone (those with an actual UTC instant are converted by it, old records use the time originally recorded); User shows "-" when no person was recorded; Channel is Page / API / MCP / AI / Background task.
 public sealed record ChangeLogView(int No, string Time, string User, string Table, string Record, string Field, string? Old, string? New, string Type,
     string Channel = "");
 public sealed record ResetView(string Company, string Book);
@@ -37,23 +37,23 @@ public sealed record PeriodWindowView(string From, string To);
 public sealed record ClosedPeriodsView(IReadOnlyList<string> ClosedMonths, string AllowFrom, string AllowTo);
 public sealed record MonthClosedView(string Closed, IReadOnlyList<string> ClosedMonths);
 public sealed record MonthReopenedView(string Reopened, IReadOnlyList<string> ClosedMonths);
-/// 凭证单：草稿或已过账；PostedDocument 是过账出的普通凭证单号（未过账时为 null）。
+/// Voucher document: draft or posted; PostedDocument is the number of the ordinary voucher it posted (null when unposted).
 public sealed record VoucherView(int Id, string No, string Date, string? ReasonCode, string Memo, string Status, string? PostedDocument,
     IReadOnlyList<VoucherLineView> Lines, string? VatDate = null, string? Dept = null, string? Project = null, string? DocumentDate = null)
 {
-    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    /// Version: add 1 on every save; it is sent back when saving, and refused if someone else changed it first.
     public int Version { get; init; } = 1;
 }
-/// 凭证单的一行：科目代码和「代码 名称」（银行账户行为银行账户代码）、说明、借方、贷方、部门、项目；
-/// 带税行的进项 / 销项（purchase / sale）、税种代码、税基；分摊。
+/// One line of a voucher document: account code and "code name" (bank account code for bank account lines), description, debit, credit, department, project;
+/// input / output (purchase / sale) of a line with tax, tax code, tax base; allocation.
 public sealed record VoucherLineView(int LineNo, string Account, string AccountLabel, string Description, decimal Debit, decimal Credit,
     string? Dept, string? Project, string? Bank = null, string? TaxType = null, IReadOnlyList<string>? Taxes = null, decimal? VatBaseAmount = null,
     IReadOnlyList<AllocReq>? Allocations = null);
-/// 凭证单页（界面只读）：原因代码、银行账户（代码、名称、币种）、税种（未冻结）、分摊开没开。
+/// The voucher document page (read-only for the UI): reason codes, bank accounts (code, name, currency), tax codes (not blocked), whether allocation is on.
 public sealed record VoucherPageData(List<GroupCode> ReasonCodes, IReadOnlyList<(string Code, string Name, string Currency)>? Banks = null,
     IReadOnlyList<(string Code, string Name)>? Taxes = null, bool AllocationOn = false);
 
-/// 试算平衡表：给了起止日期是期间表（期初、本期、期末），否则是截至某日的余额表。
+/// Trial balance: with start and end dates it is a period table (opening, period, closing), otherwise a balance table as of a date.
 [JsonDerivedType(typeof(PeriodTrialBalanceView))]
 [JsonDerivedType(typeof(AsOfTrialBalanceView))]
 public abstract record TrialBalanceView;
@@ -64,18 +64,18 @@ public sealed record PeriodTrialBalanceRow(string Code, string Name, string Acco
     decimal PeriodDebit, decimal PeriodCredit, decimal ClosingDebit, decimal ClosingCredit, decimal Debit, decimal Credit);
 public sealed record AsOfTrialBalanceView(string? AsOf, IReadOnlyList<AsOfTrialBalanceRow> Accounts, decimal TotalDebit, decimal TotalCredit) : TrialBalanceView;
 public sealed record AsOfTrialBalanceRow(string Account, decimal Debit, decimal Credit);
-/// 科目表页（界面只读）：科目表、按科目系统号的净变动 / 余额 / 借方 / 贷方、每个科目的（净变动, 余额）、明细科目、允许过账起止。
+/// The chart of accounts page (read-only for the UI): the chart, net change / balance / debit / credit by account system id, (net change, balance) of each account, detail accounts, allowed posting start and end.
 public sealed record CoaPageData(List<(Account Acc, AccInfo Info, int Indent)> Chart, Dictionary<int, decimal> Net, Dictionary<int, decimal> Bal,
     Dictionary<int, decimal> Debit, Dictionary<int, decimal> Credit, IReadOnlyDictionary<int, (decimal Net, decimal Balance)> Amounts,
     List<(int Id, string Code)> PostingAccounts, DateTime AllowFrom, DateTime AllowTo, IReadOnlyDictionary<int, AccKind> Kinds);
 
-/// 总账应用层：公司、科目、记账凭证、冲销、期间、年结、预算、科目表、总账分录、试算平衡、模块开关、总账设置。
-/// 每个方法先经过 BookCommandExecutor（权限、锁、要过账的先过审批），写操作再记审计；返回只读数据。
+/// The G/L application layer: companies, accounts, journal vouchers, reversal, periods, year-end close, budgets, chart of accounts, G/L entries, trial balance, module switches, G/L setup.
+/// Every method first goes through BookCommandExecutor (permissions, lock, and for those to be posted, approval first), writes are then audited; it returns read-only data.
 public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 {
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
 
-    // ---------- 公司 ----------
+    // ---------- Companies ----------
 
     public IReadOnlyList<CompanyRowView> Companies(Caller c) =>
         exec.Read(c, Permissions.BooksRead, gl => gl.Companies.Select(x => new CompanyRowView(x.Code, x.Name, x.Country, x.Currency, x.Decimals,
@@ -97,7 +97,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return new ResetView(gl.Company.Code, r?.Empty == true ? L.T("Empty book (basic setup only)") : L.T("Demo book"));
         }, v => $"{v.Company} {v.Book}");
 
-    // ---------- 科目 ----------
+    // ---------- Accounts ----------
 
     public AccountView AddAccount(Caller c, AccountReq r) =>
         exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.LedgerAccountCreated, gl =>
@@ -124,7 +124,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return new AccountCodeView(a.Id, a.Code, a.Name);
         }, v => $"#{v.Id} {v.Code}");
 
-    /// 科目卡片: one account's settings, as the chart page's card shows and edits them.
+    /// Account card: one account's settings, as the chart page's card shows and edits them.
     public AccountCardView AccountCard(Caller c, int id) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -136,7 +136,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 gl.KindOf(id), gl.ControlUses(id).Select(u => u.Use).ToList());
         });
 
-    /// 科目类型 of one account; 资产负债表 / 损益表 follows it. Refused while a posting group needs another type.
+    /// Account type of one account; balance sheet / income statement follows it. Refused while a posting group needs another type.
     public string SetAccountKind(Caller c, string code, AccKind kind) =>
         exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.LedgerAccountSettingsChanged, gl =>
         {
@@ -144,7 +144,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return code;
         }, v => v);
 
-    /// 删除科目: refused when it has entries, or (检查科目使用情况 on) when a setup still points to it.
+    /// Delete account: refused when it has entries, or (with check account usage on) when a setup still points to it.
     public DeletedView<string> DeleteAccount(Caller c, string code) =>
         exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.LedgerAccountDeleted,
             gl => new DeletedView<string>(GlOps.DeleteAccount(gl, code).Label), v => v.Deleted);
@@ -162,9 +162,9 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             }).ToList();
         });
 
-    // ---------- 模块开关、登记时间 ----------
+    // ---------- Module switches, registration time ----------
 
-    /// 模块开关 (per book): 总账、税务、应收应付、银行 always on; the rest can be turned off.
+    /// Module switches (per book): G/L, tax, receivables and payables, and bank are always on; the rest can be turned off.
     public IReadOnlyList<ModuleView> Modules(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl =>
             Enum.GetValues<BookModule>().Select(m => new ModuleView(m.ToString(), m.Text(), gl.M.ModuleOn(m))).ToList());
@@ -177,13 +177,13 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return new ModuleView(m.ToString(), m.Text(), gl.M.ModuleOn(m));
         }, v => $"{v.Module} {(v.On ? "on" : "off")}");
 
-    /// 用户过账时间登记 (总账设置 / 用户设置 · 登记时间).
+    /// User posting time registration (G/L setup / user setup - registration time).
     public IReadOnlyList<TimeRegisterView> TimeRegister(Caller c, string? user) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.M.TimeRegister.OfUser(user).OrderBy(e => e.Date).ThenBy(e => e.User)
             .Select(e => new TimeRegisterView(e.User, D(e.Date), e.FirstAt.ToString("HH:mm:ss"), e.LastAt.ToString("HH:mm:ss"), e.Minutes, e.Postings))
             .ToList());
 
-    // ---------- 总账设置、更改日志、默认维度、预算 ----------
+    // ---------- G/L setup, change log, default dimensions, budgets ----------
 
     public GlSettingsView Settings(Caller c) => exec.Read(c, Permissions.SettingsRead, SettingsOf);
 
@@ -216,7 +216,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return new BudgetSavedView(rows.Count);
         }, v => $"{v.Rows} rows");
 
-    // ---------- 记账凭证、冲销、年结 ----------
+    // ---------- Journal vouchers, reversal, year-end close ----------
 
     public PostedView Post(Caller c, DocReq r) =>
         exec.Write(c, DocPermission(r.Type), ApprovalRequirement.Check(gl => DocApproval(gl, r)), AuditAction.LedgerDocumentPosted,
@@ -239,7 +239,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             gl => LedgerViews.Register(gl, gl.CloseYear(r.Year, r.Account == null ? gl.RetainedEarningsId : gl.M.AccByCode(r.Account))),
             v => $"{r.Year} → register {v.Register}");
 
-    // ---------- 凭证单（草稿 → 过账成普通凭证） ----------
+    // ---------- Voucher documents (draft -> post as an ordinary voucher) ----------
 
     public IReadOnlyList<VoucherView> Vouchers(Caller c) =>
         exec.Read(c, Permissions.GlRead, gl => gl.M.Vouchers.ScanAll().Select(d => Voucher(gl, d)).ToList());
@@ -248,7 +248,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.GlRead, gl =>
             Voucher(gl, gl.M.Vouchers.ByNo(no) ?? throw new ArgumentException(L.T("Voucher not found: {0}", no))));
 
-    /// no = null 新建；否则改这张未过账的凭证单。借贷可以先不平，过账时才查。
+    /// no = null creates a new one; otherwise changes this unposted voucher document. Debit and credit need not balance yet; they are checked at posting.
     public VoucherView SaveVoucher(Caller c, string? no, VoucherReq r) =>
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Voucher draft")), AuditAction.LedgerVoucherSaved,
             gl => Voucher(gl, VoucherOps.SaveVoucher(gl.M, no, r)), v => v.No);
@@ -257,12 +257,12 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Voucher draft")), AuditAction.LedgerVoucherDeleted,
             gl => new DeletedView<string>(VoucherOps.DeleteVoucher(gl.M, no).No), v => v.Deleted);
 
-    /// 过账：和记账凭证（Post、MCP 记账凭证）同一条路 —— 同一权限、同一审批检查、GlOps.Post。
+    /// Post: the same path as a journal voucher (Post, MCP journal voucher) - the same permission, the same approval check, GlOps.Post.
     public VoucherView PostVoucher(Caller c, string no) =>
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Check(gl => DocApproval(gl, VoucherOps.PostReq(gl.M, no))),
             AuditAction.LedgerDocumentPosted, gl => Voucher(gl, VoucherOps.PostVoucher(gl, no)), v => $"{v.No} → {v.PostedDocument}");
 
-    /// 凭证单页（界面只读）：原因代码。
+    /// The voucher document page (read-only for the UI): reason codes.
     public VoucherPageData VoucherPage(Caller c) =>
         exec.Read(c, Permissions.GlRead, gl => new VoucherPageData(gl.M.ReasonCodes.ToList(),
             gl.M.BankAccounts.OrderBy(b => b.Code).Select(b => (b.Code, b.Name, b.Currency)).ToList(),
@@ -280,7 +280,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             l.Allocations.Select(a => new AllocReq(gl.M.Code(a.AccountId) ?? "", a.Percent, a.Dept, a.Project)).ToList())).ToList(),
         d.VatDate == null ? null : D(d.VatDate.Value), d.Dept, d.Project, d.DocumentDate == null ? null : D(d.DocumentDate.Value)) with { Version = d.Version };
 
-    /// 批量生成演示单据并过账（压力测试用）。
+    /// Bulk-generate demo documents and post them (for stress testing).
     public object Bulk(Caller c, BulkReq? r) =>
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Bulk import")), AuditAction.LedgerBulkLoaded, gl =>
         {
@@ -288,7 +288,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return Ledgerline.Application.Bulk.Bulk.Load(gl, r, Ledgerline.Application.Bulk.Bulk.Generate(r));
         }, _ => $"{r?.Documents ?? new BulkReq().Documents} documents");
 
-    // ---------- 期间 ----------
+    // ---------- Periods ----------
 
     public PeriodWindowView SetPeriod(Caller c, PeriodReq r) =>
         exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt(L.T("Period management")), AuditAction.LedgerPostingWindowChanged, gl =>
@@ -314,7 +314,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return new MonthReopenedView(ym, gl.ClosedMonths.OrderBy(x => x).ToList());
         }, v => v.Reopened);
 
-    // ---------- 查询 ----------
+    // ---------- Queries ----------
 
     public NavigateView Navigate(Caller c, string doc, DateTime? date) =>
         exec.Read(c, Permissions.GlRead, gl => new NavigateView(doc, date?.ToString("yyyy-MM-dd"),
@@ -327,7 +327,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     public IReadOnlyList<EntryView> Entries(Caller c, string? account, string? doc, DateTime? from, DateTime? to, string? dept, string? project) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
-            // 科目筛选在数据库里做：先按代码（或范围 / 竖线列表）找出匹配的科目系统号，再按它们取分录；取回的分录照旧再过一遍 AccountMatches（结果不变）。
+            // Account filtering is done in the database: first find the matching account system ids by code (or range / pipe list), then fetch the entries by them; the fetched entries still go through AccountMatches as before (the result is unchanged).
             var ids = account == null ? null : gl.M.Accounts
                 .Where(a => account.Contains("..") || account.Contains('|') ? GlBook.InTotaling(a.Code, account) : a.Code == account)
                 .Select(a => (int)a.Id).ToList();
@@ -378,18 +378,18 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     public IReadOnlyList<RegisterRowView> Registers(Caller c) =>
         exec.Read(c, Permissions.GlRead, gl => gl.Registers.ScanAll().Select(r => new RegisterRowView(r.No, r.What, r.SourceCode, r.From, r.To)).ToList());
 
-    // ---------- 界面 ----------
+    // ---------- UI ----------
 
-    /// 账本里的今天（按账套时区）。
+    /// Today in the ledger (by the book's time zone).
     public DateTime Today(Caller c) => exec.Read(c, Permissions.BooksRead, gl => gl.Today());
 
-    /// 工作日期（报表、新单据的默认日期）。
+    /// Work date (the default date for reports and new documents).
     public DateTime WorkDate(Caller c) => exec.Read(c, Permissions.BooksRead, gl => gl.WorkDate);
 
-    /// 新单据默认的过账日期：工作日期在允许过账范围里就用它，否则今天，再否则允许过账的最后一天。
+    /// The default posting date of a new document: the work date if it is within the allowed posting range, otherwise today, otherwise the last allowed posting day.
     public DateTime DefaultPostDate(Caller c) => exec.Read(c, Permissions.BooksRead, DefaultPostDateOf);
 
-    /// 单据选了往来方后页面带出的默认值（往来方卡片上的）：价格含税、销售员 / 采购员代码。没找到往来方 = 都空。
+    /// The defaults a page fills in after a party is picked on a document (from the party card): price including tax, salesperson / buyer code. Party not found = all empty.
     public (bool PricesIncludeTax, string? Person) PartyDocDefaults(Caller c, string? contact, bool sales) =>
         exec.Read(c, Permissions.BooksRead, gl =>
         {
@@ -400,8 +400,8 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return (side.PricesIncludingVat, side.PersonCode == "" ? null : side.PersonCode);
         });
 
-    /// 单据「地址」区可选的地址（标签、分栏的地址）。销售：往来方主地址 + 卡片上的收货地址；采购：各仓库地址 + 供应商主地址 + 订单地址。
-    /// ShipTo / BillTo 是选往来方时带出的默认：销售 = 卡片默认收货地址（没有就主地址）/ 主地址；采购 = 所选仓库地址 / 供应商主地址。
+    /// The addresses selectable in the "Address" area of a document (label, address by columns). Sales: the party's main address + the ship-to addresses on the card; purchases: each warehouse address + the vendor's main address + order addresses.
+    /// ShipTo / BillTo are the defaults filled in when a party is picked: sales = the card's default ship-to address (the main address if none) / main address; purchases = the selected warehouse address / the vendor's main address.
     public (IReadOnlyList<(string Label, DocAddress Address)> Choices, DocAddress? ShipTo, DocAddress? BillTo) DocAddresses(Caller c, string? contact, string? location, bool sales) =>
         exec.Read(c, Permissions.BooksRead, gl =>
         {
@@ -431,16 +431,16 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     static DocAddress? AddrText(string name, string address, string address2, string postCode, string city, string county, string country, string contact, string phone)
     {
-        // 只有名称、没有地址的不算地址。
+        // One with only a name and no address does not count as an address.
         if (new[] { address, address2, postCode, city, county }.All(string.IsNullOrWhiteSpace)) return null;
         return new DocAddress(name, address, address2, postCode, city, county, country, contact, phone).Clean();
     }
 
-    /// 销售员 / 采购员列表（代码、姓名）。
+    /// List of salespeople / buyers (code, name).
     public IReadOnlyList<(string Code, string Name)> Salespeople(Caller c) =>
         exec.Read(c, Permissions.BooksRead, gl => (IReadOnlyList<(string, string)>)gl.M.Salespeople.OrderBy(s => s.Code).Select(s => (s.Code, s.Name)).ToList());
 
-    /// 单据上「1 外币 = x 本位币」显示用：货币汇率表在这天的汇率（本位币、没有币种或没有这天的汇率为 null）和本位币代码。
+    /// For displaying "1 foreign = x local" on a document: the rate of the currency exchange rate table on that day (null for local currency, when there is no currency, or when there is no rate for that day) and the local currency code.
     public (decimal? Rate, string BaseCurrency) TableRate(Caller c, string? currency, DateTime date) =>
         exec.Read(c, Permissions.BooksRead, gl =>
         {
@@ -450,8 +450,8 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return (rate, gl.M.Company.Currency);
         });
 
-    /// 单据上的平行币种汇率框（每个平行币种一个，「1 本位币 = x 平行币种」）：币种、小数位、本位币，和汇率表在换算日期
-    /// （过账日期，或币种设成按单据日期时的单据日期）那天的汇率（没有为 null）。没有平行币种时为空。
+    /// The parallel currency rate boxes on a document (one per parallel currency, "1 local currency = x parallel currency"): currency, decimals, local currency, and the rate from the rate table on the translation date
+    /// (posting date, or the document date when the currency is set to follow the document date) (null if none). Empty when there are no parallel currencies.
     public IReadOnlyList<ParallelRatePick> ParallelRates(Caller c, DateTime posting, DateTime? documentDate) =>
         exec.Read(c, Permissions.BooksRead, gl => (IReadOnlyList<ParallelRatePick>)gl.M.ParallelCurrencies.Select(p =>
         {
@@ -468,13 +468,13 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         return gl.AllowTo.Date;
     }
 
-    /// 表格上用的名称对照（科目、往来方、仓库、商品、税种）。
+    /// The name lookup used on tables (accounts, parties, warehouses, items, tax codes).
     public NamesView Names(Caller c) => exec.Read(c, Permissions.GlRead, NamesView.Of);
 
-    /// 同上，按调用它的页面的读权限查（应收、库存、税务等页面上的表格也要名称对照，不要求总账读权限）。
+    /// Same as above, checked by the read permission of the page calling it (tables on receivables, inventory, tax etc. pages also need the name lookup, and G/L read permission is not required).
     public NamesView Names(Caller c, string readPermission) => exec.Read(c, readPermission, NamesView.Of);
 
-    /// 总账分录表上的链接：调整成本分录（「调整成本 SI-033」）改的原单据，冲销 / 被冲销的那条分录的单据号。
+    /// The link on the G/L entry table: the original document changed by an adjust cost entry ("Adjust cost SI-033"), and the document number of the entry that reversed / was reversed.
     public EntryLinksView EntryLinks(Caller c, IReadOnlyCollection<GlEntry> rows) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -487,8 +487,8 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return new EntryLinksView(docs, entryDocs);
         });
 
-    /// 已过账单据卡片：按单据号（有时）或系统号找；没有时为 null。单据、往来方、冲的 / 被冲的单据、录入的行、
-    /// 收货开票情况、附加费分配和收货单行用到的商品分类账分录、行上的商品、附加费描述、税种标签、本单据的总账分录（界面只读）。
+    /// Posted document card: found by document number (sometimes) or system id; null when there is none. The document, party, the documents it reversed / was reversed by, the entered lines,
+    /// the receipt invoicing status, the item ledger entries used by additional fee allocation and receipt lines, the items on the lines, additional fee descriptions, tax labels, this document's G/L entries (read-only for the UI).
     public DocCardData? DocCard(Caller c, int id, string? docNo) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -518,12 +518,12 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 d.PostedBy == "" ? "—" : d.PostedBy, PostedAtText(c, d.PostedAtUtc));
         });
 
-    /// 单据卡片上的「预览冲销过账」：算出冲销（或贷项）会过的分录，不保存。
+    /// "Preview reversal posting" on the document card: work out the entries a reversal (or credit memo) would post, nothing is saved.
     public PostingPreview CorrectionPreview(Caller c, int docId) =>
         exec.Read(c, Permissions.GlRead, gl => gl.PreviewCorrection(gl.Doc(docId) ?? throw new ArgumentException(L.T("Document #{0} not found", docId))));
 
-    /// 科目表页（界面只读）：科目表（带类型和缩进）、期间内按科目的净变动 / 截止余额 / 借方 / 贷方发生额、每个科目的（净变动, 余额）、
-    /// 明细科目（系统号和代码）、允许过账的起止日期。
+    /// The chart of accounts page (read-only for the UI): the chart (with type and indentation), net change / closing balance / debit / credit turnover by account in the period, (net change, balance) of each account,
+    /// detail accounts (system id and code), allowed posting start and end dates.
     public CoaPageData CoaPage(Caller c, DateTime from, DateTime to, bool withClosing) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -536,7 +536,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 gl.AllowFrom, gl.AllowTo, chart.ToDictionary(x => (int)x.Acc.Id, x => gl.KindOf(x.Acc.Id)));
         });
 
-    /// 科目表页的「新增」：一个过账科目（带科目类型，资产负债表 / 损益表跟着类型），或一行合计起 / 合计止 / 合计（带合计范围）。
+    /// "Add" on the chart of accounts page: one posting account (with account type; balance sheet / income statement follows the type), or a Begin-total / End-total / Total row (with the total range).
     public AccountView AddChartAccount(Caller c, AccountReq r) =>
         exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.LedgerAccountCreated, gl =>
         {
@@ -544,14 +544,14 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return new AccountView(a.Id, a.Code, a.Name, a.Label);
         }, v => v.Code);
 
-    /// 试算平衡表页的页脚：账簿允许过账的起止日期（界面只读）。
+    /// The footer of the trial balance page: the start and end dates the book allows posting (read-only for the UI).
     public (DateTime From, DateTime To) PostingWindow(Caller c) =>
         exec.Read(c, Permissions.ReportsRead, gl => (gl.AllowFrom, gl.AllowTo));
 
-    /// 科目明细账页（界面只读）：每个明细科目的期初、期间内逐笔分录和期末。科目：都不给 = 全部明细科目；只给一个 = 这一个；
-    /// 两个都给 = 代码在这个范围里的（按文字比较，同科目范围筛选）。和试算平衡表（TrialBalance）用同样的算法：期初 = gl.Balances(开始日前一天)，
-    /// 本期借贷 = gl.Turnover(from, to, withClosing)，逐笔分录用同样的日期和结转条件筛出；includeZero 为 false 时
-    /// 跳过期初、本期、期末都为零的科目（同试算平衡表的「含零余额」）。
+    /// The account details page (read-only for the UI): each detail account's opening, entries one by one in the period and closing. Account: neither given = all detail accounts; only one given = this one;
+    /// both given = codes in this range (compared as text, same as the account range filter). It uses the same algorithm as the trial balance (TrialBalance): opening = gl.Balances(the day before the start date),
+    /// period debit / credit = gl.Turnover(from, to, withClosing), and the entries one by one are filtered by the same dates and closing conditions; when includeZero is false
+    /// accounts with zero opening, period and closing are skipped (same as "Including zero balances" of the trial balance).
     public IReadOnlyList<DetailLedgerAccount> DetailLedger(Caller c, DateTime from, DateTime to, string? fromCode, string? toCode, bool withClosing,
         bool includeZero) =>
         exec.Read(c, Permissions.ReportsRead, gl =>
@@ -574,7 +574,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var ids = accounts.Select(a => (int)a.Id).ToHashSet();
             var byAccount = ids.Select(id => (Id: id, Rows: gl.Entries.OfAccount(id, from, to).Where(e => withClosing || !e.Closing).ToList()))
                 .Where(x => x.Rows.Count > 0).ToDictionary(x => x.Id, x => x.Rows);
-            // 单据链接同总账分录表：分录自己的单据；调整成本分录（「调整成本 SI-033」）打开它改的原单据。
+            // Document links as in the G/L entry table: the entry's own document; an adjust cost entry ("Adjust cost SI-033") opens the original document it changed.
             int? DocOf(GlEntry e) => (int)e.DocId != 0 ? (int)e.DocId
                 : L.StartsWithText(e.DocNo, "Adjust cost ") && gl.Doc(e.DocNo[L.PrefixLength(e.DocNo, "Adjust cost ")..]) is { } d ? (int)d.Id : null;
             var result = new List<DetailLedgerAccount>();
@@ -596,15 +596,15 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return result;
         });
 
-    /// 首页 AI 助手的账套概况：科目数、已过账单据数、总账分录数（界面只读）。
+    /// The book overview for the home page AI assistant: number of accounts, posted documents and G/L entries (read-only for the UI).
     public BookCountsView BookCounts(Caller c) =>
         exec.Read(c, Permissions.BooksRead, gl => new BookCountsView(gl.M.Accounts.Count, gl.Docs.CountPosted(), gl.Entries.Count));
 
-    /// 首页 AI 助手：账套里全部单据的单号（认出回答里的单号用，界面只读）。
+    /// The home page AI assistant: the document numbers of all documents in the book (used to recognize document numbers in answers, read-only for the UI).
     public IReadOnlyList<string> DocNumbers(Caller c) =>
         exec.Read(c, Permissions.BooksRead, gl => gl.Docs.ScanAll().Select(d => d.No).ToList());
 
-    /// 首页 AI 助手的「@」提示：按输入找单据（新的在前）、客户、供应商、商品，各取前几条（界面只读）。
+    /// The "@" hints of the home page AI assistant: find documents (newest first), customers, vendors and items by what is typed, a few of each (read-only for the UI).
     public IReadOnlyList<MentionView> Mentions(Caller c, string q, int nDoc, int nParty, int nItem) =>
         exec.Read(c, Permissions.BooksRead, gl =>
         {
@@ -620,8 +620,8 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return (IReadOnlyList<MentionView>)list;
         });
 
-    /// 已过账单据列表：已过账的单据（按过账记录排，已作废的按「显示已冲销」隐藏；item 有值时只要有这个商品的单据，界面只读），
-    /// 往来方名、冲的单据号、冲它的单据号、金额（按单据系统号）。
+    /// The posted document list: posted documents (sorted by posting record, voided ones hidden by "Show reversed"; with item given only documents that have this item, read-only for the UI),
+    /// party name, the number of the document it reversed, the number of the document that reversed it, amount (by document system id).
     public DocListData DocList(Caller c, int? item) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -637,9 +637,9 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 rows.ToDictionary(d => (int)d.Id, d => DocAmount(d, () => gl.Values.OfDocNo(d.No))));
         });
 
-    /// 已过账单据列表的金额：普通凭证是借方合计；库存调整、存货重估、生产领料 / 完工的行上没有单价，金额是本单据自己的价值分录
-    /// 增加合计 + |减少合计|（和原来库存调整单页的「增加金额」「减少金额」同一来源）；仓库调拨一出一进净额为零，取调动的价值（正的一边）；
-    /// 其余单据（发票、贷项 / 借项、收发货、退货收发货）按行 |数量| × 单价。
+    /// The amount in the posted document list: for an ordinary voucher it is the debit total; inventory adjustment, inventory revaluation, production consumption / output lines have no unit price, so the amount is this document's own value entries
+    /// increase total + |decrease total| (the same source as the "Increase amount" and "Decrease amount" of the old inventory adjustment page); a warehouse transfer nets to zero (one out, one in), so take the value moved (the positive side);
+    /// other documents (invoices, credit / debit memos, receipts / shipments, return receipts / shipments) by line |quantity| x unit price.
     static decimal DocAmount(GlDoc d, Func<IEnumerable<ValueEntry>> valuesOf) => d.Kind switch
     {
         GlKind.Journal => d.Lines.Sum(l => l.Debit),
@@ -649,7 +649,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         _ => d.Lines.Sum(l => Money.Round(Math.Abs(l.Qty) * l.Price)),
     };
 
-    /// 已过账单据从哪张单过来的：库存调整看盘点、组装、库存收货单 / 发货单；其余用单据自己记的来源。
+    /// Which document a posted document came from: an inventory adjustment looks at the count, assembly, inventory receipt / shipment; the others use the source the document recorded itself.
     static DocSourceView DocSource(GlBook gl, GlDoc d)
     {
         if (d.Kind == GlKind.Adjustment)
@@ -666,11 +666,11 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         return new(d.Origin, null);
     }
 
-    /// 实际过账时刻在账套时区里的时间；旧记录没有记下的显示「—」。
+    /// The actual posting moment as a time in the book's time zone; old records that did not record it show "-".
     string PostedAtText(Caller c, DateTime? utc) =>
         utc is DateTime u ? exec.ToBookTime(c.BookId, u).ToString("yyyy-MM-dd HH:mm") : "—";
 
-    /// 过账记录列表：过账记录（成对冲销掉的按「显示已冲销」隐藏，界面只读）、每条记录的借方合计和冲销说明（按记录号）。
+    /// The posting record list: posting records (pairs that reversed each other are hidden by "Show reversed", read-only for the UI), each record's debit total and reversal note (by record number).
     public RegisterListData RegisterList(Caller c) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -690,7 +690,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 regs.ToDictionary(r => (int)r.No, r => PostedAtText(c, r.PostedAtUtc)));
         });
 
-    /// 来源代码 / 原因代码页：代码（界面只读）和每个代码用在多少条总账分录上。
+    /// The source code / reason code page: codes (read-only for the UI) and how many G/L entries each code is used in.
     public CodeUsageView CodeUsage(Caller c, bool reason) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -699,8 +699,8 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 .ToDictionary(code => code, code => gl.Entries.CountOfSourceOrReason(code, reason)));
         });
 
-    /// 结转损益页的清单：还有损益余额的年度（待结转；余额算上以前的结转，所以结转过又记了损益的年度是补结），和每次已过账的结转。
-    /// 年度新的在前。金额 = 转入未分配利润的利润（亏损为负）；对方科目 = 未分配利润科目；待结转的单据号是这次运行会用的。
+    /// The list of the close profit and loss page: years that still have profit-and-loss balances (to be closed; balances include earlier closings, so a year closed and then posted to again is closed for the rest), and each posted closing.
+    /// Years newest first. Amount = profit transferred to retained earnings (negative for a loss); offset account = the retained earnings account; the document number of one to be closed is the one this run would use.
     public IReadOnlyList<CloseListRow> CloseList(Caller c) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -727,7 +727,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return list.OrderByDescending(x => x.Year).ThenBy(x => L.Norm(x.Status) == "To carry forward" ? 0 : 1).ThenByDescending(x => x.RegisterNo).ToList();
         });
 
-    /// 总账分录列表页：按筛选取分录（已冲销的成对分录按「显示已冲销」隐藏），连同分析模式字段和下拉选项。
+    /// The G/L entry list page: entries by the filter (paired reversed entries hidden by "Show reversed"), together with the analysis mode fields and drop-down options.
     public EntryListView EntryList(Caller c, EntryFilter f) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -742,17 +742,17 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 (f.Register == null || e.RegisterNo == f.Register) &&
                 (f.Closing != false || !e.Closing);
             var cancelled = gl.CancelledDocs();
-            // 先按登记簿或日期范围缩小，其余条件（科目代码范围、维度「（空）」等）在这批行里筛。
+            // First narrow by register or date range, and the other conditions (account code range, dimension "(empty)" etc.) are filtered in this set of rows.
             var rows = (f.Register is int reg ? gl.Entries.OfRegisterNo(reg) : gl.Entries.Between(f.From, f.To))
                 .Where(Match).Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)).ToList();
             return new EntryListView(rows, AnalysisApp.Materialized(Analysis.For(gl, "gl-entries"), rows),
                 gl.M.SourceCodes.ToList(), gl.M.ReasonCodes.ToList());
         });
 
-    /// 单据链接用：有哪些单据系统号，单号（大小写不论，先出现的那张）对应的系统号。
+    /// For document links: which document system ids exist, and the system id that a document number (case-insensitive, the one that appears first) corresponds to.
     public DocRefsView DocRefs(Caller c) => DocRefs(c, Permissions.GlRead);
 
-    /// 同上，按调用它的页面的读权限查（应收、应付、银行页面上的单据链接）。
+    /// Same as above, checked by the read permission of the page calling it (document links on the receivables, payables and bank pages).
     public DocRefsView DocRefs(Caller c, string readPermission) =>
         exec.Read(c, readPermission, gl =>
         {
@@ -763,7 +763,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     static string AdjPrefix => L.T("Adjust cost ");
 
-    /// 查找分录的候选单号：已过账单据（新的在前），再加只有分录的单号（调整成本、结转）；另给最近过账的 10 张。
+    /// The candidate document numbers for Find entries: posted documents (newest first), plus the document numbers that only have entries (adjust cost, closing); also the 10 most recently posted.
     public DocCandidatesView DocCandidates(Caller c) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -778,7 +778,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 map.Values.ToList());
         });
 
-    /// 查找分录：一个单号（大小写不论；可限过账日期）在每张表里的分录。
+    /// Find entries: the entries of one document number (case-insensitive; the posting date can be limited) in each table.
     public DocEntriesView DocEntries(Caller c, string doc, DateTime? date) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -810,19 +810,19 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 iles.ToDictionary(e => (int)e.No, e => gl.Values.OfIle(e.No).Sum(v => v.Amount)));
         });
 
-    /// 选科目用：全部科目（按代码排），标出能不能直接过账。
+    /// For picking an account: all accounts (sorted by code), marking whether direct posting is allowed.
     public IReadOnlyList<AccountPickView> AccountChoices(Caller c) => AccountChoices(c, Permissions.GlRead);
 
-    /// 同上，按调用它的页面的读权限查（选科目的输入框在设置、库存等页面上也用）。
+    /// Same as above, checked by the read permission of the page calling it (the account picker input is also used on the setup, inventory etc. pages).
     public IReadOnlyList<AccountPickView> AccountChoices(Caller c, string readPermission) =>
         exec.Read(c, readPermission, gl => gl.M.Accounts.OrderBy(a => a.Code, StringComparer.Ordinal)
             .Select(a => new AccountPickView(a.Id, a.Code, a.Name, a.Label, gl.InfoOf(a.Id).Type == AccType.Posting, gl.KindOf(a.Id))).ToList());
 
-    /// 面包屑上的单据名：类型 + 单号；没有这张单据时为 null。
+    /// The document name in the breadcrumb: type + number; null when there is no such document.
     public string? DocTitle(Caller c, int id) =>
         exec.Read(c, Permissions.GlRead, gl => gl.Doc(id) is { } d ? $"{d.Kind.Text()} {d.No}" : null);
 
-    // ---------- 权限、审批金额（过账前算） ----------
+    // ---------- Permissions, approval amounts (worked out before posting) ----------
 
     static string DocPermission(string? type) => type switch
     {
@@ -832,7 +832,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         _ => Permissions.GlPost
     };
 
-    /// 凭证过账前的审批检查；MCP 确认记账凭证也用这一个。
+    /// Approval check before posting a voucher; the MCP's confirmation of a journal voucher also uses this one.
     internal static PostingApprovalCheck? DocApproval(GlBook gl, DocReq r)
     {
         ApprovalDocType? docType = r.Type switch

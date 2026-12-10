@@ -13,7 +13,7 @@ namespace Ledgerline.Application.Bulk;
 
 /// Batch importer supporting RFC 4180 CSV and Excel SpreadsheetML XML for Accounts, Contacts, Items, ExchangeRates, and OpeningBalances.
 /// Only does the technical work: permissions and audit are in the application layer InfraIoApp. Reading a file (Parse) does not touch the ledger; writing to the ledger (Apply) only uses the ledger handed over by the unified entry,
-/// 自己不取账本、不加锁、不保存。
+/// It does not fetch the ledger, take locks or save by itself.
 public sealed class SpreadsheetImporter : ISpreadsheetImporter
 {
     const int MaxPreviewLines = 50;

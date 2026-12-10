@@ -274,7 +274,7 @@ public sealed record FaInsurancePolicyView(
 /// Multi-book Fixed Assets application service: cards, depreciation books (COMPANY/TAX),
 /// 30/360 & pure-Decimal depreciation engine (StraightLine, DB1, DB2), write-down/appreciation,
 /// reclassification, disposal, insurance coverage, register & schedule reports, and G/L posting bridge.
-/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
+/// Every method goes through BookCommandExecutor (permissions, this book's lock, saving, audit); what is returned is a copy.
 public sealed class FixedAssetService(
     IFixedAssetStore store,
     BookCommandExecutor exec)
@@ -485,7 +485,7 @@ public sealed class FixedAssetService(
     {
         var bookId = caller.BookId;
         var bookDef = ResolveBookDefinition(gl, bookId, depBookCode);
-        // 多折旧账簿 off: only the company book.
+        // Multiple depreciation books off: only the company book.
         if (!bookDef.Code.Equals(DefaultCompanyBookCode, StringComparison.OrdinalIgnoreCase))
             gl.M.RequireModuleFeature(ModuleFeature.MultiDepBooks, L.T("Only the company depreciation book {0} can be used, not {1}", DefaultCompanyBookCode, bookDef.Code));
 
@@ -713,7 +713,7 @@ public sealed class FixedAssetService(
     public FaDepCalcResult CalculateDepreciation(Caller caller, FaDepCalcReq req) =>
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(CalculateDepreciation(gl, caller.BookId, req)));
 
-    /// 后台任务「折旧预览」用：沿用排队时的权限（读账套），只读不写。
+    /// For the background task "depreciation preview": keeps the permissions from when it was queued (reads the book), read-only and no writes.
     public FaDepCalcResult CalculateDepreciationForJob(int actorUserId, int bookId, FaDepCalcReq req) =>
         exec.Read(actorUserId, bookId, Permissions.BooksRead, gl => Snapshot.Copy(CalculateDepreciation(gl, bookId, req)));
 
@@ -2079,7 +2079,7 @@ public sealed class FixedAssetService(
     static LineReq JLine(string accountCode, decimal debit, decimal credit, string memo, string? dept = null, string? project = null) =>
         new(null, 0m, 0m, null, accountCode, debit, credit, memo, Dept: dept, Project: project);
 
-    /// The module's own voucher: it posts to the fixed-asset control accounts, so 直接过账 is not checked.
+    /// The module's own voucher: it posts to the fixed-asset control accounts, so Direct posting is not checked.
     static GlDoc PostGlVoucher(GlBook gl, DateTime postingDate, List<LineReq> lines, string? dept = null, string? project = null)
     {
         using var _ = gl.SystemPosting();
@@ -2297,7 +2297,7 @@ public sealed class FixedAssetService(
         _ => type.ToString()
     };
 
-    /// What this service holds that still uses a 模块功能: assets in a depreciation book other than the company one,
+    /// What this service holds that still uses a module feature: assets in a depreciation book other than the company one,
     /// insurance policies.
     public List<string> ModuleFeatureUse(int bookId, ModuleFeature f) => f switch
     {

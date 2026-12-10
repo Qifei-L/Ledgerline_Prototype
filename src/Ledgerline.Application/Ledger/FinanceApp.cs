@@ -10,23 +10,23 @@ namespace Ledgerline.Application.Ledger;
 
 public sealed record CurrencyView(int Id, string Code, string Description, int Decimals, string? UnrealizedGainsAccount, string? RealizedGainsAccount,
     string? UnrealizedLossesAccount, string? RealizedLossesAccount, IReadOnlyList<ExchRateView> Rates);
-/// 外币重估页一行，一组（账户类型、过账组或银行、币种、重估币种）一行：待重估（这次运行会过账的），或已过账（RegisterNo / ReversalRegisterNo
-/// 是重估和次日冲回的过账记录）。外币余额、原记本位币是组内合计；重估差额是截止日按重估汇率算出的总差额，已重估是这个截止日以前几次
-/// 已过账、仍在生效的，本次过账 = 重估差额 − 已重估。ValuedIn 是按哪个币种重估（本位币或平行币种）。
+/// One row of the foreign-currency revaluation page, one row per group (account type, posting group or bank, currency, revaluation currency): to be revalued (what this run will post), or posted (RegisterNo / ReversalRegisterNo
+/// are the posting records of the revaluation and the next-day reversal). Foreign-currency balance and original local currency are totals within the group; the revaluation difference is the total difference at the cut-off date at the revaluation rate, revalued is what several earlier postings before this cut-off date
+/// that are still in effect, this posting = revaluation difference - revalued. ValuedIn is which currency it is revalued in (local currency or parallel currency).
 public sealed record ExchAdjListRow(string Status, string Doc, int RegisterNo, int ReversalRegisterNo, DateTime Date, DateTime EndDate, DateTime ReversalDate,
     string Kind, string Group, string Currency, string ValuedIn, string Account, string OffsetAccount,
     decimal Fcy, decimal BookedLcy, decimal Rate, decimal Valuation, decimal Posted, decimal Amount, int Lines);
-/// 一行汇率：生效日期、中间价（1 外币 = Rate 本位币）、调整汇率、更新时间（账套当地时间，旧汇率为空）、来源（手工 / 自动下载）。
-/// 一天的汇率：Rate 是用的那个（手工值 ?? 自动下载值）；Auto / Hand 是两个值本身，Provider 是自动下载值的来源。
-/// 两个金额（BC 汇率金额 / 相关汇率金额，原样存的）：Amount 外币 = Relational 本位币是用的那对；Auto* / Hand* 是自动下载值、手工值各自的那对。
+/// One exchange rate: effective date, mid rate (1 foreign = Rate local), adjustment rate, update time (book local time, empty for old rates), source (manual / downloaded automatically).
+/// One day's exchange rate: Rate is the one in use (manual value ?? downloaded value); Auto / Hand are the two values themselves, Provider is the source of the downloaded value.
+/// Two amounts (BC's rate amount / relational rate amount, stored as entered): Amount foreign = Relational local is the pair in use; Auto* / Hand* are the pairs of the downloaded value and the manual value respectively.
 public sealed record ExchRateView(string StartingDate, decimal Rate, decimal AdjustmentRate, string? UpdatedAt, string Source,
     DateTime Date = default, decimal? Auto = null, decimal? Hand = null, string? Provider = null,
     decimal Amount = 1, decimal Relational = 0, decimal? AutoAmount = null, decimal? AutoRelational = null, decimal? HandAmount = null, decimal? HandRelational = null);
-/// 币种汇率页：本位币、查看日期、每个外币一行（当天生效的汇率；没有汇率时 Rate 为空；Amount 外币 = Relational 本位币是存的两个金额）。
+/// The currency rates page: local currency, view date, one row per foreign currency (the rate in force that day; Rate is empty when there is no rate; Amount foreign = Relational local are the two stored amounts).
 public sealed record RateBoardData(string BaseCurrency, DateTime Date, IReadOnlyList<RateBoardRow> Rows);
 public sealed record RateBoardRow(string Code, string Description, decimal? Rate, DateTime? StartingDate, string? UpdatedAt, string? Source,
     decimal? Amount = null, decimal? Relational = null);
-/// 币种卡片：币种（汇率新的在前）、未结清客户分录数、供应商分录数、银行账户数。
+/// The currency card: the currency (rates newest first), the number of open customer entries, vendor entries and bank accounts.
 public sealed record CurrencyCardData(CurrencyView Currency, int OpenCustomer, int OpenVendor, int Banks);
 public sealed record ParallelCurrencyView(int Slot, string Currency, int Decimals, string Source, string Date, string? RoundingGainAccount, string? RoundingLossAccount);
 public sealed record ParallelTrialBalanceView(string Currency, string From, string To, IReadOnlyList<ParallelBalanceRow> Rows, ParallelTotalView Total);
@@ -46,21 +46,21 @@ public sealed record OverdueView(string DocumentNo, string DueDate, decimal Rema
 public sealed record CreditCheckView(string Customer, decimal? CreditLimitLcy, decimal BalanceLcy, decimal AmountLcy, decimal TotalLcy, bool OverLimit,
     bool Warn, bool Block, decimal OverdueLcy, bool OverdueWarn);
 public sealed record ApplicationView(int Application, IReadOnlyList<DtlEntryView> DetailedEntries);
-/// 核销单：往来方、过账日期、摘要、核销分录、要核销到的分录（金额空 = 剩余全部），过账后是哪次核销（Application，未过账为 0）。
+/// Application document: party, posting date, description, application entry, the entries to apply to (amount empty = all of the remainder), and after posting which application it was (Application, 0 when unposted).
 public sealed record ApplicationDocView(int Id, string No, string Side, int? ContactId, string? Contact, string Date, string Memo,
     ApplicationEntryView? Entry, string Status, string? UnappliedDate, int Application, IReadOnlyList<ApplicationDocLineView> Lines,
     decimal? EntryApplied = null)
 {
-    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    /// Version: add 1 on every save; it is sent back when saving, and refused if someone else changed it first.
     public int Version { get; init; } = 1;
 }
-/// 核销单的一行：分录、填的金额（空 = 剩余全部）、过账后实际核销到这条分录的金额。
+/// One line of an application document: the entry, the amount filled in (empty = all of the remainder), and the amount actually applied to this entry after posting.
 public sealed record ApplicationDocLineView(int LineNo, int EntryNo, decimal? Amount, ApplicationEntryView? Entry, decimal? Applied);
-/// 核销单上选分录用：客户 / 供应商分类账分录的单据、日期、到期日、币种、原始和剩余金额、可享付款折扣。
+/// For picking entries on the application document: the document, date, due date, currency, original and remaining amounts and available payment discount of the customer / vendor ledger entries.
 public sealed record ApplicationEntryView(int No, string DocType, string DocNo, string Date, string DueDate, string? Currency,
     decimal Amount, decimal Remaining, decimal RemPmtDisc, string? PmtDiscDate, bool Open);
-/// 核销单「待核销」：一个往来方一个币种里还没核销完的钱（收付款、贷项通知单，Credits）和欠款（发票等，Debits），金额取绝对值；
-/// Overdue = 欠款里到期日早于 asOf 的张数。
+/// The application document's "to be applied": for one party in one currency, the money not yet fully applied (receipts / payments, credit memos, Credits) and the amounts owed (invoices etc., Debits), amounts taken as absolute values;
+/// Overdue = the number of owed documents whose due date is earlier than asOf.
 public sealed record ApplicationQueueRow(int ContactId, string Party, string? Currency, int Credits, decimal CreditAmount,
     int Debits, decimal DebitAmount, int Overdue);
 
@@ -69,48 +69,48 @@ public sealed record ReminderView(string No, string? IssuedNo, string Kind, stri
 public sealed record ReminderLineView(string Type, int? EntryNo, string DocumentNo, string? DueDate, decimal OriginalAmount, decimal RemainingAmount,
     int Days, decimal Amount, string Description);
 public sealed record PostedDocRowView(int Id, string No, string Date, int Register);
-/// 账龄分析表页：往来方的分段和未清单据（界面只读）、统驭科目的总账余额。
+/// The aging report page: the party's buckets and open documents (read-only for the UI), the G/L balance of the control account.
 public sealed record AgingDetailView(IReadOnlyList<GlBook.AgingRow> Rows, IReadOnlyList<AccountBalanceLine> ControlAccounts);
 public sealed record AccountBalanceLine(string Account, decimal Balance);
-/// 银行账户卡片（界面只读）：账户、它的分录、总账科目余额、对账单（带银行账户编号）。
+/// The bank account card (read-only for the UI): the account, its entries, the G/L account balance, statements (with the bank account number).
 public sealed record BankCardData(BankAccount Bank, IReadOnlyList<BankEntry> Entries, decimal GlBalance, IReadOnlyList<(BankRec Rec, string Bank)> Recs);
-/// 银行账户列表（界面只读）：账户、按系统号的余额（原币 / 本位币）、按总账科目的核对行。
+/// The bank account list (read-only for the UI): accounts, balance by system id (original currency / local currency), reconciliation rows by G/L account.
 public sealed record BankListData(IReadOnlyList<BankAccount> Accounts, IReadOnlyDictionary<int, decimal> Balance, IReadOnlyDictionary<int, decimal> BalanceLcy,
     IReadOnlyList<BankCheckLine> Check);
-/// 客户 / 供应商分类账分录列表（界面只读）：分录、往来方、核销情况。
+/// The customer / vendor ledger entry list (read-only for the UI): entries, parties, application status.
 public sealed record CvEntryListData(IReadOnlyList<CvEntry> Rows, IReadOnlyList<Contact> Contacts,
     IReadOnlyDictionary<(CvSide, int), IReadOnlyList<AppliedPart>> Applied);
-/// 客户 / 供应商分录卡片（界面只读）：分录、往来方、明细分录、按分录号的对方分录、可以核销的分录、最近一次核销号。
+/// The customer / vendor entry card (read-only for the UI): the entry, the party, detail entries, counter entries by entry number, entries that can be applied, the latest application number.
 public sealed record CvEntryCardData(CvEntry Entry, Contact Contact, IReadOnlyList<DtlEntry> Dtl, IReadOnlyList<CvEntry> Candidates,
     IReadOnlyDictionary<int, CvEntry> Others, int Latest);
-/// 明细客户 / 供应商分类账分录列表（界面只读）：明细分录、往来方、按分录号的对方分录。
+/// The detailed customer / vendor ledger entry list (read-only for the UI): detail entries, parties, counter entries by entry number.
 public sealed record DtlEntryListData(IReadOnlyList<DtlEntry> Rows, IReadOnlyList<Contact> Contacts, IReadOnlyDictionary<int, CvEntry> Others);
-/// 银行对账列表（界面只读）：对账单、各自的银行账户编号和未匹配行数。
+/// The bank reconciliation list (read-only for the UI): statements, each one's bank account number and number of unmatched lines.
 public sealed record BankRecListData(IReadOnlyList<BankRec> Recs, IReadOnlyDictionary<BankRec, string> BankOf, IReadOnlyDictionary<BankRec, int> Unmatched);
-/// 银行对账卡片（界面只读）：对账单、银行账户、过账会被拒绝的原因、每行差额、行引用的客户 / 供应商分录和银行分录、
-/// 「gl」行的科目名称（按科目代码）、未对账的银行分录、对账单日期的账面余额。
+/// The bank reconciliation card (read-only for the UI): statement, bank account, the reason posting would be refused, the difference of each line, the customer / vendor entries and bank entries the lines refer to,
+/// account names of "gl" lines (by account code), unreconciled bank entries, the book balance on the statement date.
 public sealed record BankRecCardData(BankRec Rec, BankAccount Bank, IReadOnlyList<string> Errors, IReadOnlyDictionary<BankRecLine, decimal> LineDiff,
     IReadOnlyDictionary<(CvSide, int), CvEntry> Cv, IReadOnlyDictionary<int, BankEntry> BankEntries, IReadOnlyDictionary<string, string?> GlAccounts,
     IReadOnlyList<BankEntry> OpenEntries, decimal BookBalance);
-/// 客户 / 供应商卡片（界面只读）：往来方、工作日期、统计、分录条数、账龄行、已发出的催款单 / 财务费用通知单数、默认部门 / 项目、本位币，
-/// 卡片字段用到的过账组（含科目名和付款折扣等科目代码）、付款条件、销售员 / 采购员、收单方、付款方式、承运商、催款条件、财务费用条件、
-/// 运输方式、财政状况，以及各代码表的「代码 说明」（按代码表名）。
+/// The customer / vendor card (read-only for the UI): the party, work date, statistics, entry count, aging rows, number of reminders / finance charge memos issued, default department / project, local currency,
+/// posting groups used by the card fields (with account names and account codes such as payment discount), payment terms, salesperson / buyer, invoicing party, payment method, carrier, reminder terms, finance charge terms,
+/// shipping method, fiscal position, and the "code description" of each code table (by code table name).
 public sealed record PartyCardData(Contact Contact, DateTime AsOf, GlBook.CvStats Stats, int EntryCount, int OpenCount, int DtlCount, GlBook.AgingRow? Aging,
     int RemindersIssued, int FinChargesIssued, string? Dept, string? Project, string CompanyCurrency,
     PartyGroup? Group, string GroupAccount, IReadOnlyDictionary<int, string?> AccountCodes, PaymentTerms? Terms, Salesperson? Person, Contact? BillTo,
     PaymentMethod? Method, ShippingAgent? Agent, ReminderTerms? Reminder, FinChargeTerms? FinCharge, GroupCode? Shipment, FiscalPosition? FiscalPosition,
     IReadOnlyDictionary<string, string> Lookups);
-/// 客户 / 供应商列表（界面只读）：工作日期、往来方和统计。
+/// The customer / vendor list (read-only for the UI): work date, parties and statistics.
 public sealed record PartyListData(DateTime AsOf, IReadOnlyList<(Contact Contact, GlBook.CvStats Stats)> Rows);
-/// 客户 / 供应商列表的一页：这一页的往来方和统计、符合筛选的总数。
+/// One page of the customer / vendor list: the parties and statistics of this page, and the total count meeting the filter.
 public sealed record PartyListPageData(DateTime AsOf, IReadOnlyList<(Contact Contact, GlBook.CvStats Stats)> Rows, int Total);
-/// 币种页（界面只读）：本位币、币种、按币种代码的汇率和（未结客户分录数, 未结供应商分录数, 银行账户数）、名称表。
+/// The currencies page (read-only for the UI): local currency, currencies, the rate by currency code and (open customer entries, open vendor entries, bank accounts), the name table.
 public sealed record CurrencyPageData(string BaseCurrency, List<Currency> Currencies, IReadOnlyDictionary<string, List<ExchRate>> Rates,
     IReadOnlyDictionary<string, (int OpenCustomer, int OpenVendor, int Banks)> Counts, NamesView Names);
-/// 往来对账单页（界面只读）：往来方、每个币种一张对账单。
+/// The party statement page (read-only for the UI): the party, one statement per currency.
 public sealed record StatementData(Contact? Contact, List<GlBook.Statement> Statements);
 public sealed record BankCheckLine(string Account, decimal GlBalance, decimal BankLcy);
-/// 银行账户分类账分录列表（界面只读）：分录、银行账户编号下拉、按分录号的银行账户编号、同笔过账的客户 / 供应商分录、它们的核销情况。
+/// The bank account ledger entry list (read-only for the UI): entries, the bank account number drop-down, bank account number by entry number, the customer / vendor entries posted together, their application status.
 public sealed record BankEntryListData(IReadOnlyList<BankEntry> Rows, IReadOnlyList<string> BankCodes, IReadOnlyDictionary<int, string> BankOf,
     IReadOnlyDictionary<int, IReadOnlyList<CvEntry>> CvOf, IReadOnlyDictionary<(CvSide, int), IReadOnlyList<AppliedPart>> Applied);
 
@@ -127,8 +127,8 @@ public sealed record ExchAdjPreviewView(IReadOnlyList<ExchAdjLineView> Lines, Pr
 public sealed record ExchAdjLineView(string ValuedIn, string AccountType, string Group, string Name, string Currency, string DocumentNo, int? EntryNo,
     decimal Remaining, decimal RemainingLcy, decimal Rate, decimal NewLcy, decimal Difference);
 
-/// 应收应付、银行、币种应用层：币种与汇率、平行币种、付款 / 催款 / 财务费用条件、客户与供应商分录、核销、账龄、对账单、
-/// 信用额度检查、催款单、直接收付款单与费用账单、银行账户与对账、外币重估。
+/// Receivables / payables, bank, currency application layer: currencies and exchange rates, parallel currencies, payment / reminder / finance charge terms, customer and vendor entries, application, aging, statements,
+/// credit limit check, reminders, direct receipts / payments and expense bills, bank accounts and reconciliation, foreign-currency revaluation.
 public sealed class FinanceApp(BookCommandExecutor exec)
 {
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
@@ -140,7 +140,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     static string ReadPerm(CvSide side) => side == CvSide.Customer ? Permissions.ArRead : Permissions.ApRead;
     static string ApplyPerm(CvSide side) => side == CvSide.Customer ? Permissions.ArApply : Permissions.ApApply;
 
-    // ---------- 币种 / 汇率 ----------
+    // ---------- Currencies / exchange rates ----------
 
     public IReadOnlyList<CurrencyView> Currencies(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.M.Currencies.Select(x => new CurrencyView(x.Id, x.Code, x.Description, x.Decimals,
@@ -160,17 +160,17 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         r.StartingDate, r.Auto, r.Hand, r.Provider, r.Pair.Amount, r.Pair.Relational,
         r.AutoPair?.Amount, r.AutoPair?.Relational, r.HandPair?.Amount, r.HandPair?.Relational);
 
-    /// 清掉一天的手工值，改用自动下载值。
+    /// Clear a day's manual value, so that the downloaded value is used.
     public ExchRateView ClearManualRate(Caller c, string code, DateTime date) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinanceExchangeRatesSaved,
             gl => RateView(c, FinanceOps.ClearManualRate(gl.M, code, date)), _ => code);
 
-    /// 删掉一天的汇率（手工值、自动下载值一起）；那天起用之前最近一天的。
+    /// Delete a day's exchange rate (manual and downloaded values together); from that day on the nearest earlier day's is used.
     public ExchRateView DeleteRate(Caller c, string code, DateTime date) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinanceExchangeRatesSaved,
             gl => RateView(c, FinanceOps.DeleteRate(gl.M, code, date)), _ => L.T("{0} {1:yyyy-MM-dd} deleted", code, date));
 
-    /// 币种汇率页（界面只读）：每个外币在这一天生效的汇率（这天或之前最近的一行），没有就空着。
+    /// The currency rates page (read-only for the UI): the rate in force on this day for each foreign currency (this day's or the nearest earlier row), empty if there is none.
     public RateBoardData RateBoard(Caller c, DateTime date) =>
         exec.Read(c, Permissions.SettingsRead, gl => new RateBoardData(gl.Company.Currency, date.Date, gl.M.Currencies.Select(x =>
         {
@@ -179,7 +179,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             return new RateBoardRow(x.Code, x.Description, r?.Rate, r?.StartingDate, v?.UpdatedAt, v?.Source, r?.Pair.Amount, r?.Pair.Relational);
         }).ToList()));
 
-    /// 币种卡片（界面只读）：币种字段和科目代码、历史汇率（生效日期新的在前）、未结清客户 / 供应商分录数、银行账户数。
+    /// The currency card (read-only for the UI): the currency fields and account codes, historical rates (effective date newest first), the number of open customer / vendor entries, the number of bank accounts.
     public CurrencyCardData CurrencyCard(Caller c, string code) =>
         exec.Read(c, Permissions.SettingsRead, gl =>
         {
@@ -193,7 +193,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 gl.M.BankAccounts.Count(b => b.Currency == x.Code));
         });
 
-    // ---------- 平行币种 ----------
+    // ---------- Parallel currencies ----------
 
     public IReadOnlyList<ParallelCurrencyView> ParallelCurrencies(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.M.ParallelCurrencies.Select(p => Parallel(gl, p)).ToList());
@@ -217,7 +217,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     static ParallelCurrencyView Parallel(GlBook gl, ParallelCurrency p) => new(p.Slot, p.Currency, p.Decimals, p.Source.Text(), p.Date.Text(),
         gl.M.Code(p.RoundingGainAccountId), gl.M.Code(p.RoundingLossAccountId));
 
-    // ---------- 条件 / 设置 ----------
+    // ---------- Terms / setup ----------
 
     public IReadOnlyList<PaymentTerms> PaymentTerms(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => Snapshot.CopyAll(gl.M.PaymentTermsList));
@@ -271,14 +271,14 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             return Party(gl, x, x.IsCustomer ? CvSide.Customer : CvSide.Vendor);
         }, v => $"{v.Code} {v.Name}");
 
-    // ---------- 客户 / 供应商 ----------
+    // ---------- Customers / vendors ----------
 
     public IReadOnlyList<PartyView> Parties(Caller c, CvSide side) =>
         exec.Read(c, ReadPerm(side), gl => (side == CvSide.Customer ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).Select(x => Party(gl, x, side)).ToList());
 
     public IReadOnlyList<CvEntryView> LedgerEntries(Caller c, CvSide side, string? name, bool? open, DateTime? from, DateTime? to) =>
         exec.Read(c, ReadPerm(side), gl => (name == null ? gl.CvOf(side)
-                // 按名称筛时只取这些往来方自己的分录（数据库里不必读整个分类账）。
+                // When filtering by name only these parties' own entries are taken (the whole ledger need not be read in the database).
                 : gl.M.Contacts.AllByName(name).SelectMany(x => gl.CvEntries.OfParty(side, x.Id)).OrderBy(e => e.No))
             .Where(e => (open == null || e.Open == open)
                 && (from == null || e.Date >= from) && (to == null || e.Date <= to))
@@ -321,9 +321,9 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             s.Lines.Select(l => new PartyStatementLineView(D(l.Date), l.DocType, l.DocNo, l.Description, D(l.Due), l.Amount, l.Balance)).ToList(),
             s.Overdue.Select(o => new OverdueView(o.Entry.DocNo, D(o.Entry.DueDate), o.Remaining, o.DaysOverdue)).ToList())).ToList());
 
-    /// 信用额度检查: the customer's balance + an amount about to be invoiced (LCY) against the card's credit limit, and the overdue
-    /// balance on the date (default today). warn = Sales Setup 信用额度提醒 applies (show it, posting goes on); block = 超信用额度禁止过账
-    /// will refuse the posting; overdueWarn = 逾期余额提醒 applies.
+    /// Credit limit check: the customer's balance + an amount about to be invoiced (LCY) against the card's credit limit, and the overdue
+    /// balance on the date (default today). warn = the Sales Setup credit limit warning applies (show it, posting goes on); block = Block posting above credit limit
+    /// will refuse the posting; overdueWarn = the overdue balance warning applies.
     public CreditCheckView CreditCheck(Caller c, string name, decimal? amount, DateTime? date) =>
         exec.Read(c, Permissions.ArRead, gl =>
         {
@@ -332,7 +332,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 r.Overdue, r.OverdueWarn);
         });
 
-    // ---------- 核销、付款预览 ----------
+    // ---------- Application, payment preview ----------
 
     public ApplicationView Apply(Caller c, ApplyReq r) =>
         exec.Write(c, IsCustomerSide(r.Side) ? Permissions.ArApply : Permissions.ApApply, ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceApplicationPosted, gl =>
@@ -346,14 +346,14 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, IsCustomerSide(r.Side) ? Permissions.ArRead : Permissions.ApRead,
             gl => LedgerViews.Preview(gl, gl.DryRun(L.T("Application entry #{0}", r.EntryNo), () => gl.PostApplication(r))));
 
-    // ---------- 核销单 ----------
+    // ---------- Application documents ----------
 
-    /// 这一边的核销单（新的在前）。
+    /// The application documents of this side (newest first).
     public IReadOnlyList<ApplicationDocView> ApplicationDocs(Caller c, CvSide side) =>
         exec.Read(c, ReadPerm(side), gl => gl.M.ApplicationDocs.OfSide(side)
             .OrderByDescending(d => d.Date).ThenByDescending(d => d.No).Select(d => AppDoc(gl, d)).ToList());
 
-    /// 一张核销单；读之前先看它是哪一边的，再按那一边的权限读。
+    /// One application document; before reading, look at which side it is on, then read with that side's permission.
     public ApplicationDocView ApplicationDoc(Caller c, string no)
     {
         var side = AppDocSide(c, no);
@@ -362,7 +362,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     CvSide AppDocSide(Caller c, string no) => exec.Read(c, Permissions.BooksRead, gl => ApplicationDocOps.Find(gl.M, no).Side);
 
-    /// 存草稿：no 空时新建。保存时只拒绝存不下的；往来方、核销分录和金额过账时才查。
+    /// Save the draft: when no is empty create a new one. Saving only refuses what cannot be stored; the party, application entry and amounts are only checked at posting.
     public ApplicationDocView SaveApplicationDoc(Caller c, string? no, ApplicationDocReq r) =>
         exec.Write(c, ApplyPerm(CvText.ParseSide(r.Side)), ApprovalRequirement.Exempt(L.T("Application draft")), AuditAction.FinanceApplicationDocSaved,
             gl => AppDoc(gl, ApplicationDocOps.Save(gl.M, no, r)), v => v.No);
@@ -371,24 +371,24 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt(L.T("Application draft")), AuditAction.FinanceApplicationDocDeleted,
             gl => new DeletedView<string>(ApplicationDocOps.Delete(gl.M, no).No), v => v.Deleted);
 
-    /// 过账核销单：和直接核销同一个过账（GlBook.PostApplication）、同样的权限、审批情形和审计动作。
+    /// Post an application document: the same posting as a direct application (GlBook.PostApplication), with the same permission, approval cases and audit action.
     public ApplicationDocView PostApplicationDoc(Caller c, string no) =>
         exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceApplicationPosted,
             gl => AppDoc(gl, ApplicationDocOps.Post(gl, no)), v => $"{v.No} #{v.Entry?.No} application {v.Application}");
 
-    /// 撤销核销单的核销：和直接撤销同一个撤销（GlBook.Unapply）、同样的权限、审批情形和审计动作；单据留着，状态改成已撤销。
+    /// Undo the application of an application document: the same undo as a direct unapply (GlBook.Unapply), with the same permission, approval cases and audit action; the document stays and its status becomes Unapplied.
     public ApplicationDocView UnapplyApplicationDoc(Caller c, string no, ApplicationDocUnapplyReq? r) =>
         exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceApplicationUnapplied,
             gl => AppDoc(gl, ApplicationDocOps.Unapply(gl, no, r)), v => $"{v.No} #{v.Entry?.No} application {v.Application}");
 
-    /// 核销单「过账」前的预览：算出过账会写的分录，不保存。
+    /// Preview before "Post" on an application document: work out the entries posting would write, nothing is saved.
     public PostingPreview ApplicationDocPostingPreview(Caller c, string no, string title)
     {
         var side = AppDocSide(c, no);
         return exec.Read(c, ReadPerm(side), gl => gl.DryRun(title, () => gl.PostApplication(ApplicationDocOps.PostReq(gl, no))));
     }
 
-    /// 核销单「撤销核销」前的预览：算出撤销会写的分录，不保存。
+    /// Preview before "Unapply" on an application document: work out the entries undoing would write, nothing is saved.
     public PostingPreview ApplicationDocUnapplyPreview(Caller c, string no, DateTime? date, string title)
     {
         var side = AppDocSide(c, no);
@@ -399,12 +399,12 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         }));
     }
 
-    /// 一个往来方未结清的分录（核销单上选核销分录和要核销的分录用），日期早的在前。
+    /// A party's open entries (for picking the application entry and the entries to apply to on an application document), earliest date first.
     public IReadOnlyList<ApplicationEntryView> ApplicationEntries(Caller c, CvSide side, int contactId) =>
         exec.Read(c, ReadPerm(side), gl => gl.CvOf(side).Where(e => e.ContactId == contactId && e.Open)
             .OrderBy(e => e.Date).ThenBy(e => e.No).Select(AppEntry).ToList());
 
-    /// 核销单「待核销」清单：每个往来方每个币种，有没核销完的钱（客户为负、供应商为正的未结清分录）的才列出。
+    /// The application document's "to be applied" list: each party and each currency, listed only when there is money not fully applied (open entries that are negative for customers and positive for vendors).
     public IReadOnlyList<ApplicationQueueRow> ApplicationQueue(Caller c, CvSide side, DateTime asOf) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
@@ -421,7 +421,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 .Where(r => r.Credits > 0).OrderByDescending(r => r.Debits > 0).ThenBy(r => r.Party).ToList();
         });
 
-    /// 这一边由核销单过账的核销：核销号 → 核销单编号（分录卡片上显示单号用）。
+    /// Applications of this side posted by application documents: application number -> application document number (used to show the document number on the entry card).
     public IReadOnlyDictionary<int, string> ApplicationDocNos(Caller c, CvSide side) =>
         exec.Read(c, ReadPerm(side), gl => (IReadOnlyDictionary<int, string>)gl.M.ApplicationDocs.ScanAll()
             .Where(d => d.Side == side && d.Status != ApplicationDocStatus.Open && d.ApplicationNo != 0)
@@ -444,7 +444,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public PreviewView PaymentPreview(Caller c, WhtPaymentReq r) =>
         exec.Read(c, Permissions.GlRead, gl => LedgerViews.Preview(gl, gl.DryRun(L.T("Payment {0}", r.Invoice), () => gl.PostPayment(r))));
 
-    // ---------- 催款单 / 财务费用通知单 ----------
+    // ---------- Reminders / finance charge memos ----------
 
     public IReadOnlyList<ReminderView> Reminders(Caller c) =>
         exec.Read(c, Permissions.ArRead, gl => gl.Reminders.ScanAll().Select(r => Reminder(gl, r)).ToList());
@@ -460,12 +460,12 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt(L.T("Reminders and interest")), AuditAction.FinanceFinanceChargeMemosCreated,
             gl => gl.CreateFinChargeMemos(r).Select(x => Reminder(gl, x)).ToList(), v => string.Join(", ", v.Select(x => x.No)));
 
-    /// 发出催款单或财务费用通知单（两种单据同一个编号序列里找）。
+    /// Issue a reminder or finance charge memo (both kinds of documents are looked up in the same number series).
     public ReminderView Issue(Caller c, string no, IssueReq? r) =>
         exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt(L.T("Reminders and interest")), AuditAction.FinanceReminderIssued,
             gl => Reminder(gl, gl.Issue(no, r)), v => $"{no} → {v.IssuedNo}");
 
-    // ---------- 直接收付款单 / 费用账单 ----------
+    // ---------- Direct receipts and payments / expense bills ----------
 
     public PostedDocRowView DirectPayment(Caller c, DirectPaymentReq r) =>
         exec.Write(c, IsCustomerSide(r.Side) ? Permissions.ArWrite : Permissions.ApWrite,
@@ -476,7 +476,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 return new PostedDocRowView(d.Id, d.No, D(d.Date), d.RegisterNo);
             }, v => v.No);
 
-    /// 收付款单过账前的审批检查；MCP 确认收付款也用这一个。
+    /// Approval check before posting a receipt / payment document; the MCP's confirmation of a receipt / payment also uses this one.
     internal static PostingApprovalCheck DirectPaymentApproval(GlBook gl, DirectPaymentReq r) =>
         new(ApprovalDocType.DirectPayment, r.DocNo ?? r.Description ?? "", r.Amount,
             string.IsNullOrWhiteSpace(r.CurrencyCode) ? gl.M.Company.Currency : r.CurrencyCode);
@@ -497,7 +497,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 return new PostedDocRowView(d.Id, d.No, D(d.Date), d.RegisterNo);
             }, v => v.No);
 
-    // ---------- 银行 ----------
+    // ---------- Bank ----------
 
     public IReadOnlyList<BankAccountView> BankAccounts(Caller c) =>
         exec.Read(c, Permissions.BankRead, gl => gl.M.BankAccounts.Select(b => new BankAccountView(b.Id, b.Code, b.Name, b.BankAccountNo,
@@ -554,7 +554,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             return Rec(gl, rec);
         }, v => $"{v.Bank} {v.StatementNo}");
 
-    /// 导入对账单行（正文是 CSV 或 JSON）。
+    /// Import statement lines (the body is CSV or JSON).
     public BankRecView ImportStatement(Caller c, string bank, string no, string body) =>
         exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceBankRecImported,
             gl => Rec(gl, gl.ImportStatement(bank, no, body)), v => $"{v.Bank} {v.StatementNo} ({v.Lines.Count} lines)");
@@ -581,7 +581,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceBankRecPosted,
             gl => Rec(gl, gl.PostRec(bank, no)), v => $"{v.Bank} {v.StatementNo}");
 
-    // ---------- 汇率调整（外币重估） ----------
+    // ---------- Exchange rate adjustment (foreign-currency revaluation) ----------
 
     public ExchAdjPreviewView ExchAdjPreview(Caller c, ExchAdjReq r) =>
         exec.Read(c, Permissions.SettingsRead, gl => new ExchAdjPreviewView(
@@ -598,9 +598,9 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public IReadOnlyList<ExchAdjRegister> ExchAdjRegisters(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => Snapshot.CopyAll(gl.ExchAdjRegisters.ScanAll().ToList()));
 
-    // ---------- 界面 ----------
+    // ---------- UI ----------
 
-    /// 金额显示几位小数：本位币（空代码）和每个币种。
+    /// How many decimals an amount shows: the local currency (empty code) and each currency.
     public IReadOnlyDictionary<string, int> CurrencyDecimals(Caller c) =>
         exec.Read(c, Permissions.BooksRead, gl =>
         {
@@ -609,7 +609,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             return (IReadOnlyDictionary<string, int>)d;
         });
 
-    /// 账龄分析表页：每个往来方的分段和未清单据（界面只读），以及统驭科目截至当天的总账余额。
+    /// The aging report page: each party's buckets and open documents (read-only for the UI), and the G/L balance of the control account as of that day.
     public AgingDetailView AgingDetail(Caller c, CvSide side, DateTime asOf, int days) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
@@ -619,7 +619,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 accs.Select(a => new AccountBalanceLine(gl.M.AccLabel(a), gl.Entries.Balance(a, asOf))).ToList());
         });
 
-    /// 银行账户卡片：按系统号或编号找；没有时为 null（界面只读）。
+    /// Bank account card: found by system id or number; null when there is none (read-only for the UI).
     public BankCardData? BankCard(Caller c, string code) =>
         exec.Read(c, Permissions.BankRead, gl =>
         {
@@ -630,7 +630,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 gl.BankRecs.OfBankAccount(b.Id).OrderByDescending(r => r.StatementDate).Select(r => (r, gl.BankCodeOf(r))).ToList());
         });
 
-    /// 银行账户列表：账户、余额（原币 / 本位币），按总账科目核对（科目、总账余额、银行分录本位币合计）。
+    /// Bank account list: accounts, balance (original currency / local currency), reconciled by G/L account (account, G/L balance, total of the bank entries in local currency).
     public BankListData BankList(Caller c) =>
         exec.Read(c, Permissions.BankRead, gl => new BankListData(gl.M.BankAccounts.ToList(),
             gl.M.BankAccounts.ToDictionary(b => (int)b.Id, b => gl.BankBalance(b.Id)),
@@ -638,7 +638,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             gl.M.BankAccounts.GroupBy(b => b.AccountId).Select(g => new BankCheckLine(gl.M.AccLabel(g.Key),
                 gl.Entries.Balance(g.Key), g.Sum(b => gl.BankBalanceLcy(b.Id)))).ToList()));
 
-    /// 银行账户分类账分录列表：筛选后的分录（新的在前），各分录的银行账户编号、同笔过账的客户 / 供应商分录及其核销情况。
+    /// Bank account ledger entry list: the filtered entries (newest first), each entry's bank account number, the customer / vendor entries posted together and their application status.
     public BankEntryListData BankEntryList(Caller c, string? bank, bool openOnly, DateTime? from, DateTime? to, string? docNo, DateTime? docDate) =>
         exec.Read(c, Permissions.BankRead, gl =>
         {
@@ -651,7 +651,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             return new BankEntryListData(rows, gl.M.BankAccounts.Select(b => b.Code).ToList(), rows.ToDictionary(e => e.No, gl.BankCodeOf), cv, applied);
         });
 
-    /// 客户 / 供应商分类账分录列表：这一边的全部分录（新的在前，界面只读）、这一边的往来方、各分录的核销情况。
+    /// Customer / vendor ledger entry list: all entries of this side (newest first, read-only for the UI), the parties of this side, the application status of each entry.
     public CvEntryListData CvEntryList(Caller c, CvSide side) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
@@ -660,7 +660,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 rows.ToDictionary(e => (e.Side, e.No), e => (IReadOnlyList<AppliedPart>)gl.AppliedOf(e).ToList()));
         });
 
-    /// 客户 / 供应商分录卡片：分录、往来方、明细分录、对方分录、可以核销的分录、最近一次核销号；没有时为 null（界面只读）。
+    /// Customer / vendor entry card: the entry, the party, detail entries, counter entries, entries that can be applied, the latest application number; null when there is none (read-only for the UI).
     public CvEntryCardData? CvEntryCard(Caller c, CvSide side, int no) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
@@ -675,7 +675,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             return new CvEntryCardData(e, gl.M.ContactById(e.ContactId)!, dtl, candidates, others, gl.LatestApplication(e));
         });
 
-    /// 明细客户 / 供应商分类账分录列表：这一边的明细分录（新的在前，界面只读）、往来方、按分录号的对方分录。
+    /// Detailed customer / vendor ledger entry list: the detail entries of this side (newest first, read-only for the UI), parties, counter entries by entry number.
     public DtlEntryListData DtlEntryList(Caller c, CvSide side) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
@@ -686,7 +686,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             return new DtlEntryListData(rows, gl.M.Contacts.ScanAll().ToList(), others);
         });
 
-    /// 银行对账列表：对账单（未过账的在前、新的在前，界面只读）、各对账单的银行账户编号和未匹配行数。
+    /// Bank reconciliation list: statements (unposted first, then newest first, read-only for the UI), each statement's bank account number and number of unmatched lines.
     public BankRecListData BankRecList(Caller c) =>
         exec.Read(c, Permissions.BankRead, gl =>
         {
@@ -696,7 +696,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 recs.ToDictionary(r => r, r => r.Lines.Count(l => gl.LineDifference(r, l) != 0)));
         });
 
-    /// 银行对账卡片：按银行账户编号（或系统号）和对账单号找；没有时为 null（界面只读）。
+    /// Bank reconciliation card: found by bank account number (or system id) and statement number; null when there is none (read-only for the UI).
     public BankRecCardData? BankRecCard(Caller c, string bank, string no) =>
         exec.Read(c, Permissions.BankRead, gl =>
         {
@@ -720,12 +720,12 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 gl.BankBalance(rec.BankAccountId, rec.StatementDate));
         });
 
-    /// 对账卡片上的「预览过账」：算出过账对账单会过的分录，不保存。
+    /// "Preview posting" on the reconciliation card: work out the entries posting the statement would make, nothing is saved.
     public PostingPreview RecPostingPreview(Caller c, string bank, string no, string title) =>
         exec.Read(c, Permissions.BankRead, gl => gl.DryRun(title, () => gl.PostRec(bank, no)));
 
-    /// 客户 / 供应商卡片：往来方、截至工作日期的统计和账龄、分录条数、已发出的催款单数、默认维度，
-    /// 以及卡片字段要显示的过账组、条件、销售员、付款方式、承运商等和各代码表的「代码 说明」（界面只读）；没有时为 null。
+    /// Customer / vendor card: the party, the statistics and aging as of the work date, entry count, number of reminders issued, default dimensions,
+    /// plus the posting groups, terms, salesperson, payment method, carrier etc. that the card fields show, and the "code description" of each code table (read-only for the UI); null when there is none.
     public PartyCardData? PartyCardDetail(Caller c, CvSide side, int id) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
@@ -764,7 +764,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 });
         });
 
-    /// 客户 / 供应商列表：这一边的往来方（界面只读）和各自截至工作日期的统计。统计一条 SQL 汇总，不是每个往来方两条。
+    /// Customer / vendor list: the parties of this side (read-only for the UI) and each one's statistics as of the work date. The statistics are summed in one SQL, not two per party.
     public PartyListData PartyList(Caller c, CvSide side) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
@@ -774,8 +774,8 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             return new PartyListData(asOf, contacts.Select(x => (x, stats[x.Id])).ToList());
         });
 
-    /// 客户 / 供应商列表的一页：按编码或名称包含 search 筛（空 = 全部），排序 "name"（追加顺序，默认）或 "balance"（余额大的在前），
-    /// 跳过 skip 个取 take 个，并给出符合条件的总数。筛选、分页在数据库里做；按余额排序时一条 SQL 汇总全部往来方的余额，再只取这一页的往来方。
+    /// One page of the customer / vendor list: filter by code or name containing search (empty = all), sorted by "name" (append order, default) or "balance" (larger balance first),
+    /// skip skip and take take, and give the total count meeting the condition. Filtering and paging are done in the database; when sorted by balance one SQL sums the balances of all parties, then only this page's parties are taken.
     public PartyListPageData PartyListPage(Caller c, CvSide side, string? search, string? sort, int skip, int take) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
@@ -796,11 +796,11 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             return new PartyListPageData(asOf, pageIds.Select(id => (byId[id], stAll[id])).ToList(), ids.Count);
         });
 
-    /// 这一边的往来方（客户或供应商，界面只读）。
+    /// The parties of this side (customers or vendors, read-only for the UI).
     public IReadOnlyList<Contact> PartyContacts(Caller c, CvSide side) =>
         exec.Read(c, ReadPerm(side), gl => (side == CvSide.Customer ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).ToList());
 
-    /// 往来对账单页：往来方（按系统号，没有时为 null）和它在期间内每个币种的对账单（界面只读）。
+    /// The party statement page: the party (by system id, null when there is none) and its statement for each currency in the period (read-only for the UI).
     public StatementData StatementDetail(Caller c, CvSide side, int contactId, DateTime from, DateTime to) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
@@ -808,11 +808,11 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             return new StatementData(contact, contact != null ? gl.Statements(side, contactId, from, to) : new List<GlBook.Statement>());
         });
 
-    /// 催款单 / 财务费用通知单页：已有的单据（新的在前，界面只读）。
+    /// The reminder / finance charge memo page: existing documents (newest first, read-only for the UI).
     public IReadOnlyList<ReminderDoc> ReminderDocs(Caller c, bool finCharge) =>
         exec.Read(c, Permissions.ArRead, gl => (finCharge ? gl.FinChargeMemos : gl.Reminders).ScanAll().OrderByDescending(r => r.PostingDate).ToList());
 
-    /// 「预览创建」：截至这天会创建哪些催款单 / 财务费用通知单，算完退回，不保存。
+    /// "Preview creation": which reminders / finance charge memos would be created as of this day, rolled back after working it out, nothing is saved.
     public IReadOnlyList<ReminderDoc> SuggestReminderDocs(Caller c, bool finCharge, DateTime asOf) =>
         exec.Read(c, Permissions.ArRead, gl =>
         {
@@ -821,15 +821,15 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             finally { gl.Rollback(mark, true); }
         });
 
-    /// 卡片上的「预览撤销核销」：撤销最近一次核销，算出会过的分录，不保存。
+    /// "Preview unapply" on the card: undo the latest application, work out the entries it would post, nothing is saved.
     public PostingPreview UnapplyPostingPreview(Caller c, CvSide side, int no, string title) =>
         exec.Read(c, ReadPerm(side), gl => gl.DryRun(title, () => gl.Unapply(side, no, null)));
 
-    /// 卡片上的「预览核销」：核销到这些分录，算出会过的分录，不保存。
+    /// "Preview apply" on the card: apply to these entries, work out the entries it would post, nothing is saved.
     public PostingPreview ApplyPostingPreview(Caller c, ApplyReq r, string title) =>
         exec.Read(c, IsCustomerSide(r.Side) ? Permissions.ArRead : Permissions.ApRead, gl => gl.DryRun(title, () => gl.PostApplication(r)));
 
-    /// 币种页（界面只读）：本位币、币种、每个币种的汇率（起始日期新的在前）、未结清的客户 / 供应商分录数和银行账户数（按币种代码）、名称表（科目名）。
+    /// The currencies page (read-only for the UI): local currency, currencies, each currency's rates (start date newest first), the number of open customer / vendor entries and bank accounts (by currency code), the name table (account names).
     public CurrencyPageData CurrencyPage(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => new CurrencyPageData(gl.Company.Currency, gl.M.Currencies.ToList(),
             gl.M.Currencies.ToDictionary(x => x.Code, x => gl.M.ExchRates.OfCurrency(x.Code).OrderByDescending(r => r.StartingDate).ToList()),
@@ -837,13 +837,13 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 gl.CvEntries.CountOpen(x.Code, CvSide.Vendor), gl.M.BankAccounts.Count(b => b.Currency == x.Code))),
             NamesView.OfSetup(gl)));
 
-    /// 汇率调整页的行（界面只读）：截至 end 的外币余额和重估差额。
+    /// The rows of the exchange rate adjustment page (read-only for the UI): foreign-currency balances and revaluation differences as of end.
     public IReadOnlyList<ExchAdjLine> ExchAdjLines(Caller c, DateTime end) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.ExchAdjLines(new ExchAdjReq(end)));
 
-    /// 外币重估页的清单：截止日待重估的组（运行时会过账的），和历次已过账的重估（每次每组一行），日期新的在前。
-    /// 科目 = 重估差额记的科目（客户 / 供应商是控制科目的汇率重估调整科目，银行是银行科目）；对方科目 = 币种的未实现汇兑收益 / 损失科目
-    /// （重估差额为正记收益）。待重估的单据号是这次运行会用的。
+    /// The list of the foreign-currency revaluation page: the groups to be revalued at the cut-off date (those a run would post), and all the earlier posted revaluations (one row per group per time), newest date first.
+    /// Account = the account the revaluation difference is recorded to (for customers / vendors the exchange rate revaluation adjustment account of the control account, for banks the bank account); offset account = the currency's unrealized exchange gain / loss account
+    /// (a positive revaluation difference is recorded as a gain). The document number of one to be revalued is the one this run would use.
     public IReadOnlyList<ExchAdjListRow> ExchAdjList(Caller c, DateTime end) =>
         exec.Read(c, Permissions.SettingsRead, gl =>
         {
@@ -871,16 +871,16 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             return list;
         });
 
-    /// 汇率调整页的「预览过账」：算出会过的分录，不保存。
+    /// "Preview posting" on the exchange rate adjustment page: work out the entries it would post, nothing is saved.
     public PostingPreview ExchAdjPostingPreview(Caller c, DateTime end) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.PreviewExchAdj(new ExchAdjReq(end)));
 
-    /// 核销情况：每条客户 / 供应商分录核销到（或被付清于）哪些分录、多少（界面只读）。
+    /// Application status: which entries each customer / vendor entry was applied to (or paid off by), and how much (read-only for the UI).
     public IReadOnlyDictionary<(CvSide, int), IReadOnlyList<AppliedPart>> Applied(Caller c, CvSide side, IReadOnlyCollection<CvEntry> rows) =>
         exec.Read(c, ReadPerm(side), gl => (IReadOnlyDictionary<(CvSide, int), IReadOnlyList<AppliedPart>>)
             rows.DistinctBy(e => (e.Side, e.No)).ToDictionary(e => (e.Side, e.No), e => (IReadOnlyList<AppliedPart>)gl.AppliedOf(e).ToList()));
 
-    // ---------- 抄出只读数据 ----------
+    // ---------- Copying out read-only data ----------
 
     static Contact Party(GlBook gl, string name, CvSide side) =>
         gl.M.Contacts.ScanAll().FirstOrDefault(x => x.Name == name && (side == CvSide.Customer ? x.IsCustomer : x.IsVendor))

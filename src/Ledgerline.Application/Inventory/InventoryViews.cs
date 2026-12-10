@@ -2,8 +2,8 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Inventory;
 
-// 存货应用层交给界面和 API 的只读数据：在加锁时从账本抄出来，不带账本里的原对象。
-// 字段名就是 API 的 JSON 字段名（驼峰），改名会改 API。
+// The read-only data that the inventory application layer hands to the UI and the API: copied out of the ledger while the lock is held, without the original objects of the ledger.
+// Field names are the JSON field names of the API (camelCase); renaming them changes the API.
 
 public sealed record ItemChargeView(int Id, string No, string Description, string GenProdPostingGroup, IReadOnlyList<string> Taxes);
 
@@ -29,15 +29,15 @@ public sealed record InventoryValuationView(string AsOf, IReadOnlyList<Inventory
 public sealed record InventoryValuationLine(string Item, string No, decimal Quantity, decimal InvoicedQuantity,
     decimal CostAmountExpected, decimal CostAmountActual, decimal Value);
 public sealed record AccountBalanceView(string Account, decimal Balance);
-/// 存货报表页（界面只读）的总账科目行：系统号、代码 / 名称（找不到科目时为 null）、显示文字、截至日余额。
+/// The G/L account row of the inventory report pages (read-only for the UI): system id, code / name (null when the account is not found), display text, balance as of the date.
 public sealed record InvAccountRow(int Id, string? Code, string? Name, string Label, decimal Balance);
-/// 存货估值—成本构成表的一行（界面只读）：商品、库存数量、已开票数量、直接 / 间接成本、重估、尾差、差异、仓库（不按仓库时为 0）。
+/// One row of the inventory valuation - cost specification (read-only for the UI): item, stock quantity, invoiced quantity, direct / indirect cost, revaluation, rounding, variance, warehouse (0 when not by warehouse).
 public sealed record CostSpecRow(Item Item, decimal Qty, decimal Invoiced, decimal Direct, decimal Indirect, decimal Revaluation,
     decimal Rounding, decimal Variance, int Loc = 0)
 {
     public decimal InventoryTotal => Direct + Indirect + Revaluation + Rounding;
 }
-/// 商品卡片页（界面只读）：商品和卡片上显示的数字、名称（见 InventoryApp.ItemCard）。
+/// The item card page (read-only for the UI): the item and the numbers and names shown on the card (see InventoryApp.ItemCard).
 public sealed record ItemCardData(Item Item, bool Adjusted, decimal Qty, decimal Value, decimal UnitCost,
     List<(string Name, decimal Qty)> LocQty, List<(string Account, decimal Amount)> ValueByAccount,
     decimal LastDirectCost, decimal ShownProfitPercent, decimal EffectivePrice, string SalesTax, string PurchaseTax,
@@ -45,18 +45,18 @@ public sealed record ItemCardData(Item Item, bool Adjusted, decimal Qty, decimal
     ItemPlanning? Plan, string? PlanVendor, ItemStats ThisYear, ItemStats All,
     List<(string? No, string Loc, decimal Qty, DateTime? Expiry)> OnHand, decimal OnPo, decimal OnSo,
     List<(DateTime Date, string Loc, int DocId, string DocNo, decimal Qty)> Moves);
-/// 商品附加费分配明细表页（界面只读）：价值分录、商品（按系统号）、每笔分录的明细（按价值分录号）、附加费描述（按编号）。
+/// The item charge allocation details page (read-only for the UI): value entries, items (by system id), the details of each entry (by value entry number), additional fee descriptions (by number).
 public sealed record ChargeSpecData(List<ValueEntry> Rows, IReadOnlyDictionary<int, Item> Items, IReadOnlyDictionary<int, ChargeSpecDetail> Details,
     IReadOnlyDictionary<string, string> Descriptions);
-/// 一笔附加费价值分录的明细：费用单据系统号（找不到单据时为 null）、供应商名称、目标入库单系统号和单号、分摊方法文字、分摊基数文字。
+/// The details of one item-charge value entry: charge document system id (null when the document is not found), vendor name, target receipt system id and number, allocation method text, allocation base text.
 public sealed record ChargeSpecDetail(int? DocId, string? Vendor, int TargetDocId, string TargetDocNo, string Method, string BaseText);
-/// 存货估值报表页（界面只读）：估值行、存货科目、暂估科目、已过账到总账的预期成本、按仓库拆开的行（不按仓库时为 null）。
+/// The inventory valuation report page (read-only for the UI): valuation rows, inventory accounts, interim accounts, expected cost already posted to the G/L, rows split by warehouse (null when not by warehouse).
 public sealed record InvValPageData(List<ValuationRow> Rows, List<InvAccountRow> Inventory, List<InvAccountRow> Interim, decimal ExpectedPostedToGl,
     List<(string Key, List<ValuationRow> Rows)>? LocGroups);
-/// 收货未开票明细表页（界面只读）：行、暂估存货科目、应计科目、收货用到的应计科目系统号、是否预期成本过账到总账、商品、供应商名称。
+/// The received-not-invoiced details page (read-only for the UI): rows, the interim inventory account, accrual accounts, the system ids of the accrual accounts used by receipts, whether expected cost is posted to the G/L, items, vendor names.
 public sealed record RniPageData(List<RniRow> Rows, List<InvAccountRow> Interim, List<InvAccountRow> Accruals, List<int> ReceiptAccrualIds,
     bool ExpectedToGl, IReadOnlyDictionary<int, Item> Items, IReadOnlyDictionary<int, string> Vendors);
-/// 存货估值—成本构成表页（界面只读）：行、存货科目、仓库名称（按系统号）。
+/// The inventory valuation - cost specification page (read-only for the UI): rows, inventory accounts, warehouse names (by system id).
 public sealed record CostSpecData(List<CostSpecRow> Rows, List<InvAccountRow> InventoryAccounts, IReadOnlyDictionary<int, string> LocNames);
 
 public sealed record LandedCostLine(string Doc, string Date, IleNo ItemLedgerEntryNo, string? Item, decimal Quantity, decimal Goods,
@@ -72,12 +72,12 @@ public sealed record InventoryReconciliationLine(string AccountCode, string Acco
 public sealed record ItemApplicationView(int No, IleNo InboundIleNo, string InboundDoc, IleNo OutboundIleNo, string OutboundDoc, string? Item,
     decimal Qty, decimal CostAllocated, bool FillsNegative);
 
-// 实物盘点、组装、补货
+// Physical count, assembly, replenishment
 
 public sealed record PhysCountView(int Id, string No, string Date, string Location, string Status, string? PostedDocument, IReadOnlyList<PhysCountLineView> Lines,
     string? ReasonCode = null, string? Dept = null, string? Project = null, string? OffsetAccount = null)
 {
-    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    /// Version: add 1 on every save; it is sent back when saving, and refused if someone else changed it first.
     public int Version { get; init; } = 1;
 }
 public sealed record PhysCountLineView(int LineNo, string Item, string? Lot, string? Serial, decimal QtyCalculated, decimal QtyCounted, decimal Difference,
@@ -86,7 +86,7 @@ public sealed record InvDocView(int Id, string No, string Kind, string Date, str
     string Memo, string Status, string? PostedDocument, IReadOnlyList<InvDocLineView> Lines, string? Dept = null, string? Project = null,
     string? DocumentDate = null)
 {
-    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    /// Version: add 1 on every save; it is sent back when saving, and refused if someone else changed it first.
     public int Version { get; init; } = 1;
 }
 public sealed record InvDocLineView(int LineNo, int ItemId, string Item, decimal Qty, decimal? UnitCost, string? Lot, string? Serial, string? Expiry,
@@ -95,7 +95,7 @@ public sealed record TransferView(int Id, string No, string ShipmentDate, string
     string Memo, string Status, string? ShipDocument, string? ReceiveDocument, IReadOnlyList<TransferLineView> Lines,
     string? ReasonCode = null, string? Dept = null, string? Project = null, string? DocumentDate = null)
 {
-    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    /// Version: add 1 on every save; it is sent back when saving, and refused if someone else changed it first.
     public int Version { get; init; } = 1;
 }
 public sealed record TransferLineView(int LineNo, int ItemId, string Item, decimal Qty, string? Lot, string? Serial, string? Dept = null, string? Project = null);
@@ -106,7 +106,7 @@ public sealed record PlanningView(string Item, string Policy, decimal ReorderPoi
 public sealed record PlanningSuggestionView(string Item, string? Vendor, decimal OnHand, decimal OnPurchaseOrder, decimal OnSalesOrder,
     decimal ProjectedAvailable, decimal ReorderPoint, decimal SuggestedQty);
 
-// ---------- 仓库、商品类别、商品 ----------
+// ---------- Warehouses, item categories, items ----------
 
 public sealed record LocationView(int Id, string Code, string Name, string Name2, string Address, string Address2, string City,
     string PostCode, string County, string Country, string Contact, string Phone, string Fax, string Email, string HomePage);
@@ -120,95 +120,95 @@ public sealed record ItemView(int Id, string No, string Item, ItemType Type, str
     bool Blocked, bool SalesBlocked, bool PurchaseBlocked, TrackingCode TrackingCode, IReadOnlyList<TrackingView> Tracking,
     decimal Inventory, decimal Value, decimal GrossWeight, decimal NetWeight, decimal UnitVolume, string Barcode);
 public sealed record ItemRefView(int Id, string No, string Name, string Barcode);
-/// 仓库页（界面只读）：仓库、每个仓库每个商品不为零的结存数量、国家/地区、名称表、按商品系统号的单位。
+/// The warehouse page (read-only for the UI): warehouses, the non-zero balance quantity of each item in each warehouse, countries / regions, the name table, units by item system id.
 public sealed record LocationListData(List<Location> Locations, List<(int LocationId, int ItemId, decimal Qty)> Qty, List<GroupCode> Countries,
     Ledgerline.Application.Ledger.NamesView Names, IReadOnlyDictionary<int, string> Units);
-/// 商品分类账列表（界面只读）：分录、分析模式的字段、按分录号的成本合计 / 预期成本 / 已开票数量 / 剩余数量、名称表。
+/// The item register list (read-only for the UI): entries, the fields of analysis mode, total cost / expected cost / invoiced quantity / remaining quantity by entry number, the name table.
 public sealed record IleListData(List<Ile> Rows, AnaSet Analysis, Dictionary<int, decimal> Cost, Dictionary<int, decimal> Expected,
     Dictionary<int, decimal> Invoiced, Dictionary<int, decimal> Remaining, Ledgerline.Application.Ledger.NamesView Names);
-/// 价值分录列表（界面只读）：分录、分析模式的字段（已算好）、按分录号看时的那条商品分类账分录、商品名、它的全部价值分录。
+/// The value entry list (read-only for the UI): entries, the fields of analysis mode (already worked out), the item ledger entry when viewed by entry number, the item name, all its value entries.
 public sealed record ValueListData(List<ValueEntry> Rows, AnaSet Analysis, Ile? Ile, string? IleItem, List<ValueEntry> IleValues);
-/// 商品列表页（界面只读）：商品、分析字段、按商品系统号的库存价值 / 数量 / 单位成本 /（销售税种, 采购税种）、采购在途、销售待发、
-/// 按（商品, 仓库）的库存、再订货点、仓库（系统号, 名称）、类别树、含下级的商品数、没有类别的商品数、过账组和税种代码、保存的视图（名称, 筛选）。
+/// The item list page (read-only for the UI): items, analysis fields, stock value / quantity / unit cost / (sales tax code, purchase tax code) by item system id, purchases in transit, sales waiting to ship,
+/// stock by (item, warehouse), reorder point, warehouses (system id, name), category tree, item counts including sub-levels, the count of items without a category, posting groups and tax codes, saved views (name, filter).
 public sealed record ItemListData(List<Item> Rows, AnaSet Analysis, IReadOnlyDictionary<int, decimal> Values, IReadOnlyDictionary<int, decimal> Qty,
     IReadOnlyDictionary<int, decimal> UnitCosts, IReadOnlyDictionary<int, (string Sales, string Purchase)> TaxLabels,
     Dictionary<int, decimal> OnPo, Dictionary<int, decimal> OnSo, Dictionary<(int Item, int Loc), decimal> LocQty,
     IReadOnlyDictionary<int, decimal> ReorderPoints, List<(int Id, string Name)> Locations, List<(ItemCategory Cat, int Depth)> CategoryTree,
     Dictionary<string, int> CategoryTotals, int NoCategory, string[] GenProdCodes, string[] InvGroupCodes, string[] TaxCodes,
     List<(string Name, Dictionary<string, string> Filters)> Views);
-/// 新建 / 编辑商品页（界面只读）：商品、补货参数、补货供应商名、模板、类别树、一般产品 / 存货过账组、税种、供应商名称、补货计划开关、默认成本核算方法。
+/// The new / edit item page (read-only for the UI): item, replenishment parameters, replenishment vendor name, templates, category tree, general product / inventory posting groups, tax codes, vendor names, replenishment plan switch, default costing method.
 public sealed record ItemEditFormData(Item? Item, ItemPlanning? Planning, string? PlanningVendor, List<ItemTemplate> Templates,
     List<(ItemCategory Cat, int Depth)> CategoryTree, List<GroupCode> GenProdGroups, List<GroupCode> InvGroups, List<Tax> Taxes,
     List<string> Vendors, bool PlanningOn, CostingMethod DefaultCosting);
-/// 实物盘点页（界面只读）：盘点单、仓库名称、默认仓库、类别树、按类别代码的路径、商品、按商品系统号的当前单位成本、
-/// 已过账盘点单按（单号, 商品系统号）的调整金额、有没有批号行、有没有序列号行、名称表。
+/// The physical count page (read-only for the UI): counts, warehouse names, default warehouse, category tree, paths by category code, items, current unit cost by item system id,
+/// adjustment amounts of posted counts by (document number, item system id), whether there are lot rows, whether there are serial rows, the name table.
 public sealed record PhysCountPageData(List<PhysCount> Counts, List<string> Locations, string? DefaultLocation,
     List<(ItemCategory Cat, int Depth)> CategoryTree, IReadOnlyDictionary<string, List<string>> CategoryPaths, IReadOnlyDictionary<int, Item> Items,
     IReadOnlyDictionary<int, decimal> UnitCosts, IReadOnlyDictionary<(string No, int ItemId), decimal> PostedAmounts, bool AnyLot, bool AnySerial,
     Ledgerline.Application.Ledger.NamesView Names);
-/// 库存调整单列表的一行（界面只读）：单据、仓库名、来源和来源链接、增加 / 减少金额、冲销文字。
+/// One row of the inventory adjustment list (read-only for the UI): document, warehouse name, source and source link, increase / decrease amounts, reversal text.
 public sealed record AdjustmentListRow(GlDoc Doc, string Location, string Source, string? SourceHref, decimal In, decimal Out, string Corr);
-/// 库存调整单页（界面只读）：列表行、仓库名称、原因代码、默认仓库、按仓库名（"" = 全部）再按商品系统号的现有数量、按商品系统号的存货单位成本。
+/// The inventory adjustment page (read-only for the UI): list rows, warehouse names, reason codes, default warehouse, existing quantity by warehouse name ("" = all) then by item system id, inventory unit cost by item system id.
 public sealed record AdjustmentPageData(List<AdjustmentListRow> Rows, List<string> Locations, List<GroupCode> ReasonCodes, string? DefaultLocation,
     IReadOnlyDictionary<string, IReadOnlyDictionary<int, decimal>> Stock, IReadOnlyDictionary<int, decimal> UnitCosts);
-/// 库存收货单 / 发货单页（界面只读）：仓库名称、一般业务过账组、原因代码、默认仓库、按商品系统号的「编号 名称」。
+/// The inventory receipt / shipment page (read-only for the UI): warehouse names, general business posting groups, reason codes, default warehouse, "number name" by item system id.
 public sealed record InvDocPageData(List<string> Locations, List<GroupCode> GenBusGroups, List<GroupCode> ReasonCodes, string? DefaultLocation,
     IReadOnlyDictionary<int, string> Items);
-/// 调拨单页（界面只读）：多仓库功能开没开、调拨步数、在途仓库、仓库名称、默认仓库、按商品系统号的「编号 名称」。
+/// The transfer order page (read-only for the UI): whether the multi-warehouse feature is on, transfer steps, in-transit warehouse, warehouse names, default warehouse, "number name" by item system id.
 public sealed record TransferPageData(bool MultiLocation, int TransferSteps, string? InTransitLocation, List<string> Locations, string? DefaultLocation,
     IReadOnlyDictionary<int, string> Items);
-/// 物料清单与组装页（界面只读）：物料清单、组装记录、仓库名称、默认仓库、按仓库名（"" = 全部）再按商品系统号的现有数量、商品、名称表。
+/// The bill of materials and assembly page (read-only for the UI): bills of materials, assembly records, warehouse names, default warehouse, existing quantity by warehouse name ("" = all) then by item system id, items, the name table.
 public sealed record AssemblyPageData(List<Bom> Boms, List<AssemblyRecord> Assemblies, List<string> Locations, string? DefaultLocation,
     IReadOnlyDictionary<string, IReadOnlyDictionary<int, decimal>> Stock, IReadOnlyDictionary<int, Item> Items, Ledgerline.Application.Ledger.NamesView Names);
-/// 补货计划页（界面只读）：建议、参数、供应商名称、仓库名称、默认收货仓库、商品（按系统号）、往来方名称（按系统号）。
+/// The replenishment plan page (read-only for the UI): suggestions, parameters, vendor names, warehouse names, default receiving warehouse, items (by system id), party names (by system id).
 public sealed record PlanningPageData(List<PlanningSuggestion> Suggestions, List<ItemPlanning> Plannings, List<string> Vendors, List<string> Locations,
     string? DefaultLocation, IReadOnlyDictionary<int, Item> Items, IReadOnlyDictionary<int, string> Contacts);
-/// 调整成本页的一行：待调整的差额（待调整）或已过账的调整价值分录（已过账）。
+/// One row of the adjust cost page: a difference to adjust (Pending) or a posted adjustment value entry (Posted).
 public sealed record AdjustRow(string Status, DateTime Date, string Doc, string? DocHref, int ItemId, string Reason, int InvAcc, int OffsetAcc, decimal Amount, int IleNo);
-/// 调整成本页（界面只读）：行、只看的那个商品的编号和名称、名称表。
+/// The adjust cost page (read-only for the UI): rows, the number and name of the one item looked at, the name table.
 public sealed record AdjustListData(List<AdjustRow> Rows, string? ItemNo, string? ItemName, Ledgerline.Application.Ledger.NamesView Names);
-/// 商品类别页（界面只读）：全部类别、类别树、本级 / 含下级商品数、按类别代码的路径（自己和上级）、商品总数、没有类别的商品数。
+/// The item categories page (read-only for the UI): all categories, the category tree, item counts at this level / including sub-levels, paths by category code (itself and its parents), the total item count, the count of items without a category.
 public sealed record CategoryPageData(List<ItemCategory> Categories, List<(ItemCategory Cat, int Depth)> Tree, Dictionary<string, int> Direct, Dictionary<string, int> Total,
     IReadOnlyDictionary<string, List<string>> Paths, int ItemCount, int NoCategory);
-/// 商品模板页（界面只读）：模板、类别树、一般产品 / 存货过账组、税种、按模板代码的（销售税种, 采购税种）文字、默认成本核算方法。
+/// The item templates page (read-only for the UI): templates, category tree, general product / inventory posting groups, tax codes, the (sales tax code, purchase tax code) text by template code, default costing method.
 public sealed record TemplatePageData(List<ItemTemplate> Templates, List<(ItemCategory Cat, int Depth)> CategoryTree, List<GroupCode> GenProdGroups,
     List<GroupCode> InvGroups, List<Tax> Taxes, IReadOnlyDictionary<string, (string Sales, string Purchase)> TaxLabels, CostingMethod DefaultCosting);
-/// 新建重估页的选项（界面只读）：仓库、原因代码、科目、商品类别、存货商品。
+/// Options of the new revaluation page (read-only for the UI): warehouses, reason codes, accounts, item categories, inventory items.
 public sealed record RevaluationFormData(List<Location> Locations, List<GroupCode> ReasonCodes, List<Account> Accounts, List<string> Categories, List<Item> InventoryItems);
-/// 商品附加费页（界面只读）：附加费、一般产品过账组、税种、按编号的已分配金额和税种文字。
+/// The item charges page (read-only for the UI): additional fees, general product posting groups, tax codes, allocated amounts and tax code text by number.
 public sealed record ItemChargeListData(List<ItemCharge> Charges, List<GroupCode> GenProdGroups, List<Tax> Taxes,
     IReadOnlyDictionary<string, decimal> Posted, IReadOnlyDictionary<string, string> TaxLabels);
-/// 存货重估列表的一行（界面只读）：存货重估的编号（不是从存货重估过账的重估单据为 null）、排序用的系统号、过账日期、状态、
-/// 是否未过账、仓库、原因代码、商品文字和商品系统号、行数、重估金额（未过账为 null）、差异科目、过账单据。
+/// One row of the inventory revaluation list (read-only for the UI): the number of the inventory revaluation (null for a revaluation document that was not posted from an inventory revaluation), the system id used for sorting, posting date, status,
+/// whether unposted, warehouse, reason code, item text and item system id, number of lines, revaluation amount (null when unposted), difference account, posted documents.
 public sealed record RevalListRow(string? No, int Id, DateTime Date, string Status, bool Open, string Location, string Reason,
     string Items, IReadOnlyList<int> ItemIds, int Lines, decimal? Amount, string Variance, IReadOnlyList<string> PostedDocuments);
-/// 存货重估（草稿）：过账日期、仓库（null = 全部）、原因代码、重估差异科目代码（null = 按商品过账设置）、状态、过账单据、行。
+/// Inventory revaluation (draft): posting date, warehouse (null = all), reason code, revaluation difference account code (null = per the item's posting setup), status, posted documents, lines.
 public sealed record RevalDraftView(int Id, string No, string Date, string? Location, string? ReasonCode, string? VarianceAccount, string Status,
     IReadOnlyList<string> PostedDocuments, IReadOnlyList<RevalDraftLineView> Lines,
     string? Reason = null, string? Dept = null, string? Project = null, bool UpdateStandardCost = false)
 {
-    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    /// Version: add 1 on every save; it is sent back when saving, and refused if someone else changed it first.
     public int Version { get; init; } = 1;
 }
-/// 存货重估的一行：商品、新单位成本；过账后它生成的重估单据和重估金额。
+/// One line of an inventory revaluation: item, new unit cost; after posting, the revaluation document it generated and the revaluation amount.
 public sealed record RevalDraftLineView(int LineNo, int ItemId, string Item, decimal NewUnitCost, string? PostedDocument, decimal? Amount,
     int? ApplyToIleNo = null);
-/// 存货明细账（界面只读）：存货商品、选中（或有数据）商品的明细账。
+/// The stock ledger (read-only for the UI): inventory items, the ledger of the selected (or having data) items.
 public sealed record StockCardsData(List<Item> Items, List<(Item Item, (decimal OpenQty, decimal OpenValue, List<StockCardLine> Lines) Card)> Cards);
-/// 库龄分析表（界面只读）：截至日期、库龄行。
+/// The inventory aging report (read-only for the UI): as-of date, aging rows.
 public sealed record InventoryAgingData(DateTime AsOf, List<StockAgingRow> Rows);
-/// 批号/序列号列表的一行（界面只读）：商品、在库批号 / 序列号个数、在库数量、最近到期日。
+/// One row of the lot / serial number list (read-only for the UI): item, count of lots / serial numbers in stock, quantity in stock, nearest expiry date.
 public sealed record TrackingItemRow(Item Item, int Keys, decimal Qty, DateTime? NextExpiry);
-/// 批号/序列号页的一批在库：批号或序列号、仓库系统号、剩余数量、到期日、成本。
-/// 系统设置页的存货部分（界面只读）：存货设置、全部仓库、全部商品。
+/// One lot in stock on the lot / serial number page: lot or serial number, warehouse system id, remaining quantity, expiry date, cost.
+/// The inventory part of the system settings page (read-only for the UI): inventory setup, all warehouses, all items.
 public sealed record SettingsInventoryData(InventorySettingsView Settings, IReadOnlyList<Location> Locations, IReadOnlyList<Item> Items);
 public sealed record TrackingLot(string Key, int Location, decimal Qty, DateTime? Expiry, decimal Cost);
-/// 批号/序列号页（界面只读）：商品、在库批、追踪分录、按分录号的成本、按仓库系统号的仓库名。
+/// The lot / serial number page (read-only for the UI): item, lots in stock, tracking entries, cost by entry number, warehouse name by warehouse system id.
 public sealed record TrackingData(Item Item, IReadOnlyList<TrackingLot> Lots, IReadOnlyList<Ile> Entries, IReadOnlyDictionary<int, decimal> Cost,
     IReadOnlyDictionary<int, string> Locations);
-/// 盘点表打印页（界面只读）：盘点单、按商品系统号的商品、仓库名。
+/// The count sheet print page (read-only for the UI): count, items by item system id, warehouse names.
 public sealed record PhysCountPrintData(PhysCount Count, IReadOnlyDictionary<int, Item> Items, string Location);
-/// 存货过账设置页（界面只读）：设置行、存货过账组、按科目系统号的科目名。
+/// The inventory posting setup page (read-only for the UI): setup rows, inventory posting groups, account names by account system id.
 public sealed record InventorySetupListData(IReadOnlyList<InventorySetup> Rows, List<GroupCode> InvGroups, IReadOnlyDictionary<int, string> Accounts);
 public sealed record TrackingView(string? Lot, string? Serial, string Location, decimal Qty, string? Expiry);
 public sealed record ItemSavedView(ItemView Item, string Note);

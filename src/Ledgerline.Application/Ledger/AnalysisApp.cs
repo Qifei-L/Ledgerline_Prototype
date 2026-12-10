@@ -12,10 +12,10 @@ public sealed record AnalysisView(long Ms, int RowsIn, AnaLayout Layout, IReadOn
     int Groups, int GroupsShown, IReadOnlyList<AnalysisRowView> Rows);
 public sealed record AnalysisRowView(IReadOnlyList<string> Path, int Depth, Dictionary<string, IReadOnlyList<decimal?>> Cells, IReadOnlyList<decimal?> Total);
 
-/// 列表页的保存视图（命名筛选）和分析模式（行 / 列 / 值 / 筛选 的透视）。
+/// Saved views of list pages (named filters) and analysis mode (pivots of rows / columns / values / filters).
 public sealed class AnalysisApp(BookCommandExecutor exec)
 {
-    // ---------- 保存视图 ----------
+    // ---------- Saved views ----------
 
     public IReadOnlyList<SavedViewRow> Views(Caller c, string? page) =>
         exec.Read(c, Permissions.ReportsRead, gl =>
@@ -33,13 +33,13 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.AnalysisViewDeleted,
             gl => new DeletedView<int>(gl.Views.RemoveAll(v => v.Page == page && v.Name == name)), _ => $"{page} / {name}");
 
-    // ---------- 列表的列选择、行高（界面表格记在账本里） ----------
+    // ---------- Column choice and row height of lists (UI tables are remembered in the ledger) ----------
 
-    /// 一个列表记住的列（或行高）；没记过为 null。
+    /// The columns (or row height) remembered for one list; null if none was remembered.
     public IReadOnlyList<string>? ColumnPrefs(Caller c, string key) =>
         exec.Read(c, Permissions.ReportsRead, gl => gl.ColumnPrefs.TryGetValue(key, out var v) ? v.ToList() : null);
 
-    /// 记下一个列表的列（或行高）；keys 为 null 时忘掉，回到默认。
+    /// Remember the columns (or row height) of one list; when keys is null forget it and return to the default.
     public string SetColumnPrefs(Caller c, string key, List<string>? keys) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.AnalysisColumnsSaved, gl =>
         {
@@ -48,13 +48,13 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
             return key;
         }, v => v);
 
-    // ---------- 界面偏好（页面表格记住的列、行距；不是账务数据，不记审计） ----------
+    // ---------- UI preferences (the columns and row spacing that page tables remember; not accounting data, no audit written) ----------
 
-    /// 读一项界面偏好；没有返回 null。
+    /// Read one UI preference; returns null if there is none.
     public List<string>? UiPref(Caller c, string key) =>
         exec.Read(c, Permissions.BooksRead, gl => gl.ColumnPrefs.TryGetValue(key, out var v) ? v.ToList() : null);
 
-    /// 改一项界面偏好（null = 删掉）：经统一入口加锁并保存，不记审计。
+    /// Change one UI preference (null = delete): locked and saved through the unified entry, with no audit.
     public void SetUiPref(Caller c, string key, List<string>? value) =>
         exec.Write(c.UserId, c.BookId, Permissions.BooksRead, ApprovalRequirement.Exempt(L.T("UI preference; nothing is posted")), c.Channel, gl =>
         {
@@ -63,7 +63,7 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
             return 0;
         });
 
-    // ---------- 分析模式 ----------
+    // ---------- Analysis mode ----------
 
     public IReadOnlyList<AnaFieldView> Fields(Caller c, string page) =>
         exec.Read(c, Permissions.ReportsRead, gl => Analysis.For(gl, page).Fields.Select(f => new AnaFieldView(f.Name, f.Numeric)).ToList());
@@ -86,7 +86,7 @@ public sealed class AnalysisApp(BookCommandExecutor exec)
                     Cells(n.Cells.GetValueOrDefault("")))).ToList());
         });
 
-    /// 给界面的分析字段：每个字段对这些行的文字和数值在锁里先算好，交出去的字段不再碰账本。
+    /// The analysis fields given to the UI: for each field, the text and value for these rows are worked out inside the lock first, and the fields handed out no longer touch the ledger.
     internal static AnaSet Materialized(AnaSet set, IReadOnlyCollection<object> rows) => new()
     {
         Page = set.Page,

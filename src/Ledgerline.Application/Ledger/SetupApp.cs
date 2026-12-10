@@ -9,10 +9,10 @@ public sealed record GeneralSetupView(string GenBusPostingGroup, string GenProdP
     string? InventoryAdjustment, string? DirectCostApplied, string? OverheadApplied, string? InvtAccrualInterim, string? CogsInterim,
     string? PurchaseVariance, string? InventoryVariance, string? MfgVariance);
 
-/// 设置应用层：往来方（总账卡片字段）、过账设置表、过账组。
+/// The setup application layer: parties (G/L card fields), posting setup table, posting groups.
 public sealed class SetupApp(BookCommandExecutor exec)
 {
-    // ---------- 往来方 ----------
+    // ---------- Parties ----------
 
     public ContactView AddContact(Caller c, ContactReq r) =>
         exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.SetupContactCreated, gl =>
@@ -34,7 +34,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
             return LedgerViews.Contact(gl, x);
         }, v => $"{v.Code} {v.Name}");
 
-    /// 面包屑上的客户 / 供应商名：编号 + 名称；没有这个往来方时为 null。
+    /// The customer / vendor name in the breadcrumb: number + name; null when there is no such party.
     public string? ContactTitle(Caller c, int id, CvSide side) =>
         exec.Read(c, side == CvSide.Customer ? Permissions.ArRead : Permissions.ApRead, gl => gl.M.ContactById(id) is { } x
             ? $"{(side == CvSide.Customer ? x.Cust.No : x.Vend.No)} {x.Name}".Trim()
@@ -45,7 +45,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
         : r.Vendor == true && r.Customer != true ? Permissions.ApWrite
         : Permissions.SettingsManage;
 
-    // ---------- 过账设置表（一行一个组合；PUT 新建或替换） ----------
+    // ---------- Posting setup table (one row per combination; PUT creates or replaces) ----------
 
     public IReadOnlyList<GeneralSetupView> GeneralSetups(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.M.GeneralSetups
@@ -58,7 +58,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
                 gl.M.Code(g.InventoryVarianceAccountId), gl.M.Code(g.MfgVarianceAccountId)))
             .ToList());
 
-    /// 返回设置表现在的行数。
+    /// Returns the current number of rows of the setup table.
     public int PutGeneralSetup(Caller c, GeneralSetupReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupGeneralSetupSaved, gl =>
         {
@@ -70,9 +70,9 @@ public sealed class SetupApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupPostingGroupSaved,
             gl => Snapshot.Copy(GlOps.PutGroup(gl.M, r)), v => v.Code);
 
-    // ---------- 一般业务 / 一般产品 / 存货过账组（代码 + 说明） ----------
+    // ---------- General business / General product / Inventory posting groups (code + description) ----------
 
-    /// 过账组页：每个组的代码、说明和用到的地方。
+    /// The posting groups page: each group's code, description and where it is used.
     public IReadOnlyList<PostingGroupRow> PostingGroups(Caller c, PostingGroupKind k) =>
         exec.Read(c, Permissions.SettingsRead, gl => GlOps.Groups(gl.M, k).OrderBy(g => g.Code, StringComparer.Ordinal)
             .Select(g => new PostingGroupRow(g.Code, g.Description, GlOps.GroupUses(gl, k, g.Code))).ToList());
@@ -105,15 +105,15 @@ public sealed class SetupApp(BookCommandExecutor exec)
                 return GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code;
             }, v => v);
 
-    /// 客户 / 供应商过账组的说明和备选组。
+    /// The description and alternative groups of a customer / vendor posting group.
     public string PutPartyGroupAlternatives(Caller c, CvSide side, PartyGroupAltReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")),
             side == CvSide.Customer ? AuditAction.SetupCustomerGroupSaved : AuditAction.SetupVendorGroupSaved,
             gl => GlOps.PutPartyGroupAlternatives(gl.M, side == CvSide.Customer, r).Code, v => v);
 
-    // ---------- 界面 ----------
+    // ---------- UI ----------
 
-    /// 客户 / 供应商过账组页：过账组（界面只读）、每个组的科目名和组里的往来方名（按组代码）。
+    /// The customer / vendor posting groups page: posting groups (read-only for the UI), each group's account names and the names of the parties in the group (by group code).
     public PartyGroupListData PartyGroupList(Caller c, CvSide side) =>
         exec.Read(c, Permissions.SettingsRead, gl =>
         {
@@ -124,7 +124,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
                     gl.M.Contacts.ScanAll().Where(x => (side == CvSide.Customer ? x.CustomerGroup : x.VendorGroup) == code).Select(x => x.Name))));
         });
 
-    /// 一般过账设置页：设置行（按业务组、产品组排，界面只读）、一般业务 / 产品过账组、名称表（科目名和代码）。
+    /// The general posting setup page: setup rows (sorted by business group, product group, read-only for the UI), general business / product posting groups, the name table (account names and codes).
     public GeneralSetupListData GeneralSetupList(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => new GeneralSetupListData(
             gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd).ToList(), gl.M.GenBusGroups.ToList(), gl.M.GenProdGroups.ToList(), NamesView.OfSetup(gl)));

@@ -4,30 +4,30 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Ledger;
 
-// 总账应用层交给界面和 API 的只读数据：在加锁时从账本抄出来，不带账本里的原对象。
-// 字段名就是 API 的 JSON 字段名（驼峰），改名会改 API。
+// The read-only data that the G/L application layer hands to the UI and the API: copied out of the ledger while the lock is held, without the original objects of the ledger.
+// Field names are the JSON field names of the API (camelCase); renaming them changes the API.
 
-/// 总账分录。
+/// G/L entry.
 public sealed record EntryView(int No, string Date, string Doc, string Account, decimal Debit, decimal Credit, string? Contact, string? Location,
     string Memo, string Source, int Register, string? Dept, string? Project, int Transaction, string SourceCode, string? ReasonCode, bool Correction,
     string? GenPostingType, string? TaxCode, decimal? VatAmount, int? ReversedBy, int? ReversalOf, bool Closing,
     string? Currency, decimal? AmountFcy, Dictionary<string, decimal>? Parallel, bool ParallelOnly);
 
-/// 结转损益页一行：待结转的年度（还有没结转的损益余额，结转过的就是补结），或一次已过账的结转（RegisterNo 是它的过账记录）。
-/// Accounts 是结转的损益科目个数；Amount = 转入未分配利润的利润（亏损为负）。
+/// One row of the close profit and loss page: a year to be closed (it still has profit-and-loss balances not closed; a year closed already is closed for the rest), or one posted closing (RegisterNo is its posting record).
+/// Accounts is the number of profit-and-loss accounts closed; Amount = profit transferred to retained earnings (negative for a loss).
 public sealed record CloseListRow(string Status, string Doc, int RegisterNo, int Year, DateTime Date, int Accounts, string OffsetAccount, decimal Amount);
 
-/// 一次登记（过账批次）和它的分录。
+/// One registration (a posting batch) and its entries.
 public sealed record RegisterView(int Register, string What, string SourceCode, int From, int To, IReadOnlyList<EntryView> Entries);
 public sealed record RegisterRowView(int No, string What, string SourceCode, int From, int To);
 
-/// 增值税分录。
+/// VAT entry.
 public sealed record VatEntryView(int No, string PostingDate, string VatDate, string DocType, string DocNo, string Type, decimal Base, decimal Amount,
     decimal NonDeductibleAmount, int TaxId, string TaxCode, string TaxName, string AmountType, string? BillToPayTo, string VatRegistrationNo, string Account,
     bool Closed, int? ClosedByEntryNo, bool Reversed, int? ReversalOf, int Transaction, int RepartitionLine, IReadOnlyList<string> Tags,
     decimal? UnrealizedBase, decimal? UnrealizedAmount, decimal? RemainingUnrealizedAmount, string? RealizesAccount, int? UnrealizedEntryNo, string? PaidWith);
 
-/// 客户 / 供应商分录。
+/// Customer / vendor entry.
 public sealed record CvEntryView(int EntryNo, string Side, string PostingDate, string DocumentType, string DocumentNo, string ExternalDocumentNo,
     string? Name, string Description, string? Currency, decimal OriginalAmount, decimal OriginalAmountLcy, decimal RemainingAmount, decimal RemainingAmountLcy,
     decimal OriginalRate, decimal AdjustedRate, string DueDate, string? PaymentTerms, string? PmtDiscountDate, decimal OriginalPmtDiscPossible,
@@ -35,21 +35,21 @@ public sealed record CvEntryView(int EntryNo, string Side, string PostingDate, s
     string PostingGroup, string Account, int LastReminderLevel, bool Reversed, int Transaction, string? DocumentDate = null,
     string? Salesperson = null);
 
-/// 明细分录（核销、汇兑、折扣……）。
+/// Detailed entry (application, exchange difference, discount ...).
 public sealed record DtlEntryView(int No, int EntryNo, string EntryType, string PostingDate, string DocumentType, string DocumentNo, string? Currency,
     decimal Amount, decimal AmountLcy, int? AppliedEntryNo, int? Application, bool Unapplied, int? UnappliedByEntryNo, string? Account, int Transaction);
 
-/// 银行分录。
+/// Bank entry.
 public sealed record BankEntryView(int EntryNo, int BankAccountId, string Bank, string PostingDate, string DocumentType, string DocumentNo, string Description,
     string? Currency, decimal Amount, decimal AmountLcy, bool Open, string StatementStatus, string? StatementNo, int? StatementLineNo, bool Reversed);
 
-/// 过账预览：会写哪些分录，不真的写。
+/// Posting preview: which entries would be written, without really writing them.
 public sealed record PreviewView(string What, string? Error, IReadOnlyList<PreviewGlEntryView> GlEntries, IReadOnlyList<DtlEntryView> DetailedEntries,
     IReadOnlyList<CvEntryView> LedgerEntries, IReadOnlyList<BankEntryView> BankEntries, IReadOnlyList<PreviewVatEntryView> VatEntries);
 public sealed record PreviewGlEntryView(string Date, string Doc, string Account, decimal Debit, decimal Credit, string? Contact, string Memo);
 public sealed record PreviewVatEntryView(string Type, decimal Base, decimal Amount, string Account, int UnrealizedEntryNo);
 
-/// 一张已过账单据：抬头、行、它写下的各种分录。
+/// One posted document: heading, lines, and the various entries it wrote.
 public sealed record DocView(string No, string Type, string Date, string? Currency, decimal? CurrencyRate, string? DueDate, string? PmtDiscountDate,
     decimal PmtDiscountPercent, string? ExternalDocumentNo, string? Comment, IReadOnlyList<CvEntryView> LedgerEntries, string? Contact, string? Location,
     string? ToLocation, string? Corrects, string? CorrectedBy, int Register, string VatDate, IReadOnlyList<VatEntryView> VatEntries,
@@ -60,32 +60,32 @@ public sealed record DocLineView(string? Item, string? ItemCharge, decimal Qty, 
     string? Expiry, string? Account, decimal Debit, decimal Credit, decimal LineDiscountPct = 0);
 public sealed record DocRowView(string No, string Type, string Date, string? CorrectedBy);
 
-/// 过账结果：用了多久、追加了多少分录、单据本身。
+/// Posting result: how long it took, how many entries were appended, the document itself.
 public sealed record PostedView(long Ms, int GlEntriesAppended, int ValueEntriesAppended, DocView Document);
 
-/// 往来方（总账卡片上的过账字段）。
+/// Party (the posting fields on the G/L card).
 public sealed record ContactView(int Id, string Code, string Name, bool Customer, bool Vendor, string GenBusPostingGroup, string? FiscalPosition,
     string? CustomerPostingGroup, string? VendorPostingGroup, string VatRegistrationNo, string Country, string? CurrencyCode, string? PaymentTermsCode,
     string? ReminderTermsCode, string? FinChargeTermsCode, decimal CreditLimit, string ApplicationMethod);
 
-/// 公司。
+/// Company.
 public sealed record CompanyView(string Code, string Name, string Country, string Currency, int AmountDecimals, int VatDueDay);
 public sealed record CompanyRowView(string Code, string Name, string Country, string Currency, int AmountDecimals, bool Open, bool Created);
-/// 单据上的一个平行币种汇率框：币种、金额小数位、本位币、换算日期和汇率表那天的「1 本位币 = Rate 平行币种」（没有为 null）；
-/// Slot = 分录上平行币种金额的位置（分录表的平行币种列用）。
+/// One parallel currency rate box on a document: currency, amount decimals, local currency, translation date, and "1 local currency = Rate parallel currency" in the rate table on that day (null if none);
+/// Slot = the position of the parallel-currency amount on the entry (used by the parallel-currency columns of the entry table).
 public sealed record ParallelRatePick(string Currency, int Decimals, string BaseCurrency, DateTime Date, decimal? Rate, int Slot = 0);
-/// 单据按平行币种算出的合计（试过账）：币种、金额小数位、含税合计、税额（平行币种，正数）。
+/// The document's totals worked out in a parallel currency (trial posting): currency, amount decimals, total including tax, tax amount (parallel currency, positive).
 public sealed record DocParallelTotalView(string Currency, int Decimals, decimal Gross, decimal Tax);
 
-/// 界面表格上用的名称对照：科目、往来方、仓库、商品、税种按系统号查名称（读时抄下的整本账的对照）。
+/// The name lookup used on UI tables: names of accounts, parties, warehouses, items and tax codes by system id (the lookup of the whole book copied at read time).
 public sealed record NamesView(IReadOnlyDictionary<int, string> AccountLabels, IReadOnlyDictionary<int, string> AccountCodes,
     IReadOnlyDictionary<int, string> Contacts, IReadOnlyDictionary<int, string> Locations, IReadOnlyDictionary<int, string> Items,
     IReadOnlyDictionary<int, string> TaxCodes, IReadOnlyDictionary<int, string> TaxNames)
 {
-    /// 科目的「代码 名称」；没有这个科目时是「（未设）」。
+    /// The account's "code name"; "(not set)" when there is no such account.
     public string Acc(int id) => AccountLabels.GetValueOrDefault(id) ?? L.T("(Not set)");
     public string? Contact(int id) => Contacts.GetValueOrDefault(id);
-    /// 仓库名称；没有时为空。
+    /// Warehouse name; empty when there is none.
     public string Loc(int id) => Locations.GetValueOrDefault(id) ?? "";
     public string? Item(int id) => Items.GetValueOrDefault(id);
     public string? TaxCode(int id) => TaxCodes.GetValueOrDefault(id);
@@ -97,7 +97,7 @@ public sealed record NamesView(IReadOnlyDictionary<int, string> AccountLabels, I
         gl.M.Items.NamesById(null),
         gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Code), gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Name));
 
-    /// 只带页面上出现的商品和往来方的名称（别的名称对照照旧是全部）：大账套里不把全部商品 / 往来方的名称读出来。
+    /// Only brings the names of items and parties that appear on the page (other name lookups are still the whole set as before): in a large book the names of all items / parties are not read out.
     public static NamesView Of(GlBook gl, IEnumerable<int> itemIds, IEnumerable<int> contactIds)
     {
         var items = itemIds.Where(i => i != 0).ToHashSet();
@@ -109,57 +109,57 @@ public sealed record NamesView(IReadOnlyDictionary<int, string> AccountLabels, I
             gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Code), gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Name));
     }
 
-    /// 只用科目、仓库、税种名称的页面：不带商品和往来方。
+    /// For pages that use only account, warehouse and tax code names: no items and parties.
     public static NamesView OfSetup(GlBook gl) => Of(gl, [], []);
 }
 
-/// 总账分录表上的链接：调整成本改的原单据（单号 → 系统号），冲销关系里另一条分录的单据号（分录号 → 单号）。
+/// The link on the G/L entry table: the original document changed by adjust cost (document number -> system id), and the document number of the other entry in a reversal relation (entry number -> document number).
 public sealed record EntryLinksView(IReadOnlyDictionary<string, int> AdjustedDocs, IReadOnlyDictionary<int, string> EntryDocs);
 
-/// 已过账单据卡片（界面只读）：单据、往来方、冲的单据号、冲它的单据、录入的行（凭证）、收货行已开票数量（按商品分类账分录号）、
-/// 收货行开票的发票号、用到的商品分类账分录、商品、附加费描述（按编号）、每行税种标签、单价是否含税、金额小数位、本单据的总账分录。
+/// Posted document card (read-only for the UI): the document, party, the document number it reversed, the document that reversed it, the entered lines (voucher), the invoiced quantity of receipt lines (by item ledger entry number),
+/// the invoice numbers that invoiced the receipt lines, the item ledger entries used, items, additional fee descriptions (by number), the tax labels of each line, whether the unit price includes tax, amount decimals, this document's G/L entries.
 public sealed record DocCardData(GlDoc Doc, Contact? Contact, string? AppliesToNo, GlDoc? CorrectedBy, IReadOnlyList<EnteredLine> EnteredLines,
     Dictionary<int, decimal> InvoicedQtys, IReadOnlyDictionary<int, string> ReceiptInvoices, IReadOnlyDictionary<int, Ile> Iles,
     IReadOnlyDictionary<int, Item> Items, IReadOnlyDictionary<string, string> ChargeDescriptions, IReadOnlyDictionary<GlLine, string> TaxLabels,
     bool PriceIncluded, int Decimals, IReadOnlyList<GlEntry> Entries,
     string PostedBy = "—", string PostedAt = "—");
 
-/// 账套概况（界面只读）：科目数、已过账单据数、总账分录数。
+/// Book overview (read-only for the UI): number of accounts, posted documents, G/L entries.
 public sealed record BookCountsView(int Accounts, int PostedDocs, int Entries);
-/// 首页 AI 助手「@」提示的一条：类别、编号、名称（单据为日期）、插入的文字。
+/// One "@" hint of the home page AI assistant: category, number, name (the date for documents), the text to insert.
 public sealed record MentionView(string Kind, string Code, string Name, string Insert);
-/// 已过账单据列表（界面只读）：单据、按单据系统号的往来方名、冲的单据号、冲它的单据号、仓库名、来源（从哪张单过来的，和它的链接）、金额。
+/// The posted document list (read-only for the UI): documents, party name by document system id, the number of the document it reversed, the number of the document that reversed it, warehouse name, source (which document it came from, and its link), amount.
 public sealed record DocListData(IReadOnlyList<GlDoc> Docs, IReadOnlyDictionary<int, string> Contacts, IReadOnlyDictionary<int, string?> AppliesTo,
     IReadOnlyDictionary<int, string> CorrectedBy, IReadOnlyDictionary<int, string> Locations, IReadOnlyDictionary<int, DocSourceView> Sources,
     IReadOnlyDictionary<int, decimal> Amounts);
-/// 一张已过账单据的来源：文字（如「盘点 PC-001」）和能点过去的地址（没有就是空）。
+/// The source of a posted document: text (such as "Count PC-001") and the address you can click to (empty if none).
 public sealed record DocSourceView(string Text, string? Href);
-/// 过账记录列表（界面只读）：记录、按记录号的借方合计和冲销说明，以及过账时间（账套时区，旧记录没有的是「—」）。
+/// The posting record list (read-only for the UI): records, each one's debit total and reversal note by record number, and the posting time (in the book's time zone, "-" for old records that have none).
 public sealed record RegisterListData(IReadOnlyList<GlRegister> Registers, IReadOnlyDictionary<int, decimal> Debit, IReadOnlyDictionary<int, string> Reversal,
     IReadOnlyDictionary<int, string> PostedAt);
 
-/// 来源代码 / 原因代码页（界面只读）：代码、按代码的总账分录条数。
+/// The source code / reason code page (read-only for the UI): codes, the number of G/L entries by code.
 public sealed record CodeUsageView(IReadOnlyList<GroupCode> Codes, IReadOnlyDictionary<string, int> Counts);
 
-/// 总账分录列表页的筛选：科目（1122 / 6000..6999 / 1122|2202）、日期、单据号、部门 / 项目（「（空）」= 没有）、来源代码、原因代码、过账记录、结转。
+/// The filter of the G/L entry list page: account (1122 / 6000..6999 / 1122|2202), date, document number, department / project ("(empty)" = none), source code, reason code, posting record, closing.
 public sealed record EntryFilter(string? Account, DateTime? From, DateTime? To, string? Doc, string? Dept, string? Project, string? SourceCode,
     string? ReasonCode, int? Register, bool? Closing);
-/// 总账分录列表页：筛出的分录（界面只读）、分析模式字段、来源代码和原因代码的下拉选项。
+/// The G/L entry list page: the filtered entries (read-only for the UI), analysis mode fields, the drop-down options of source codes and reason codes.
 public sealed record EntryListView(IReadOnlyList<GlEntry> Rows, AnaSet Analysis, IReadOnlyList<GroupCode> SourceCodes, IReadOnlyList<GroupCode> ReasonCodes);
 
-/// 单据链接用：有哪些单据系统号，单号（大小写不论）→ 系统号。
+/// For document links: which document system ids exist, document number (case-insensitive) -> system id.
 public sealed record DocRefsView(IReadOnlySet<int> Ids, IReadOnlyDictionary<string, int> IdsByNo)
 {
-    /// 一条分录的单据：有系统号且单据还在就用它，否则按单号找；都没有为 null。
+    /// The document of an entry: use the system id if it has one and the document still exists, otherwise look it up by document number; null if neither.
     public int? Find(string docNo, int docId = 0) =>
         docId != 0 && Ids.Contains(docId) ? docId : IdsByNo.TryGetValue(docNo, out var x) ? x : null;
 }
 
-/// 查找分录：输入框的候选单号（已过账单据，加上只有分录的单号：调整成本、结转），和最近过账的 10 张单据。
+/// Find entries: the candidate document numbers for the input box (posted documents, plus the numbers that only have entries: adjust cost, closing), and the 10 most recently posted documents.
 public sealed record DocCandView(string No, string Kind, DateTime Date, string Party);
 public sealed record DocCandidatesView(IReadOnlyList<DocCandView> Recent, IReadOnlyList<DocCandView> All);
 
-/// 查找分录：一个单号（可限过账日期）在每张表里的分录（界面只读）。
+/// Find entries: the entries of one document number (the posting date can be limited) in each table (read-only for the UI).
 public sealed record DocEntriesView(string DocNo, int? DocId, string? DocKind, DateTime? DocDate, string DocParty, decimal DocAmount, string DocCurrency,
     int AdjustmentCount, int? OriginalDocId, string? OriginalDocNo, IReadOnlyList<DateTime> Dates,
     IReadOnlyList<GlEntry> GlEntries, IReadOnlyList<CvEntry> CustomerEntries, IReadOnlyList<CvEntry> VendorEntries,
@@ -167,8 +167,8 @@ public sealed record DocEntriesView(string DocNo, int? DocId, string? DocKind, D
     IReadOnlyList<VatEntry> VatEntries, IReadOnlyList<WhtEntry> WhtEntries, IReadOnlyList<Ile> Iles, IReadOnlyList<ValueEntry> Values,
     IReadOnlyDictionary<int, string> BankCodes, IReadOnlyDictionary<int, decimal> IleCost)
 {
-    /// 过账预览按查找分录的样子给：试过账（GlBook.DryRun）收集到的每张表的分录。单号、日期取试过账出的总账分录的；
-    /// 银行账户代码、商品分类账分录的成本在加锁时算好（试过账已退回，分录只在这里）。
+    /// The posting preview is given in the shape of Find entries: the entries of each table collected by trial posting (GlBook.DryRun). The number and date are taken from the G/L entries the trial posting produced;
+    /// the bank account code and the cost of item ledger entries are worked out under the lock (the trial posting has been rolled back, so the entries only exist here).
     public static DocEntriesView Of(GlBook gl, PostingPreview p)
     {
         var first = p.Entries.FirstOrDefault();
@@ -183,18 +183,18 @@ public sealed record DocEntriesView(string DocNo, int? DocId, string? DocKind, D
     }
 }
 
-/// 过账前的强制预览（界面只读）：试过账的说明、过不了账的原因，和查找分录式的每张表的分录。
+/// The forced preview before posting (read-only for the UI): the notes of the trial posting, the reasons it cannot be posted, and the entries of each table in the shape of Find entries.
 public sealed record PostPreviewView(string What, string? Error, DocEntriesView Entries)
 {
     public static PostPreviewView Of(GlBook gl, PostingPreview p) => new(p.What, p.Error, DocEntriesView.Of(gl, p));
 }
 
-/// 科目明细账的一个科目（界面只读）：代码、名称、期初余额（借 − 贷，截至开始日前一天）、本期借方、本期贷方、期末余额（借 − 贷）、
-/// 期间内的每笔分录（按过账顺序）。期初、本期、期末和同期间同开关的试算平衡表一致。
+/// One account of the account details (read-only for the UI): code, name, opening balance (debit - credit, as of the day before the start date), period debit, period credit, closing balance (debit - credit),
+/// each entry in the period (in posting order). Opening, period and closing agree with the trial balance of the same period and same switches.
 public sealed record DetailLedgerAccount(string Code, string Name, decimal Opening, decimal PeriodDebit, decimal PeriodCredit, decimal Closing,
     IReadOnlyList<DetailLedgerLine> Lines);
-/// 科目明细账的一行：分录序号、过账日期、是不是结转分录、单号、能打开的已过账单据系统号（没有为 null）、摘要、借方、贷方、
-/// 这一行后的余额（借 − 贷）。
+/// One row of the account details: entry serial number, posting date, whether it is a closing entry, document number, the system id of the posted document that can be opened (null if none), description, debit, credit,
+/// the balance after this row (debit - credit).
 public sealed record DetailLedgerLine(int EntryNo, DateTime Date, bool Closing, string DocNo, int? DocId, string Memo, decimal Debit, decimal Credit,
     decimal Balance);
 
@@ -208,11 +208,11 @@ public static class LedgerViews
         e.LocationId == 0 ? null : gl.M.LocName(e.LocationId), e.Memo, e.Source, e.RegisterNo, e.Dept, e.Project, e.TransactionNo,
         e.SourceCode, e.ReasonCode, e.Correction, e.GenPostingType?.Text(), e.TaxCode, e.VatAmount == 0 ? null : e.VatAmount,
         e.ReversedByNo == 0 ? null : e.ReversedByNo, e.ReversalOfNo == 0 ? null : e.ReversalOfNo, e.Closing,
-        // 交易币种 and the amount in it (blank on a LCY line); 平行币种金额 by currency.
+        // Transaction currency and the amount in it (blank on a LCY line); parallel currency amount by currency.
         e.Currency == "" ? null : e.Currency, e.Currency == "" ? null : e.AmountFcy,
         e.Parallel?.ToDictionary(kv => gl.ParallelOf(kv.Key).Currency, kv => kv.Value), e.ParallelOnly);
 
-    /// 一批分录的视图：先一条 SQL 把这批分录用到的往来方读进来（之后每行取名字命中已载入的对象），不再每行查一次。
+    /// A view of a batch of entries: first read the parties this batch uses in one SQL (after that each row's name lookup hits the loaded objects), instead of querying once per row.
     public static List<EntryView> Entries(GlBook gl, IEnumerable<GlEntry> entries)
     {
         var list = entries as IList<GlEntry> ?? entries.ToList();

@@ -5,37 +5,37 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Ledger;
 
-/// 递延模板：Account 是递延科目的代码，AccountLabel 是「代码 名称」；Start = posting（过账当月）/ next（下月），StartText 是中文。
+/// Deferral template: Account is the code of the deferral account, AccountLabel is "code name"; Start = posting (the posting month) / next (the next month), StartText is its display text.
 public sealed record DeferralTemplateView(string Code, string Description, string Account, string AccountLabel, int Periods, string Start, string StartText);
 
-/// 递延计划的一期：第几期、确认日期、金额（正数）。
+/// One period of a deferral schedule: which period, recognition date, amount (positive).
 public sealed record DeferralPeriodView(int No, DateTime Date, decimal Amount);
 
-/// 选递延模板的页面要的（界面只读）：模板、科目的默认模板（科目代码 → 模板代码）、允许递延过账起 / 止。
+/// What pages that pick a deferral template need (read-only for the UI): templates, the default template of accounts (account code -> template code), allowed deferral posting from / to.
 public sealed record DeferralPageData(IReadOnlyList<DeferralTemplateView> Templates, IReadOnlyDictionary<string, string> AccountDefaults,
     DateTime? AllowFrom, DateTime? AllowTo);
 
-/// 一行的递延计划试算：每期的日期和金额；Error 不空 = 算不出来（原因）。
+/// Trial calculation of the deferral schedule of a line: the date and amount of each period; Error not empty = cannot be worked out (the reason).
 public sealed record DeferralPlanView(IReadOnlyList<DeferralPeriodView> Periods, string? Error);
 
-/// 递延清单的一行：一张已过账单据的一行。Total / Recognized / Unrecognized 都是正数（本位币、不含税），
-/// Income = 收入（递延科目是预收）还是费用（待摊）；Reversed = 单据已冲销（三个金额都是 0，Original 是原来的总额）。
+/// One row of the deferral list: one line of a posted document. Total / Recognized / Unrecognized are all positive (local currency, excluding tax),
+/// Income = income (the deferral account is prepayment) or expense (prepaid); Reversed = the document was reversed (all three amounts are 0, Original is the original total).
 public sealed record DeferralRowView(int Id, string DocNo, int DocId, string Source, int LineNo, string? Contact, string Description, string Template,
     string DeferralAccount, string Account, bool Income, DateTime PostingDate, DateTime StartDate, DateTime EndDate, int Periods,
     decimal Total, decimal Recognized, decimal Unrecognized, bool Reversed, decimal Original, IReadOnlyList<DeferralPeriodView> Schedule);
 
-/// 一个递延科目：清单上未确认金额的合计，和这个科目在总账上的余额（同一方向为正）；两个数应当相等。
+/// One deferral account: the total of the unrecognized amounts on the list, and this account's balance in the G/L (positive in the same direction); the two numbers should be equal.
 public sealed record DeferralAccountView(string Account, string AccountCode, decimal Unrecognized, decimal Balance);
 
 public sealed record DeferralListData(IReadOnlyList<DeferralRowView> Rows, IReadOnlyList<DeferralAccountView> Accounts);
 
-/// 递延应用层：模板、科目的默认模板、允许递延过账期间、行上的计划试算、递延清单。过账在单据自己的过账里（发票草稿、收付款单）。
+/// The deferral application layer: templates, the default template of accounts, allowed deferral posting period, trial calculation of the schedule of a line, the deferral list. Posting is in the document's own posting (invoice draft, receipt / payment document).
 public sealed class DeferralApp(BookCommandExecutor exec)
 {
     static DeferralTemplateView View(GlBook gl, DeferralTemplate t) => new(t.Code, t.Description, gl.M.Code(t.AccountId) ?? "", gl.M.AccLabel(t.AccountId),
         t.Periods, t.Start == DeferralStart.NextMonth ? "next" : "posting", t.Start.Text());
 
-    /// 模板（按代码排）、科目的默认模板、允许递延过账起 / 止。单据页、科目卡片、总账设置、模板页都读它。
+    /// Templates (sorted by code), default template of accounts, allowed deferral posting from / to. The document pages, account card, G/L setup and template page all read it.
     public DeferralPageData Page(Caller c) =>
         exec.Read(c, Permissions.BooksRead, gl => new DeferralPageData(
             gl.M.DeferralTemplates.OrderBy(t => t.Code, StringComparer.Ordinal).Select(t => View(gl, t)).ToList(),
@@ -50,7 +50,7 @@ public sealed class DeferralApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupDeferralTemplateDeleted,
             gl => new DeletedView<string>(DeferralOps.DeleteTemplate(gl, code).Code), v => v.Deleted);
 
-    /// 科目的默认递延模板（template 空 = 清掉）。返回科目代码。
+    /// The default deferral template of an account (template empty = clear). Returns the account code.
     public string SetAccountTemplate(Caller c, string account, string? template) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupDeferralSetupSaved, gl =>
         {
@@ -58,7 +58,7 @@ public sealed class DeferralApp(BookCommandExecutor exec)
             return account;
         }, v => L.T("Default deferral template of account {0}", v));
 
-    /// 允许递延过账起 / 止（都空 = 不另设）。
+    /// Allowed deferral posting from / to (both empty = not set separately).
     public bool SetPostingRange(Caller c, DateTime? from, DateTime? to) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupDeferralSetupSaved, gl =>
         {
@@ -66,8 +66,8 @@ public sealed class DeferralApp(BookCommandExecutor exec)
             return true;
         }, _ => L.T("Allow deferral posting period"));
 
-    /// 行上看的递延计划：按模板、过账日期、行上改的开始日期和期数、行金额试算每期的日期和金额（和过账用同一个算法）。
-    /// amount 是行上的金额（单据币种）；过账时按这一行的不含税本位币金额分期。
+    /// The deferral schedule seen on a line: by template, posting date, the start date and number of periods changed on the line, and the line amount, work out the date and amount of each period (same algorithm as posting).
+    /// amount is the line amount (document currency); at posting the periods follow this line's local-currency amount excluding tax.
     public DeferralPlanView Plan(Caller c, string template, DateTime posting, DateTime? start, int? periods, decimal amount, string? currency) =>
         exec.Read(c, Permissions.BooksRead, gl =>
         {
@@ -82,8 +82,8 @@ public sealed class DeferralApp(BookCommandExecutor exec)
             catch (ArgumentException e) { return new DeferralPlanView([], e.Message); }
         });
 
-    /// 递延清单：到 asOf 为止已过账的单据的每个递延行一行（新的在前）——总额、到 asOf 为止已确认、未确认；
-    /// 再按递延科目给出未确认合计和这个科目在总账上到 asOf 为止的余额。
+    /// Deferral list: one row for each deferral line of documents posted up to asOf (newest first) - total, recognized up to asOf, unrecognized;
+    /// then by deferral account, the unrecognized total and this account's G/L balance up to asOf.
     public DeferralListData List(Caller c, DateTime asOf) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
@@ -99,7 +99,7 @@ public sealed class DeferralApp(BookCommandExecutor exec)
                     s.Periods.Count == 0 ? s.StartDate : s.Periods[^1].Date, s.Periods.Count, total, done, total - done, s.Reversed, sign * s.Amount,
                     s.Periods.Select((p, i) => new DeferralPeriodView(i + 1, p.Date, sign * p.Amount)).ToList());
             }).ToList();
-            // 递延科目：模板上现在的，加上已过账计划用过的。同一方向为正：预收（收入一边）按贷方余额，待摊按借方余额。
+            // Deferral accounts: those now on templates, plus those used by posted schedules. Positive in the same direction: prepayment (income side) by credit balance, prepaid by debit balance.
             var accounts = m.DeferralSchedules.DeferralAccountIds().Concat(m.DeferralTemplates.Select(t => t.AccountId)).Distinct()
                 .Where(id => m.Acc(id) != null).OrderBy(id => m.Code(id), StringComparer.Ordinal).Select(id =>
                 {
