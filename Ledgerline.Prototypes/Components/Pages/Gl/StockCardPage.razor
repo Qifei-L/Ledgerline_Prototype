@@ -4,10 +4,10 @@
 @inject IJSRuntime JS
 @inject Ledgerline.Application.Reporting.OutputAuditApp Output
 
-@* 存货明细账: items' movements over a period with the running balance (GlBook.StockCard), one section per item. Pick one or
+@* Stock ledger: items' movements over a period with the running balance (GlBook.StockCard), one section per item. Pick one or
    several items; none picked = every inventory item that has a balance or a movement in the period. Each item ledger entry
    is one line with the value its own document posted; a cost added later (item charge, invoice of a receipt, adjust cost,
-   revaluation) is a line of its own with no quantity. Each item's last balance equals its closing in 收发存汇总表. *@
+   revaluation) is a line of its own with no quantity. Each item's last balance equals its closing in Stock summary report. *@
 @{
     var co = _co = Book.Company();
     var work = Book.WorkDate();
@@ -152,7 +152,7 @@
     [SupplyParameterFromQuery(Name = "from")] public DateTime? From { get; set; }
     [SupplyParameterFromQuery(Name = "to")] public DateTime? To { get; set; }
 
-    // 选中的商品；空 = 全部（只列期间内有结存或有收发的）。从收发存汇总点进来时先选中那一个。
+    // The selected items; empty = all (only those with a balance or movements in the period). When coming from the stock summary, that one is selected first.
     IReadOnlyCollection<int> _sel = [];
     DateTime? _from, _to;
     UiBook.CompanyHead _co = new("", "", "", "");

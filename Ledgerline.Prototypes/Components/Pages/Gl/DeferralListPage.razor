@@ -3,8 +3,8 @@
 @inject UiBook Book
 @inject DeferralApp Deferrals
 
-@* 递延清单：每张已过账单据的每个递延行一行——总额、到截至日期为止已确认、未确认。点一行看它每期的计划。
-   下面按递延科目对账：清单上未确认金额的合计应当等于这个科目在总账上的余额。金额都是本位币、不含税。 *@
+@* Deferral list: one row per deferral line of each posted document: total, recognized up to the cut-off date, not yet recognized. Click a row to see its schedule of each period.
+   Below, reconciled by deferral account: the total of the unrecognized amounts on the list should equal this account's balance in the G/L. All amounts are local currency, excluding tax. *@
 
 <PageTitle>@L.T("Deferral list")</PageTitle>
 <ActionBar Title="@L.T("Deferral list")">

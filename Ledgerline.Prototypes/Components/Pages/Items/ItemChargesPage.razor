@@ -38,7 +38,7 @@
     string? _genProd, _err;
     IReadOnlyCollection<string> _taxes = [];
 
-    /// 附加费的税种显示名、税种编号（编辑框用）和已分配金额，在账套锁里算好。
+    /// Display names and numbers (for the edit box) of the tax codes of additional fees, and the allocated amounts, worked out under the book lock.
     record Extra(string TaxLabels, List<string> TaxCodes, decimal Posted);
     record View(List<ItemCharge> Rows, Dictionary<ItemCharge, Extra> X, List<GroupCode> GenProd, List<string> TaxCodes);
 

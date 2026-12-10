@@ -8,8 +8,8 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 
-@* 一般业务 / 一般产品 / 存货过账组（照 BC 的三张过账组列表）：代码、说明、用在哪。新建要填代码，代码建好不能改；
-   铅笔改说明；没被用到的组才能删。别处（过账设置、往来方、商品……）只能选这里已有的组。 *@
+@* General business / General product / Inventory posting groups (as BC's three posting group lists): code, description, where used. New needs a code, and a code cannot be changed once created;
+   the pencil edits the description; only groups that are not used can be deleted. Elsewhere (posting setup, parties, items ...) only groups that already exist here can be picked. *@
 <PageTitle>@Name</PageTitle>
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">@L.T("New")</MudButton>
@@ -35,7 +35,7 @@
 </MudDialog>
 
 @code {
-    /// 哪一种组，从地址看。
+    /// Which kind of group, taken from the address.
     PostingGroupKind Kind => Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0] switch
     {
         "setup/gen-bus-groups" => PostingGroupKind.GenBus,

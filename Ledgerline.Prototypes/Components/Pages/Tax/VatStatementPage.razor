@@ -288,7 +288,7 @@
     DateTime _work = DateTime.Today;
     string _companyCode = "";
 
-    /// 报表模板、选中的模板、算好的申报行、金额的币种和小数位、可选的币种（本位币和各平行币种）、公司抬头和申报期间，都在账套锁里取。
+    /// The report templates, the selected template, the worked-out return lines, the currency and decimals of the amounts, the selectable currencies (local currency and each parallel currency), the company letterhead and the return period, all fetched under the book lock.
     record View(List<VatStatementName> Names, VatStatementName? Cur, List<VatStmtRow>? Rows, string? Err, string Currency, int Decimals,
         IReadOnlyList<string> Currencies, UiBook.CompanyHead Co, List<VatReturnPeriod> Periods);
 

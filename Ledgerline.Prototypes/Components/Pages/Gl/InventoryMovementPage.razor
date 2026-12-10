@@ -4,8 +4,8 @@
 @inject IJSRuntime JS
 @inject Ledgerline.Application.Reporting.OutputAuditApp Output
 
-@* 收发存汇总表: per item, opening + receipts − issues = closing over a period (GlBook.InventoryMovement). The closing equals
-   存货估值 on the end date: same basis (quantity by entry date, value by posting date, variance excluded). *@
+@* Stock summary report: per item, opening + receipts - issues = closing over a period (GlBook.InventoryMovement). The closing equals
+   Inventory valuation on the end date: same basis (quantity by entry date, value by posting date, variance excluded). *@
 @{
     var co = _co = Book.Company();
     var work = Book.WorkDate();

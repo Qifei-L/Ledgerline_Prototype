@@ -16,7 +16,7 @@
            Toolbar="@Bar(side, all, asOf)" />
 
 @code {
-    /// 列表用到的统计（截至工作日期，本位币）。
+    /// Statistics used by the list (as of the work date, local currency).
     record Stat(decimal Balance, decimal BalanceDue, int OpenInvoices, int OverdueInvoices);
     record Row(Contact C, Stat S);
 
@@ -32,7 +32,7 @@
 
     CvSide? _side;
 
-    /// 客户 and 供应商 share this page: going from one to the other starts with no filters.
+    /// Customer and Vendor share this page: going from one to the other starts with no filters.
     protected override void OnParametersSet()
     {
         var side = Ui.SideOf(Nav.Uri);

@@ -48,7 +48,7 @@
 </MudDialog>
 
 @code {
-    /// /items/prices?item=12 shows that item's prices; &new=true also opens 新建价格 for it (from the item card).
+    /// /items/prices?item=12 shows that item's prices; &new=true also opens New price for it (from the item card).
     [SupplyParameterFromQuery(Name = "item")] public int? ItemParam { get; set; }
     [SupplyParameterFromQuery(Name = "new")] public bool New { get; set; }
 
@@ -58,7 +58,7 @@
     Item? _fItem;
     string? _fContact;
 
-    // ---- views and 筛选 ----
+    // ---- views and filter ----
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
         (L.T("All"), new()),
@@ -120,7 +120,7 @@
 
     Item? ItemById(int id) => Trade.PriceListPage(Book.Me).Items.GetValueOrDefault(id);
 
-    /// 价格行带上商品和客户/供应商的显示名；下拉框选项也一并抄出。
+    /// Price rows carry the display names of the item and the customer / vendor; the drop-down options are copied out too.
     record Extra(string ItemText, string? Contact);
     record View(List<PriceLine> Rows, Dictionary<PriceLine, Extra> X, List<string> Customers, List<string> Vendors, List<string> Priced, List<string> Currencies);
 

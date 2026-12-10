@@ -52,7 +52,7 @@
     bool _incl;
     Tax? _tax;
 
-    /// 科目名称，在账套锁里和试算结果一起取出。
+    /// Account names, fetched together with the trial result under the book lock.
     Dictionary<int, string> _acc = new();
 
     (List<Tax> Taxes, Tax? S, TaxCalc? C, string? Err) Load()

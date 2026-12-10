@@ -23,10 +23,10 @@
     DateTime? _from, _to;
     bool _unappliedPay;
 
-    /// 列里要从账本查的（单据链接、往来方名称、核销情况），经应用层和行一起取出。
+    /// What the columns need from the ledger (document links, party names, application status), fetched with the rows through the application layer.
     sealed record Extra(string? DocHref, string Name, AppliedUi.Applied Applied);
     Dictionary<CvEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
-    /// 筛选面板用的往来方；选中的那个（可能不在这一边）的名称和标签另存。
+    /// Parties for the filter panel; the name and label of the selected one (which may not be on this side) are kept separately.
     List<(int Id, string Name)> _parties = [];
     (string Name, string Label)? _chosen;
 

@@ -38,7 +38,7 @@ else
             <span class="ll-brand-text">Ledgerline</span>
         </a>
         <TopNav Current="cur">
-        @* 公司 = 账套: only the companies this user may open; the choice is the user's own, other users keep theirs. *@
+        @* Company = book: only the companies this user may open; the choice is the user's own, other users keep theirs. *@
         <div class="ll-company-sel mr-2" style="width:236px">
             <MudSelect T="int" Value="@Book.Me.BookId" ValueChanged="SwitchCompany" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined"
                        Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Business" IconSize="Size.Small" aria-label="@L.T("Company")">
@@ -50,7 +50,7 @@ else
         </div>
         </TopNav>
         <LangSwitch />
-        @* 当前用户：我的设置、退出登录（退出是普通表单提交，由服务器清掉 cookie）。 *@
+        @* Current user: my settings and sign-out (sign-out is an ordinary form submit; the server clears the cookie). *@
         <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Class="ml-2" Dense="true">
             <ActivatorContent>
                 <span class="ll-user-chip"><MudIcon Icon="@Icons.Material.Outlined.AccountCircle" Size="Size.Small" />@_user</span>
@@ -95,7 +95,7 @@ else
 @code {
     readonly MudTheme _theme = new()
     {
-        // 和 app.css :root 的 --ll-* 是同一组值（配色「乙 中性灰」），改一边要改另一边。
+        // Same set of values as the --ll-* variables in app.css :root (palette "B, neutral grey"); change one side and you must change the other.
         PaletteLight = new PaletteLight
         {
             Primary = "#5B4BDB",
@@ -148,7 +148,7 @@ else
     Gate _gate;
     string _user = "";
 
-    /// 没登录：整页跳到登录页，登录后回到原来的地址。登录了但没有能打开的公司：只给一句话和退出按钮。
+    /// Not signed in: redirect the whole page to the sign-in page, and come back to the original address after signing in. Signed in but with no company to open: show one sentence and the sign-out button.
     protected override void OnInitialized()
     {
         Nav.LocationChanged += Changed;
@@ -164,7 +164,7 @@ else
     }
 
     /// Breadcrumb label of a detail page keyed by an internal id: the record's No. and name, as on its card.
-    /// 没有读这类记录的权限时不显示名字（页面本身会说没有权限）。
+    /// When the user has no permission to read this kind of record the name is not shown (the page itself says there is no permission).
     string? CrumbName(string prefix, int id)
     {
         try

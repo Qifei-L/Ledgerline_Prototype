@@ -6,12 +6,12 @@
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
 
-@* 存货重估 (BC: Revaluation Journal), laid out like 新建库存调整单: one date, location and reason code for the batch,
+@* Inventory revaluation (BC: Revaluation Journal), laid out like the new inventory adjustment document: one date, location and reason code for the batch,
    one line per item. It is a draft like the other inventory documents: it saves itself while typing (AutoSave; /new
    creates it on the first edit and the address becomes the draft's own), keeps only what the accountant entered, and
-   过账 posts it through InventoryApp.PostRevalDraft (the one revaluation posting). 计算库存价值 fills the lines with every
+   Post posts it through InventoryApp.PostRevalDraft (the one revaluation posting). Calculate inventory value fills the lines with every
    item in stock (optionally one category); the accountant types the new unit cost, the difference shows at once (read
-   live, never stored), and 过账 posts every line with a difference as one unit (any error posts nothing), one
+   live, never stored), and Post posts every line with a difference as one unit (any error posts nothing), one
    revaluation document per item. Only the line differs from the adjustment: a new unit cost instead of a quantity. *@
 @{
     var k = Lookups();
@@ -251,14 +251,14 @@ else
         public decimal NewCost { get; set; }
         /// The new unit cost being typed (saved by AutoSave); it becomes NewCost when the box is left.
         public decimal? Typing { get; set; }
-        /// 只重估这一条入库分录（商品分录号）；空 = 全部库存。
+        /// Revalue only this receipt entry (item entry number); empty = all stock.
         public int? IleNo { get; set; }
         public InventoryRevalPreview? Preview { get; set; }
         public string? Error { get; set; }
     }
     List<Line> _lines = [new()];
 
-    /// 下拉框的选项，在账套锁里抄出。
+    /// Options of the drop-downs, copied out under the book lock.
     sealed record Look(List<Location> Locations, List<GroupCode> ReasonCodes, List<Account> Accounts, List<string> Categories);
 
     Look Lookups()
@@ -331,7 +331,7 @@ else
         if (l.Preview != null) { l.NewCost = l.Preview.OldUnitCost; Refresh(l); }
     }
 
-    /// 计算库存价值 (BC: Calculate Inventory Value): every inventory item with stock on the date, in the chosen category.
+    /// Calculate inventory value (BC: Calculate Inventory Value): every inventory item with stock on the date, in the chosen category.
     /// The lines it adds are saved into the draft.
     void Calculate()
     {
@@ -423,7 +423,7 @@ else
         _confirm = true;
     }
 
-    /// 过账: whatever is still waiting is saved first; then every line with a difference posts as one unit (any error and
+    /// Post: whatever is still waiting is saved first; then every line with a difference posts as one unit (any error and
     /// nothing is posted), one revaluation document per item.
     void Post()
     {

@@ -60,7 +60,7 @@
 
     List<GroupCode> _countries = [];
 
-    /// 在账套锁里算好各仓库的数量和负库存行。
+    /// Under the book lock, work out the quantity of each warehouse and the negative-stock rows.
     View Load()
     {
         // Quantity per (location, item), one pass over the item ledger (done in the application layer).

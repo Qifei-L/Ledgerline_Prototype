@@ -78,7 +78,7 @@ else
     sealed record View(BankAccount B, List<BankEntry> Entries, decimal GlBalance, int Decimals, string CompanyCurrency, string Account,
         List<(BankRec Rec, string BankCode)> Recs, List<(BankEntry Entry, string? DocHref)> Recent);
 
-    /// 卡片要的经应用层取：银行账户、它的分录、总账余额、对账单、最近分录的单据链接、金额小数位。
+    /// What the card needs, fetched through the application layer: bank account, its entries, G/L balance, statements, document links of the latest entries, amount decimals.
     View? Load()
     {
         if (Finance.BankCard(Book.Me, Code) is not { } card) return null;

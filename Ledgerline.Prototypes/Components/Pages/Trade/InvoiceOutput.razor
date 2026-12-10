@@ -5,9 +5,9 @@
 @inject IJSRuntime JS
 @inject Ledgerline.Application.Reporting.OutputAuditApp Output
 
-@* 发票输出（发票页上的「输出」）：一张发票的预览，顶上选格式（PDF / Excel）再输出。标题不标「草稿」，没过账的也照正式样子出。
-   版式：左上公司、右上标题和单号；下面左边往来方和地址，右边日期等一列；行表；右下合计一列。
-   合计：没过账的和发票页一样按试过账算；已过账的读过出的那张发票的往来分录、税务分录。 *@
+@* Invoice output ("Output" on the invoice page): a preview of one invoice, with the format (PDF / Excel) picked at the top before outputting. The title is not marked "Draft"; unposted ones come out looking official too.
+   Layout: company at top left, title and number at top right; below, the party and address on the left and a column of date etc. on the right; the line table; the totals column at bottom right.
+   Totals: unposted ones are worked out by trial posting, same as the invoice page; posted ones read the party entries and tax entries of the invoice that was issued. *@
 @if (Load() is { } d)
 {
     var open = d.Status == InvoiceDraftStatus.Open.StatusText();
@@ -20,7 +20,7 @@
         <div class="ll-rep-bar-left">
             <MudLink Href="@($"/trade/invoices/{SideSeg}/{d.No}")">@L.T("← Back to {0}", d.No)</MudLink>
         </div>
-        @* 选格式再输出：PDF = 打印这一页（在打印窗口里打印或存成 PDF）；Excel = 同样内容的 .xlsx，直接下载。 *@
+        @* Pick a format and output: PDF = print this page (print in the print window or save as PDF); Excel = an .xlsx with the same content, downloaded directly. *@
         <div class="ll-rep-bar-right">
             <MudSelect T="string" @bind-Value="_format" Label="@L.T("Format")" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Style="width:120px">
                 <MudSelectItem T="string" Value="@("pdf")">PDF</MudSelectItem>
@@ -44,7 +44,7 @@
             <div class="ll-inv-parties">
                 <div>
                     <div class="ll-inv-label">@(sales ? L.T("Customer") : L.T("Vendor"))</div>
-                    @* 地址第一行通常就是往来方名称：那样就不再单写一遍名称。 *@
+                    @* The first address line is usually the party name: in that case the name is not written again separately. *@
                     @if (d.BillTo == null || d.BillTo.Name != d.Contact) { <div class="ll-inv-party">@d.Contact</div> }
                     @if (d.BillTo != null) { <div class="ll-inv-addr">@d.BillTo</div> }
                 </div>
@@ -129,7 +129,7 @@ else
         catch (Exception) { return null; }
     }
 
-    // 没过账：试过账算；已过账：读过出的那张发票的分录。
+    // Not posted: worked out by trial posting; posted: read the entries of the invoice that was issued.
     DocTotalsView? Totals(string no, bool open)
     {
         try { return open ? Trade.InvoiceDraftTotals(Book.Me, no) : Trade.InvoiceDraftPostedTotals(Book.Me, no); }
@@ -142,7 +142,7 @@ else
     {
         if (_format == "excel")
         {
-            // 和这一页同样的内容生成 .xlsx 下载（单号.xlsx），记一条导出日志。
+            // Generate an .xlsx download with the same content as this page (number.xlsx) and write one export log record.
             var file = $"{d.PostedDocument ?? d.No}.xlsx";
             using var stream = new MemoryStream(InvoiceOutputParts.Excel(Book.Company().Name, d, t));
             using var streamRef = new DotNetStreamReference(stream);

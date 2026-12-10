@@ -1,7 +1,7 @@
 @page "/trade/credit-memos"
 @page "/trade/credit-memos/{SideSeg}/{No}"
 
-@* 贷项通知单：列表（?side=sales|purchase）和卡片（/trade/credit-memos/{sales|purchase}/{No}，No = new 为新建）。页面内容在 NoteDocs。 *@
+@* Credit memos: the list (?side=sales|purchase) and the card (/trade/credit-memos/{sales|purchase}/{No}, No = new for a new one). The page content is in NoteDocs. *@
 <NoteDocs Debit="false" SideSeg="@SideSeg" No="@No" />
 
 @code {

@@ -8,7 +8,7 @@
 <DataTable T="GlRegister" Items="regs" Columns="Cols" PageKey="registers" RowHref="@(r => $"/gl/entries?register={r.No}")" />
 
 @code {
-    /// 借方合计和冲销关系，和记录一起取出（按记录号）。
+    /// Debit total and reversal relations, fetched together with the records (by record number).
     sealed record Extra(decimal Debit, string Reversal, string PostedAt);
     Dictionary<GlRegister, Extra> _x = new(ReferenceEqualityComparer.Instance);
 

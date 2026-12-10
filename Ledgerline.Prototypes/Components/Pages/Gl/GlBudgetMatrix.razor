@@ -274,7 +274,7 @@
 
     protected override void OnInitialized() => _year = Book.WorkDate().Year;
 
-    /// 在账套锁里算好各科目各月的实际与预算，以及年度、部门下拉框和公司抬头。
+    /// Under the book lock, work out the actual and budget of each account for each month, plus the year and department drop-downs and the company letterhead.
     (List<BudgetRow> Rows, List<int> Years, List<string?> Depts, UiBook.CompanyHead Co, DateTime AllowFrom, DateTime AllowTo)
         Load(int year, string? dept, List<DateTime> months)
     {

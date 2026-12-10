@@ -92,7 +92,7 @@
     [SupplyParameterFromQuery(Name = "c")] public bool? ToC { get; set; }
     [SupplyParameterFromQuery(Name = "dept")] public string? Dept { get; set; }
     [SupplyParameterFromQuery(Name = "project")] public string? Project { get; set; }
-    /// 报表按哪个平行币种出的（空 = 本位币）：钻取的金额也按它。
+    /// Which parallel currency the report is produced in (empty = local currency): drill-down amounts follow it too.
     [SupplyParameterFromQuery(Name = "cur")] public string? Cur { get; set; }
 
     string Query => $"from={From:yyyy-MM-dd}&to={To:yyyy-MM-dd}" + (ToC == true ? "&c=true" : "") +
@@ -103,7 +103,7 @@
 
     static RenderFragment Text(string text) => __builder => { @text };
 
-    /// 科目名称，和钻取结果一起在账套锁里取出。
+    /// Account names, fetched together with the drill-down result under the book lock.
     Dictionary<int, string> _acc = new();
 
     (Ledgerline.Application.Ledger.FrCellDrill? Cell, FrDrill? Drill, string? Error) Load()

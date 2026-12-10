@@ -42,14 +42,14 @@
 </MudDialog>
 
 @code {
-    /// 一行设置：科目显示名给表格，科目编号给编辑框。
+    /// One row of the setup: the account display name for the table, the account number for the edit box.
     record Acc(string Label, string? Code);
     record Row(string Location, string Group, Acc Account, Acc Interim);
     record View(List<Row> Rows, List<GroupCode> Groups, List<string> Locations);
 
     View _view = new([], [], []);
 
-    /// 经应用层抄出所有行、科目名称和仓库。
+    /// Copy out all rows, account names and warehouses through the application layer.
     View Load()
     {
         var d = Inventory.InventorySetupList(Book.Me);
@@ -71,7 +71,7 @@
     ];
     List<DataCol<Row>>? _cols;
     static string B(string s) => s == "" ? L.T("(empty)") : s;
-    /// 下拉里的组：代码 · 说明。
+    /// Groups in the drop-down: code - description.
     static string GroupText(GroupCode g) => g.Description == "" ? g.Code : $"{g.Code} · {g.Description}";
 
     bool _dlg;

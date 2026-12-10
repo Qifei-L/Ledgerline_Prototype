@@ -1,4 +1,4 @@
-@* 催款单 and 财务费用通知单 share one layout; each has its own page so switching between them starts fresh. *@
+@* Reminder and Finance charge memo share one layout; each has its own page so switching between them starts fresh. *@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.FinanceApp Finance
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
@@ -29,7 +29,7 @@
     DateTime? _asOf;
     List<ReminderDoc>? _suggested;
 
-    /// 单据上要从账本查的：客户名称、各币种的小数位。经应用层和单据一起取出。
+    /// What the document needs from the ledger: customer name and decimals of each currency. Fetched with the document through the application layer.
     readonly Dictionary<int, string> _names = new();
     readonly Dictionary<string, int> _decimals = new();
 
@@ -55,7 +55,7 @@
 
     void Suggest(bool fc)
     {
-        // 预览：应用层算完就退回，不保存。
+        // Preview: returned as soon as the application layer has worked it out; nothing is saved.
         try
         {
             var made = Finance.SuggestReminderDocs(Book.Me, fc, _asOf!.Value).ToList();

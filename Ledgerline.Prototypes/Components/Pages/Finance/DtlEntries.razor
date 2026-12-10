@@ -22,10 +22,10 @@
     string? _type;
     DateTime? _from, _to;
 
-    // ---- 在账套锁里取出：行，以及列里要查账本的东西 ----
+    // ---- fetched under the book lock: rows, and whatever the columns need from the ledger ----
     sealed record Extra(string Name, string OtherDoc, string? OtherHref, string Account);
     Dictionary<DtlEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
-    /// 筛选面板用的往来方；选中的那个（可能不在这一边）的名称和标签另存。
+    /// Parties for the filter panel; the name and label of the selected one (which may not be on this side) are kept separately.
     List<(int Id, string Name)> _parties = [];
     (string Name, string Label)? _chosen;
 

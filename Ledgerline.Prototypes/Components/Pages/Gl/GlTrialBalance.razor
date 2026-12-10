@@ -51,7 +51,7 @@
         }
 
         <MudCheckBox T="bool" @bind-Value="_groupByClass" Label="@L.T("Group by accounting element")" Color="Color.Primary" Dense="true" Class="ma-0" />
-        @* 平行币种的试算平衡总含结转分录、只列有数的科目：这两个开关此时不能改。 *@
+        @* A parallel-currency trial balance always includes closing entries and lists only accounts with figures: these two switches cannot be changed then. *@
         <MudCheckBox T="bool" Value="@(par || _withClosing)" ValueChanged="@((bool v) => _withClosing = v)" Disabled="par" Label="@L.T("Including closing entries (C date)")" Color="Color.Primary" Dense="true" Class="ma-0" />
         <MudCheckBox T="bool" Value="@(!par && _showZero)" ValueChanged="@((bool v) => _showZero = v)" Disabled="par" Label="@L.T("Including zero balances")" Color="Color.Primary" Dense="true" Class="ma-0" />
     </div>
@@ -215,11 +215,11 @@
     DateTime _work = DateTime.Today;
     string _companyCode = "";
 
-    /// 币种：空 = 本位币，否则是一个平行币种；平行币种列表（没有就不显示币种选择）。
+    /// Currency: empty = local currency, otherwise one parallel currency; the list of parallel currencies (no currency selector if there are none).
     [SupplyParameterFromQuery(Name = "currency")] public string? QueryCurrency { get; set; }
     string _cur = "";
     List<Ledgerline.Application.Ledger.ParallelCurrencyView> _parallel = [];
-    /// 金额格式：本位币两位小数，平行币种按它自己的小数位。
+    /// Amount format: two decimals for the local currency; a parallel currency uses its own decimals.
     string _nf => _cur == "" ? "N2" : $"N{_parallel.FirstOrDefault(p => p.Currency == _cur)?.Decimals ?? 2}";
 
     protected override void OnInitialized()
@@ -232,7 +232,7 @@
         if (q != null && _parallel.Any(p => p.Currency == q)) _cur = q;
     }
 
-    /// 经应用层取每个过账科目的期初、本期、期末，以及公司抬头；选了平行币种时取该币种的试算平衡（总含结转分录，只列有数的科目）。
+    /// Through the application layer, fetch each posting account's opening, period and closing figures, plus the company letterhead; when a parallel currency is chosen, fetch that currency's trial balance (always including closing entries, listing only accounts with figures).
     (List<TbRow> Rows, UiBook.CompanyHead Co, DateTime AllowFrom, DateTime AllowTo)
         Load(DateTime from, DateTime to, bool withClosing, bool showZero)
     {
@@ -308,7 +308,7 @@
         _preset = "";
     }
 
-    // 平行币种下不链到分录：分录页只显示本位币金额，和这里的数对不上。
+    // No link to entries under a parallel currency: the entries page only shows local-currency amounts, which would not match the figures here.
     string? OpenDrillHref(string code, DateTime openAsOf) =>
         _cur != "" ? null :
         openAsOf > DateTime.MinValue
@@ -332,7 +332,7 @@
 
     async Task ExportCsv(List<TbRow> rows, DateTime from, DateTime to)
     {
-        // 金额单位写在表头每个金额列名后；平行币种按它自己的小数位。
+        // The amount unit is written after each amount column name in the header; a parallel currency uses its own decimals.
         var unit = _cur != "" ? _cur : Book.Company().Currency;
         var f = _nf.Replace("N", "F");
         string A(decimal v) => v.ToString(f, System.Globalization.CultureInfo.InvariantCulture);

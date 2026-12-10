@@ -6,8 +6,8 @@
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
 
-@* 实物盘点: 新建盘点 generates the count (its rows) at once; the counted quantities typed on an open count save themselves
-   (AutoSave: about a second after typing stops, at once when leaving the box); 过账 saves what is still waiting first. *@
+@* Physical count: New count generates the count (its rows) at once; the counted quantities typed on an open count save themselves
+   (AutoSave: about a second after typing stops, at once when leaving the box); Post saves what is still waiting first. *@
 
 @if (No == null)
 {
@@ -152,7 +152,7 @@ else
 
     static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("open", L.T("Not posted")), ("posted", L.T("Posted"))];
 
-    /// 仓库、类别树、默认仓库：下拉框和筛选面板用，进页面时取好。
+    /// Warehouses, category tree and default warehouse: for the drop-downs and filter panel, fetched when the page opens.
     record Look(List<(int Id, string Name)> Locations, List<(string Code, int Depth)> Categories, string? DefaultLocation);
     Look _look = new([], [], null);
 
@@ -166,10 +166,10 @@ else
         _reasons = Inventory.InvDocPage(Book.Me).ReasonCodes.Select(r => (r.Code, r.Description)).ToList();
     }
 
-    /// 原因代码（和库存收货单 / 发货单同一份）。
+    /// Reason codes (the same list as the Inventory receipt / shipment documents).
     List<(string Code, string Text)> _reasons = [];
 
-    /// 表头改一项就存（原因代码、部门、项目、对方科目）。
+    /// The header saves as soon as one item changes (reason code, department, project, offset account).
     void SaveHeader(CountView c, Func<PhysCountHeaderReq, PhysCountHeaderReq> change)
     {
         _err = null;
@@ -181,7 +181,7 @@ else
     string LocName(int id) => _look.Locations.FirstOrDefault(l => l.Id == id).Name ?? "";
 
     AutoSave? _auto;
-    /// 页面载入这张盘点单时的版本；保存时带回去，别人先改过就拒绝。
+    /// The version of this count when the page loaded it; sent back on save, and refused if someone else changed it first.
     int? _version;
 
     protected override void OnParametersSet()
@@ -189,8 +189,8 @@ else
         if (_shown != No) { _version = null; _counted.Clear(); _costs.Clear(); _err = null; _onlyDiff = false; _shown = No; _auto?.Reset(); }
     }
 
-    // ---------- 列表 ----------
-    /// 列表一行：盘点单和差异汇总，在账套锁内算好。
+    // ---------- List ----------
+    /// One row of the list: the count and the difference summary, worked out under the book lock.
     public record CountRow(string No, DateTime Date, string Location, bool Open, int Lines, int Diffs, decimal DiffAmt, string PostedDocNo);
 
     List<CountRow> ListRows()
@@ -204,7 +204,7 @@ else
             .ToList();
     }
 
-    // ---- list: views and 筛选 ----
+    // ---- list: views and filter ----
     int? _fLoc;
     DateTime? _fFrom, _fTo;
 
@@ -273,9 +273,9 @@ else
         <span class="ll-count-tag @(c.Open ? "open" : "")">@(c.Open ? L.T("Not posted") : L.T("Posted"))</span>
     };
 
-    // ---------- 盘点单 ----------
-    /// 一行盘点：显示要的文字和单位成本在账套锁内取好；实盘数量以页面上改的为准（_counted）。
-    /// SavedCost：盘盈行存下的单位成本（空 = 按商品当前单位成本）。
+    // ---------- Count ----------
+    /// One count row: the display text and unit cost fetched under the book lock; the counted quantity is whatever was changed on the page (_counted).
+    /// SavedCost: the unit cost stored for a surplus row (empty = the item's current unit cost).
     public record LineRow(int LineNo, int ItemId, string ItemText, string? LotNo, string? SerialNo, string Unit,
         decimal QtyCalculated, decimal QtyCounted, decimal UnitCost, decimal? SavedCost = null);
     record CountView(string No, DateTime Date, string Location, bool Open, string PostedDocNo, List<LineRow> Lines, bool AnyLot, bool AnySerial,
@@ -317,16 +317,16 @@ else
 
     decimal Counted(LineRow l) => _counted.TryGetValue(l.LineNo, out var q) ? q : l.QtyCounted;
 
-    /// 盘盈行填的单位成本（页面上改的优先）；空 = 按商品当前单位成本。
+    /// The unit cost filled in on a surplus row (what was changed on the page wins); empty = the item's current unit cost.
     decimal? EnteredCost(LineRow l) => _costs.TryGetValue(l.LineNo, out var c) ? c : l.SavedCost;
 
-    /// 估算用的单位成本：盘盈行填了就按填的，否则按当前（已过账的按实际过账的）单位成本。
+    /// Unit cost used for the estimate: what was filled in on a surplus row, otherwise the current unit cost (the actual posted one for posted counts).
     decimal CostOf(LineRow l) => _cur?.Open == true && Counted(l) > l.QtyCalculated && EnteredCost(l) is decimal c ? c : l.UnitCost;
 
     /// Typed unit costs for surplus lines, not saved yet, by line no (null = cleared).
     readonly Dictionary<int, decimal?> _costs = new();
 
-    /// 盘盈行可以填单位成本；其他行只显示当前单位成本。
+    /// Surplus rows may have a unit cost filled in; other rows only show the current unit cost.
     RenderFragment CostCell(LineRow l) => __builder =>
     {
         if (Counted(l) > l.QtyCalculated)
@@ -410,7 +410,7 @@ else
         _dlg = true;
     }
 
-    // 写：经 InventoryApp 的盘点方法；生成、保存、过账各自整笔一处出错整笔退回。
+    // Writes: through the count methods of InventoryApp; generate, save and post each roll back as a whole if one part fails.
 
     void Create()
     {
@@ -455,7 +455,7 @@ else
         return null;
     }
 
-    /// 过账: whatever is still waiting is saved first, then the count posts.
+    /// Post: whatever is still waiting is saved first, then the count posts.
     void Post(CountView c)
     {
         _err = null;
@@ -465,7 +465,7 @@ else
         string postedDocNo;
         try
         {
-            // 万一还有没存上的实盘数，和过账一起：一处出错整笔退回。
+            // In case some counted quantities are still unsaved, they go together with the posting: if one part fails the whole thing is rolled back.
             postedDocNo = Inventory.SaveAndPostPhysCount(Book.Me, c.No, changes, _version).PostedDocument ?? "";
         }
         catch (Exception ex) { _err = ex.Message; return; }

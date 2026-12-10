@@ -11,7 +11,7 @@
 @code {
     static string Calc(Tax t) => t.AmountType.Text() + (t.PriceIncluded ? L.T(", incl. tax") : "") + (t.IncludeBaseAmount ? L.T(", tax on tax") : "") + (t.IsReverseCharge ? L.T(", reverse charge") : "");
 
-    /// 分配行文字、科目名称、分录数，在账套锁里和税种一起取出。
+    /// Allocation line text, account names and entry counts, fetched together with the tax codes under the book lock.
     sealed record Extra(string RepText, int Entries);
     Dictionary<Tax, Extra> _x = new(ReferenceEqualityComparer.Instance);
     Dictionary<int, string> _acc = new();

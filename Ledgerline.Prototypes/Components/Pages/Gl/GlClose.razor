@@ -23,7 +23,7 @@
 @code {
     string _status = "";
 
-    /// 运行结转损益：说清年度、利润和转入的科目，确认后在 12-31 把损益科目余额转入未分配利润；结转过的年度只补结剩下的余额。被拒时报出原因。
+    /// Run closing of profit and loss: states the year, the profit and the accounts it goes to; after confirmation it moves the balances of the P&L accounts to retained earnings on 12-31; a year already closed only closes the remaining balances. When rejected the reason is reported.
     async Task Run(CloseListRow r)
     {
         var ok = await Dialogs.ShowMessageBoxAsync(L.T("Run closing of profit and loss"),

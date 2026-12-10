@@ -7,7 +7,7 @@
 @inject Ledgerline.Application.Ledger.FinReportApp FinReports
 
 @* Top navigation: module tabs whose menus open on hover by CSS alone (no server round trip), each menu laid out in columns,
-   with the module's recently visited pages on top. A tab click opens the module's first page. AI 对话 (the home page) comes first. *@
+   with the module's recently visited pages on top. A tab click opens the module's first page. AI chat (the home page) comes first. *@
 <nav class="ll-tabs @(_hold ? "ll-nav-hold" : "")" aria-label="@L.T("Main navigation")" @onclick="@(() => _hold = true)" @onmouseleave="@(() => _hold = false)">
     <div class="ll-navitem">
         <a href="/" class="ll-tab @(IsHome ? "active" : "")">
@@ -30,7 +30,7 @@
 <MudSpacer />
 @ChildContent
 
-@* Search: page names as you type, and document numbers (Enter on a number opens 查找分录). *@
+@* Search: page names as you type, and document numbers (Enter on a number opens Find entries). *@
 <div class="ll-search ll-qsearch">
     <MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" Class="ll-qsearch-icon" />
     <input class="ll-qsearch-in" placeholder="@L.T("Search pages or document no.")" value="@_q" autocomplete="off"
@@ -100,7 +100,7 @@
                     <div class="ll-menu-grp">@g.Key</div>
                     @foreach (var p in g)
                     {
-                        @* 财务报表: each of the book's reports by its own name, in the book's order, instead of the one list link. *@
+                        @* Financial reports: each of the book's reports by its own name, in the book's order, instead of the one list link. *@
                         if (p.Path == FinReportsPath && FinReportLinks() is { Count: > 0 } reps)
                         {
                             foreach (var r in reps)
@@ -125,8 +125,8 @@
     List<Ledgerline.Application.Ledger.FinReportView>? _finReports;
     int? _finReportsBook;
 
-    /// The current book's financial reports for the 总账 menu, read once per book: on the first render that needs them, and again
-    /// only when the selected book is a different one. Empty (the menu then keeps the one 财务报表 link) without ReportsRead or when
+    /// The current book's financial reports for the G/L menu, read once per book: on the first render that needs them, and again
+    /// only when the selected book is a different one. Empty (the menu then keeps the one Financial reports link) without ReportsRead or when
     /// the book has no reports.
     List<Ledgerline.Application.Ledger.FinReportView> FinReportLinks()
     {

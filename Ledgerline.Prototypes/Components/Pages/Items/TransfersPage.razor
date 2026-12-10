@@ -8,9 +8,9 @@
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
 
-@* 调拨单 (BC: Transfer Order): moves stock between locations. 存货设置 · 调拨步数 decides how it posts: one step = 过账
-   (调出 → 调入 on the shipment date); two steps = 发货 (调出 → 在途仓库) then 收货 (在途仓库 → 调入 on the receipt date).
-   Every write goes through InventoryApp; the 调拨设置 dialog edits the two 存货设置 fields. The draft saves itself while
+@* Transfer order (BC: Transfer Order): moves stock between locations. Inventory setup - transfer steps decides how it posts: one step = Post
+   (transfer out -> transfer in on the shipment date); two steps = Ship (transfer out -> in-transit warehouse) then Receive (in-transit warehouse -> transfer in on the receipt date).
+   Every write goes through InventoryApp; the Transfer setup dialog edits the two Inventory setup fields. The draft saves itself while
    typing (AutoSave); /new creates it on the first edit and the address becomes the draft's own. *@
 @{
     var ctx = Load();
@@ -242,13 +242,13 @@ else
     record Ctx(bool MultiLocation, int Steps, string? Transit, List<string> Locations, string? DefaultLocation, Dictionary<int, string> Items)
     {
         public bool TwoSteps => Steps == 2;
-        /// Locations a transfer can go from or to: every one but the 在途仓库.
+        /// Locations a transfer can go from or to: every one but the in-transit warehouse.
         public List<string> Picks => Locations.Where(l => l != Transit).ToList();
         public string ModeText => TwoSteps ? L.T("Two-step transfer: ship first to in-transit warehouse {0}, then receive on arrival", Transit) : L.T("One-step transfer: on posting, goods move straight from the transfer-from to the transfer-to warehouse");
         public string ItemText(int id) => Items.GetValueOrDefault(id, $"#{id}");
     }
 
-    /// 存货设置的调拨项、仓库、商品名，在账套锁内取好。
+    /// The transfer items of the inventory setup, warehouses and item names, fetched under the book lock.
     Ctx Load()
     {
         var d = Inventory.TransferPage(Book.Me);
@@ -408,7 +408,7 @@ else
     ];
     List<DataCol<TransferView>>? _listCols;
 
-    /// 草稿号 → 它更正的已过账单据（列表上的「更正自」）。
+    /// Draft number -> the posted document it corrects ("Corrected from" in the list).
     IReadOnlyDictionary<string, string> Links => _links ??= Posted.CorrectionLinks(Book.Me);
     IReadOnlyDictionary<string, string>? _links;
 
@@ -441,7 +441,7 @@ else
     IEnumerable<LineEdit> Typed() => _lines.Where(l => l.Item != null || l.Qty != 0 || l.Track.Trim() != ""
         || !string.IsNullOrWhiteSpace(l.Dept) || !string.IsNullOrWhiteSpace(l.Project));
 
-    /// 原因代码（和库存收货单 / 发货单同一份）。
+    /// Reason codes (the same list as the Inventory receipt / shipment documents).
     IReadOnlyList<(string Code, string Text)> Reasons() =>
         Inventory.InvDocPage(Book.Me).ReasonCodes.Select(r => (r.Code, r.Description)).ToList();
 
@@ -507,7 +507,7 @@ else
         _confirm = true;
     }
 
-    /// 过账 / 发货: whatever is still waiting is saved first, then the draft posts.
+    /// Post / Ship: whatever is still waiting is saved first, then the draft posts.
     void Post(bool twoSteps)
     {
         _confirm = false;

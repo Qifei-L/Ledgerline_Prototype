@@ -29,7 +29,7 @@
                     @if (item.Tracking != TrackingCode.None) { <MudLink Href="@($"/gl/tracking/{Id}")" Typo="Typo.inherit" Class="ml-2">@L.T("Lot / serial numbers")</MudLink> }
                 </Field>
                 <Field Label="@L.T("Barcode")" Value="@(item.Barcode == "" ? "—" : item.Barcode)" />
-                @* One field for the three flags, so a sales- or purchase-only block shows without "显示更多". *@
+                @* One field for the three flags, so a sales- or purchase-only block shows without "Show more". *@
                 <Field Label="@L.T("Blocked")" Summary="@BlockText(item)">
                     @if (BlockText(item) == L.T("No")) { <span>@L.T("No")</span> } else { <span class="ll-neg">@BlockText(item)</span> }
                 </Field>
@@ -83,7 +83,7 @@
 
             <FastTab Title="@L.T("Prices and sales")">
                 <Field Label="@L.T("Unit price")" Value="@item.UnitPrice.ToString("N2")" Numeric="true" Importance="Importance.Promoted" />
-                @* 不计算: the stored % feeds nothing, so no number is shown. *@
+                @* Do not calculate: the stored % feeds nothing, so no number is shown. *@
                 <Field Label="@L.T("Profit %")" Value="@(item.PriceCalc == PriceProfitCalc.None ? "—" : v.ShownProfitPercent.ToString("0.##"))" Numeric="true" />
                 <Field Label="@L.T("Price/profit calculation")" Value="@item.PriceCalc.Text()" />
                 <Field Label="@L.T("Unit price filled in when selling")" Value="@v.EffectivePrice.ToString("N2")" Numeric="true" />
@@ -136,7 +136,7 @@
                     {
                         <Field Label="@L.T("Used as component")" Value="@used" />
                     }
-                    @* 补货 parameters as fields (edited on this item's 编辑 page, or on 补货计划). *@
+                    @* Replenishment parameters as fields (edited on this item's Edit page, or on Replenishment plan). *@
                     @if (plan == null)
                     {
                         <Field Label="@L.T("Reordering policy")" Value="@L.T("Do not replenish")" />
@@ -209,7 +209,7 @@
                     <MudLink Href="@($"/gl?item={Id}")" Typo="Typo.inherit">@L.T("Posted documents")</MudLink>
                 </div>
             </CardFactBox>
-            @* 追踪代码 itself is on 常规; this box only lists the lots / serials in stock. *@
+            @* Tracking code itself is on Common; this box only lists the lots / serials in stock. *@
             @if (item.Tracking != TrackingCode.None)
             {
             <CardFactBox Title="@L.T("Tracking summary")">
@@ -246,7 +246,7 @@
 
     record Move(string Label, string Href, string DocNo, decimal Qty);
 
-    /// 商品卡片要显示的全部东西，在账套锁内一次取好。
+    /// Everything the item card shows, fetched in one go under the book lock.
     record View(Item Item, bool Adjusted, decimal Qty, decimal Value, decimal UnitCost, decimal LastDirectCost,
         decimal ShownProfitPercent, decimal EffectivePrice,
         List<(string Name, decimal Qty)> LocQtys, List<(string Label, decimal Value)> ValueByAccount,

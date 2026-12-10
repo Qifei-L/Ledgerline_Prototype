@@ -11,9 +11,9 @@ public static class Ui
     public static string Root(CvSide s) => s == CvSide.Customer ? "/ar" : "/ap";
     public static string PartyPath(CvSide s) => s == CvSide.Customer ? "/ar/customers" : "/ap/vendors";
     public static string EntryLink(CvSide s, int no) => $"{Root(s)}/entries/{no}";
-    /// 读这一边（应收 / 应付）的明细要的权限，和 API 一样。
+    /// The permission needed to read the details of this side (receivable / payable), same as the API.
     public static string ReadPerm(CvSide s) => s == CvSide.Customer ? Ledgerline.Domain.Platform.Permissions.ArRead : Ledgerline.Domain.Platform.Permissions.ApRead;
-    /// "C00010 华东机械": the customer / vendor No. and name, for filter chips and breadcrumbs.
+    /// "C00010 East China Machinery": the customer / vendor No. and name, for filter chips and breadcrumbs.
     public static string PartyLabel(Contact c, CvSide s) => $"{(s == CvSide.Customer ? c.Cust.No : c.Vend.No)} {c.Name}".Trim();
     public static string Amt(decimal v) => v.ToString("N" + Money.Decimals);
     /// An amount in a currency, with that currency's decimals (from FinanceApp.CurrencyDecimals).

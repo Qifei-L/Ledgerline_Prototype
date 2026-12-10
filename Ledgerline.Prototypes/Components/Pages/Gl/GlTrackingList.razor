@@ -2,7 +2,7 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
-@* 批号/序列号: the items that track lots or serial numbers, with what is in stock; a row opens that item's lots. *@
+@* Lot / serial numbers: the items that track lots or serial numbers, with what is in stock; a row opens that item's lots. *@
 <PageTitle>@L.T("Lot / serial numbers")</PageTitle>
 <ActionBar />
 <DataTable T="Row" Items="Rows()" Columns="Cols" PageKey="tracking-items" RowHref="@(r => $"/gl/tracking/{r.Item.Id}")"

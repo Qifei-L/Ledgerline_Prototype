@@ -4,7 +4,7 @@
 @inject IJSRuntime JS
 @inject Ledgerline.Application.Reporting.OutputAuditApp Output
 
-@* 商品销售毛利: per item over a period, invoiced sales (excluding tax, LCY) net of credit memos, against the cost of the goods
+@* Item sales margin: per item over a period, invoiced sales (excluding tax, LCY) net of credit memos, against the cost of the goods
    those sales took out, adjust cost included (GlBook.SalesMargin). *@
 @{
     var co = _co = Book.Company();

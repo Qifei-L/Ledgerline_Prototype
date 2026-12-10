@@ -3,15 +3,15 @@ using Ledgerline.Application.Trade;
 
 namespace Ledgerline.Prototypes.Components.Pages.Trade;
 
-/// 发票输出的内容，打印页（PDF）和 Excel 共用一份：标题、右上的日期等一列、行上的名称、右下的合计行。
+/// The content of the invoice output, shared by the print page (PDF) and Excel: the title, the column of date etc. at top right, the names on the lines, the totals rows at bottom right.
 public static class InvoiceOutputParts
 {
-    /// 合计的一行：金额为 null 的是小标题（「折本位币」）；Kind = "" / "grand"（含税合计，加粗）/ "sub"（小标题）。
+    /// One totals row: an amount of null is a sub-heading ("in local currency"); Kind = "" / "grand" (total including tax, bold) / "sub" (sub-heading).
     public sealed record TotalRow(string Label, decimal? Amount, string Currency = "", string Kind = "");
 
     public static string Title(InvoiceDraftView d) => d.Side == "sales" ? L.T("Sales invoice") : L.T("Purchase invoice");
 
-    /// 右上的一列：有值的才列。
+    /// The column at top right: only those with a value are listed.
     public static List<(string Label, string Value)> Fields(InvoiceDraftView d)
     {
         var list = new List<(string, string?)>
@@ -25,8 +25,8 @@ public static class InvoiceOutputParts
 
     public static string LineName(InvoiceDraftLineView l) => l.LineType switch { "Item" => l.Item ?? "", "Charge" => l.Charge ?? "", _ => l.AccountLabel ?? "" };
 
-    /// 右下的合计：算不出（草稿过不了账）只列行金额合计和整单折扣；本位币单据列不含税、各类税、含税合计；
-    /// 外币单据先列单据币种的，再列折本位币的。
+    /// Totals at bottom right: when they cannot be worked out (the draft cannot be posted) only the line amount total and the whole-document discount are listed; a local-currency document lists excluding tax, each tax, and total including tax;
+    /// a foreign-currency document lists those in the document currency first, then those converted to local currency.
     public static List<TotalRow> Totals(InvoiceDraftView d, DocTotalsView? t)
     {
         var cur = d.Currency ?? "";
@@ -63,18 +63,18 @@ public static class InvoiceOutputParts
         return rows;
     }
 
-    /// 金额显示：负数用「−」，后面带币种。
+    /// Amount display: negative numbers use "-", followed by the currency.
     public static string Money(TotalRow r) => r.Amount is not { } a ? ""
         : (a < 0 ? "−" + (-a).ToString("N2") : a.ToString("N2")) + (r.Currency == "" ? "" : " " + r.Currency);
 
-    /// 一张 A4 竖排的 Excel，样子照打印页：左上公司、右上标题和单号，下面一条粗黑线；往来方、收货地址并排，右边日期等一列；
-    /// 发票行（数字是数值，可以再算）；左下备注和提示，右下合计；页脚行数和输出时间。打印按页上的边距，字不缩小。
+    /// An A4 portrait Excel that looks like the print page: company at top left, title and number at top right, a thick black line below; the party and ship-to address side by side, with a column of date etc. on the right;
+    /// the invoice lines (numbers are numeric, so they can be calculated further); remarks and notes at bottom left, totals at bottom right; footer line count and output time. Printing uses the margins on the page and does not shrink the text.
     public static byte[] Excel(string company, InvoiceDraftView d, DocTotalsView? t)
     {
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add(d.PostedDocument ?? d.No);
         var anyDisc = d.Lines.Any(l => l.LineDiscountPct != 0);
-        // 列：行、商品 / 科目、说明、数量、单价、[折扣 %]、税、金额。
+        // Columns: line, item / account, description, quantity, unit price, [discount %], tax, amount.
         var heads = new List<string> { L.T("Lines"), L.T("Item / account"), L.T("Description"), L.T("Quantity"), L.T("Unit price") };
         if (anyDisc) heads.Add(L.T("Discount %"));
         heads.AddRange([L.T("Taxes"), L.T("Amount")]);
@@ -82,15 +82,15 @@ public static class InvoiceOutputParts
         var numCols = new HashSet<int> { 4, 5, last };
         if (anyDisc) numCols.Add(6);
 
-        // 列宽按像素给（默认字体一个字宽 7 像素，存的宽度 Excel 另加约 8 像素边距，先减掉）：合起来约 664 像素，
-        // 不超过 A4 去掉左右边距的 178mm（约 672 像素），打印不用缩。
+        // Column widths are given in pixels (the default font is 7 pixels per character, and the stored width in Excel adds about 8 pixels of margin, so subtract it first): together about 664 pixels,
+        // not more than the 178 mm of A4 without left and right margins (about 672 pixels), so printing needs no shrinking.
         int[] px = anyDisc ? [30, 132, 148, 48, 82, 50, 74, 100] : [30, 148, 172, 52, 86, 76, 100];
-        // 外币单据的合计金额后面带币种，金额列加宽，从「说明」列匀出来。
+        // On a foreign-currency document the total amounts are followed by the currency, so the amount columns are widened, taking the width from the description column.
         var totals = Totals(d, t);
         if (totals.Any(r => r.Currency != "")) { px[last - 1] += 24; px[2] -= 24; }
         for (var c = 0; c < px.Length; c++) ws.Column(c + 1).Width = (px[c] - 8) / 7.0;
 
-        // 字体、颜色照页上：微软雅黑 UI；正文黑、次要灰、浅线；字号是页上的 px 乘 0.75（磅）。
+        // Font and colors as on the page: Microsoft YaHei UI; body text black, secondary grey, light lines; the font size is the px on the page times 0.75 (points).
         var ink = XLColor.FromHtml("#1c1917");
         var gray = XLColor.FromHtml("#78716c");
         var rule = XLColor.FromHtml("#e7e5e4");
@@ -110,7 +110,7 @@ public static class InvoiceOutputParts
             return cell;
         }
 
-        // 抬头：左上公司，右上标题、下面单号（灰）；底下一条 2 像素黑线，上下留白照页上。
+        // Heading: company at top left, title at top right with the number below (grey); a 2-pixel black line underneath, with the same white space above and below as on the page.
         Put(1, 1, company, md, ink, bold: true);
         Put(1, last, Title(d), xl, ink, bold: true, right: true);
         Put(2, last, d.PostedDocument ?? d.No, fbase, gray, right: true);
@@ -122,10 +122,10 @@ public static class InvoiceOutputParts
         ws.Row(3).Height = 18;
         var row = 4;
 
-        // 往来方一栏从第一列起，收货地址一栏从「说明」列起，并排（字伸到右边空格子里）；日期等在右两列，名称灰、值靠右。
-        // 都用同一套行，一行 24 像素。地址第一行加粗；地址第一行就是往来方名称时不再单写名称（同打印页）。
+        // The party block starts at the first column and the ship-to address block at the "description" column, side by side (the text extends into the empty cells on the right); the date etc. are in the two columns on the right, names grey and values right-aligned.
+        // They all use the same set of rows, 24 pixels per row. The first address line is bold; when the first address line is the party name the name is not written again (same as the print page).
         var bill = new List<(string Text, double Size, bool Bold, XLColor Color)> { (d.Side == "sales" ? L.T("Customer") : L.T("Vendor"), sm, false, gray) };
-        // 名称只加粗、和别的行同一字号（同打印页：字号不同会高低错开）。
+        // The name is only bold and has the same font size as the other rows (same as the print page: different sizes would misalign vertically).
         if (d.BillTo == null || d.BillTo.Name != d.Contact) bill.Add((d.Contact ?? "", sm, true, ink));
         if (d.BillTo != null) bill.AddRange(d.BillTo.Lines().Select((s, i) => (s, sm, i == 0, ink)));
         var ship = new List<(string Text, double Size, bool Bold, XLColor Color)>();
@@ -143,7 +143,7 @@ public static class InvoiceOutputParts
             if (i < kv.Count)
             {
                 Put(row + i, last - 1, kv[i].Label, sm, gray);
-                // 值太长（如运单号）放不下时缩小字号塞进格子，不被名称挡住。
+                // When a value is too long (such as a waybill number) to fit, shrink the font to fit the cell so that it is not covered by the name.
                 Put(row + i, last, kv[i].Value, sm, ink, right: true).Style.Alignment.ShrinkToFit = true;
             }
             ws.Row(row + i).Height = 18;
@@ -151,9 +151,9 @@ public static class InvoiceOutputParts
         row += topRows;
         ws.Row(row++).Height = 21;
 
-        // 发票行：表头灰色加粗、下面一条黑线；行之间浅线；数字靠右。数量、单价、折扣按实际小数位显示（整数不带点）。
+        // Invoice lines: grey bold header with a black line below; light lines between rows; numbers right-aligned. Quantity, unit price and discount show with their actual decimals (integers without a point).
         for (var c = 0; c < heads.Count; c++) Put(row, c + 1, heads[c], sm, gray, bold: true, right: numCols.Contains(c + 1));
-        ws.Cell(row, last - 1).Style.Alignment.Indent = 1; // 「税」紧跟在靠右的数字后面，空开一点
+        ws.Cell(row, last - 1).Style.Alignment.Indent = 1; // "Tax" immediately follows the right-aligned number, with a small gap
         ws.Range(row, 1, row, last).Style.Border.BottomBorder = XLBorderStyleValues.Thin;
         ws.Range(row, 1, row, last).Style.Border.BottomBorderColor = ink;
         ws.Row(row++).Height = 26.25;
@@ -177,7 +177,7 @@ public static class InvoiceOutputParts
             taxes.Style.Alignment.Indent = 1;
             taxes.Style.Alignment.WrapText = true;
             Put(row, c, l.Amount, sm, ink, right: true).Style.NumberFormat.Format = "#,##0.00";
-            // 商品、说明、税太长就换行，行高按估的行数加高；一行字 19 像素，上下各留 9 像素。
+            // When item, description or tax is too long it wraps, and the row height is raised by the estimated number of lines; one line of text is 19 pixels, with 9 pixels above and below.
             var lines = new[] { Lines(LineName(l), 13, px[1]), Lines(l.Description, 13, px[2]), Lines(string.Join(L.T(" / "), l.Taxes), 13, px[last - 2] - 9) }.Max();
             ws.Row(row).Height = Math.Max(36, lines * 19 + 18) * 0.75;
             ws.Range(row, 1, row, last).Style.Border.BottomBorder = XLBorderStyleValues.Thin;
@@ -186,8 +186,8 @@ public static class InvoiceOutputParts
         }
         ws.Row(row++).Height = 15;
 
-        // 右下合计：名称从「单价」列起（灰，字伸到右边空格子里），金额在最后一列，币种跟在金额后面（仍是数值）；含税合计加粗、上面一条黑线。
-        // 左下备注、过不了账的提示：各占一块合并的格子（第一列到「数量」列），自动换行，行数按字宽估。
+        // Totals at bottom right: the names start at the "unit price" column (grey, the text extends into the empty cells on the right), the amounts are in the last column, and the currency follows the amount (still numeric); the total including tax is bold with a black line above it.
+        // Remarks and the note that it cannot be posted at bottom left: each takes one merged block of cells (first column to the "quantity" column), wrapping automatically, with the number of rows estimated from the text width.
         var top = row;
         var lc = 5;
         var notesPx = px[0] + px[1] + px[2] + px[3];
@@ -221,8 +221,8 @@ public static class InvoiceOutputParts
                 ws.Row(rr).Height = 22.5;
                 continue;
             }
-            // 名称和金额同一字号、都贴格子顶上排，和左边备注 / 提示的第一行对齐（Excel 不能按基线对齐，字号不同就会高低错开）；
-            // 含税合计上面有线，在格子里居中，不贴着线。
+            // Name and amount have the same font size and are both aligned to the top of the cell, level with the first line of the remarks / notes on the left (Excel cannot align on the baseline, so different font sizes would misalign vertically);
+            // the total including tax has a line above it and is centered in the cell, not touching the line.
             var v = grand ? XLAlignmentVerticalValues.Center : XLAlignmentVerticalValues.Top;
             Put(rr, lc, r.Label, grand ? md : sm, grand ? ink : gray, bold: grand).Style.Alignment.Vertical = v;
             if (r.Amount is { } a)
@@ -243,9 +243,9 @@ public static class InvoiceOutputParts
         for (var rr = top + totals.Count; rr < bottom; rr++) ws.Row(rr).Height = 19.5;
         row = bottom;
 
-        // 页脚压到这一页底下（同打印页）；内容超过一页就跟在后面，中间留 40 像素。
-        // A4 去掉上下边距高 265mm（约 751 磅）；但英文地区的 Excel 默认把 A4 换成 Letter 打（选项「缩放内容以适应 A4 或 Letter」），
-        // Letter 只有约 701 磅，按它算再留 10 磅，两种纸页脚都不掉到第二页（A4 上页脚离底边约 2 厘米）。
+        // The footer is pushed to the bottom of this page (same as the print page); content longer than one page follows after it, with 40 pixels between.
+        // A4 minus the top and bottom margins is 265 mm high (about 751 points); but Excel in English locales prints A4 on Letter by default (the option "Scale content for A4 or Letter paper sizes"),
+        // Letter is only about 701 points, so work it out for that and leave 10 points more; on both papers the footer does not fall onto a second page (on A4 the footer is about 2 cm from the bottom edge).
         var used = Enumerable.Range(1, row - 1).Sum(i => ws.Row(i).Height);
         var gap = 701 - 10 - used - 21;
         if (gap < 30) gap = 30;
@@ -261,7 +261,7 @@ public static class InvoiceOutputParts
         ws.Range(row, 1, row, last).Style.Border.TopBorderColor = rule;
         ws.Row(row).Height = 21;
 
-        // A4 竖排，边距同打印页（上 18、左右 16、下 14 毫米），一页宽。
+        // A4 portrait, margins the same as the print page (top 18, left and right 16, bottom 14 mm), one page wide.
         ws.PageSetup.PaperSize = XLPaperSize.A4Paper;
         ws.PageSetup.PageOrientation = XLPageOrientation.Portrait;
         ws.PageSetup.Margins.Top = 18 / 25.4;
@@ -279,7 +279,7 @@ public static class InvoiceOutputParts
         return ms.ToArray();
     }
 
-    /// 数字格式：至少 min 位小数，多出的按实际位数，整数不带小数点（「1」「1.5」「12.50」）。
+    /// Number format: at least min decimals, more digits as actually present, and integers without a decimal point ("1", "1.5", "12.50").
     static string NumFormat(decimal v, int min)
     {
         var s = Math.Abs(v).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -288,7 +288,7 @@ public static class InvoiceOutputParts
         return dec == 0 ? "#,##0" : "#,##0." + new string('0', dec);
     }
 
-    /// 估一段字在给定宽度（像素）里排几行：中文按一个字号宽，其它按 0.55 个字号宽。
+    /// Estimate how many lines a piece of text takes in a given width (pixels): Chinese characters count as one font size wide, others as 0.55 of a font size.
     static int Lines(string? s, double fontPx, int widthPx)
     {
         if (string.IsNullOrEmpty(s)) return 1;

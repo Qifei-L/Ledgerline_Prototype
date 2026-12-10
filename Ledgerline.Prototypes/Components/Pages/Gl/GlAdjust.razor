@@ -27,8 +27,8 @@
     string? _err;
     string _status = "";
 
-    /// One line of the list: a difference still to post (待调整) or an adjustment value entry already posted (已过账).
-    /// 商品名称和科目显示名在账套锁里查好。
+    /// One line of the list: a difference still to post (Pending) or an adjustment value entry already posted (Posted).
+    /// Item names and account display names, looked up under the book lock.
     record AdjRow(string Status, DateTime Date, string Doc, string? DocHref, int ItemId, string ItemName, string Reason, string InvAcc, string OffsetAcc, decimal Amount, int IleNo);
 
     (List<AdjRow> Rows, string? ItemName) Load()
@@ -40,12 +40,12 @@
         return (rows, d.ItemName);
     }
 
-    /// 调整成本 (BC: Adjust Cost - Item Entries): posts every pending difference, or only this item's when the page is filtered.
+    /// Adjust cost (BC: Adjust Cost - Item Entries): posts every pending difference, or only this item's when the page is filtered.
     void Run()
     {
         _err = null;
         int n;
-        // 页面按商品筛选时只调整这个商品。
+        // When the page is filtered by item, only this item is adjusted.
         try
         {
             var no = Item != null ? Inventory.AdjustList(Book.Me, Item).ItemNo : null;

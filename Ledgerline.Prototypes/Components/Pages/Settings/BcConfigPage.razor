@@ -22,7 +22,7 @@
 <div class="ll-surface-card">
     <MudTabs @bind-ActivePanelIndex="_activeTab" Elevation="0" Rounded="false" ApplyEffectsToContainer="true" TabPanelsClass="pa-4" Color="Color.Primary">
 
-        @* ==================== TAB 1: 总账/销/采/存货设置 ==================== *@
+        @* ==================== TAB 1: G/L / Sales / Purchases / Inventory setup ==================== *@
         <MudTabPanel Text="@L.T("G/L, sales, purchase and inventory setup")" Icon="@Icons.Material.Outlined.Tune">
             <MudGrid Spacing="3">
                 @* G/L Setup *@
@@ -39,7 +39,7 @@
                             <MudItem xs="6">
                                 <DateField @bind-Value="_glTo" Label="@L.T("Allow posting to date")" Required="true" Width="100%" />
                             </MudItem>
-                            @* 递延计划每期的分录记在以后的月份：日期在这一段里也可以过账（空 = 只按上面的允许过账期间）。 *@
+                            @* The entries of each period of a deferral schedule are recorded in later months: a date within this range can also be posted (empty = only the allowed posting period above). *@
                             <MudItem xs="6">
                                 <DateField @bind-Value="_defFrom" Label="@L.T("Allow deferral posting from")" Width="100%" />
                             </MudItem>
@@ -139,7 +139,7 @@
             </MudGrid>
         </MudTabPanel>
 
-        @* ==================== TAB 2: 按用户允许过账日期 ==================== *@
+        @* ==================== TAB 2: Allowed posting dates per user ==================== *@
         <MudTabPanel Text="@L.T("Allowed posting dates by user")" Icon="@Icons.Material.Outlined.ManageAccounts">
             <MudPaper Outlined="true" Class="pa-3 mb-3">
                 <div style="font-weight:600;font-size:var(--ll-fs-base)" class="mb-2">@L.T("Add / update user posting window")</div>
@@ -211,7 +211,7 @@
             </table>
         </MudTabPanel>
 
-        @* ==================== TAB 3: 维度与维度组合 ==================== *@
+        @* ==================== TAB 3: Dimensions and dimension combinations ==================== *@
         <MudTabPanel Text="@L.T("Dimensions and combinations")" Icon="@Icons.Material.Outlined.GridOn">
             <MudGrid Spacing="3">
                 @* Dimensions & Values *@
@@ -430,7 +430,7 @@
             </MudGrid>
         </MudTabPanel>
 
-        @* ==================== TAB 4: 多计量单位与物料变体 ==================== *@
+        @* ==================== TAB 4: Multiple units of measure and item variants ==================== *@
         <MudTabPanel Text="@L.T("Units of measure and item variants")" Icon="@Icons.Material.Outlined.Straighten">
             <MudGrid Spacing="3">
                 @* Multi-UOM + Live Converter *@
@@ -588,7 +588,7 @@
             </MudGrid>
         </MudTabPanel>
 
-        @* ==================== TAB 5: 按角色首页配置 ==================== *@
+        @* ==================== TAB 5: Home page configuration per role ==================== *@
         <MudTabPanel Text="@L.T("Home setup by role")" Icon="@Icons.Material.Outlined.Badge">
             <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
                 <MudToggleGroup T="string" Value="_previewRole" ValueChanged="LoadRolePreview" Color="Color.Primary" Size="Size.Small" Outlined="true">
@@ -670,10 +670,10 @@
     int _activeTab;
     int _bookId;
     int _actorUserId;
-    /// 这页按谁的权限读写 BC 设置（经统一入口）。
+    /// Whose permissions this page uses to read and write the BC setup (through the unified entry).
     Caller Me => Book.Me;
 
-    /// 公司名称、仓库和商品下拉框，在账套锁里抄出。
+    /// Company name, warehouses and item drop-downs, copied out under the book lock.
     record Pick(int Id, string Code, string Name);
     sealed record ItemPick(string No, string Name);
     string _companyName = "";
@@ -682,7 +682,7 @@
 
     // Tab 1: Setups
     DateTime? _glFrom, _glTo;
-    /// 允许递延过账起 / 止（递延计划以后各期的分录用）。
+    /// Allow deferral posting from / to (used for the later periods' entries of deferral schedules).
     DateTime? _defFrom, _defTo;
     string _glCurrency = "CNY";
     decimal _glRounding = 0.01m;
@@ -830,7 +830,7 @@
                 VatRoundingType: _glVatRounding));
             var deferral = Deferrals.Page(Me);
             if (deferral.AllowFrom != _defFrom || deferral.AllowTo != _defTo) Deferrals.SetPostingRange(Me, _defFrom, _defTo);
-            // 允许过账期间由 UpdateGlSetup 一并同步到账套，这里不再另写。
+            // The allowed posting period is synchronized to the book together by UpdateGlSetup, so it is not written again here.
             Snackbar.Add(L.T("G/L setup saved and synced to the current book"), Severity.Success);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }

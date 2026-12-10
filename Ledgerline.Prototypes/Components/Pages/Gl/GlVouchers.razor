@@ -8,9 +8,9 @@
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
 
-@* 凭证单: the accountant enters a voucher, saved as a draft automatically while typing (AutoSave; 借贷可以先不平, a line
-   may lack its account or amount for now), edits it, then 过账 posts it as one 普通凭证 (LedgerApp.PostVoucher →
-   GlOps.Post, the same posting the MCP 记账凭证 uses). The accountant picks every account; nothing is defaulted.
+@* Voucher document: the accountant enters a voucher, saved as a draft automatically while typing (AutoSave; debit and credit need not balance yet, a line
+   may lack its account or amount for now), edits it, then Post posts it as one ordinary voucher (LedgerApp.PostVoucher ->
+   GlOps.Post, the same posting the MCP journal voucher uses). The accountant picks every account; nothing is defaulted.
    /new opens a blank page; the draft is created on the first edit and the address becomes the draft's own. *@
 @{
     var ctx = Load();
@@ -34,7 +34,7 @@ else
     var open = doc == null || doc.Status == VoucherStatus.Open.StatusText();
     var title = doc == null ? L.T("New voucher") : L.T("Voucher document {0}", doc.No);
     var (dr, cr) = open ? (Lines().Sum(l => l.Debit ?? 0), Lines().Sum(l => l.Credit ?? 0)) : (doc!.Lines.Sum(l => l.Debit), doc.Lines.Sum(l => l.Credit));
-    @* 底部合计条按页面上已填的金额算（含还没选科目的行）。 *@
+    @* The totals bar at the bottom is worked out from the amounts filled in on the page (including lines with no account picked yet). *@
     var (sumDr, sumCr) = open ? (_lines.Sum(l => l.Debit ?? 0), _lines.Sum(l => l.Credit ?? 0)) : (dr, cr);
     <PageTitle>@title</PageTitle>
     <CardPage Title="@title" En="Voucher">
@@ -103,7 +103,7 @@ else
 
     <div class="ll-vch-lines" @onfocusout="@(() => _auto?.Flush())">
         <div class="ll-vch-lines-title">@L.T("Entry lines") <span>@(open ? _lines.Count : doc!.Lines.Count)</span></div>
-        @* 分录行：MudDataGrid 格子编辑（EditMode=Cell）；过账后同样的表格只读。 *@
+        @* Entry lines: MudDataGrid cell editing (EditMode=Cell); after posting the same table is read-only. *@
         @if (open)
         {
             <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
@@ -232,7 +232,7 @@ else
         </DialogActions>
     </MudDialog>
 
-    @* 一行的税和分摊：带税（进项 / 销项、税种、全额税的税基）或分摊到几个科目，二选一。 *@
+    @* Tax and allocation of one line: either with tax (input / output, tax code, tax base of a full-amount tax) or allocated to several accounts, one of the two. *@
     <MudDialog @bind-Visible="_detailOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
         <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Line {0}: tax and spreading", _detail == null ? 0 : _lines.IndexOf(_detail) + 1)</MudText></TitleContent>
         <DialogContent>
@@ -287,7 +287,7 @@ else
     record Ctx(List<(string Code, string Text)> Reasons, IReadOnlyList<(string Code, string Name, string Currency)> Banks,
         IReadOnlyList<(string Code, string Name)> Taxes, bool AllocationOn);
 
-    /// 原因代码、银行账户、税种、分摊开没开，经应用层取好。
+    /// Reason codes, bank accounts, tax codes and whether allocation is on, fetched through the application layer.
     Ctx Load()
     {
         var d = Ledger.VoucherPage(Book.Me);
@@ -304,7 +304,7 @@ else
 
     class LineEdit
     {
-        /// 银行账户行（否则科目行）。
+        /// Bank account line (otherwise an account line).
         public bool IsBank { get; set; }
         public string? Account { get; set; }
         public string? Bank { get; set; }
@@ -313,7 +313,7 @@ else
         public string? Project { get; set; }
         public decimal? Debit { get; set; }
         public decimal? Credit { get; set; }
-        /// 带税："purchase" / "sale"（null = 不带税）、税种代码、全额税的税基。
+        /// With tax: "purchase" / "sale" (null = no tax), tax code, tax base of a full-amount tax.
         public string? TaxType { get; set; }
         public List<string> Taxes { get; set; } = [];
         public decimal? VatBase { get; set; }
@@ -332,13 +332,13 @@ else
     DateTime? _date, _vatDate, _docDate;
     string? _reason, _memo, _err, _dept, _project;
     bool _confirm, _detailOpen;
-    /// 「更多」展开着（打开时有填过的就展开）。
+    /// "More" is expanded (expanded on open when something was filled in).
     bool _more;
     LineEdit? _detail;
 
     bool MoreShown() => _more;
 
-    /// 「更多」里填了几项（按钮上显示）。
+    /// How many items are filled in under "More" (shown on the button).
     int MoreCount() => new object?[] { _reason, _docDate, _vatDate, _dept, _project }.Count(v => v is not null and not "");
 
     string? _shown, _posted;
@@ -392,7 +392,7 @@ else
         (L.T("Posted"), new() { ["status"] = "posted" }),
     ];
 
-    /// 草稿号 → 它更正的已过账单据（列表上的「更正自」）。
+    /// Draft number -> the posted document it corrects ("Corrected from" in the list).
     IReadOnlyDictionary<string, string> _links = new Dictionary<string, string>();
 
     List<VoucherView> ListRows()
@@ -481,7 +481,7 @@ else
         _auto?.EditedNow();
     }
 
-    /// 科目行 ↔ 银行账户行：换类型时清掉另一种的科目 / 银行账户和只属于科目行的税、分摊。
+    /// Account line <-> bank account line: when the type changes, clear the other kind's account / bank account and the tax and allocation that only belong to account lines.
     void SetBank(LineEdit line, bool bank)
     {
         if (line.IsBank == bank) return;
@@ -497,7 +497,7 @@ else
         _detailOpen = true;
     }
 
-    /// 行下方的一句：带了什么税、分摊成几份。
+    /// The sentence under the line: what tax it carries and how many shares it is allocated into.
     static string? DetailText(LineEdit l) =>
         l.TaxType != null ? $"{(l.TaxType == "sale" ? L.T("Output") : L.T("Input"))} {string.Join(L.T(" / "), l.Taxes)}{(l.VatBase is decimal b ? L.T(" · tax base {0:N2}", b) : "")}"
         : l.Allocs.Count > 0 ? L.T("Spread over {0} parts ({1:0.##}%)", l.Allocs.Count, l.Allocs.Sum(a => a.Percent))
@@ -508,7 +508,7 @@ else
         : l.Allocations is { Count: > 0 } al ? L.T("Spread: {0}", string.Join(L.T("; "), al.Select(a => $"{a.Account} {a.Percent:0.##}%{(a.Dept == null ? "" : " " + a.Dept)}{(a.Project == null ? "" : " " + a.Project)}")))
         : null;
 
-    /// 一行只记一边：填了借方就清掉贷方，反之亦然。
+    /// A line records only one side: filling in the debit clears the credit, and vice versa.
     void SetDebit(LineEdit line, decimal? v)
     {
         line.Debit = v;
@@ -566,7 +566,7 @@ else
         _confirm = true;
     }
 
-    /// 过账: whatever is still waiting is saved first, then the draft posts.
+    /// Post: whatever is still waiting is saved first, then the draft posts.
     void Post()
     {
         _confirm = false;

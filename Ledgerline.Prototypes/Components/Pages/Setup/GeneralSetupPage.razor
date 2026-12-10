@@ -8,8 +8,8 @@
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">@L.T("New")</MudButton>
 </ActionBar>
 @{ var view = Load(); _view = view; }
-@* 一行 = 一般业务过账组 × 一般产品过账组。过账按业务组空不空读不同的行：有业务组的行管买卖（销售、采购页），
-   业务组为空的行管存货单据和差异（存货、生产页）。每页只列它会读的行和科目。 *@
+@* One row = a general business posting group x a general product posting group. Posting reads different rows depending on whether the business group is empty: rows with a business group govern buying and selling (the Sales and Purchases pages),
+   rows with an empty business group govern inventory documents and variances (the Inventory and Manufacturing pages). Each page lists only the rows and accounts it reads. *@
 <MudTabs Elevation="0" PanelClass="pt-3" @bind-ActivePanelIndex="_tab">
     @foreach (var s in Sections)
     {
@@ -19,13 +19,13 @@
     }
 </MudTabs>
 
-@* 编辑一行：11 个科目按同样的四组分块。经 SetupApp.PutGeneralSetup 保存，每个改了的科目记变更日志。 *@
+@* Edit a row: the 11 accounts are split into the same four groups. Saved through SetupApp.PutGeneralSetup; each changed account is recorded in the change log. *@
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? L.T("New general posting setup") : L.T("General posting setup {0} × {1}", B(_row.GenBus), B(_row.GenProd)))</MudText></TitleContent>
     <DialogContent>
         @if (_row == null)
         {
-            @* 新建：在销售 / 采购页建的要选业务组；在存货 / 生产页建的业务组为空，只选产品组。 *@
+            @* New: one created on the Sales / Purchases page must pick a business group; one created on the Inventory / Manufacturing page has an empty business group and only picks a product group. *@
             <div class="ll-form-grid two">
                 @if (!_blank)
                 {
@@ -58,19 +58,19 @@
 </MudDialog>
 
 @code {
-    /// 一个科目：显示名给表格，科目编号给编辑框。
+    /// One account: the display name for the table, the account number for the edit box.
     record Acc(string Label, string? Code);
-    /// 一行设置：两个组，加 11 个科目（键见 Fields）。
+    /// One row of the setup: two groups plus 11 accounts (keys in Fields).
     record Row(string GenBus, string GenProd, Dictionary<string, Acc> Accs);
     record View(List<Row> Rows, List<GroupCode> Bus, List<GroupCode> Prod);
 
-    /// 一个科目字段：键、名称、从设置行上取科目号。
+    /// One account field: key, name, and the account number taken from the setup row.
     record AccField(string Key, string Label, Func<GeneralSetup, int> Get);
-    /// BlankBus = 这一组的科目从业务组为空的行读（存货单据、差异），否则从有业务组的行读（按客户 / 供应商的业务组）。
+    /// BlankBus = this group's accounts are read from the row with an empty business group (inventory documents, variances), otherwise from the row with a business group (by the customer / vendor's business group).
     record Section(string Key, string Title, bool BlankBus, AccField[] Fields);
 
-    /// 按过账读哪一行分：存货应计、直接成本应用、已分摊间接费用、采购价格差异是采购入库时按供应商的业务组读的，归「采购」；
-    /// 存货调整、存货差异、生产成本差异读业务组为空的行。
+    /// Which row is split by posting reads: inventory accrual, direct cost applied, overhead applied and purchase price variance are read by the vendor's business group on a purchase receipt, so they belong to "Purchases";
+    /// inventory adjustment, inventory variance and production cost variance read the rows with an empty business group.
     static readonly Section[] Sections =
     [
         new("sales", L.T("Sales"), false, [
@@ -93,7 +93,7 @@
     View _view = new([], [], []);
     int _tab;
 
-    /// 经应用层抄出所有行和科目名称。
+    /// Copy out all rows and account names through the application layer.
     View Load()
     {
         var d = Setup.GeneralSetupList(Book.Me);
@@ -104,7 +104,7 @@
         return new(rows, d.GenBusGroups, d.GenProdGroups);
     }
 
-    /// 一个标签页的列：业务组（空业务组的页不列，都是空的）、产品组，这一组的科目，编辑。
+    /// The columns of a tab: business group (the tab with an empty business group does not list it, it is all empty), product group, this group's accounts, edit.
     List<DataCol<Row>> ColsOf(Section s) => _cols.TryGetValue(s.Key, out var c) ? c : _cols[s.Key] =
     [
         .. s.BlankBus ? [] : new[] { DataCol<Row>.Text("bus", L.T("Gen. business posting group"), g => B(g.GenBus)) },
@@ -114,15 +114,15 @@
     ];
     readonly Dictionary<string, List<DataCol<Row>>> _cols = new();
     static string B(string s) => s == "" ? L.T("(empty)") : s;
-    /// 下拉里的组：代码 · 说明。
+    /// Groups in the drop-down: code - description.
     static string GroupText(GroupCode g) => g.Description == "" ? g.Code : $"{g.Code} · {g.Description}";
 
     bool _dlg;
-    /// 编辑 / 新建的是业务组为空的行（只出现存货、生产两块）。
+    /// What is edited / created is a row with an empty business group (only the Inventory and Manufacturing blocks appear).
     bool _blank;
     Row? _row;
     string _bus = "", _prod = "";
-    /// 编辑框里的科目编号，键见 Fields。
+    /// Account numbers in the edit box, keys in Fields.
     Dictionary<string, string?> _f = new();
     string? _err;
 

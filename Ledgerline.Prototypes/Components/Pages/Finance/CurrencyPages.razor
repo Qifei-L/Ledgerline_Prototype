@@ -48,7 +48,7 @@
         <DialogContent>
             <MudGrid Spacing="2">
                 <MudItem xs="12"><DateField Label="@L.T("Effective date")" @bind-Value="_rate.Date" Required="true" /></MudItem>
-                @* 填哪边，另一边自动变 1。 *@
+                @* Whichever side is filled in, the other side becomes 1 automatically. *@
                 <MudItem xs="6"><MudNumericField T="decimal?" Value="_rate.Amount" ValueChanged="@(v => { _rate.Amount = v; _rate.Relational = 1; })" Label="@(L.T("Rate amount ({0})", _rateCode))" Min="0" HideSpinButtons="true"
                                                  Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
                 <MudItem xs="6"><MudNumericField T="decimal?" Value="_rate.Relational" ValueChanged="@(v => { _rate.Relational = v; _rate.Amount = 1; })" Label="@(L.T("Related rate amount ({0})", _base))" Min="0" HideSpinButtons="true"
@@ -101,7 +101,7 @@ else
     DateTime? _end;
     string _exStatus = "";
 
-    /// 运行外币重估：说清截止日、行数和本位币差额合计，确认后在截止日过账、次日冲回。被拒（期间未开、没有变化）时报出原因。
+    /// Run foreign-currency revaluation: states the cut-off date, the number of lines and the total local-currency difference; after confirmation it posts on the cut-off date and reverses the next day. When rejected (period not open, no change) the reason is reported.
     async Task PostAdjust(IReadOnlyList<Fin.ExchAdjListRow> changed)
     {
         if (_end is not { } end) return;
@@ -120,12 +120,12 @@ else
         }
     }
 
-    // ---------- 币种汇率 ----------
+    // ---------- Currency exchange rates ----------
     DateTime? _date;
     bool _pulling;
 
-    /// 拉取汇率：按页面上的日期从选的汇率源取，写账套已有的外币。每个币种说清是哪家公布的、实际日期（节假日取到之前最近的一天），
-    /// 以及来源里没有的币种。
+    /// Fetch rates: from the chosen rate source for the date on the page, written for the foreign currencies the book already has. Each currency says who published it and the actual date (on holidays the nearest earlier day),
+    /// and which currencies the source does not have.
     async Task Pull(RateSourceInfo s)
     {
         var date = _date ?? Book.WorkDate();
@@ -152,15 +152,15 @@ else
     sealed class RateForm
     {
         public DateTime? Date { get; set; }
-        /// 两个金额：Amount 外币 = Relational 本位币（默认外币 1）。
+        /// Two amounts: Amount foreign = Relational local (default foreign 1).
         public decimal? Amount { get; set; } = 1;
         public decimal? Relational { get; set; }
     }
 
-    /// 录入的币种在列表日期生效的汇率（参照）；新币种没有。
+    /// The rate in force on the list date for the currency being entered (the reference); a new currency has none.
     decimal? _refRate;
 
-    /// 和参照比：差一半以上提醒；接近参照的倒数说「像是填反了」。只提醒，不拦。
+    /// Compare with the reference: a difference of half or more is flagged; close to the reciprocal of the reference says "looks reversed". It only warns, never blocks.
     string? Odd(decimal rate)
     {
         if (_refRate is not > 0) return null;
@@ -185,7 +185,7 @@ else
         _rateDlg = true;
     }
 
-    /// 录入汇率：记成那天的手工值（有手工值就用手工值），两个金额原样存。
+    /// Entering a rate: recorded as that day's manual value (a manual value, when there is one, is the one used); the two amounts are stored as entered.
     void SaveRate(string code)
     {
         _err = null;
@@ -196,7 +196,7 @@ else
         _rateDlg = false;
     }
 
-    /// 汇率显示：大于 1 的最多 6 位小数，小于 1 的（如 1 VND = 0.000277 CNY）最多 10 位。
+    /// Rate display: at most 6 decimals above 1, at most 10 below 1 (e.g. 1 VND = 0.000277 CNY).
     static string RateText(decimal x) => x.ToString(x >= 1 ? "0.######" : "0.##########");
 
     RenderFragment RateCell(Fin.RateBoardRow r) => __builder =>

@@ -7,7 +7,7 @@
 <DataTable T="VatReturnPeriod" Items="@Load()" Columns="Cols" PageKey="vat-periods" Style="max-width:900px" />
 
 @code {
-    /// 每个期间的未结分录数，和期间一起取出（按期间编号）。
+    /// The number of open entries of each period, fetched together with the periods (by period number).
     IReadOnlyDictionary<string, int> _open = new Dictionary<string, int>();
 
     List<VatReturnPeriod> Load()

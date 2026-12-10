@@ -24,7 +24,7 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "doc")] public string? DocNo { get; set; }
-    // ---- 单据链接、往来方、科目名称：在账套锁里和行一起取出 ----
+    // ---- document links, parties, account names: fetched together with the rows under the book lock ----
     Dictionary<string, string> _docHref = new();
     Dictionary<int, string> _contact = new();
     Dictionary<int, string> _acc = new();

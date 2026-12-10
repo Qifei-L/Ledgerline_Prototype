@@ -2,8 +2,8 @@
 @implements IDisposable
 @inject NavigationManager Nav
 
-@* 开发者模式：逐项勾选要显示的占位页面（菜单、搜索、设置区里标“未做”）；没勾的都藏起来。
-   离开这页时整页刷新一次，菜单跟着变。 *@
+@* Developer mode: tick the placeholder pages to show one by one (marked "Not built" in menus, search and the settings area); those not ticked are hidden.
+   Leaving this page refreshes the whole page once, so the menu changes with it. *@
 <PageTitle>@L.T("Developer mode")</PageTitle>
 <div class="ll-dev">
     <div class="ll-dev-note">@L.T("Ticked pages appear in the menu, search and settings; unticked ones are hidden. Pages not built are marked \"Not built\", finished ones \"Done\", partly built ones \"Half done\", and pages decided against \"Will not be built\", which cannot be ticked. After ticking, it takes effect when you leave this page.")</div>

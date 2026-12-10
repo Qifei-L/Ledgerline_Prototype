@@ -21,7 +21,7 @@
     </MudTabPanel>
 </MudTabs>
 
-@* 物料清单: the finished item and the components one unit of it uses. *@
+@* Bill of materials: the finished item and the components one unit of it uses. *@
 <MudDialog @bind-Visible="_bomDlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_bomEdit == null ? L.T("New bill of materials") : L.T("Edit bill of materials"))</MudText></TitleContent>
     <DialogContent>
@@ -46,7 +46,7 @@
     </DialogActions>
 </MudDialog>
 
-@* 组装: components out at their cost, the finished item in at the same cost. *@
+@* Assembly: components out at their cost, the finished item in at the same cost. *@
 <MudDialog @bind-Visible="_asmDlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Assembly")</MudText></TitleContent>
     <DialogContent>
@@ -111,7 +111,7 @@
     public record AsmRow(string No, DateTime Date, int ItemId, string ItemText, decimal Qty, string Location, decimal Cost, string ConsumptionDocNo, string OutputDocNo);
     record View(List<BomRow> Boms, List<AsmRow> Assemblies, List<string> Locations, string? DefaultLocation);
 
-    /// 物料清单、组装记录、仓库，在账套锁内取好显示用的文字。
+    /// Bills of materials, assembly records and warehouses, with the display text fetched under the book lock.
     View Load()
     {
         var d = Inventory.AssemblyPage(Book.Me);
@@ -196,7 +196,7 @@
         (string No, string Name, decimal Qty, decimal Cost) rec;
         try
         {
-            // 组装连同消耗、产出两张单据一起过账：一处出错整笔退回。
+            // An assembly posts together with its consumption and output documents: if one fails the whole thing is rolled back.
             var item = Inventory.AssemblyPage(Book.Me).Items.GetValueOrDefault(_asmItem) ?? throw new ArgumentException(L.T("Item #{0} not found", _asmItem));
             var a = Inventory.Assemble(Book.Me, new AssemblyReq(item.Name, _asmQty, _asmDate!.Value, _asmLoc));
             rec = (a.No, item.Name, a.Qty, a.Cost);

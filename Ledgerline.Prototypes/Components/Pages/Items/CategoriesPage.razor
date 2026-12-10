@@ -68,7 +68,7 @@
 
     View _view = new([], [], [], [], null, 0, 0, 0);
 
-    /// 在账套锁里抄出类别树、商品数和搜索命中。
+    /// Copy out the category tree, item counts and search hits under the book lock.
     View Load(string? s)
     {
         var d = Inventory.CategoryPage(Book.Me);
@@ -87,7 +87,7 @@
     }
 
     /// Table toolbar: search (matches plus their parents, all open), expand / collapse, and the counts;
-    /// "没有类别" opens the item list filtered to items without a category.
+    /// "No category" opens the item list filtered to items without a category.
     RenderFragment Bar(HashSet<string> kids) => __builder =>
     {
         var none = _view.NoCategory;

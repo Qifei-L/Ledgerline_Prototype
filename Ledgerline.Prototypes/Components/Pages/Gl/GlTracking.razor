@@ -22,7 +22,7 @@
 @code {
     [Parameter] public int Id { get; set; }
     Dictionary<int, decimal> _cost = new();
-    /// 仓库名称，在账套锁里和行一起取出。
+    /// Warehouse names, fetched together with the rows under the book lock.
     Dictionary<int, string> _loc = new();
 
     record Lot(string Key, int Location, decimal Qty, DateTime? Expiry, decimal Cost);

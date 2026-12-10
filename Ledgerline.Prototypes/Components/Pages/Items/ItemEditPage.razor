@@ -5,7 +5,7 @@
 @inject NavigationManager Nav
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
-@* 新建 / 编辑商品, one page for both (BC: the item card). New items may start from a template (category, costing, groups,
+@* New / Edit item, one page for both (BC: the item card). New items may start from a template (category, costing, groups,
    taxes); saving goes through GlOps.AddItem / SetItem, which log each change, then opens the item's card.
    Master data is not auto-saved: leaving with changes asks in the app's own dialog (LeaveDialog); closing the tab or
    refreshing can only use the browser's own prompt (ConfirmExternalNavigation). *@
@@ -20,7 +20,7 @@
     </Actions>
     <ChildContent>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
-        @* FastTabs as on the BC item card: 常规 / 库存 / 成本与过账 / 价格与销售 / 采购. *@
+        @* FastTabs as on the BC item card: Common / Inventory / Cost and posting / Prices and sales / Purchasing. *@
         <FastTab Title="@L.T("Common")" Wide="true">
             <div class="ll-form-grid">
                 <MudTextField T="string" @bind-Value="_name" Label="@L.T("Name (required)")" Immediate="true" AutoFocus="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -96,7 +96,7 @@
 
         @if (PlanningOn)
         {
-            @* 补货 (BC: Planning FastTab). The same parameters as the 补货计划 page; 不补货 = the item has none. *@
+            @* Replenishment (BC: Planning FastTab). The same parameters as the Replenishment plan page; Do not replenish = the item has none. *@
             <FastTab Title="@L.T("Replenishment")" Wide="true">
                 <div class="ll-form-grid">
                     <MudSelect T="string" @bind-Value="_policy" Label="@L.T("Reordering policy")" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -152,21 +152,21 @@
     string _barcode = "", _policy = "none";
     decimal _point, _reorderQty, _maxInv, _safety;
     int _lead;
-    /// 补货 shows for stock items when the book's 补货计划 switch is on.
+    /// Replenishment shows for stock items when the book's Replenishment plan switch is on.
     bool PlanningOn => _type == ItemType.Inventory && _look.PlanningFeature;
 
-    /// 模板带出的字段（类别、计价方法、科目组、税种）。
+    /// Fields filled in by the template (category, costing method, account groups, tax code).
     record TemplatePick(string Code, string? Category, CostingMethod Costing, string GenProd, string InvGroup, List<string> SalesTaxes, List<string> PurchaseTaxes);
-    /// 下拉框要的代码表，进页面时在账套锁内取好。
+    /// Code tables for the drop-downs, fetched under the book lock when the page opens.
     record Look(List<TemplatePick> Templates, List<(string Code, int Depth)> Categories, List<string> GenProds, List<string> InvGroups,
         List<(int Id, string Code)> Taxes, List<string> Vendors, bool PlanningFeature, CostingMethod DefaultCosting);
     Look _look = new([], [], [], [], [], [], false, CostingMethod.Average);
 
-    /// The item being edited; null on 新建.
+    /// The item being edited; null on New.
     [Parameter] public int? Id { get; set; }
     record ItemHead(int Id, string No, string Name, string? Category);
     ItemHead? _item;
-    /// 编号 on edit: changed here like any other field (saved first, so a code already in use stops the save).
+    /// Number on edit: changed here like any other field (saved first, so a code already in use stops the save).
     string _no = "";
     string _start = "";
     string Title => _item == null ? L.T("New item") : L.T("Edit item {0} · {1}", _item.No, _item.Name);
@@ -179,7 +179,7 @@
 
     protected override void OnInitialized() => Fill();
 
-    /// 经应用层取代码表，编辑时把商品和它的补货参数填进表单。
+    /// Fetch the code tables through the application layer; on edit, fill the form with the item and its replenishment parameters.
     void Fill()
     {
         var d = Inventory.ItemEditForm(Book.Me, Id);
@@ -215,7 +215,7 @@
             }
             else _err = L.T("Item #{0} not found", id);
         }
-        // 新建: 科目组 start empty; the accountant picks them (or a template fills them), no silent first-in-list default.
+        // New: the account groups start empty; the accountant picks them (or a template fills them), no silent first-in-list default.
         else _costing = _look.DefaultCosting;
         _start = Snap();
     }
@@ -241,7 +241,7 @@
         if (SaveItem() is { } saved) Nav.NavigateTo($"/gl/items/{saved.Id}");
     }
 
-    /// Save the item (and its 补货 parameters); null with _err set when it cannot be saved.
+    /// Save the item (and its replenishment parameters); null with _err set when it cannot be saved.
     ItemHead? SaveItem()
     {
         _err = null;
@@ -257,14 +257,14 @@
         var planningOn = PlanningOn;
         try
         {
-            // 补货 is checked first (the same rules PutPlanning applies), so a bad value stops the save before the item changes.
+            // Replenishment is checked first (the same rules PutPlanning applies), so a bad value stops the save before the item changes.
             if (planningOn && _policy != "none" && PlanningError() is { } pe) throw new ArgumentException(pe);
             if (_item != null && _no.Trim() != _item.No)
             {
                 Inventory.RenameItemCode(Book.Me, _item.Id, new RenameCodeReq(_no.Trim()));
                 _item = _item with { No = _no.Trim() };
             }
-            // 商品和它的补货参数一起改：一处出错整笔退回。
+            // The item and its replenishment parameters change together: if one part fails the whole thing is rolled back.
             // AddItem copies the template first, then the form's own choices (shown after the template filled them) win.
             var planning = planningOn && _policy != "none"
                 ? new PlanningReq("", _policy, _point, _policy == "fixed" ? _reorderQty : 0, _policy == "max" ? _maxInv : 0, _vendor, _lead, _safety)
@@ -280,8 +280,8 @@
 
     LeaveDialog? _leave;
 
-    /// Leaving with changes: 保存并离开 (stays here when it cannot be saved, the reason shows on the page),
-    /// 不保存离开, or 取消.
+    /// Leaving with changes: Save and leave (stays here when it cannot be saved, the reason shows on the page),
+    /// Leave without saving, or Cancel.
     async Task LeaveCheck(LocationChangingContext ctx)
     {
         if (!Dirty || _leave == null) return;

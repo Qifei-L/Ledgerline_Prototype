@@ -51,7 +51,7 @@
 @code {
     static readonly CostingMethod[] Costings = [CostingMethod.Average, CostingMethod.Fifo, CostingMethod.Standard, CostingMethod.Specific];
 
-    /// 模板的税种显示名和税种编号（编辑框用），在账套锁里算好。
+    /// Display names and numbers (for the edit box) of the template's tax codes, worked out under the book lock.
     record Extra(string SalesLabels, string PurchaseLabels, List<string> SalesCodes, List<string> PurchaseCodes);
     record View(List<ItemTemplate> Rows, Dictionary<ItemTemplate, Extra> X, List<(ItemCategory Cat, int Depth)> Categories,
         List<GroupCode> GenProd, List<GroupCode> InvGroups, List<string> TaxCodes, CostingMethod DefaultCosting);

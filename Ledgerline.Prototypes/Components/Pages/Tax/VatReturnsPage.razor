@@ -10,7 +10,7 @@
            Columns="Cols" PageKey="vat-returns" Style="max-width:1000px" RowHref="@(r => $"/tax/returns/{r.No}")" Toolbar="Bar" />
 
 @code {
-    // ---- views and 筛选 ----
+    // ---- views and filter ----
     string? _status, _stmt;
     List<VatReturn> _all = [];
 

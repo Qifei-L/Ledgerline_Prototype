@@ -1,5 +1,5 @@
-@* 客户 / 供应商过账组表：代码、说明、应收 / 应付科目、备选组、组里的往来方；铅笔改说明和备选组（照 BC 的备选过账组：
-   单据上的过账组只能改成卡片上那个组的备选组，个数不限）。 *@
+@* Customer / vendor posting group table: code, description, receivable / payable account, alternative groups, the parties in the group; the pencil edits the description and alternative groups (as BC's alternative posting groups:
+   the posting group on a document can only be changed to an alternative group of the group on the card, any number of them). *@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.SetupApp Setup
 @inject ISnackbar Snackbar
@@ -32,7 +32,7 @@
 
     string Kind => Side == CvSide.Customer ? L.T("Customer") : L.T("Vendor");
 
-    /// 科目名称和组里的往来方，和组一起取出。
+    /// Account names and the parties in each group, fetched together with the groups.
     sealed record Extra(string Account, string Members);
     Dictionary<PartyGroup, Extra> _x = new(ReferenceEqualityComparer.Instance);
     List<PartyGroup> _groups = [];
@@ -46,7 +46,7 @@
         return _groups;
     }
 
-    /// 下拉里的一项：代码、说明、科目。
+    /// One item in the drop-down: code, description, account.
     string Option(PartyGroup g) => string.Join(" · ", new[] { g.Code, g.Description, _x.TryGetValue(g, out var e) ? e.Account : "" }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
     List<DataCol<PartyGroup>> Cols => _cols ??=

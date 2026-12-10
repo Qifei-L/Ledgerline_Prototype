@@ -32,7 +32,7 @@
     string _period = "";
     VatReturnPeriod? _per;
 
-    /// 测算行的科目和税种显示名；结算记录的分录、首张单据和结算金额。都在账套锁里算好。
+    /// Account and tax display names of the calculation rows; entries, first document and settlement amount of settlement records. All worked out under the book lock.
     record LineX(string Account, string Tax);
     record RegX(List<GlEntry> Entries, string FirstDoc, DateTime? FirstDate, decimal Settled);
     record View(List<VatReturnPeriod> Periods, VatReturnPeriod? Per, SettleResult? S, Dictionary<SettleLine, LineX> Lines,

@@ -9,8 +9,8 @@
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
 
-@* 转账单: money from one bank account to another. Saved as a draft automatically while typing (AutoSave), then 过账 posts it
-   as one 普通凭证 (BankDocsApp.PostTransferDoc → GlBook.PostBankTransfer): debit the 转入 account, credit the 转出 account,
+@* Transfer voucher: money from one bank account to another. Saved as a draft automatically while typing (AutoSave), then Post posts it
+   as one ordinary voucher (BankDocsApp.PostTransferDoc -> GlBook.PostBankTransfer): debit the transfer-in account, credit the transfer-out account,
    a bank ledger entry on each. Between accounts of different currencies both amounts are entered. *@
 @{
     var ctx = Load();
@@ -154,7 +154,7 @@ else
 @code {
     [Parameter] public string? No { get; set; }
 
-    /// 银行账户、原因代码，经应用层取好。
+    /// Bank accounts and reason codes, fetched through the application layer.
     BankDocsPageData Load() => Bank.TransferPage(Book.Me);
 
     TransferDocView? Find()
@@ -267,7 +267,7 @@ else
     ];
     List<DataCol<TransferDocView>>? _listCols;
 
-    /// 草稿号 → 它更正的已过账单据（列表上的「更正自」）。
+    /// Draft number -> the posted document it corrects ("Corrected from" in the list).
     IReadOnlyDictionary<string, string> Links => _links ??= Posted.CorrectionLinks(Book.Me);
     IReadOnlyDictionary<string, string>? _links;
 
@@ -297,7 +297,7 @@ else
         return null;
     }
 
-    /// 过账前：先存下还没存的，再按草稿试过账一遍给出确认（不保存）。
+    /// Before posting: save what is not saved yet, then try the posting once from the draft to give the confirmation (nothing is saved).
     void AskPost()
     {
         _err = null;

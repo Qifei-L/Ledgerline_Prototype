@@ -4,7 +4,7 @@
 @inject Ledgerline.Application.Reporting.OutputAuditApp Output
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
-@* 科目明细账: each posting account's opening balance, every G/L entry of the period in posting order with the running balance,
+@* Account details: each posting account's opening balance, every G/L entry of the period in posting order with the running balance,
    period totals and closing balance (LedgerApp.DetailLedger). Opening, period debit/credit and closing are the trial balance's
    numbers for the same period and switches. No account picked = every posting account; one = that account; both = the code range. *@
 @{

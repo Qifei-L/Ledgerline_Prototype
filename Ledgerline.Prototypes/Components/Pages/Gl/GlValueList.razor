@@ -47,7 +47,7 @@ else
     record IleHead(Ile Ile, string? ItemName, List<ValueEntry> Values);
     record View(AnaSet Set, List<ValueEntry> Rows, IleHead? Head);
 
-    /// 在账套锁里筛好行，连同分录抬头和筛选面板用的商品表。
+    /// Rows filtered under the book lock, together with the entry header and the item table used by the filter panel.
     View Load()
     {
         var d = Inventory.ValueList(Book.Me, Doc, Item, Ile, Charge, From, To);
@@ -63,7 +63,7 @@ else
     string? _itemFilterName;
     string ItemName(int id) => id == Item ? _itemFilterName ?? "" : _items.FirstOrDefault(x => x.Id == id).Name ?? "";
 
-    // 无筛选打开时默认看本月；从单据/商品/分录钻取过来时看全部日期。
+    // Opened without filters it shows this month by default; when drilled down from a document / item / entry it shows all dates.
     protected override void OnInitialized()
     {
         if (Doc == null && Item == null && Ile == null && Charge == null && From == null && To == null)

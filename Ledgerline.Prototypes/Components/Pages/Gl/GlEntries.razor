@@ -33,7 +33,7 @@ else
     Dictionary<string, List<string>> _drill = new();
     List<GroupCode> _sourceCodes = [], _reasonCodes = [];
 
-    /// 在账套锁里筛好行，连同筛选面板用的代码表。
+    /// Rows filtered under the book lock, together with the code tables used by the filter panel.
     (AnaSet, List<GlEntry>) Load()
     {
         var d = Ledger.EntryList(Book.Me, new(Account, From, To, Doc, Dept, Project, SourceCode, ReasonCode, Register, Closing));
@@ -84,7 +84,7 @@ else
         _drill.Clear();
     }
 
-    /// Left of the table toolbar: 筛选 with its chips, then the totals.
+    /// Left of the table toolbar: Filter with its chips, then the totals.
     RenderFragment Bar(List<GlEntry> rows) => __builder =>
     {
         <FilterButton Active="Active()" OnChange="StateHasChanged">

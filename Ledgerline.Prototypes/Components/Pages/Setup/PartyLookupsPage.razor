@@ -8,7 +8,7 @@
 <LookupBook Pages="Pages(k)" />
 
 @code {
-    /// 各张代码表，经应用层抄出。
+    /// All code tables, copied out through the application layer.
     sealed record Lists(List<Salesperson> Salespeople, List<PaymentMethod> PaymentMethods, List<ShippingAgent> ShippingAgents, (string, List<GroupCode>)[] Simple);
 
     Lists Load()

@@ -65,7 +65,7 @@ else
 </MudDialog>
 
 @code {
-    /// 一行：账号，以及它在每本账套里的角色代码和名称。
+    /// One row: the account, and its role code and name in each book.
     record Row(UserView U, Dictionary<int, (string Code, string Name)> Roles, string Here, string Others);
     sealed record BookItem(int Id, string Code, string Name);
 
@@ -80,7 +80,7 @@ else
     void Load()
     {
         var me = Book.Me;
-        // 管用户凭组织管理员身份：本组织的成员和本组织的公司
+        // Managing users uses the organization administrator's identity: the organization's members and the organization's companies
         _canManage = Book.IsOrgAdmin;
         _iAmSuper = Access.FindUser(me.UserId)?.IsSuperAdmin == true;
         _roles = Access.ListRoles().OrderBy(r => r.Id).ToList();

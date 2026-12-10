@@ -1,7 +1,7 @@
 @page "/trade/debit-notes"
 @page "/trade/debit-notes/{SideSeg}/{No}"
 
-@* 借项通知单：列表（?side=sales|purchase）和卡片（/trade/debit-notes/{sales|purchase}/{No}，No = new 为新建）。页面内容在 NoteDocs。 *@
+@* Debit memos: the list (?side=sales|purchase) and the card (/trade/debit-notes/{sales|purchase}/{No}, No = new for a new one). The page content is in NoteDocs. *@
 <NoteDocs Debit="true" SideSeg="@SideSeg" No="@No" />
 
 @code {

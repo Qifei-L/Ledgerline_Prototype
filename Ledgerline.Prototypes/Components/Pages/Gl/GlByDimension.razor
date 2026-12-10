@@ -213,7 +213,7 @@
         SetPreset("thisYear");
     }
 
-    /// 在账套锁里算好列、每行各列的金额和公司抬头。
+    /// Under the book lock, work out the columns, the amount of each row in each column, and the company letterhead.
     (List<Col> Cols, List<DimRow> Rows, UiBook.CompanyHead Co, DateTime AllowFrom, DateTime AllowTo) Load(DateTime from, DateTime to)
     {
         var months = _dim == L.T("Period") ? Months(from, to) : [];
@@ -276,7 +276,7 @@
         _preset = "";
     }
 
-    /// 按期间时的列：起始月起最多 12 个月。每列的数（期间内净变动、不含结账分录，或截至月末的余额）由应用层按科目算好。
+    /// Columns when by period: up to 12 months from the start month. The figure of each column (net change in the period, excluding closing entries, or the balance as of month end) is worked out by the application layer per account.
     static List<Col> Months(DateTime from, DateTime to)
     {
         var start = new DateTime(from.Year, from.Month, 1);

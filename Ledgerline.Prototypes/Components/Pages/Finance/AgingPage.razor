@@ -277,7 +277,7 @@
     sealed record ControlAcc(string Label, decimal Balance);
     sealed record View(string CompanyName, string CompanyCode, string Currency, DateTime AsOf, List<PartyRow> Rows, List<ControlAcc> Control);
 
-    /// 账龄行、单据链接、原币金额和统驭科目余额，经应用层取出。
+    /// Aging lines, document links, original-currency amounts and control account balances, fetched through the application layer.
     View Load(CvSide side, DateTime asOf, int days)
     {
         var d = Finance.AgingDetail(Book.Me, side, asOf, days);

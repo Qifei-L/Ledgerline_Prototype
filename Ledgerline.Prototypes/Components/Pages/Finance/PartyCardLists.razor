@@ -1,4 +1,4 @@
-@* The related lists of a customer / vendor card: 收货地址 / 订单地址, 银行账户, 联系人, 默认维度. *@
+@* The related lists of a customer / vendor card: ship-to / order addresses, bank accounts, contacts, default dimensions. *@
 
 @{
     var cust = Side == CvSide.Customer; var s = cust ? C.Cust : C.Vend;
@@ -26,7 +26,7 @@
 @code {
     [Parameter, EditorRequired] public Contact C { get; set; } = null!;
     [Parameter] public CvSide Side { get; set; }
-    /// 这个往来方的默认维度（卡片页随卡片一起取出）。
+    /// This party's default dimensions (fetched with the card on the card page).
     [Parameter] public string? Dept { get; set; }
     [Parameter] public string? Project { get; set; }
 

@@ -64,7 +64,7 @@
 
         @if (view.Currencies.Count > 1)
         {
-            @* 币种：本位币或账套的平行币种（平行币种按分录上的平行币种金额出） *@
+            @* Currency: the local currency or a parallel currency of the book (a parallel currency uses the parallel-currency amounts on the entries) *@
             <div class="ll-company-sel" style="width:110px">
                 <MudSelect T="string" Value="@(_cur ?? view.Co.Currency)" ValueChanged="@(v => Set(() => _cur = v == view.Co.Currency ? null : v))"
                            Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="@L.T("Currency")">
@@ -241,10 +241,10 @@
     DateTime? _from, _to;
     bool _toC;
     string? _dept, _project;
-    /// 出报表的平行币种；null = 本位币。
+    /// The parallel currency the report is produced in; null = local currency.
     string? _cur;
 
-    /// 报表的列头、要显示的行和每一格：FrCalc 用到时才算，所以在账套锁里一次算完。Decimals：出报表币种的金额小数位。
+    /// The report's column headers, the rows to show and each cell: FrCalc only works them out when used, so everything is computed in one go under the book lock. Decimals: amount decimals of the report currency.
     record ColHead(int C, FrColLine Line, string RangeText);
     record SheetRow(int R, FrRowLine Line, List<FrCell> Cells);
     record Sheet(List<ColHead> Cols, List<SheetRow> Rows, int Decimals);

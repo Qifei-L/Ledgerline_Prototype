@@ -6,7 +6,7 @@
 @using Ledgerline.Prototypes.Components.Pages.Finance
 
 @* A posted document, as BC shows it: the header FastTabs and the lines as entered. What posting wrote is not stacked here:
-   the 过账 FactBox counts the entries per table (查找分录 / Navigate) and each count opens the list filtered to this document. *@
+   the Posting FactBox counts the entries per table (Find entries / Navigate) and each count opens the list filtered to this document. *@
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 @if (Load() is { } v)
 {
@@ -49,7 +49,7 @@
             <FastTab Title="@L.T("Lines")" Wide="true">
                 @if (d.Kind == GlKind.Journal)
                 {
-                    // As entered: 科目类型 + 编号 / 名称 (customer, vendor, bank account or G/L account), amounts, 核销到.
+                    // As entered: account type + number / name (customer, vendor, bank account or G/L account), amounts, apply to.
                     <DataTable T="JRow" Items="v.Journal" Columns="JournalCols(v.Journal)" ShowToolbar="false" Paging="false" MaxHeight="none" />
                 }
                 else
@@ -123,7 +123,7 @@ else
     [Parameter] public int Id { get; set; }
     [Parameter] public string? DocNo { get; set; }
 
-    /// 单据行（非记账凭证），各列要显示的文字在账套锁内取好。
+    /// Document lines (not journal vouchers); the text each column shows is fetched under the book lock.
     public record ItemRow(GlLine L, string Type, string No, string? NoHref, string Desc, string Unit, string Receipt, string? ReceiptHref,
         string Tax, string Sales, string Cogs);
     public record JRow(EnteredLine L, string? AppliesHref);
@@ -228,7 +228,7 @@ else
         DataCol<ReceiptRow>.Text("invoices", L.T("Invoicing invoices"), r => r.Invoices, MinWidth: 90),
     ];
 
-    /// The journal line columns; 币种 / 金额（币种）, 核销到, 增值税 and dimensions show by default only when a line has them.
+    /// The journal line columns; Currency / Amount (currency), Apply to, VAT and dimensions show by default only when a line has them.
     static List<DataCol<JRow>> JournalCols(List<JRow> ls) =>
     [
         DataCol<JRow>.Text("type", L.T("Account type"), r => r.L.Type.Text(), MinWidth: 70),

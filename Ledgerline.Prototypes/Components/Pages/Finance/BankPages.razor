@@ -35,7 +35,7 @@ else
     DateTime? _from, _to;
     string? _cur;
 
-    // ---- 经应用层取出：行，以及列里要查账本的东西 ----
+    // ---- fetched through the application layer: rows, and whatever the columns need from the ledger ----
     sealed record AccExtra(string Account, decimal Balance, decimal BalanceLcy);
     sealed record AccCheck(string Account, decimal GlBalance, decimal BankLcy);
     Dictionary<BankAccount, AccExtra> _ax = new(ReferenceEqualityComparer.Instance);
@@ -79,7 +79,7 @@ else
         return rows;
     }
 
-    // ---- 银行账户: views and 筛选 ----
+    // ---- Bank account: views and filter ----
     static readonly (string, Dictionary<string, string>)[] AccPresets = [(L.T("All"), new())];
 
     Dictionary<string, string> AccDict()
@@ -100,7 +100,7 @@ else
         </FilterButton>
     };
 
-    // ---- 银行分录: views and 筛选 ----
+    // ---- Bank entries: views and filter ----
     static readonly (string, Dictionary<string, string>)[] EntryPresets =
     [
         (L.T("All"), new()),

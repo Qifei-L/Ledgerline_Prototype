@@ -9,15 +9,15 @@
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
 
-@* 核销单: the only way to apply customer / vendor ledger entries to each other. The accountant picks the party (or one from
-   the 待核销 list of parties with money not yet applied), then on the left the money to apply from (payments, credit memos …,
+@* Application document: the only way to apply customer / vendor ledger entries to each other. The accountant picks the party (or one from
+   the list of parties with money not yet applied), then on the left the money to apply from (payments, credit memos ...,
    several at once) and on the right the entries it pays (invoices …), each with an amount or blank = all that is open.
-   A bar at the bottom shows 可用 / 已分配 / 剩余; 自动分配 fills the right side by due date only when clicked. Nothing is refused
+   A bar at the bottom shows available / allocated / remaining; Auto-allocate fills the right side by due date only when clicked. Nothing is refused
    here: going over just shows red, the posting applies what the rules allow.
-   Stored as before: the newest picked money entry is the document's 核销分录 (the posting uses it last, so older money goes
-   first), the other picked money entries are lines with no amount. Saved as a draft automatically (AutoSave); 过账 flushes,
+   Stored as before: the newest picked money entry is the document's application entry (the posting uses it last, so older money goes
+   first), the other picked money entries are lines with no amount. Saved as a draft automatically (AutoSave); Post flushes,
    shows what will post, then posts through FinanceApp.PostApplicationDoc (GlBook.PostApplication). A posted one has
-   冲销 / 更正 (PostedDocActions); after 冲销 it stays, marked 已冲销.
+   Reversal / Correction (PostedDocActions); after a reversal it stays, marked Reversed.
    ?side=customer|vendor picks the side of a list or a new one; ?entry={no} on a new one pre-fills the party and that money entry. *@
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 @if (No == null)
@@ -337,7 +337,7 @@ else
 
 @code {
     [Parameter] public string? No { get; set; }
-    /// ?side=customer / ?side=vendor: which side the list shows or a new one is for (销售 or 采购 menu).
+    /// ?side=customer / ?side=vendor: which side the list shows or a new one is for (Sales or Purchases menu).
     [SupplyParameterFromQuery(Name = "side")] public string? Side { get; set; }
     /// ?entry={no} on a new one: a money entry (and so the party) it starts with.
     [SupplyParameterFromQuery(Name = "entry")] public int? EntryQuery { get; set; }
@@ -346,7 +346,7 @@ else
     static CvSide SideOf(string s) => s == "vendor" ? CvSide.Vendor : CvSide.Customer;
     CvSide SideFromQuery() => Side == "vendor" ? CvSide.Vendor : CvSide.Customer;
 
-    /// The sign of the money side (收款、贷项通知单 for a customer; 付款、贷项通知单 for a vendor); invoices have the other sign.
+    /// The sign of the money side (receipts and credit memos for a customer; payments and credit memos for a vendor); invoices have the other sign.
     static int MoneySign(CvSide s) => s == CvSide.Customer ? -1 : 1;
     static string MoneyWord(CvSide s) => s == CvSide.Customer ? L.T("Payment received") : L.T("Payment");
     static bool IsMoney(ApplicationEntryView? e, int money) => e != null && Math.Sign(e.Amount) == money;
@@ -374,7 +374,7 @@ else
 
     CvSide _side;
     int? _contact;
-    /// The currency the page works in ("" = 本位币; null = not picked, the page takes the first that has something to apply).
+    /// The currency the page works in ("" = local currency; null = not picked, the page takes the first that has something to apply).
     string? _cur;
     DateTime? _date;
     string? _memo, _err;
@@ -385,7 +385,7 @@ else
     /// Entries a saved draft points to (shown even when they are no longer among the open ones).
     Dictionary<int, ApplicationEntryView> _known = new();
     bool _confirm;
-    /// 更正单：更正自哪张；过账确认时再列一遍要先冲销的连锁。
+    /// Correction document: which document it corrects; the chain that must be reversed first is listed again when posting is confirmed.
     CorrectionDraftRef? _correctOf;
     ReversalPlan? _correctPlan;
     string? _shown;
@@ -438,7 +438,7 @@ else
     string _filter = "all";
     static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("open", L.T("Not posted")), ("posted", L.T("Posted")), ("unapplied", L.T("Reversed"))];
 
-    /// 草稿号 → 它更正的已过账单据（列表上的「更正自」）。
+    /// Draft number -> the posted document it corrects ("Corrected from" in the list).
     IReadOnlyDictionary<string, string> _links = new Dictionary<string, string>();
 
     List<ApplicationDocView> ListRows(CvSide side)
@@ -469,7 +469,7 @@ else
         </FilterButton>
     };
 
-    /// 用来核销: the document's money entries (its 核销分录 and the lines of the same sign), e.g. "#56 付款 JV-081 等 2 笔".
+    /// Used to apply: the document's money entries (its application entry and the lines of the same sign), e.g. "#56 Payment JV-081 and 2 more".
     static string FromText(ApplicationDocView d)
     {
         if (d.Entry is not { } e) return "";
@@ -595,7 +595,7 @@ else
         _auto?.EditedNow();
     }
 
-    /// 自动分配: the right side again from scratch, by due date, each in full until the money runs out (the last one partly).
+    /// Auto-allocate: the right side again from scratch, by due date, each in full until the money runs out (the last one partly).
     void AutoFill(List<ApplicationEntryView> right, decimal avail)
     {
         _lines = [];
@@ -617,7 +617,7 @@ else
         _auto?.Edited();
     }
 
-    /// Stored as the posting takes it: the newest picked money entry is the 核销分录 (used last), the others are lines with
+    /// Stored as the posting takes it: the newest picked money entry is the application entry (used last), the others are lines with
     /// no amount, then the documents they pay.
     ApplicationDocReq Req()
     {
@@ -647,7 +647,7 @@ else
         return null;
     }
 
-    /// 过账 asks first: whatever is still waiting is saved, then the posting is worked out (not saved) so the accountant
+    /// Post asks first: whatever is still waiting is saved, then the posting is worked out (not saved) so the accountant
     /// sees whether it will go through and what it writes.
     void AskPost()
     {

@@ -48,7 +48,7 @@
 <DataTable T="CoaRow" Items="visible" Columns="Cols" PageKey="gl-coa" Toolbar="@Bar()" OnRowClick="OpenCard"
            RowClass="@(r => r.AccType == AccType.Posting ? null : "b")" Sortable="false" Paging="false" Totals="false" />
 
-@* ---------- 科目卡片：点过账科目那一行打开 ---------- *@
+@* ---------- Account card: opens by clicking the posting account's row ---------- *@
 <MudDialog @bind-Visible="_cardOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Account {0}", _card?.Code)</MudText></TitleContent>
     <DialogContent>
@@ -90,7 +90,7 @@
                 <AccountPicker @bind-Value="_cf.FxValuation" Label="@L.T("Exchange rate revaluation account")" />
                 <div class="ll-fb-note">@L.T("At month-end foreign currency revaluation, the revaluation difference of the foreign-currency partner balances under this receivables / payables account goes here and is reversed the next day.")</div>
             }
-            @* 默认递延模板（BC: Default Deferral Template）：有递延模板才出。单据行上选了这个科目时带出来，会计可以改、可以清掉。 *@
+            @* Default deferral template (BC: Default Deferral Template): shown only when there are deferral templates. It is filled in when this account is picked on a document line; the accountant may change or clear it. *@
             @if (_deferrals.Count > 0 && !_cf.Kind.IsControl())
             {
                 <div class="ll-loc-sec">@L.T("Deferral")</div>
@@ -119,7 +119,7 @@
     </DialogActions>
 </MudDialog>
 
-@* ---------- 新增：过账科目，或一行合计 ---------- *@
+@* ---------- Add: a posting account, or a total row ---------- *@
 <MudDialog @bind-Visible="_addOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Added")</MudText></TitleContent>
     <DialogContent>
@@ -175,7 +175,7 @@
     bool _nonZeroOnly;
     readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
 
-    // Add dialog state: a posting account (with its 科目类型) or a 合计 row (with its range).
+    // Add dialog state: a posting account (with its account type) or a total row (with its range).
     bool _addOpen;
     bool _newTotal;
     string _newCode = "", _newName = "", _newTotaling = "";
@@ -185,7 +185,7 @@
 
     static readonly AccType[] TotalTypes = [AccType.BeginTotal, AccType.EndTotal, AccType.Total];
 
-    /// Which statement a 科目类型 puts the account on; a 损益 type also closes at year end.
+    /// Which statement an account type puts the account on; a profit-and-loss type also closes at year end.
     static string StatementNote(AccKind k) => k == AccKind.None ? L.T("Once a type is chosen, we know whether it is on the balance sheet or the income statement")
         : k.IsPnl() ? L.T("Income statement account: its balance is closed to current-year profit at year end") : L.T("Balance sheet account");
 
@@ -197,7 +197,7 @@
 
     protected override void OnInitialized() => _companyName = Book.Company().Name;
 
-    /// 在账套锁里算好整张科目表的发生额和余额。
+    /// Under the book lock, work out the turnover and balance of the whole chart of accounts.
     List<CoaRow> Load(DateTime f, DateTime t, bool closing)
     {
         var d0 = Ledger.CoaPage(Book.Me, f, t, closing);
@@ -246,7 +246,7 @@
         DataCol<CoaRow>.Money("balance", L.T("Closing balance"), r => Math.Abs(r.Balance), Sum: false, BlankZero: true, Href: r => DrillOf(r, false)),
     ];
 
-    /// 余额方向: debit balance 借, credit balance 贷; the amount then shows without a sign.
+    /// Balance direction: debit balance Dr, credit balance Cr; the amount then shows without a sign.
     static string Dir(decimal balance) => balance > 0 ? L.T("Dr") : balance < 0 ? L.T("Cr") : "";
     List<DataCol<CoaRow>>? _cols;
 
@@ -258,7 +258,7 @@
         _ => L.T("Posting")
     };
 
-    /// Name indented by level; a 合计起 row folds its group.
+    /// Name indented by level; a Begin-total row folds its group.
     RenderFragment NameCell(CoaRow r) => __builder =>
     {
         <span class="ll-coa-tree-cell" style="padding-left:@(r.Indent * 16)px">
@@ -273,7 +273,7 @@
         </span>
     };
 
-    // ---- views and 筛选 ----
+    // ---- views and filter ----
     static readonly (string Key, string Label)[] Sections = [("asset", L.T("Assets")), ("liab", L.T("Liabilities")), ("equity", L.T("Equity")), ("pnl", L.T("Profit and loss"))];
 
     static readonly (string, Dictionary<string, string>)[] Presets =
@@ -331,7 +331,7 @@
         </span>
     };
 
-    // ---- 科目卡片 ----
+    // ---- Account card ----
     bool _cardOpen;
     Ledgerline.Application.Ledger.AccountCardView? _card;
     string? _cardErr;
@@ -343,11 +343,11 @@
         public AccKind Kind;
         public bool Blocked, DirectPosting;
         public string? Dept, Project, FxValuation;
-        /// 默认递延模板的代码（空 = 没有）。
+        /// Code of the default deferral template (empty = none).
         public string? Deferral;
     }
 
-    /// 递延模板，和这个科目现在的默认模板（打开卡片时读）。
+    /// Deferral templates, and this account's current default template (read when the card opens).
     IReadOnlyList<Ledgerline.Application.Ledger.DeferralTemplateView> _deferrals = [];
     string? _cardDeferral;
 
@@ -372,7 +372,7 @@
     }
 
     /// Saves only what changed: the code first (the other saves go by the code), then the type, the name, the switches and
-    /// 汇率重估科目, the default dimensions. On a control type 直接过账 stays off.
+    /// Exchange rate revaluation account, the default dimensions. On a control type Direct posting stays off.
     void SaveCard()
     {
         if (_card is not { } c) return;
@@ -438,7 +438,7 @@
         _addOpen = true;
     }
 
-    /// 科目: a posting account of the chosen 科目类型. 合计行: 合计起 (no range), 合计止 or 合计 with its range.
+    /// Account: a posting account of the chosen account type. Total rows: Begin-total (no range), End-total or Total with its range.
     void SaveNewAccount()
     {
         try

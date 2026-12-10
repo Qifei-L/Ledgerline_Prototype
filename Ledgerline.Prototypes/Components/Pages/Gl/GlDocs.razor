@@ -16,7 +16,7 @@
     int? _contact;
     DateTime? _from, _to;
 
-    // ---- 在账套锁里取出：行，列里要查账本的东西，筛选面板的选项 ----
+    // ---- fetched under the book lock: rows, whatever the columns need from the ledger, options of the filter panel ----
     sealed record Extra(string Contact, decimal Amount, string Status, string Location, string Source, string? SourceHref);
     Dictionary<GlDoc, Extra> _x = new(ReferenceEqualityComparer.Instance);
     List<string> _kinds = [];

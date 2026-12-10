@@ -4,7 +4,7 @@
 @inject IJSRuntime JS
 @inject Ledgerline.Application.Reporting.OutputAuditApp Output
 
-@* 盘点表 for the warehouse: one sheet to write counted quantities on by hand. 盲盘 leaves the book quantity off. *@
+@* Count sheet for the warehouse: one sheet to write counted quantities on by hand. Blind count leaves the book quantity off. *@
 @if (Load() is { } v)
 {
     var count = v.Count;

@@ -13,12 +13,12 @@
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
 
-@* 收款单 / 付款单 (one page, the direction from the address): money in or out of one bank account, in lines. A line is a
-   customer (收款单) or vendor (付款单) payment, or an amount straight to a G/L account the accountant picks. Saved as a draft
-   automatically while typing (AutoSave; anything may still be missing), then 过账 posts it as one document
+@* Receipt document / Payment document (one page, the direction from the address): money in or out of one bank account, in lines. A line is a
+   customer (receipt) or vendor (payment) payment, or an amount straight to a G/L account the accountant picks. Saved as a draft
+   automatically while typing (AutoSave; anything may still be missing), then Post posts it as one document
    (BankDocsApp.PostPaymentDoc → GlBook.PostPaymentVoucher) with one bank entry for the total. A party line may pick the
-   party's open entries it pays (核销到, saved with the draft): posting applies the line to them in the same posting.
-   Anything left, or a line with none, is applied on the 核销单 afterwards ("去核销" on each posted party line). /new opens
+   party's open entries it pays (apply to, saved with the draft): posting applies the line to them in the same posting.
+   Anything left, or a line with none, is applied on the application document afterwards ("Go apply" on each posted party line). /new opens
    a blank page; the draft is created on the first edit. *@
 @{
     var ctx = Load();
@@ -113,7 +113,7 @@ else
         <div class="ll-form-sec" style="margin:0">@L.T("Lines ({0})", open ? Typed().Count() : doc!.Lines.Count)</div>
         <span class="ll-count-sum">@L.T("Total") <b>@total.ToString("N2")</b> @curText</span>
     </div>
-    @* 收付款单行：MudDataGrid 格子编辑（EditMode=Cell）；过账后同样的表格只读。 *@
+    @* Receipt / payment lines: MudDataGrid cell editing (EditMode=Cell); after posting the same table is read-only. *@
     <div @onfocusout="@(() => _auto?.Flush())">
         @if (open)
         {
@@ -137,7 +137,7 @@ else
                             @{ var line = c.Item; }
                             @if (line.IsAccount)
                             {
-                                @* 科目行可以递延：有递延模板才出按钮；点开选模板、改开始日期和期数、看每期的计划。 *@
+                                @* Account lines can be deferred: the button only appears when there are deferral templates; click it to pick a template, change the start date and number of periods, and see the schedule of each period. *@
                                 <div class="d-flex align-center gap-1">
                                     <div style="flex:1;min-width:0"><AccountPicker Value="@line.Account" ValueChanged="@(a => PickAccount(line, a))" Label="" /></div>
                                     @if (line.Account != null && (line.Deferral != null || _deferrals?.Templates.Count > 0))
@@ -351,7 +351,7 @@ else
         </DialogActions>
     </MudDialog>
 
-    @* 递延弹窗：科目行的递延模板、开始日期、期数，和每期的计划。 *@
+    @* Deferral dialog: the deferral template, start date and number of periods of an account line, and the schedule of each period. *@
     <DeferralDialog @bind-Visible="_deferralOpen" What="@_deferralLine?.Account" Template="@_deferralLine?.Deferral" Start="_deferralLine?.DeferralStart"
                     Periods="_deferralLine?.DeferralPeriods" PostingDate="_date" Amount="@(_deferralLine?.Amount ?? 0)" Currency="@_currency" OnDone="ApplyDeferral" />
 }
@@ -359,7 +359,7 @@ else
 @code {
     [Parameter] public string? No { get; set; }
 
-    /// 收款单 (/bank/receipts) or 付款单 (/bank/payments): from the address.
+    /// Receipt document (/bank/receipts) or Payment document (/bank/payments): from the address.
     bool Receipt => PageMap.PathOf(Nav.Uri).StartsWith("/bank/receipts");
     PaymentDirection Dir => Receipt ? PaymentDirection.Receipt : PaymentDirection.Payment;
     CvSide Side => Receipt ? CvSide.Customer : CvSide.Vendor;
@@ -368,7 +368,7 @@ else
     string Party => Receipt ? L.T("Customer") : L.T("Vendor");
     string ListKey => Receipt ? "bank-receipts" : "bank-payments";
 
-    /// 往来方、银行账户、币种、原因代码，经应用层取好。
+    /// Parties, bank accounts, currencies and reason codes, fetched through the application layer.
     BankDocsPageData Load() => Bank.PaymentPage(Book.Me, Dir);
 
     /// This page's draft, or null (new and not saved yet, or missing).
@@ -381,7 +381,7 @@ else
 
     class LineEdit
     {
-        /// 科目行; otherwise a 客户 (收款单) / 供应商 (付款单) line.
+        /// Account line; otherwise a customer (receipt) / vendor (payment) line.
         public bool IsAccount { get; set; }
         public int ContactId { get; set; }
         public string? Account { get; set; }
@@ -389,16 +389,16 @@ else
         public string? Dept { get; set; }
         public string? Project { get; set; }
         public decimal? Amount { get; set; }
-        /// 核销到（往来行）：选的未清分录和核销金额。
+        /// Apply to (party lines): the open entries picked and the amounts applied.
         public List<ApplyEdit> Applies { get; set; } = [];
-        /// 递延（科目行）：模板代码（空 = 不递延）、行上改的开始日期和期数（空 = 按模板）。
+        /// Deferral (account lines): template code (empty = no deferral), start date and number of periods changed on the line (empty = per template).
         public string? Deferral { get; set; }
         public DateTime? DeferralStart { get; set; }
         public int? DeferralPeriods { get; set; }
     }
 
-    // ---------- 递延 ----------
-    /// 递延模板和科目的默认模板（打开页面时读一次）。
+    // ---------- Deferral ----------
+    /// Deferral templates and the default template of each account (read once when the page opens).
     DeferralPageData? _deferrals;
     LineEdit? _deferralLine;
     bool _deferralOpen;
@@ -409,7 +409,7 @@ else
         _deferralOpen = true;
     }
 
-    /// 递延弹窗点「完成」：模板、开始日期、期数写回这一行。
+    /// "Done" in the deferral dialog: the template, start date and number of periods are written back to this line.
     void ApplyDeferral(DeferralDialog.Result r)
     {
         if (_deferralLine is not { } line) return;
@@ -422,7 +422,7 @@ else
     class ApplyEdit
     {
         public int EntryNo { get; set; }
-        /// null = 全部。
+        /// null = all.
         public decimal? Amount { get; set; }
     }
 
@@ -433,10 +433,10 @@ else
     string _currency = "";
     bool _confirm;
     PaymentPostPreview? _preview;
-    /// 「核销到」对话框：开着时是哪一行。
+    /// "Apply to" dialog: which line is open while it is showing.
     bool _applyOpen;
     LineEdit? _applyLine;
-    /// 分录号 → 分录（草稿上选过的、对话框里列过的；已结清的也留着，好显示单号）。
+    /// Entry number -> entry (those picked on the draft and listed in the dialog; settled ones are kept too, so the document number can be shown).
     Dictionary<int, ApplicationEntryView> _known = new();
     string? _shown;
     /// The draft being edited: from the address, or set when a new one is first saved.
@@ -546,7 +546,7 @@ else
     ];
     List<DataCol<PaymentDocView>>? _listCols;
 
-    /// 草稿号 → 它更正的已过账单据（列表上的「更正自」）。
+    /// Draft number -> the posted document it corrects ("Corrected from" in the list).
     IReadOnlyDictionary<string, string> Links => _links ??= Posted.CorrectionLinks(Book.Me);
     IReadOnlyDictionary<string, string>? _links;
 
@@ -563,7 +563,7 @@ else
     IEnumerable<LineEdit> Typed() => _lines.Where(l => l.ContactId != 0 || l.Account != null || l.Amount != null
         || !string.IsNullOrWhiteSpace(l.Description) || !string.IsNullOrWhiteSpace(l.Dept) || !string.IsNullOrWhiteSpace(l.Project));
 
-    /// 换类型：往来方和科目只留一个。
+    /// Changing the type: only one of party and account is kept.
     void SetType(LineEdit line, bool account)
     {
         if (line.IsAccount == account) return;
@@ -575,7 +575,7 @@ else
         _auto?.EditedNow();
     }
 
-    /// 选了往来方：银行账户不是外币户、又是第一个选的往来方时，币种跟它。换了往来方，原来选的核销到就不是它的了，清掉。
+    /// A party was picked: when the bank account is not a foreign-currency account and this is the first party picked, the currency follows it. When the party changes, the earlier "apply to" picks are not its any more and are cleared.
     void PickParty(LineEdit line, int id)
     {
         if (id != line.ContactId) line.Applies = [];
@@ -590,7 +590,7 @@ else
 
     void PickAccount(LineEdit line, string? code)
     {
-        // 科目的默认递延模板带到行上（BC 一样）；会计可以在行上改、可以清掉。换科目时换成新科目的默认。
+        // The account's default deferral template is carried to the line (as in BC); the accountant may change it on the line or clear it. Changing the account switches to the new account's default.
         var was = line.Account == null ? null : _deferrals?.AccountDefaults.GetValueOrDefault(line.Account);
         if (code == null) ClearDeferral(line);
         else if (code != line.Account && (line.Deferral == null || line.Deferral == was))
@@ -603,7 +603,7 @@ else
         _auto?.EditedNow();
     }
 
-    /// 选了银行账户：外币户只收付它自己的币种。
+    /// A bank account was picked: a foreign-currency account only takes receipts and payments in its own currency.
     void PickBank(string? code)
     {
         _bank = code;
@@ -615,7 +615,7 @@ else
         _auto?.EditedNow();
     }
 
-    /// 换币种：核销只在同币种分录之间，原来选的核销到都清掉。
+    /// Changing the currency: applying only happens between entries of the same currency, so all earlier "apply to" picks are cleared.
     void UseCurrency(string cur)
     {
         if (cur == _currency) return;
@@ -664,7 +664,7 @@ else
         return null;
     }
 
-    /// 过账前：先存下还没存的，再按草稿试过账一遍给出确认（不保存）。
+    /// Before posting: save what is not saved yet, then try the posting once from the draft to give the confirmation (nothing is saved).
     void AskPost()
     {
         _err = null;
@@ -688,7 +688,7 @@ else
         Snackbar.Add(L.T("{0} posted, voucher {1}", no, d.PostedDocument), Severity.Success);
     }
 
-    // ---------- 核销到 ----------
+    // ---------- Apply to ----------
 
     void OpenApply(LineEdit line)
     {
@@ -696,7 +696,7 @@ else
         _applyOpen = true;
     }
 
-    /// 这一行的往来方和本单同币种的未清分录（到期日先后），加上已选、但已不在未清里的。
+    /// Open entries of this line's party in the same currency as the document (earliest due date first), plus those already picked but no longer open.
     List<ApplicationEntryView> ApplyRows(LineEdit line)
     {
         if (line.ContactId == 0) return [];
@@ -707,15 +707,15 @@ else
         return rows.OrderBy(e => e.DueDate).ThenBy(e => e.No).ToList();
     }
 
-    /// 和这行收付款方向相反的分录（收款单的发票、借项，付款单的采购发票）：核销要用掉这行的钱。
+    /// Entries opposite in direction to this receipt / payment line (invoices and debit memos for a receipt, purchase invoices for a payment): applying uses up this line's money.
     bool Opposite(ApplicationEntryView e) => Receipt ? e.Remaining > 0 : e.Remaining < 0;
     bool Opposite(int entryNo) => _known.GetValueOrDefault(entryNo) is not { } e || Opposite(e);
 
-    /// 分录的未清金额（正数）。
+    /// The entry's open amount (positive).
     decimal Open(int entryNo) => _known.GetValueOrDefault(entryNo) is { } e ? Math.Abs(e.Remaining) : 0;
 
-    /// 勾选：核销金额默认取未清金额和本行剩余可用中小的那个。剩余可用 = 本行金额 + 选的同方向分录（贷项等）− 已选的反方向分录。
-    /// 同方向的分录（贷项通知单、以前的收付款）默认取它的全部未清。
+    /// Ticking: the amount applied defaults to the smaller of the open amount and what remains available on this line. Remaining available = line amount + picked entries of the same direction (credit memos etc.) - picked entries of the opposite direction.
+    /// An entry of the same direction (credit memo, earlier receipts / payments) defaults to its whole open amount.
     void TickApply(LineEdit line, ApplicationEntryView e, bool on)
     {
         line.Applies.RemoveAll(a => a.EntryNo == e.No);
@@ -743,16 +743,16 @@ else
         _auto?.Edited();
     }
 
-    /// 草稿行上显示的分录：单据号（不知道时用分录号）。
+    /// The entry shown on a draft line: the document number (the entry number when it is not known).
     string EntryNoText(int entryNo) => _known.GetValueOrDefault(entryNo) is { DocNo.Length: > 0 } e ? e.DocNo : $"#{entryNo}";
 
-    /// 已过账行的核销情况要的单据链接和币种小数位（AppliedUi）。
+    /// Document links and currency decimals needed for the application status of posted lines (AppliedUi).
     Ledgerline.Application.Ledger.DocRefsView Refs => _refs ??= Ledger.DocRefs(Book.Me, Ui.ReadPerm(Side));
     Ledgerline.Application.Ledger.DocRefsView? _refs;
     IReadOnlyDictionary<string, int> Decimals => _decimals ??= Finance.CurrencyDecimals(Book.Me);
     IReadOnlyDictionary<string, int>? _decimals;
 
-    /// 去核销：新建核销单，带上这一行写下的客户 / 供应商分录。
+    /// Go apply: create a new application document with the customer / vendor entries this line wrote down.
     static string ApplyHref(PaymentLineView l) =>
         $"/trade/applications/new?side={(l.Type == "customer" ? "customer" : "vendor")}&entry={l.PostedEntryNo}";
 

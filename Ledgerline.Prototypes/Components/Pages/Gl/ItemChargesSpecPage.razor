@@ -233,7 +233,7 @@
     DateTime? _from, _to;
     bool _sales, _details = true;
 
-    /// 一笔附加费分配，显示要的东西在账套锁内一次取好。
+    /// One additional fee allocation; what the display needs is fetched in one go under the book lock.
     record ChargeRow(string Group, int ItemId, string ItemNo, string ItemName, DateTime Date, string DocNo, string? DocHref,
         string Vendor, string? ChargeNo, string ChargeDesc, string IleDocNo, string IleHref, string Method, string Basis, decimal Amount);
 

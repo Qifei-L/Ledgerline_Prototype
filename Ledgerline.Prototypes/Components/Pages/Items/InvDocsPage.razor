@@ -10,9 +10,9 @@
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
 
-@* 库存收货单 / 库存发货单 (BC: Invt. Receipt / Invt. Shipment): non-purchase receipts and non-sales issues. Saved as a
-   draft automatically while typing (AutoSave), then 过账 posts one inventory adjustment (InventoryApp.PostInvDoc). The
-   header's 一般业务过账组 picks the 存货调整 account with each item's 一般产品过账组; lines never pick an account.
+@* Inventory receipt / Inventory shipment (BC: Invt. Receipt / Invt. Shipment): non-purchase receipts and non-sales issues. Saved as a
+   draft automatically while typing (AutoSave), then Post posts one inventory adjustment (InventoryApp.PostInvDoc). The
+   header's Gen. business posting group picks the inventory adjustment account together with each item's Gen. product posting group; lines never pick an account.
    /new opens a blank page; the draft is created on the first edit and the address becomes the draft's own. *@
 @{
     var ctx = Load();
@@ -36,7 +36,7 @@ else
     var open = doc == null || doc.Status == InvDocStatus.Open.StatusText();
     var title = doc == null ? L.T("New {0}", KindName) : $"{KindName} {doc.No}";
     var posted = open ? null : PostedAmounts(doc!.PostedDocument);
-    // 过账后每个商品实际入/出账的单位成本（同一商品多行按总数量摊）。
+    // Unit cost at which each item was actually booked in / out after posting (several lines of the same item share it by total quantity).
     Func<int, decimal> postedUnit = itemId =>
     {
         var qty = doc!.Lines.Where(x => x.ItemId == itemId).Sum(x => x.Qty);
@@ -244,7 +244,7 @@ else
         public string ItemText(int id) => Items.GetValueOrDefault(id, $"#{id}");
     }
 
-    /// 仓库、过账组、原因代码、商品名，经应用层取好。
+    /// Warehouses, posting groups, reason codes and item names, fetched through the application layer.
     Ctx Load()
     {
         var d = Inventory.InvDocPage(Book.Me);
@@ -395,7 +395,7 @@ else
     ];
     List<DataCol<InvDocView>>? _listCols;
 
-    /// 草稿号 → 它更正的已过账单据（列表上的「更正自」）。
+    /// Draft number -> the posted document it corrects ("Corrected from" in the list).
     IReadOnlyDictionary<string, string> Links => _links ??= Posted.CorrectionLinks(Book.Me);
     IReadOnlyDictionary<string, string>? _links;
 
@@ -478,7 +478,7 @@ else
         _confirm = true;
     }
 
-    /// 过账: whatever is still waiting is saved first, then the draft posts.
+    /// Post: whatever is still waiting is saved first, then the draft posts.
     void Post()
     {
         _confirm = false;

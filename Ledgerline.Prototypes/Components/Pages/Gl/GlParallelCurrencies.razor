@@ -64,11 +64,11 @@
     bool _dlg;
     string? _currency, _gain, _loss, _err;
     int? _decimals;
-    /// 换算来源固定为单据自己的币种金额（不让选）。
+    /// The conversion source is fixed to the document's own currency amount (not selectable).
     const string Source = "transaction";
     string _date = "posting";
 
-    /// 经应用层取本账簿的平行币种；科目显示为「代码 名称」。
+    /// The book's parallel currencies, fetched through the application layer; accounts are shown as "code name".
     List<Row> Load()
     {
         var labels = Ledger.AccountChoices(Book.Me, Permissions.BooksRead).ToDictionary(a => a.Code, a => a.Label);
@@ -78,7 +78,7 @@
             .ToList();
     }
 
-    /// The backend's source wording (交易币种金额 / 本位币金额) in accountant words.
+    /// The backend's source wording (transaction currency amount / local currency amount) in accountant words.
     static string SourceText(string s) => L.Norm(s) == "Amount in local currency" ? L.T("Convert by local currency amount") : L.T("Convert by the document's own currency amount");
 
     void Open()

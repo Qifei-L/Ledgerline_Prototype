@@ -136,7 +136,7 @@ else
     [Parameter] public int No { get; set; }
     PostingPreview? _preview;
 
-    /// 另一条分录，和它的单据链接。
+    /// Another entry, and its document link.
     sealed record Other(CvEntry E, string? DocHref);
     sealed record View(CvEntry E, string ContactName, string? DocHref, string CompanyCurrency, List<DtlEntry> Dtl, List<DtlEntry> Applied,
         int Latest, Dictionary<int, Other> Others, Dictionary<int, string> Accounts, Dictionary<string, int> Decimals,
@@ -156,7 +156,7 @@ else
         var accounts = dtl.Select(x => x.OffsetAccountId).Where(id => id != 0).Append(e.AccountId).Distinct()
             .ToDictionary(id => id, id => names.Acc(id));
         var decimals = new[] { e.Currency }.ToDictionary(c => c, c => allDecimals[c]);
-        // 核销号 → 核销单编号：由核销单过账的核销显示单号、在核销单上撤销；其余（以前的数据、收付款或贷项过账时自动核销的）照旧。
+        // Application number -> application document number: applications posted by an application document show its number and are undone on it; the rest (older data, applications made automatically when a payment or credit memo posts) stay as before.
         var docNos = Finance.ApplicationDocNos(Book.Me, side);
         return new View(e, card.Contact.Name, Ui.DocHref(refs, e.DocNo, e.DocId), Book.Company().Currency, dtl, applied,
             card.Latest, others, accounts, decimals, docNos);

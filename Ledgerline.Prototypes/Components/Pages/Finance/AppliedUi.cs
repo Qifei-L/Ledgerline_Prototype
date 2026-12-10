@@ -5,11 +5,11 @@ using Microsoft.AspNetCore.Components.Rendering;
 
 namespace Ledgerline.Prototypes.Components.Pages.Finance;
 
-/// 核销情况: what a customer / vendor ledger entry was applied to (or paid by), shown in lists without opening cards.
-/// 先用 Of 把应用层取出的核销情况整理好（单据链接、金额都算好），再用 Cell 画；画的时候不再碰账本。
+/// Application status: what a customer / vendor ledger entry was applied to (or paid by), shown in lists without opening cards.
+/// First arrange the application status fetched by the application layer with Of (document links and amounts all worked out), then draw it with Cell; drawing no longer touches the ledger.
 public static class AppliedUi
 {
-    /// How many counterparts a cell shows before "等 N 笔" (the full list is in the tooltip).
+    /// How many counterparts a cell shows before "and N more" (the full list is in the tooltip).
     const int Shown = 3;
 
     /// One counterpart: its link (document, or ledger entry when it has none), its number and the amount applied.
@@ -21,7 +21,7 @@ public static class AppliedUi
         public static readonly Applied None = new([], null, "");
     }
 
-    /// Payments, refunds and credit memos pay other entries; what is left on them is "未核销".
+    /// Payments, refunds and credit memos pay other entries; what is left on them is "Unapplied".
     public static bool IsPaying(CvEntry e) => e.DocType is CvDocType.Payment or CvDocType.Refund or CvDocType.CreditMemo;
 
     static string NoOf(AppliedPart p) => p.Other.DocNo != "" ? p.Other.DocNo : $"#{p.Other.No}";
@@ -41,10 +41,10 @@ public static class AppliedUi
         return new Applied(parts, unapplied, string.Join("; ", items));
     }
 
-    /// The full text, e.g. "SI-019 3,000.00; SI-020 1,240.00; 未核销 10,000.00".
+    /// The full text, e.g. "SI-019 3,000.00; SI-020 1,240.00; Unapplied 10,000.00".
     public static string Text(Applied a) => a.Full;
 
-    /// The cell: the first few counterpart documents as links, "等 N 笔" for the rest, the unapplied rest last.
+    /// The cell: the first few counterpart documents as links, "and N more" for the rest, the unapplied rest last.
     public static RenderFragment Cell(Applied a) => b => Write(b, a);
 
     /// Several entries in one cell (a bank entry posted with more than one customer / vendor entry).

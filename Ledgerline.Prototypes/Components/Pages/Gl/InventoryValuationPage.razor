@@ -5,9 +5,9 @@
 @inject Ledgerline.Application.Reporting.OutputAuditApp Output
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
-@* 存货估值: one report, two views. 汇总 = expected / actual cost (BC Inventory Valuation);
-   按成本构成 = cost split by value entry type (BC Invt. Valuation - Cost Spec.), opened with ?view=cost.
-   截至日期 and 分组 are shared; 含零余额 belongs to 汇总, 取数口径 (成本日期 / 过账日期) to 按成本构成. *@
+@* Inventory valuation: one report, two views. Totaled = expected / actual cost (BC Inventory Valuation);
+   By cost component = cost split by value entry type (BC Invt. Valuation - Cost Spec.), opened with ?view=cost.
+   As-of date and grouping are shared; Including zero balances belongs to Totaled, the basis (cost date / posting date) to By cost component. *@
 @{
     var co = Book.Company();
 }
@@ -455,7 +455,7 @@ else
 }
 
 @code {
-    /// ?view=cost opens the 按成本构成 view; no parameter is 汇总.
+    /// ?view=cost opens the By cost component view; no parameter is Totaled.
     [SupplyParameterFromQuery(Name = "view")] public string? ViewParam { get; set; }
 
     const string CostView = "cost";
@@ -464,9 +464,9 @@ else
     // Shared by both views.
     DateTime? _asOf;
     InvGroupBy _group = InvGroupBy.None;
-    // 汇总 only.
+    // Totaled only.
     bool _includeZero;
-    // 按成本构成 only.
+    // By cost component only.
     bool _byValuation = true;
 
     protected override void OnInitialized() => _asOf = Book.WorkDate();
@@ -508,7 +508,7 @@ else
         await JS.InvokeVoidAsync("window.print");
     }
 
-    // ---------- 汇总 ----------
+    // ---------- Totaled ----------
 
     record VGroup(string? Key, List<(ValuationRow R, string? Loc)> Rows);
     record AccRow(string Code, string Name, string Label, decimal Balance, string Href);
@@ -528,7 +528,7 @@ else
             d.ExpectedPostedToGl, allowFrom, allowTo);
     }
 
-    // 分组：按类别把商品行归到类别下；按仓库把每个商品按仓库拆开（数量看商品分类账的仓库，金额看价值分录所属分类账分录的仓库）。
+    // Grouping: by category puts item rows under their category; by warehouse splits each item by warehouse (quantity follows the warehouse of the item ledger entry, amount follows the warehouse of the ledger entry the value entry belongs to).
     List<VGroup> ValGroups(List<ValuationRow> rows, List<(string Key, List<ValuationRow> Rows)>? locGroups)
     {
         if (_group == InvGroupBy.Category)
@@ -585,9 +585,9 @@ else
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }
 
-    // ---------- 按成本构成 ----------
+    // ---------- By cost component ----------
 
-    // 分组：按类别归到商品类别下；按仓库时每个商品按仓库拆成多行（金额跟随价值分录所属分类账分录的仓库）。
+    // Grouping: by category puts rows under the item category; by warehouse splits each item into several rows by warehouse (the amount follows the warehouse of the ledger entry the value entry belongs to).
     IEnumerable<IGrouping<string?, CostSpecRow>> SpecGroups(List<CostSpecRow> rows) => _group switch
     {
         InvGroupBy.Category => rows.GroupBy(r => (string?)(string.IsNullOrEmpty(r.Category) ? L.T("(no category)") : r.Category)).OrderBy(g => g.Key, StringComparer.Ordinal),

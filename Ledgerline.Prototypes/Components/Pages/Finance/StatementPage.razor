@@ -307,7 +307,7 @@ else
     DateTime? _to;
     string _preset = "thisYear";
 
-    /// 公司抬头，渲染时取出，导出 CSV 的文件名也用它。
+    /// Company letterhead, fetched at render time; also used for the exported CSV file name.
     sealed record Co(string Name, string Code, string Country, string Currency);
     Co _co = new("", "", "", "");
 

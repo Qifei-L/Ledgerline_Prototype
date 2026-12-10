@@ -31,7 +31,7 @@
     [SupplyParameterFromQuery] public string? Error { get; set; }
     [SupplyParameterFromQuery] public string? Login { get; set; }
 
-    /// 已经登录的人不用再登一次。
+    /// Someone already signed in does not need to sign in again.
     protected override void OnInitialized()
     {
         if (Book.SignedIn) Nav.NavigateTo(UiAuth.SafeReturn(ReturnUrl), forceLoad: true);

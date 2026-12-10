@@ -2,9 +2,9 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
-@* 存货重估 list, like the other draft lists: one row per 存货重估 (未过账 / 已过账) with its posted revaluation documents;
-   a revaluation document posted some other way (not from a 存货重估, e.g. through the API) also gets a row, as 已过账.
-   新建重估 opens the revaluation journal (several items at once, BC style). *@
+@* Inventory revaluation list, like the other draft lists: one row per inventory revaluation (Unposted / Posted) with its posted revaluation documents;
+   a revaluation document posted some other way (not from an inventory revaluation, e.g. through the API) also gets a row, as Posted.
+   New revaluation opens the revaluation journal (several items at once, BC style). *@
 <PageTitle>@L.T("Inventory revaluation")</PageTitle>
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/items/revaluation/new">@L.T("New revaluation")</MudButton>
@@ -15,7 +15,7 @@
            RowHref="RowHref" Empty="@L.T("No inventory revaluations yet. Click \"New revaluation\" at the top right to start.")" Toolbar="Bar" />
 
 @code {
-    // ---- views and 筛选 ----
+    // ---- views and filter ----
     string _filter = "all";
     int? _fItem;
     DateTime? _fFrom, _fTo;
@@ -71,7 +71,7 @@
         </FilterButton>
     };
 
-    /// One 存货重估 (or a revaluation document posted without one): its items, location, net amount once posted
+    /// One inventory revaluation (or a revaluation document posted without one): its items, location, net amount once posted
     /// (its layers can go both ways), variance account and the revaluation documents it posted.
     record RevalRow(string? No, DateTime Date, string Status, bool Open, string Location, string Reason, string Items, IReadOnlyList<int> ItemIds,
         int Lines, decimal? Amount, string Variance, IReadOnlyList<string> PostedDocuments);
@@ -86,7 +86,7 @@
         .Select(r => new RevalRow(r.No, r.Date, r.Status, r.Open, r.Location, r.Reason, r.Items, r.ItemIds, r.Lines, r.Amount, r.Variance, r.PostedDocuments))
         .ToList();
 
-    /// A 存货重估 opens its card; a revaluation document posted without one opens the document.
+    /// An inventory revaluation opens its card; a revaluation document posted without one opens the document.
     static string RowHref(RevalRow r) => r.No != null ? $"/items/revaluation/{r.No}" : $"/gl/doc/{r.PostedDocuments[0]}";
 
     List<DataCol<RevalRow>> Cols => _cols ??=

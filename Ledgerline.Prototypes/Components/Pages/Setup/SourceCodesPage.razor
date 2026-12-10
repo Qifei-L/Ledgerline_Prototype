@@ -7,7 +7,7 @@
 <DataTable T="GroupCode" Items="Load()" Columns="Cols" PageKey="source-codes" Style="max-width:640px" RowHref="@(c => $"/gl/entries?source={c.Code}")" />
 
 @code {
-    /// 每个代码用过的总账分录数，和代码一起取出。
+    /// The number of G/L entries each code has been used in, fetched together with the codes.
     IReadOnlyDictionary<string, int> _count = new Dictionary<string, int>();
 
     List<GroupCode> Load()

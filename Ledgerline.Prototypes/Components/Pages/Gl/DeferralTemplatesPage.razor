@@ -5,8 +5,8 @@
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
 
-@* 递延模板 (BC: Deferral Templates)：代码、说明、递延科目（销售一边选预收，采购一边选待摊）、期数（月）、从过账当月还是下月开始。
-   会计在发票行、收付款单的科目行上选模板；科目可以设默认模板（科目卡片上）。点一行打开修改，右上角新增。 *@
+@* Deferral templates (BC: Deferral Templates): code, description, deferral account (prepayment on the sales side, prepaid expense on the purchase side), number of periods (months), start in the posting month or the next one.
+   The accountant picks a template on invoice lines and on account lines of receipt / payment documents; an account can have a default template (on the account card). Click a row to open and edit it; add new at the top right. *@
 
 <PageTitle>@L.T("Deferral template")</PageTitle>
 <ActionBar Title="@L.T("Deferral template")">

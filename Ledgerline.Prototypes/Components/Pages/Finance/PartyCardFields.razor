@@ -1,5 +1,5 @@
 @* The field FastTabs of a customer / vendor card, as on BC's Customer Card / Vendor Card:
-   常规, 地址和联系方式, 开票, 付款, 发货 (customer) / 收货 (vendor). Less-used fields are Additional (显示更多). *@
+   General, Address and contact, Invoicing, Payments, Shipping (customer) / Receiving (vendor). Less-used fields are Additional (show more). *@
 
 @{
     var c = C; var cust = Side == CvSide.Customer; var s = cust ? c.Cust : c.Vend;
@@ -153,7 +153,7 @@
 </FastTab>
 
 @code {
-    /// 卡片的数据：FinanceApp.PartyCardDetail 一次取出（往来方、统计、过账组、条件、各代码表的「代码 说明」）。
+    /// Card data: fetched in one go by FinanceApp.PartyCardDetail (party, statistics, posting groups, terms, and the "code description" of each code table).
     [Parameter, EditorRequired] public Ledgerline.Application.Ledger.PartyCardData D { get; set; } = null!;
     [Parameter] public CvSide Side { get; set; }
 
@@ -163,7 +163,7 @@
 
     static string YesNo(bool b) => b ? L.T("Yes") : L.T("No");
 
-    /// 卡片上要显示的查找结果，从卡片数据里整理出来。
+    /// Lookup results shown on the card, arranged from the card data.
     sealed record Look(PartyGroup? Group, PaymentTerms? Terms, Salesperson? Person, Contact? BillTo, PaymentMethod? Method,
         ShippingAgent? Agent, AgentService? Service, ReminderTerms? Reminder, FinChargeTerms? FinCharge, GroupCode? Shipment, FiscalPosition? Fp,
         string CompanyCurrency, string GroupAccount, string PmtDiscAccounts, string PmtTolAccounts, string InterestFeeAccounts,
@@ -201,7 +201,7 @@
 
     static string? FinChargeTip(FinChargeTerms? t) => t == null ? null :
         L.T("{0}\nInterest rate {1:0.##}% / {2} days, grace period {3}\nAdditional fee {4}, minimum amount {5}, due date formula {6}", t.Description, t.InterestRatePct, t.InterestPeriodDays, t.GracePeriod, Ui.Amt(t.AdditionalFee), Ui.Amt(t.MinimumAmount), t.DueDateCalc);
-    /// A code with its description from a lookup table ("FOB 船上交货").
+    /// A code with its description from a lookup table ("FOB Free on board").
     static string Lk(List<GroupCode> list, string code) =>
         code == "" ? "" : list.FirstOrDefault(g => g.Code == code) is { } g && g.Description != "" ? $"{g.Code} {g.Description}" : code;
 }

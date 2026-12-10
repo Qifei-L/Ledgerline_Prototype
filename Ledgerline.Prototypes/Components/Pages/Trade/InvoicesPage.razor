@@ -11,12 +11,12 @@
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
 
-@* 销售发票 / 采购发票 (BC: Sales Invoice / Purchase Invoice): one page for both sides (?side=sales|purchase on the list,
+@* Sales invoice / Purchase invoice (BC: Sales Invoice / Purchase Invoice): one page for both sides (?side=sales|purchase on the list,
    /trade/invoices/{sales|purchase}/{No} for a card). Saved as a draft automatically while typing (AutoSave →
-   TradeApp.SaveInvoiceDraft); every check happens at 过账 (TradeApp.PostInvoiceDraft), which posts through the existing
-   invoice postings: 商品行、附加费行 → 销售 / 采购发票 (GlOps.Post), 科目行 → 费用发票 / 账单 (PostBill); a purchase invoice
-   may mix all three (then GlOps.Post, as does a purchase invoice with a negative 科目行). 附加费行 (采购发票 only,
-   as the existing charge posting allows) carry the 商品附加费, 分摊方式 and the posted receipts / invoices it is assigned to.
+   TradeApp.SaveInvoiceDraft); every check happens at Post (TradeApp.PostInvoiceDraft), which posts through the existing
+   invoice postings: item lines and additional fee lines -> sales / purchase invoice (GlOps.Post), account lines -> expense invoice / bill (PostBill); a purchase invoice
+   may mix all three (then GlOps.Post, as does a purchase invoice with a negative account line). Additional fee lines (purchase invoice only,
+   as the existing charge posting allows) carry the item charge, the allocation method and the posted receipts / invoices it is assigned to.
    The accountant picks every account, tax, charge and assignment on the lines; nothing is defaulted except an item line's
    price from the price list. *@
 @{
@@ -41,15 +41,15 @@ else
     var title = doc == null ? L.T("New {0}", SideText) : $"{SideText} {doc.No}";
     var total = open ? Lines().Sum(Amount) : doc!.TotalAmount;
     var tracked = open && Lines().Any(l => l.Item?.Tracking is { } t && t != TrackingCode.None);
-    // 行表格的列跟着行的类型出：有商品 / 附加费行（或还没定类型的空行）才有数量、单位、单价、折扣；有全额税行才有税基。
+    // The columns of the line table follow the line types: quantity, unit, unit price and discount only exist when there are item / additional fee lines (or empty lines whose type is not decided yet); the tax base only exists when there are full-amount tax lines.
     var qtyCols = open && _lines.Any(l => l.Type != "Account");
     var baseCol = open && _lines.Any(IsFull);
-    // 递延一列（照 BC 的「递延代码」）：账套有递延模板、或已有行选了递延才出。
+    // One deferral column (as BC's "Deferral Code"): shown only when the book has deferral templates or some line already picked a deferral.
     var deferCol = open && (_deferrals?.Templates.Count > 0 || _lines.Any(l => l.Deferral != null));
     <PageTitle>@title</PageTitle>
     <CardPage Title="@title" En="@(IsSales ? "Sales Invoice" : "Purchase Invoice")">
         <Actions>
-            @* 快捷设置：这张发票用到的设置页，新标签页打开（发票留在原页）。上面是常用的，分隔线下是不常改的。 *@
+            @* Quick setup: the setup pages this invoice uses, opened in a new tab (the invoice stays on its page). The commonly used ones are above, the ones that are rarely changed are below the divider. *@
             <MudMenu Icon="@Icons.Material.Outlined.Settings" Size="Size.Small" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" title="@L.T("Settings")">
                 <MudMenuItem Href="/setup/payment-terms" Target="_blank">@L.T("Payment terms")</MudMenuItem>
                 <MudMenuItem Href="/setup/party-lookups" Target="_blank">@L.T("Payment method, shipment method, shipping agent")</MudMenuItem>
@@ -61,22 +61,22 @@ else
                 <MudMenuItem Href="/setup/inventory" Target="_blank">@L.T("Inventory posting setup")</MudMenuItem>
                 <MudMenuItem Href="/todo/no-series" Target="_blank">@L.T("Numbering rules")</MudMenuItem>
             </MudMenu>
-            @* 新单还没单号时点附件：先存成草稿拿到单号，马上就能传（存不了时原因显示在页面上）。 *@
+            @* Clicking Attachments on a new document without a number: first save it as a draft to get a number, and it can be uploaded right away (when it cannot be saved the reason shows on the page). *@
             <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Invoice" No="@_no"
                             EnsureNo="@(() => { _auto?.EditedNow(); if (_auto?.Error is { } e) _err = e; })" />
-            @* 输出：新标签页打开这张发票的预览，在预览上选格式（PDF / Excel）再输出。还没存成草稿时没有可输出的。 *@
+            @* Output: opens a preview of this invoice in a new tab, where you pick the format (PDF / Excel) and then output. There is nothing to output before it is saved as a draft. *@
             <MudButton Href="@($"{CardBase}/{_no}/print")" Target="_blank" StartIcon="@Icons.Material.Outlined.Print" Variant="Variant.Text" Size="Size.Small"
                        Disabled="@(_no == null)">@L.T("Print output")</MudButton>
             @if (open)
             {
                 <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
-                @* 复制单据（BC: Copy Document）：把另一张发票的表头和行抄到这张上，再改。 *@
+                @* Copy document (BC: Copy Document): copy the header and lines of another invoice onto this one, then edit. *@
                 <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="OpenCopy">@L.T("Copy document")</MudButton>
                 @if (doc != null)
                 {
                     <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">@L.T("Delete draft")</MudButton>
                 }
-                @* 过账并新建：过账后直接开一张空白发票，连续录单用。两个按钮都先出同一个过账确认。 *@
+                @* Post and new: after posting, open a blank invoice directly, for entering documents one after another. Both buttons first show the same posting confirmation. *@
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="@(() => AskPost(true))"
                            Disabled="@(!Lines().Any())">@L.T("Post and create new")</MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => AskPost(false))"
@@ -109,12 +109,12 @@ else
                             @foreach (var c in ctx.Currencies) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
                         </MudSelect>
                         <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
-                        @* 客户 / 供应商过账组：默认是卡片上的，只能改成那个组的备选组（照 BC），改了只管这一张；列出代码、说明和应收 / 应付科目。 *@
+                        @* Customer / vendor posting group: the default is the one on the card and it can only be changed to an alternative group of that group (as BC); a change only applies to this document; lists code, description and receivable / payable account. *@
                         <MudSelect T="string" Value="_partyGroup" ValueChanged="@(v => { _partyGroup = v; _auto?.EditedNow(); })" Label="@(IsSales ? L.T("Customer posting group") : L.T("Vendor posting group"))"
                                    ToStringFunc="@(code => GroupText(ctx, code))" Disabled="@(_contact == null)" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var g in GroupChoices(ctx)) { <MudSelectItem T="string" Value="@g.Code">@GroupText(ctx, g.Code)</MudSelectItem> }
                         </MudSelect>
-                        @* 一般业务过账组：默认是往来方卡片上的，改了只管这一张（收入、成本记到哪个科目）。只有科目行的发票不用。 *@
+                        @* General business posting group: the default is the one on the party card and a change only applies to this document (which account income and cost are recorded to). Not used by an invoice with only account lines. *@
                         <MudSelect T="string" Value="_genBus" ValueChanged="@(v => { _genBus = v; _auto?.EditedNow(); })" Label="@L.T("Gen. business posting group")"
                                    ToStringFunc="@(code => BusText(ctx, code))" Disabled="@(_contact == null || doc?.PostsAsBill == true)" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var g in ctx.GenBusGroups ?? []) { <MudSelectItem T="string" Value="@g.Code">@BusText(ctx, g.Code)</MudSelectItem> }
@@ -123,7 +123,7 @@ else
                         <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
                         <DateField Value="_vatDate" ValueChanged="@(d => { _vatDate = d; _auto?.EditedNow(); })" Label="@L.T("VAT date")" Width="100%" Disabled="@(doc?.PostsAsBill == true)" />
                         <PersonPicker Value="@_person" ValueChanged="@(v => { _person = v; _auto?.EditedNow(); })" Label="@(IsSales ? L.T("Salesperson") : L.T("Purchaser"))" />
-                        @* 部门、项目合成一个「维度」框，和发票行的维度列同一个控件。 *@
+                        @* Department and project are merged into one "dimension" box, the same control as the dimension column of the invoice lines. *@
                         <DimsPicker Label="@L.T("Dimension")" Dept="@_dept" Project="@_project" ValueChanged="@(v => { _dept = v.Dept; _project = v.Project; _auto?.EditedNow(); })" />
                         <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var r in ctx.ReasonCodes ?? []) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
@@ -133,7 +133,7 @@ else
                     </div>
                     @if (DueHint(doc) is { } hint) { <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@hint</MudText> }
                 </FastTab>
-                @* 发运与开票：付款方式、运输方式、承运商、运单号（只记在单据上，不影响过账），和收货地址、开票地址两张卡片 *@
+                @* Shipping and invoicing: payment method, shipping method, carrier, waybill number (only recorded on the document, not affecting posting), and the two cards ship-to address and invoice address *@
                 <FastTab Title="@L.T("Shipping and invoicing")" Wide="true" Expanded="@(_payMethod != null || _shipMethod != null || _agent != null || !string.IsNullOrEmpty(_trackNo) || _shipTo != null || _billTo != null)">
                     <div class="ll-form-grid ll-rows">
                         <MudSelect T="string" Value="_payMethod" ValueChanged="@(v => { _payMethod = v; _auto?.EditedNow(); })" Label="@L.T("Payment method")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -199,26 +199,26 @@ else
             <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="@L.T("Prices include tax")" Color="Color.Primary" Dense="true" />
         }
     </div>
-    @* 发票行：MudTable 行内编辑（RowEditingTemplate，点哪一行哪一行变成输入框，只有下划线；别的行是文字）。
-       输入框改了就记到行上并自动存稿，不用确认：Mud 行尾的 ✓ 图标设成空，点别的行直接换过去。过账后的发票用 DataTable 只读显示。 *@
+    @* Invoice lines: MudTable inline editing (RowEditingTemplate; the row you click turns into input boxes with only underlines; other rows are text).
+       A changed input box is recorded on the line and the draft saved automatically, with no confirmation: the check icon at the end of the Mud row is set to empty, and clicking another row simply switches over. Posted invoices are shown read-only with DataTable. *@
     <div @onfocusout="@(() => _auto?.Flush())">
         @if (open)
         {
-            @* 窗口比平板横屏还窄（不到 960）：行表格排不下，不显示表格，提示换设备（app.css 的 ll-line-narrow）。 *@
+            @* Window narrower than a tablet in landscape (under 960): the line table does not fit, so no table is shown and a hint to change device is displayed (ll-line-narrow in app.css). *@
             <MudAlert Severity="Severity.Info" Dense="true" Class="ll-line-narrow">@L.T("The screen is too narrow to lay out the invoice lines. Use a computer or a tablet in landscape, or widen the window.")</MudAlert>
-            @* 没有「加一行」：最后一行一填上东西，下面就自动补一行空行（OnAfterRender）。
-               MudTable 有一行在编辑时不跟着重画：行数变了就换个 @key 让它重建，再把原来那行设回编辑（OnAfterRender）。 *@
+            @* There is no "add a line": as soon as something is filled in on the last row, an empty row is added below it automatically (OnAfterRender).
+               MudTable does not redraw while a row is being edited: when the number of rows changes, change the @key so that it is rebuilt, then set the original row back to editing (OnAfterRender). *@
             <MudTable @ref="_table" @key="_tableKey" T="LineEdit" Items="@_lines.ToList()" RowEditPreview="@(o => _editing = o as LineEdit)" Dense="true" Elevation="0" Hover="true" HorizontalScrollbar="true"
                       EditTrigger="TableEditTrigger.RowClick" CanCancelEdit="false" IsEditRowSwitchingBlocked="false"
                       ApplyButtonPosition="TableApplyButtonPosition.End" CommitEditIcon="" CommitEditTooltip="" Class="ll-dt ll-line-table">
-                @* 样式照列表（ll-dt）。列宽固定（table-layout: fixed）：点开一行编辑时列宽不跳；商品、说明两列分剩下的宽度。数字列靠右。 *@
+                @* Style follows the list (ll-dt). Column widths are fixed (table-layout: fixed): the widths do not jump when a row is opened for editing; the item and description columns share the remaining width. Number columns are right-aligned. *@
                 <HeaderContent>
-                    @* 列宽在 app.css（ll-lc-*）：宽屏一套、窄屏（不到 1400）一套更紧的；类型固定宽，编号占 22%，剩下的都给说明列。 *@
+                    @* Column widths are in app.css (ll-lc-*): one set for wide screens and a tighter one for narrow screens (under 1400); the type has a fixed width, the number takes 22%, and everything else goes to the description column. *@
                     <MudTh Class="ll-lc-no">@L.T("Lines")</MudTh>
                     <MudTh Class="ll-lc-type">@L.T("Type")</MudTh>
                     <MudTh Class="ll-lc-item">@L.T("No.")</MudTh>
                     <MudTh>@L.T("Description")</MudTh>
-                    @* 列跟着行的类型出：有商品 / 附加费行才有数量、单位、单价、折扣；有全额税行才有税基；有带批号 / 序列号的商品才有那一列。 *@
+                    @* Columns follow the line types: quantity, unit, unit price and discount only with item / additional fee lines; the tax base only with full-amount tax lines; the lot / serial column only with items that have lots / serial numbers. *@
                     @if (tracked) { <MudTh Class="ll-lc-track">@L.T("Lot no. / serial no.")</MudTh> }
                     @if (qtyCols)
                     {
@@ -239,27 +239,27 @@ else
                     <MudTd>@(_lines.IndexOf(line) + 1)</MudTd>
                     <MudTd>@KindText(KindOf(line))</MudTd>
                     <MudTd>
-                        @* 太长的商品名：超出最大宽度显示省略号，鼠标放上去看全名 *@
+                        @* A product name that is too long: shown with an ellipsis beyond the maximum width; hover to see the full name *@
                         <div class="ll-line-cut" title="@LineText(line)">@LineText(line)</div>
                         @if (line.Type == "Item" && line.SourceDoc != null)
                         {
                             <MudText Typo="Typo.caption">@L.T("{0} {1} line {2}{3}{4}", IsSales ? L.T("Shipment") : L.T("Receipt"), line.SourceDoc, line.SourceLine, line.Track != null ? $" · {line.Track}" : "", line.Open is decimal op ? L.T(" · not invoiced {0:0.###}", op) : "")</MudText>
                         }
                     </MudTd>
-                    @* 太长的说明：到最大宽度折行 *@
+                    @* A description that is too long: wraps at the maximum width *@
                     <MudTd><div class="ll-line-wrap">@line.Description</div></MudTd>
                     @if (tracked) { <MudTd>@line.Track</MudTd> }
-                    @* 数字靠右（编辑时输入框里也靠右，换行编辑时不跳） *@
+                    @* Numbers are right-aligned (also in the input box when editing, so they do not jump when the row is switched for editing) *@
                     @if (qtyCols)
                     {
                         <MudTd Class="ll-dt-num">@(line.Type != "Account" && line.Qty != 0 ? line.Qty.ToString("#,0.###") : "")</MudTd>
                         <MudTd>@UnitText(line)</MudTd>
-                        @* 单价至少两位小数（和金额一样），更多位数的照实显示 *@
+                        @* Unit price has at least two decimals (like amounts); longer ones are shown as they are *@
                         <MudTd Class="ll-dt-num">@(line.Type != "Account" ? line.Price?.ToString("#,0.00####") : "")</MudTd>
                         <MudTd Class="ll-dt-num">@(line.Type != "Account" && line.Disc != 0 ? line.Disc.ToString("0.##") : "")</MudTd>
                     }
-                    @* 税、维度各一列：每个税 / 维度一个小标签（照 Odoo），排不下在自己那一格里折行，列不用撑宽。
-                       全额税行的税已经在第一列，税这一格空着，税基在税基列。 *@
+                    @* Tax and dimension each have a column: each tax / dimension is a small tag (as Odoo); if they do not fit they wrap within their own cell and the column does not need to be widened.
+                       The tax of a full-amount tax line is already in the first column, so this tax cell is left empty and the tax base is in the tax base column. *@
                     <MudTd>
                         @if (!IsFull(line))
                         {
@@ -270,12 +270,12 @@ else
                     <MudTd Class="ll-dt-num">@(Amount(line) is var a && a != 0 ? a.ToString("N2") : "")</MudTd>
                     @if (deferCol)
                     {
-                        @* 递延：模板代码；行上改过开始日期、期数的，鼠标放上去看 *@
+                        @* Deferral: template code; for those whose start date or number of periods was changed on the line, hover to see *@
                         <MudTd><div class="ll-line-cut" title="@DeferralDialog.Summary(line.Deferral, line.DeferralStart, line.DeferralPeriods)">@line.Deferral</div></MudTd>
                     }
                     <MudTd><div class="ll-tags" title="@string.Join(" · ", new[] { line.Dept, line.Project }.Where(x => !string.IsNullOrWhiteSpace(x)))">@foreach (var dim in new[] { line.Dept, line.Project }.Where(x => !string.IsNullOrWhiteSpace(x))) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ll-tag">@dim</MudChip> }</div></MudTd>
                     <MudTd Class="ll-lc-x">
-                        @* 最后那行自动补的空行没有东西可删，不出 × *@
+                        @* The empty row added automatically at the end has nothing to delete, so no x is shown *@
                         @if (IsTyped(line))
                         {
                             <span @onclick:stopPropagation="true"><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="@L.T("Remove this line")" OnClick="@(() => RemoveLine(line))" /></span>
@@ -286,7 +286,7 @@ else
                     @{ var line = context; }
                     <MudTd>@(_lines.IndexOf(line) + 1)</MudTd>
                     <MudTd>
-                        @* 类型：选了哪一类，右边编号只列那一类。从发货单 / 收货单带入的商品行不能换类型。 *@
+                        @* Type: whichever kind is chosen, the number on the right lists only that kind. Item lines brought in from a shipment / receipt cannot change type. *@
                         @if (line.Type == "Item" && line.SourceDoc != null)
                         {
                             <span>@KindText("Item")</span>
@@ -315,7 +315,7 @@ else
                         }
                         else
                         {
-                            @* 编号：只列左边类型那一类（销售发票只有已是附加费的行才列附加费） *@
+                            @* Number: lists only the kind of the type on the left (for a sales invoice, additional fees are only listed for lines that are already additional fees) *@
                             <div class="d-flex align-center gap-1">
                                 <div style="flex:1;min-width:0">
                                     <LinePicker Only="@KindOf(line)" Kind="@line.Type" Item="line.Item" Account="@line.Account" Charge="@line.Charge" Where="@(i => !i.Blocked)" Variant="Variant.Text"
@@ -372,7 +372,7 @@ else
                         </MudTd>
                     }
                     <MudTd>
-                        @* 税：下拉多选。全额税不在这里选，在第一列选（整行就是这笔税），全额税行这一格空着 *@
+                        @* Tax: multi-select drop-down. A full-amount tax is not chosen here but in the first column (the whole line is that tax); this cell is empty on a full-amount tax line *@
                         @if (!IsFull(line))
                         {
                             <MudSelect T="string" SelectedValues="line.Taxes" SelectedValuesChanged="@(v => { line.Taxes = v.ToList(); _auto?.EditedNow(); })" MultiSelection="true"
@@ -384,7 +384,7 @@ else
                     @if (baseCol)
                     {
                         <MudTd Class="ll-dt-num">
-                            @* 税基：只有全额税行填（这笔税对应的税基） *@
+                            @* Tax base: only filled in on full-amount tax lines (the tax base this tax corresponds to) *@
                             @if (IsFull(line))
                             {
                                 <MudNumericField T="decimal?" Value="line.VatBase" ValueChanged="@(v => { line.VatBase = v; _auto?.Edited(); })"
@@ -405,8 +405,8 @@ else
                     @if (deferCol)
                     {
                         <MudTd>
-                            @* 递延（BC 的「递延代码」）：选模板 = 这一行的收入 / 费用分期确认；旁边的按钮看递延计划、改开始日期和期数。
-                               商品行、科目行才能选（附加费行、全额税行、从收货单带入的采购行不能）。 *@
+                            @* Deferral (BC's "Deferral Code"): picking a template = the income / expense of this line is recognized in periods; the button beside it shows the deferral schedule and changes the start date and number of periods.
+                               Only item lines and account lines can pick one (not additional fee lines, full-amount tax lines, or purchase lines brought in from a receipt). *@
                             @if (CanDefer(line))
                             {
                                 <div class="d-flex align-center">
@@ -422,7 +422,7 @@ else
                         </MudTd>
                     }
                     <MudTd>
-                        @* 维度（部门、项目）合成一个框：点开左边选维度、右边打勾选值，每个维度最多一个；空着时显示单头的部门 / 项目（行上不填就用单头的） *@
+                        @* Dimensions (department, project) are merged into one box: open it, pick the dimension on the left and tick the value on the right, at most one per dimension; when empty it shows the header's department / project (the header's is used when the line has none) *@
                         <DimsPicker Dept="@line.Dept" Project="@line.Project" ValueChanged="@(v => { line.Dept = v.Dept; line.Project = v.Project; _auto?.EditedNow(); })"
                                     Placeholder="@string.Join(" · ", new[] { _dept, _project }.Where(x => !string.IsNullOrWhiteSpace(x)))" Variant="Variant.Text" />
                     </MudTd>
@@ -434,7 +434,7 @@ else
                     </MudTd>
                 </RowEditingTemplate>
             </MudTable>
-            @* 发票行下面（BC、Xero 的发票都这样）：左边备注（会印在输出的发票上，客户看得到），右边合计竖着一行一项，金额右对齐。 *@
+            @* Below the invoice lines (as BC and Xero invoices): remarks on the left (printed on the invoice output, so the customer sees them), totals on the right, one item per row, amounts right-aligned. *@
             <div class="ll-doc-foot">
                 <div class="ll-doc-note">
                     <MudTextField T="string" Value="_comment" ValueChanged="@(v => { _comment = v; _auto?.EditedNow(); })" Label="@L.T("Notes")"
@@ -446,7 +446,7 @@ else
         else
         {
             <DataTable T="InvoiceDraftLineView" Items="@doc!.Lines" Columns="PostedCols" ShowToolbar="false" Paging="false" MaxHeight="none" />
-            @* 过账后：和草稿同一个样子，左边备注（只读），右边按过账出的发票分录取的合计。 *@
+            @* After posting: looks the same as the draft, remarks on the left (read-only), totals on the right taken from the invoice entries that were posted. *@
             <div class="ll-doc-foot solo">
                 <div class="ll-doc-note">
                     @if (!string.IsNullOrWhiteSpace(doc.Comment)) { <div class="ll-doc-note-label">@L.T("Notes")</div><div class="ll-doc-note-text">@doc.Comment</div> }
@@ -455,7 +455,7 @@ else
             </div>
         }
     </div>
-    @* 过账确认 = 强制预览：上面是日期、合计，下面像查找分录那样每张表一个页签，列出试过账会写的分录（价值分录也在里面）。 *@
+    @* Posting confirmation = forced preview: date and totals above; below, one tab per table as in Find entries, listing the entries a trial posting would write (value entries included). *@
     <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true })">
         <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post the {0}", SideText)</MudText></TitleContent>
         <DialogContent>
@@ -486,7 +486,7 @@ else
         </DialogActions>
     </MudDialog>
 
-    @* 复制单据：选这一边的另一张发票（未过账、已过账都行），它的表头和行抄到这张上；日期、单号不抄，从收发货单带入的行不带来源。 *@
+    @* Copy document: pick another invoice of this side (unposted or posted); its header and lines are copied onto this one; the date and number are not copied, and lines brought in from shipments / receipts do not keep their source. *@
     <MudDialog @bind-Visible="_copyOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
         <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Copy document")</MudText></TitleContent>
         <DialogContent>
@@ -501,7 +501,7 @@ else
         </DialogActions>
     </MudDialog>
 
-    @* 从收货单 / 发货单带入：这个往来方还没开票的已过账收货行 / 发货行，勾上的加成发票行（数量先按未开票数量，可以改小）。 *@
+    @* Bring in from receipts / shipments: the posted receipt / shipment lines of this party that are not invoiced yet; those ticked are added as invoice lines (the quantity is the uninvoiced quantity first and may be reduced). *@
     <MudDialog @bind-Visible="_sourceOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
         <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("{0} ({1})", IsSales ? L.T("Bring in from shipment") : L.T("Bring in from receipt"), _contact)</MudText></TitleContent>
         <DialogContent>
@@ -514,12 +514,12 @@ else
         </DialogActions>
     </MudDialog>
 
-    @* 附加费分摊弹窗：分摊方式、分到哪些收货单 / 采购发票、逐条分摊的数量。 *@
+    @* Additional fee allocation dialog: allocation method, which receipts / purchase invoices to allocate to, and the quantity allocated entry by entry. *@
     <ChargeAssignDialog @bind-Visible="_detailOpen" Charge="@_detail?.Charge" Qty="@(_detail?.Qty ?? 0)" Method="_detail?.AssignMethod"
                         AssignTo="@(_detail?.AssignTo ?? [])" Assigns="@_detail?.Assigns.ToDictionary(a => a.Entry, a => a.Qty)"
                         Methods="AssignMethods" Docs="InboundChoices" Entries="InboundEntries" OnDone="ApplyAssign" />
 
-    @* 递延弹窗：这一行的递延模板、开始日期、期数，和每期的计划。 *@
+    @* Deferral dialog: this line's deferral template, start date and number of periods, and the schedule of each period. *@
     <DeferralDialog @bind-Visible="_deferralOpen" What="@(_deferralLine == null ? null : LineText(_deferralLine))" Template="@_deferralLine?.Deferral"
                     Start="_deferralLine?.DeferralStart" Periods="_deferralLine?.DeferralPeriods" PostingDate="_date"
                     Amount="@(_deferralLine == null ? 0 : Amount(_deferralLine))" Currency="@_currency" OnDone="ApplyDeferral" />
@@ -528,7 +528,7 @@ else
 @code {
     [Parameter] public string? SideSeg { get; set; }
     [Parameter] public string? No { get; set; }
-    /// ?side=sales / ?side=purchase on the list (opened from the 销售 or 采购 menu).
+    /// ?side=sales / ?side=purchase on the list (opened from the Sales or Purchases menu).
     [SupplyParameterFromQuery(Name = "side")] public string? SideQuery { get; set; }
 
     bool IsSales => (SideSeg ?? SideQuery) != "purchase";
@@ -541,7 +541,7 @@ else
 
     IEnumerable<PartyPick> Parties(TradeDocPageData ctx) => ctx.Parties.Where(p => IsSales ? p.IsCustomer : p.IsVendor);
 
-    /// 客户 / 供应商过账组下拉：卡片上的组和它的备选组（单据上已经记着的也留着，好显示）。
+    /// Customer / vendor posting group drop-down: the group on the card and its alternative groups (the one already recorded on the document is kept too, so it can be displayed).
     IEnumerable<PartyGroupPick> GroupChoices(TradeDocPageData ctx)
     {
         var all = (IsSales ? ctx.CustomerGroups : ctx.VendorGroups) ?? [];
@@ -550,8 +550,8 @@ else
         return all.Where(g => g.Code == card?.Code || card?.Alternatives.Contains(g.Code) == true || g.Code == _partyGroup);
     }
 
-    /// 一般业务过账组显示成「代码 · 说明 · 科目」：科目是这个组和发票行上商品的产品组在一般过账设置里查到的收入（销售发票）/
-    /// 采购（采购发票）科目，几种产品组记到不同科目就都列出来；没有商品行时不显示科目。
+    /// The general business posting group is shown as "code - description - account": the account is the income (sales invoice) /
+    /// purchase (purchase invoice) account found in the general posting setup for this group and the product groups of the items on the invoice lines; if several product groups post to different accounts all are listed; with no item lines no account is shown.
     string BusText(TradeDocPageData ctx, string? code)
     {
         if (code == null) return "";
@@ -564,7 +564,7 @@ else
         return string.Join(" · ", new[] { code, desc, string.Join(L.T(" / "), accs) }.Where(s => !string.IsNullOrWhiteSpace(s)));
     }
 
-    /// 过账组显示成「代码 · 说明 · 科目」。
+    /// The posting group is shown as "code - description - account".
     string GroupText(TradeDocPageData ctx, string? code) =>
         ((IsSales ? ctx.CustomerGroups : ctx.VendorGroups) ?? []).FirstOrDefault(g => g.Code == code) is { } g
             ? string.Join(" · ", new[] { g.Code, g.Description, g.Account }.Where(s => !string.IsNullOrWhiteSpace(s)))
@@ -578,7 +578,7 @@ else
         catch (Exception) { return null; }
     }
 
-    /// 附加费行要选的（采购发票才取）：商品附加费、可以分摊的已过账收货单 / 采购发票。
+    /// What additional fee lines need to pick (only fetched for a purchase invoice): item charges, and the posted receipts / purchase invoices that can be allocated to.
     InvoiceChargePageData? _chargeData;
     IEnumerable<ItemChargePick> ChargeChoices => _chargeData?.Charges ?? Array.Empty<ItemChargePick>();
     IEnumerable<InboundDocPick> InboundChoices => _chargeData?.InboundDocs ?? Array.Empty<InboundDocPick>();
@@ -593,10 +593,10 @@ else
         ChargeAssignMethod.Volume => L.T("Spread by volume"), ChargeAssignMethod.Manual => L.T("Line-by-line assignments"), _ => ""
     };
 
-    /// 单位：商品行用商品卡片上的基本单位（和过账后的单据页、贷项通知单一样，只显示，不换算数量）；科目行、附加费行空。
+    /// Unit: item lines use the base unit on the item card (as on the posted document page and the credit memo; display only, the quantity is not converted); empty for account lines and additional fee lines.
     static string UnitText(LineEdit l) => l.Type == "Item" ? l.Item?.Unit ?? "" : "";
 
-    /// 已过账草稿的只读行：按商品编号查商品卡片上的基本单位（读一次）。
+    /// Read-only lines of a posted draft: look up the base unit on the item card by item number (read once).
     Dictionary<int, string>? _units;
     string UnitOf(int itemId) => (_units ??= Inventory.ItemChoices(Book.Me).ToDictionary(i => i.Id, i => i.Unit ?? "")).GetValueOrDefault(itemId, "");
 
@@ -606,9 +606,9 @@ else
         public string Type { get; set; } = "Item";
         public Item? Item { get; set; }
         public string? Account { get; set; }
-        /// 行折扣 %（0 = 没有）。
+        /// Line discount % (0 = none).
         public decimal Disc { get; set; }
-        /// 附加费行：商品附加费编号、分摊方式、分摊到的单据。
+        /// Additional fee line: item charge number, allocation method, the documents allocated to.
         public string? Charge { get; set; }
         public ChargeAssignMethod? AssignMethod { get; set; }
         public List<string> AssignTo { get; set; } = [];
@@ -621,29 +621,29 @@ else
         public List<string> Taxes { get; set; } = [];
         public string? Dept { get; set; }
         public string? Project { get; set; }
-        /// 全额税行的税基。
+        /// The tax base of a full-amount tax line.
         public decimal? VatBase { get; set; }
-        /// 类型选了全额税、税种还没选（选了税种以后看 Taxes）。
+        /// The type was set to full-amount tax but no tax code is picked yet (once picked, see Taxes).
         public bool FullPick { get; set; }
-        /// 从收货单 / 发货单带入：来源单号、第几行、带入时还剩多少没开票（只用来提示）。
+        /// Brought in from a receipt / shipment: source document number, which line, and how much was still uninvoiced when brought in (only used as a hint).
         public string? SourceDoc { get; set; }
         public int? SourceLine { get; set; }
         public decimal? Open { get; set; }
-        /// 附加费逐条分摊：分录号 → 分摊数量。
+        /// Additional fee entry-by-entry allocation: entry number -> allocated quantity.
         public List<AssignEdit> Assigns { get; set; } = [];
-        /// 递延：模板代码（空 = 不递延）、行上改的开始日期和期数（空 = 按模板）。
+        /// Deferral: template code (empty = no deferral), start date and number of periods changed on the line (empty = per template).
         public string? Deferral { get; set; }
         public DateTime? DeferralStart { get; set; }
         public int? DeferralPeriods { get; set; }
     }
 
-    // ---------- 递延 ----------
-    /// 递延模板和科目的默认模板（打开页面时读一次）。
+    // ---------- Deferral ----------
+    /// Deferral templates and the default template of each account (read once when the page opens).
     Ledgerline.Application.Ledger.DeferralPageData? _deferrals;
     LineEdit? _deferralLine;
     bool _deferralOpen;
 
-    /// 递延一列选了模板：换模板时行上改过的开始日期、期数清掉（按新模板）；清空 = 不递延。
+    /// A template was picked in the deferral column: when the template changes, the start date and number of periods changed on the line are cleared (the new template applies); clearing = no deferral.
     void PickDeferral(LineEdit line, string? code)
     {
         if (code == line.Deferral) return;
@@ -651,7 +651,7 @@ else
         _auto?.EditedNow();
     }
 
-    /// 这一行能不能选递延：商品行、科目行（附加费行、全额税行、从收货单带入的采购行不能）；还没有递延模板时不出按钮。
+    /// Whether this line can pick a deferral: item lines and account lines (not additional fee lines, full-amount tax lines, or purchase lines brought in from a receipt); no button when there are no deferral templates yet.
     bool CanDefer(LineEdit l) => (l.Deferral != null || _deferrals?.Templates.Count > 0) && l.Type != "Charge" && !IsFull(l)
         && (l.Type == "Item" ? l.Item != null && (IsSales || l.SourceDoc == null) : l.Account != null);
 
@@ -661,7 +661,7 @@ else
         _deferralOpen = true;
     }
 
-    /// 递延弹窗点「完成」：模板、开始日期、期数写回这一行。
+    /// "Done" in the deferral dialog: the template, start date and number of periods are written back to this line.
     void ApplyDeferral(DeferralDialog.Result r)
     {
         if (_deferralLine is not { } line) return;
@@ -680,10 +680,10 @@ else
     List<LineEdit> _lines = [new()];
     DateTime? _date, _due, _vatDate, _docDate;
     decimal? _rate;
-    /// 平行币种汇率：币种 → 1 本位币 = ? 该币种（只放手填的）。
+    /// Parallel currency rates: currency -> 1 local currency = ? of that currency (only manually entered ones).
     Dictionary<string, decimal>? _parRates;
-    /// 发票行下面右边的合计，竖着一行一项：行金额、整单折扣 %、不含税金额、各类税额、含税合计（外币单据另列本位币）。
-    /// 草稿按试过账算（_totals），过账后按过账出的发票分录取（_postedTotals）；算不出时税额、含税合计显示「—」，原因写在最下面。
+    /// The totals on the right below the invoice lines, one item per row: line amount, whole-document discount %, amount excluding tax, each tax amount, total including tax (a foreign-currency document also lists the local currency).
+    /// A draft is worked out by trial posting (_totals); after posting they are taken from the invoice entries that were posted (_postedTotals); when they cannot be worked out the tax amount and total including tax show "-" and the reason is written at the bottom.
     RenderFragment Totals(InvoiceDraftView? doc, decimal total, bool editable) => __builder =>
     {
         var t0 = editable ? _totals : _postedTotals;
@@ -691,7 +691,7 @@ else
         var cur = t0?.Currency is { } tc ? $" {tc}" : "";
         <dl class="ll-doc-totals">
             <dt>@(incl ? L.T("Line amount (incl. tax)") : L.T("Line amount"))</dt><dd>@((t0?.LineNet ?? total).ToString("N2"))@cur</dd>
-            @* 整单折扣 %（BC: Invoice Discount %）：行折扣之后再打一次，只对商品行、附加费行算；只有科目行的发票不能填。 *@
+            @* Whole-document discount % (BC: Invoice Discount %): applied once more after the line discounts, and only to item lines and additional fee lines; it cannot be filled in on an invoice with only account lines. *@
             <dt>@L.T("Invoice discount %")</dt>
             <dd class="ll-doc-disc">
                 @if (doc?.InvoiceDiscountAmount is > 0 and var off) { <span class="off">−@off.ToString("N2")</span> }
@@ -731,15 +731,15 @@ else
         </dl>
     };
 
-    /// 合计里的税额行：按税的类别分开（增值税、预扣税、其他税各一行）；没有税时一行「税额 0.00」。本位币。
+    /// Tax rows in the totals: separated by tax category (VAT, withholding tax and other taxes, one row each); when there is no tax, one row "Tax amount 0.00". Local currency.
     static IEnumerable<(string Name, decimal Amount)> TaxRows(Ledgerline.Application.Trade.DocTotalsView t) =>
         t.TaxByCategory is { Count: > 0 } parts ? parts.Select(x => (x.Category, x.AmountLcy)) : [(L.T("Tax amount"), t.TaxLcy ?? 0)];
 
     bool _incl;
-    /// 过账后的合计（从过账出的发票分录取）；草稿时为空。
+    /// Totals after posting (taken from the invoice entries that were posted); empty for a draft.
     Ledgerline.Application.Trade.DocTotalsView? _postedTotals;
     string? _person, _payMethod, _shipMethod, _agent, _trackNo;
-    /// 这张单过账用的一般业务过账组、客户 / 供应商过账组：选往来方时带卡片上的，改了只管这一张。
+    /// The general business posting group and customer / vendor posting group this document posts with: when a party is picked those on its card are used, and a change only applies to this document.
     string? _genBus, _partyGroup;
     Ledgerline.Domain.GeneralLedger.DocAddress? _shipTo, _billTo;
     decimal? _invDisc;
@@ -748,7 +748,7 @@ else
     DocTotalsView? _totals;
     List<SourceLinePick> _sources = [];
 
-    /// 过账后的发票行（只读）：和列表同一个 DataTable。
+    /// Lines of the posted invoice (read-only): the same DataTable as the list.
     List<DataCol<InvoiceDraftLineView>> PostedCols =>
     [
         DataCol<InvoiceDraftLineView>.Int("line", L.T("Lines"), l => l.LineNo, Id: true, MinWidth: 40),
@@ -784,7 +784,7 @@ else
         }
     };
 
-    /// 过账后的递延一格：模板代码，点它到递延清单；行上改过的开始日期、期数鼠标放上去看。
+    /// The deferral cell after posting: template code; click it to go to the deferral list; for those whose start date or number of periods was changed on the line, hover to see.
     RenderFragment PostedDeferralCell(InvoiceDraftLineView l) => __builder =>
     {
         @if (l.Deferral != null)
@@ -793,7 +793,7 @@ else
         }
     };
 
-    /// 从发货单 / 收货单带入的弹窗：勾选列 + 来源行。
+    /// Dialog for bringing in from shipments / receipts: a tick column + the source lines.
     List<DataCol<SourceLinePick>> SourceCols =>
     [
         DataCol<SourceLinePick>.Text("pick", "", s => "", MinWidth: 40, Sortable: false, Filterable: false, Cell: SourcePickCell),
@@ -912,7 +912,7 @@ else
     ];
     List<DataCol<InvoiceDraftView>>? _listCols;
 
-    /// 草稿号 → 它更正的已过账单据（列表上的「更正自」）。
+    /// Draft number -> the posted document it corrects ("Corrected from" in the list).
     IReadOnlyDictionary<string, string> Links => _links ??= Posted.CorrectionLinks(Book.Me);
     IReadOnlyDictionary<string, string>? _links;
 
@@ -936,22 +936,22 @@ else
     static decimal? Disc(LineEdit l) => l.Disc == 0 ? null : l.Disc;
     static decimal Amount(LineEdit l) => l.Type != "Account" ? Money.Round(l.Qty * (l.Price ?? 0) * (100 - l.Disc) / 100) : l.Amount ?? 0;
 
-    /// 全额税的税种（代码 → 名称）：第一列「全额税」一类列的就是这些。
+    /// The tax codes of full-amount taxes (code -> name): these are what the first column lists under the full-amount tax kind.
     Dictionary<string, string> FullCodes => _fullCodes ??= Ctx().Taxes.Where(t => t.FullTax).ToDictionary(t => t.Code, t => t.Name);
     Dictionary<string, string>? _fullCodes;
 
-    /// 全额税行：第一列选的是全额税（整行金额都是税）。存成科目行（不另选科目）+ 这个税种；金额那一格填税额，税那一格填税基。
+    /// Full-amount tax line: what is picked in the first column is a full-amount tax (the whole line amount is tax). Stored as an account line (no separate account) + this tax code; the amount cell holds the tax amount, and the tax cell holds the tax base.
     bool IsFull(LineEdit l) => l.Type == "Account" && l.Taxes.Any(FullCodes.ContainsKey);
     string? FullCode(LineEdit l) => IsFull(l) ? l.Taxes.First(FullCodes.ContainsKey) : null;
 
-    /// 合计：按过账同一算法试过账；没有权限或算不出来就不显示。
+    /// Totals: trial posting with the same algorithm as posting; not shown without permission or when they cannot be worked out.
     DocTotalsView? LoadTotals(string no)
     {
         try { return Trade.InvoiceDraftTotals(Book.Me, no); }
         catch (Exception) { return null; }
     }
 
-    /// 到期日填了才有的一句：对现金折扣有什么影响（GlOps.Post / PostBill 的做法）。不填不显示。
+    /// A sentence that only appears when a due date is filled in: what effect it has on the cash discount (as GlOps.Post / PostBill does). Not shown when it is not filled in.
     string? DueHint(InvoiceDraftView? doc)
     {
         var bill = doc?.PostsAsBill == true;
@@ -972,12 +972,12 @@ else
             _currency = p.Currency == "" ? null : p.Currency;
             _terms = p.PaymentTerms == "" ? null : p.PaymentTerms;
             _dept = p.Dept; _project = p.Project;
-            // 付款方式、运输方式、承运商也从卡片带出（BC 一样）；卡片上没有的留空。
+            // Payment method, shipping method and carrier are also taken from the card (as BC); left empty when the card has none.
             static string? N(string s) => s == "" ? null : s;
             _payMethod = N(IsSales ? p.CustPaymentMethod : p.VendPaymentMethod);
             _shipMethod = N(IsSales ? p.CustShipmentMethod : p.VendShipmentMethod);
             _agent = IsSales ? N(p.CustShippingAgent) : null;
-            // 过账组换成新往来方卡片上的，前一个往来方时改的不留。
+            // The posting groups are switched to those on the new party's card; what was changed for the previous party is not kept.
             _genBus = N(p.GenBus); _partyGroup = IsSales ? p.CustomerGroup : p.VendorGroup;
             (_incl, var person) = LedgerSvc.PartyDocDefaults(Book.Me, name, IsSales);
             _person = person ?? _person;
@@ -999,7 +999,7 @@ else
         await Task.CompletedTask;
     }
 
-    /// 勾上的收货 / 发货行加成发票行：商品、批号跟着来源行，数量先按未开票数量、单价按来源行，可以改；税、部门、项目由会计在行上选。
+    /// Ticked receipt / shipment lines are added as invoice lines: the item and lot follow the source line, the quantity is the uninvoiced quantity first and the unit price follows the source line, both can be changed; tax, department and project are picked on the line by the accountant.
     void AddSources()
     {
         _sourceOpen = false;
@@ -1021,7 +1021,7 @@ else
         _detailOpen = true;
     }
 
-    /// 分摊弹窗点「完成」：方式、单据、逐条数量写回这一行。
+    /// "Done" in the allocation dialog: the method, documents and entry-by-entry quantities are written back to this line.
     void ApplyAssign(ChargeAssignDialog.Result r)
     {
         if (_detail is not { } line) return;
@@ -1031,15 +1031,15 @@ else
         _auto?.EditedNow();
     }
 
-    /// 「类型」一列：商品 / 附加费 / 科目 / 全额税（全额税存成科目行 + 全额税税种）。
+    /// The "Type" column: item / additional fee / account / full-amount tax (a full-amount tax is stored as an account line + a full-amount tax code).
     string KindOf(LineEdit l) => IsFull(l) || l.FullPick ? "FullTax" : l.Type;
     static string KindText(string kind) => kind switch { "Item" => L.T("Item"), "Charge" => L.T("Item charge"), "FullTax" => L.T("Full tax"), _ => L.T("Account") };
 
-    /// 换类型：这一行原来选的东西清掉（和原来一样），编号那一格只列新类型。
+    /// Changing the type: what this line had picked is cleared (as before), and the number cell only lists the new type.
     void SetKind(LineEdit line, string kind)
     {
         if (KindOf(line) == kind) return;
-        // 原来是全额税行：全额税和税基跟着去掉。
+        // It was a full-amount tax line: the full-amount tax and tax base are removed with it.
         if (IsFull(line))
         {
             line.Taxes.RemoveAll(FullCodes.ContainsKey);
@@ -1071,7 +1071,7 @@ else
         _auto?.EditedNow();
     }
 
-    /// 不在编辑的行上「编号」显示的文字（和选择框里一样：编号 名称）。
+    /// The text shown in the "number" cell on a row that is not being edited (same as in the picker: number name).
     string LineText(LineEdit line) => FullCode(line) is { } fc ? $"{fc} {FullCodes[fc]}" : line.Type switch
     {
         "Item" => line.Item is { } i ? $"{i.No} {i.Name}" : "",
@@ -1081,17 +1081,17 @@ else
     };
     Dictionary<string, string>? _accLabels;
 
-    /// The one box picked an item, a charge or an account: the line becomes that kind (switching kind clears it first, as 类型 did).
+    /// The one box picked an item, a charge or an account: the line becomes that kind (switching kind clears it first, as Type did).
     void PickLine(LineEdit line, LinePicker.LinePick? p)
     {
-        // 原来是全额税行，现在清掉或换成别的：全额税和税基跟着去掉。
+        // It was a full-amount tax line and is now cleared or changed to something else: the full-amount tax and tax base are removed with it.
         if (IsFull(line) && p?.Kind != "FullTax")
         {
             line.Taxes.RemoveAll(FullCodes.ContainsKey);
             line.VatBase = null;
             if (p == null)
             {
-                // 清掉税种：类型还是全额税，等重新选。
+                // Clearing the tax code: the type is still full-amount tax, waiting to be picked again.
                 line.Amount = null;
                 line.FullPick = true;
                 _auto?.EditedNow();
@@ -1100,7 +1100,7 @@ else
         }
         if (p?.Kind == "FullTax")
         {
-            // 全额税行：整行就是这一个税种，不另选科目、不再带别的税；金额那一格填税额，税那一格填税基。
+            // Full-amount tax line: the whole line is this one tax code, with no separate account and no other tax; the amount cell holds the tax amount and the tax cell holds the tax base.
             SetType(line, "Account");
             line.FullPick = false;
             line.Account = null;
@@ -1143,7 +1143,7 @@ else
 
     void PickAccount(LineEdit line, string? code)
     {
-        // 科目的默认递延模板带到行上（BC 一样）；会计可以在行上改、可以清掉。换科目时换成新科目的默认。
+        // The account's default deferral template is carried to the line (as in BC); the accountant may change it on the line or clear it. Changing the account switches to the new account's default.
         var was = line.Account == null ? null : _deferrals?.AccountDefaults.GetValueOrDefault(line.Account);
         if (code == null) ClearDeferral(line);
         else if (code != line.Account && (line.Deferral == null || line.Deferral == was))
@@ -1161,13 +1161,13 @@ else
     LineEdit? _editing;
     /// How many lines the table was built with; the table's @key (a new key rebuilds it).
     int _tableCount, _tableKey;
-    /// Which optional columns the table was built with (数量等 = 1, 税基 = 2, 批号 / 序列号 = 4).
+    /// Which optional columns the table was built with (quantity etc. = 1, tax base = 2, lot / serial = 4).
     int _tableCols;
     /// The line to put back into editing once the rebuilt table has rendered.
     LineEdit? _reEdit;
 
-    /// 表格最后永远留一行空行（同 BC，没有「加一行」）：最后一行填了东西就补一行，类型跟上一行。
-    /// 有一行在编辑时 MudTable 不跟着重画，行数变了它看不到：换 @key 重建表格，重建后把原来那行设回编辑。
+    /// The table always keeps one empty row at the end (as BC, with no "add a line"): once the last row has something filled in a row is added, with the same type as the previous row.
+    /// While a row is being edited MudTable does not redraw, and it cannot see that the number of rows changed: change @key to rebuild the table, and after rebuilding set the original row back to editing.
     protected override void OnAfterRender(bool firstRender)
     {
         if (_reEdit is { } re && _table != null)
@@ -1181,7 +1181,7 @@ else
             StateHasChanged();
             return;
         }
-        // 列也一样：出哪些列变了（行的类型变了），编辑中的表格看不到，同样重建。
+        // Columns are the same: which columns appear changed (the line types changed), and the table being edited cannot see it, so it is rebuilt too.
         var cols = (_lines.Any(l => l.Type != "Account") ? 1 : 0) + (_lines.Any(IsFull) ? 2 : 0)
             + (Lines().Any(l => l.Item?.Tracking is { } t && t != TrackingCode.None) ? 4 : 0);
         if (_lines.Count != _tableCount || cols != _tableCols)
@@ -1228,7 +1228,7 @@ else
         PaymentMethodCode: _payMethod, ShipmentMethodCode: _shipMethod, ShippingAgentCode: _agent, PackageTrackingNo: _trackNo,
         InvoiceDiscountPct: _invDisc, GenBus: _genBus, PartyGroup: _partyGroup, Version: _version);
 
-    /// 采购：换仓库时，收货地址还空着就带出这个仓库的地址。
+    /// Purchases: when the warehouse changes and the ship-to address is still empty, this warehouse's address is filled in.
     void ShipFromLocation()
     {
         if (!IsSales && _shipTo == null) _shipTo = LedgerSvc.DocAddresses(Book.Me, _contact, _location, false).ShipTo;
@@ -1255,7 +1255,7 @@ else
         return null;
     }
 
-    /// 过账前先存稿，再按过账同一请求试过账一遍：确认框里像查找分录那样列出每张表会写的分录（强制预览）。
+    /// Before posting, save the draft, then try posting once with the same request as posting: the confirmation box lists the entries each table would write, as Find entries does (forced preview).
     void AskPost(bool thenNew)
     {
         _thenNew = thenNew;
@@ -1269,7 +1269,7 @@ else
 
     Ledgerline.Application.Ledger.PostPreviewView? _pv;
 
-    /// 过账: whatever is still waiting is saved first, then the draft posts.
+    /// Post: whatever is still waiting is saved first, then the draft posts.
     void Post()
     {
         _confirm = false;
@@ -1284,10 +1284,10 @@ else
         if (_thenNew) Nav.NavigateTo($"{CardBase}/new");
     }
 
-    /// 过账并新建：过账成功后开一张空白发票。
+    /// Post and new: after a successful posting open a blank invoice.
     bool _thenNew;
 
-    // ---------- 复制单据 ----------
+    // ---------- Copy document ----------
     bool _copyOpen;
     InvoiceDraftView? _copyFrom;
     List<InvoiceDraftView> _copyList = [];
@@ -1305,8 +1305,8 @@ else
         Task.FromResult(string.IsNullOrWhiteSpace(text) ? _copyList.AsEnumerable()
             : _copyList.Where(d => CopyText(d).Contains(text.Trim(), StringComparison.OrdinalIgnoreCase)));
 
-    /// 把选的那张发票的表头和行抄到这张上（过账日期、到期日、单据日期、增值税日期、手填汇率不抄：它们是那一张自己的）；
-    /// 从收货单 / 发货单带入的行只抄商品、数量、单价，不带来源，免得同一条收发货行开两次票。
+    /// Copy the header and lines of the picked invoice onto this one (posting date, due date, document date, VAT date and manually entered rates are not copied: they belong to that document);
+    /// lines brought in from a receipt / shipment only copy item, quantity and unit price, and do not keep the source, so that the same receipt / shipment line is not invoiced twice.
     void CopyNow()
     {
         if (_copyFrom is not { } d) return;
@@ -1325,7 +1325,7 @@ else
             Qty = l.Qty, Price = l.LineType != "Account" ? l.UnitPrice : null, Amount = l.LineType == "Account" ? l.Amount : null, Disc = l.LineDiscountPct,
             Taxes = l.Taxes.ToList(), Charge = l.Charge, AssignMethod = l.AssignMethod, AssignTo = l.AssignTo?.ToList() ?? [],
             Dept = l.Dept, Project = l.Project, VatBase = l.VatBaseAmount,
-            // 递延：模板和期数跟着抄，开始日期是那一张自己的，不抄。
+            // Deferral: the template and number of periods are copied, the start date belongs to that document and is not copied.
             Deferral = l.Deferral, DeferralPeriods = l.DeferralPeriods
         }).Append(new LineEdit()).ToList();
         _auto?.EditedNow();

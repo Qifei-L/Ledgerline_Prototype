@@ -25,7 +25,7 @@
     bool _analysis;
     Dictionary<int, decimal> _rem = new();
 
-    // 无筛选打开时默认看本月；从单据/商品/仓库钻取过来时看全部日期。
+    // Opened without filters it shows this month by default; when drilled down from a document / item / warehouse it shows all dates.
     protected override void OnInitialized()
     {
         if (Doc == null && Item == null && Location == null && From == null && To == null)
@@ -36,10 +36,10 @@
     List<(int Id, string Name)> _locs = [];
     Dictionary<int, string> _itemNames = new(), _locNames = new(), _accLabels = new();
 
-    /// 在账套锁里筛好行，并把列表各列要的成本、剩余数量、名称一次算好。
+    /// Rows filtered under the book lock, and the cost, remaining quantity and names that each column of the list needs worked out in one go.
     (AnaSet, List<Ile>) Load()
     {
-        // 入库分录还剩多少没被出库用掉，由应用层算好：先进先出/指定成本读成本应用记录；平均/标准成本按仓库先进先出冲减（与 BC 一样）。
+        // How much of a receipt entry is still not used up by issues, worked out by the application layer: FIFO / specific cost read the cost application records; average / standard cost reduce by warehouse FIFO (same as BC).
         var d = Inventory.IleList(Book.Me, Doc, Item, Location, From, To);
         var set = d.Analysis;
         var rows = Analysis.Drill(d.Rows, set, _drill);

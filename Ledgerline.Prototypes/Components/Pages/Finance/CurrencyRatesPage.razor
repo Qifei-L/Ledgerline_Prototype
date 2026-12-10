@@ -5,7 +5,7 @@
 @inject IDialogService Dialogs
 @using Fin = Ledgerline.Application.Ledger
 
-@* 一个币种的明细汇率：每天一行，自动下载值和手工值并排，有手工值就用手工值。点一行改手工值或清掉它。 *@
+@* Detailed rates of one currency: one row per day, downloaded and manual values side by side; a manual value wins when there is one. Click a row to change the manual value or clear it. *@
 @if (Load() is { } card)
 {
     var cur = card.Currency;
@@ -38,7 +38,7 @@
                         <Field Label="@L.T("Automatically downloaded value")" Value="@(_editing.AutoAmount is { } aa && _editing.AutoRelational is { } ar ? L.T("{0} ({1})", PairText(aa, cur.Code, ar), _editing.Provider) : L.T("Nothing"))" />
                     </MudItem>
                 }
-                @* 填哪边，另一边自动变 1：永远是「1 外币 = ? 本位币」或「? 外币 = 1 本位币」，一眼看出方向。 *@
+                @* Whichever side is filled in, the other becomes 1 automatically: always "1 foreign = ? local" or "? foreign = 1 local", so the direction is clear at a glance. *@
                 <MudItem xs="6"><MudNumericField T="decimal?" Value="_f.Amount" ValueChanged="@(v => { _f.Amount = v; _f.Relational = 1; })" Label="@(L.T("Rate amount ({0})", cur.Code))" Min="0" HideSpinButtons="true"
                                                  Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
                 <MudItem xs="6"><MudNumericField T="decimal?" Value="_f.Relational" ValueChanged="@(v => { _f.Relational = v; _f.Amount = 1; })" Label="@(L.T("Related rate amount ({0})", _base))" Min="0" HideSpinButtons="true"
@@ -97,13 +97,13 @@ else
     sealed class RateForm
     {
         public DateTime? Date { get; set; }
-        /// 两个金额：Amount 外币 = Relational 本位币（新录入默认外币 1）。
+        /// Two amounts: Amount foreign = Relational local (a new entry defaults to foreign 1).
         public decimal? Amount { get; set; } = 1;
         public decimal? Relational { get; set; }
     }
 
-    /// 填的汇率和参照比一比：这天的自动下载值，没有就这天之前最近一天的汇率（没有参照不比）。差一半以上就提醒；
-    /// 接近参照的倒数说「像是填反了」。只提醒，不拦。
+    /// Compare the entered rate with the reference: that day's downloaded value, or the nearest earlier day's rate when there is none (no reference, no comparison). A difference of half or more is flagged;
+    /// close to the reciprocal of the reference says "looks reversed". It only warns, never blocks.
     string? Odd(Fin.CurrencyView cur, decimal rate)
     {
         if (_f.Date is not { } d) return null;
@@ -136,7 +136,7 @@ else
         _dlg = true;
     }
 
-    /// 点一行：改这天的手工值（没有手工值时带出自动下载值，改了就成了手工值）。
+    /// Click a row: change that day's manual value (with no manual value the downloaded value is filled in, and once changed it becomes the manual value).
     void OpenEdit(Fin.ExchRateView r)
     {
         _err = null; _editing = r;
@@ -164,7 +164,7 @@ else
         _dlg = false;
     }
 
-    /// 删除这天的汇率：先确认；删了那天起用之前最近一天的，已过账的不受影响。
+    /// Delete this day's rate: confirm first; once deleted, the nearest earlier day's rate is used from that day on; posted entries are not affected.
     async Task Delete(string code)
     {
         _err = null;
@@ -180,17 +180,17 @@ else
 
     static string RateText(decimal x) => x.ToString(x >= 1 ? "0.######" : "0.##########");
 
-    /// 两个金额的写法：4081 KHR = 1 USD（原样，不换算）。
+    /// How the two amounts are written: 4081 KHR = 1 USD (as is, no conversion).
     string PairText(decimal amt, string code, decimal rel) => $"{amt:0.##########} {code} = {rel:0.##########} {_base}";
 
     static string Num(decimal? x) => x is { } v ? v.ToString("0.##########") : "";
 
-    /// 一对金额「a = r」；没有时空。
+    /// A pair of amounts "a = r"; empty when there is none.
     static string Two(decimal? a, decimal? r) => a == null ? "" : $"{Num(a)} = {Num(r)}";
 
     RenderFragment UsedCell(Fin.ExchRateView r) => __builder => { <b>@RateText(r.Rate)</b> };
 
-    /// 汇率金额 / 相关汇率金额是用的那对（手工 ?? 自动下载）；自动下载值、手工两列各自那对；折合 1 外币 = ? 本位币。
+    /// Rate amount / relational rate amount are the pair in use (manual ?? downloaded); the downloaded and manual columns each have their own pair; converted: 1 foreign = ? local.
     List<DataCol<Fin.ExchRateView>>? _cols;
     List<DataCol<Fin.ExchRateView>> Cols => _cols ??=
     [

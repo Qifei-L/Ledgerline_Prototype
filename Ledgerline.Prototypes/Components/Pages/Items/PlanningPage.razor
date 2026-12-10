@@ -85,7 +85,7 @@
     DateTime? _carryDate = DateTime.Today;
     string? _carryLoc;
 
-    /// 建议、参数和下拉框选项，在账套锁里抄出；商品和供应商名称按编号查好。
+    /// Suggestions, parameters and drop-down options, copied out under the book lock; item and vendor names looked up by number.
     record View(List<PlanningSuggestion> Suggestions, List<ItemPlanning> Plannings, Dictionary<int, string> ItemTexts, Dictionary<int, string> VendorTexts,
         List<string> Vendors, List<string> Locations, string? DefaultLocation);
 
@@ -173,7 +173,7 @@
     {
         _err = null;
         List<string> orders;
-        // 全部订单一起生成：有一张出错就都不生成。
+        // Generate all orders together: if one fails none is generated.
         try
         {
             orders = Inventory.CarryOutPlanningAll(Book.Me, _carryDate!.Value, _carryLoc);

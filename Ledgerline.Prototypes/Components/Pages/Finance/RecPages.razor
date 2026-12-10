@@ -120,7 +120,7 @@ else
     [Parameter] public string? No { get; set; }
     PostingPreview? _preview;
 
-    // ---- 列表：经应用层取出行，和列里要查账本的东西 ----
+    // ---- List: rows fetched through the application layer, plus whatever the columns need from the ledger ----
     sealed record ListExtra(string BankCode, int Unmatched);
     Dictionary<BankRec, ListExtra> _x = new(ReferenceEqualityComparer.Instance);
 
@@ -135,7 +135,7 @@ else
 
     string Href(BankRec r) => $"/bank/reconciliations/{Uri.EscapeDataString(_x[r].BankCode)}/{Uri.EscapeDataString(r.StatementNo)}";
 
-    // ---- 卡片 ----
+    // ---- Card ----
     sealed record Applied(CvSide Side, int No, string DocNo);
     sealed record LineView(BankRecLine L, decimal Diff, List<Applied> AppliesTo, List<BankEntry> BankEntries, string Account);
     sealed record View(BankRec Rec, BankAccount B, List<string> Errors, List<LineView> Lines, List<(BankEntry E, string? Href)> OpenEntries,
