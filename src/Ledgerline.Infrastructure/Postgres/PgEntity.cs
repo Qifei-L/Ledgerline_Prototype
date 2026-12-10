@@ -43,7 +43,7 @@ public sealed class PgEntity<T> where T : class, new()
         using var r = cmd.ExecuteReader();
         var list = new List<T>();
         var n = _map.Table.Columns.Length;
-        while (r.Read())
+        while (PgStats.Read(r))
         {
             var row = new object?[n];
             for (var i = 0; i < n; i++) row[i] = r.IsDBNull(i) ? null : r.GetValue(i);

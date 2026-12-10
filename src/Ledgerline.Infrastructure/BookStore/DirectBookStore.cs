@@ -269,7 +269,7 @@ public sealed class DirectBookStore : IDirectBookStore
         var d = new Dictionary<string, int>(StringComparer.Ordinal);
         using var cmd = new NpgsqlCommand($"select name, value from {PgRows.Q(schema, CounterTable)}", conn, tx);
         using var r = cmd.ExecuteReader();
-        while (r.Read()) d[r.GetString(0)] = r.GetInt32(1);
+        while (PgStats.Read(r)) d[r.GetString(0)] = r.GetInt32(1);
         return d;
     }
 

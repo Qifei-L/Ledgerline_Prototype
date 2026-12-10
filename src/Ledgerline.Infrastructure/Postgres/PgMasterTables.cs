@@ -178,7 +178,7 @@ public sealed class PgDimTable : IDimTable, IPgTable
         var res = new List<KeyValuePair<int, (string? Dept, string? Project)>>();
         using var cmd = Cmd($"select \"{_keyCol}\", dept, project from {Table} order by pos");
         using var r = cmd.ExecuteReader();
-        while (r.Read())
+        while (PgStats.Read(r))
         {
             var v = (r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2));
             res.Add(KeyValuePair.Create(r.GetInt32(0), v));

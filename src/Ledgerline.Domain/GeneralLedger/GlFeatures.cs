@@ -414,7 +414,8 @@ public partial class GlBook
         var set = new HashSet<int>();
         // A credit memo that was itself reversed (ReverseNote) corrects nothing any more.
         var fixesOf = Docs.PostedCorrections().Where(x => !EntriesReversed(x)).ToLookup(x => x.AppliesToDocId);
-        foreach (var o in Docs.PostedOriginals())
+        // 只看有更正单的原单（按编号取，不读全部已过账凭证）。
+        foreach (var o in fixesOf.Select(g => Docs.ById(g.Key.Value)).Where(x => x != null && x.Posted && x.AppliesToDocId == 0).Select(x => x!))
         {
             var fixes = fixesOf[DocId.From(o.Id)].ToList();
             if (fixes.Count == 0) continue;

@@ -38,6 +38,8 @@ public interface IDocsTable : IUndoRowTable<GlDoc>
     IEnumerable<GlDoc> PostedCorrections();
     /// 已过账、不是更正单的（AppliesToDocId 为 0）。
     IEnumerable<GlDoc> PostedOriginals();
+    /// 已过账、有行引用了这些商品分类账分录（收货 / 发货 / 退货行，或附加费分配到它们）的凭证。
+    IEnumerable<GlDoc> PostedReferencingIles(ICollection<int> ileNos);
     /// 每种凭证最大的序号（单号最后一段能解析成正整数的）；载入时恢复凭证号计数器。
     Dictionary<GlKind, int> MaxSeqByKind();
     /// 单号不为空且含 q（不分大小写；q 为空 = 全部）的凭证，日期新的在前（同日 Id 大的在前），取前 take 个。
@@ -66,6 +68,9 @@ public sealed class MemDocsTable : MemUndoRowTable<GlDoc>, IDocsTable
     public IEnumerable<GlDoc> PostedAppliedTo(int id) => Rows.Where(x => x.Posted && x.AppliesToDocId.Value == id);
     public IEnumerable<GlDoc> PostedCorrections() => Rows.Where(x => x.Posted && x.AppliesToDocId != 0);
     public IEnumerable<GlDoc> PostedOriginals() => Rows.Where(d => d.Posted && d.AppliesToDocId == 0);
+    public IEnumerable<GlDoc> PostedReferencingIles(ICollection<int> ileNos) => Rows.Where(x => x.Posted
+        && x.Lines.Any(l => ileNos.Contains(l.ReceiptIleNo) || ileNos.Contains(l.ShipmentIleNo) || ileNos.Contains(l.ReturnReceiptIleNo)
+                            || ileNos.Contains(l.ReturnShipmentIleNo) || l.Assign.Any(a => ileNos.Contains(a.IleNo))));
     public Dictionary<GlKind, int> MaxSeqByKind()
     {
         var res = new Dictionary<GlKind, int>();

@@ -220,9 +220,7 @@ public static class PostedDocOps
         if (iles.Count > 0)
         {
             var cancelled = gl.CancelledDocs();
-            foreach (var x in gl.Docs.Posted().Where(x => x.Id != d.Id && x.AppliesToDocId.Value != d.Id && !cancelled.Contains(x.Id)
-                         && x.Lines.Any(l => iles.Contains(l.ReceiptIleNo) || iles.Contains(l.ShipmentIleNo) || iles.Contains(l.ReturnReceiptIleNo)
-                                             || iles.Contains(l.ReturnShipmentIleNo) || l.Assign.Any(a => iles.Contains(a.IleNo)))).ToList())
+            foreach (var x in gl.Docs.PostedReferencingIles(iles).Where(x => x.Id != d.Id && x.AppliesToDocId.Value != d.Id && !cancelled.Contains(x.Id)).ToList())
                 Doc(gl, ch, x, x.Lines.Any(l => l.Assign.Any(a => iles.Contains(a.IleNo))) ? $"附加费分配到了 {d.No}" : $"从 {d.No} 开的票", false);
         }
 

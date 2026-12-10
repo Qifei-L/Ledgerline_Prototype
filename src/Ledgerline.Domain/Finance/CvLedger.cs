@@ -186,7 +186,6 @@ public partial class GlBook
         for (var i = _undo.Count - 1; i >= m.Undo; i--) _undo[i]();
         _undo.RemoveRange(m.Undo, _undo.Count - m.Undo);
         if (scalars) { _id = m.Id; _seq.Clear(); foreach (var (k, v) in m.Seq) _seq[k] = v; _txn = m.Txn; _lastTxn = m.LastTxn; }
-        _dtlIdx = null;
         _version++;
         _apps.Clear(); _appsStale = false;
         if (_lazyIles) _appsStale = Iles.Count > 0;
@@ -206,20 +205,7 @@ public partial class GlBook
     }
 
     // ---------- lookups ----------
-    Dictionary<(CvSide, int), List<DtlEntry>>? _dtlIdx;
-    int _dtlIdxCount;
-
-    public List<DtlEntry> DtlOf(CvEntry e)
-    {
-        if (_dtlIdx == null || _dtlIdxCount > DtlEntries.Count) { _dtlIdx = new(); _dtlIdxCount = 0; }
-        foreach (var x in DtlEntries.After(_dtlIdxCount))
-        {
-            if (!_dtlIdx.TryGetValue((x.Side, x.EntryNo), out var l)) _dtlIdx[(x.Side, x.EntryNo)] = l = new();
-            l.Add(x);
-        }
-        _dtlIdxCount = DtlEntries.Count;
-        return _dtlIdx.GetValueOrDefault((e.Side, e.No)) ?? [];
-    }
+    public List<DtlEntry> DtlOf(CvEntry e) => DtlEntries.OfEntry(e.Side, e.No);
 
     public CvEntry Cv(CvSide side, int no) => CvEntries.Find(side, no)
         ?? throw new ArgumentException($"没有{side.Text()}分类账分录 #{no}");
@@ -236,7 +222,6 @@ public partial class GlBook
     /// After loading: Remaining amounts from the detailed entries.
     void RecalcRemaining()
     {
-        _dtlIdx = null;
         foreach (var e in CvEntries.ScanAll())
         {
             var d = DtlOf(e);

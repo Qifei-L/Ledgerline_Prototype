@@ -145,6 +145,13 @@ public sealed class PgDocsTable(PgOpContext ctx) : PgRowTable<GlDoc>(ctx, "gl_do
     public IEnumerable<GlDoc> PostedAppliedTo(int id) => Query("where posted and applies_to_doc_id = @i", null, ("i", id));
     public IEnumerable<GlDoc> PostedCorrections() => Query("where posted and applies_to_doc_id <> 0");
     public IEnumerable<GlDoc> PostedOriginals() => Query("where posted and applies_to_doc_id = 0");
+    public IEnumerable<GlDoc> PostedReferencingIles(ICollection<int> ileNos)
+    {
+        var line = Tb("gl_line");
+        return Query($"where posted and id in (select doc_id from {line} where receipt_ile_no = any(@i) union select doc_id from {line} where shipment_ile_no = any(@i) "
+            + $"union select doc_id from {line} where return_receipt_ile_no = any(@i) union select doc_id from {line} where return_shipment_ile_no = any(@i) "
+            + $"union select doc_id from {Tb("gl_line_charge_assign")} where ile_no = any(@i))", null, ("i", ileNos.ToArray()));
+    }
 
     /// 每种凭证最大的序号（单号最后一段的整数）；载入时恢复编号用。
     public Dictionary<GlKind, int> MaxSeqByKind()
@@ -156,7 +163,7 @@ public sealed class PgDocsTable(PgOpContext ctx) : PgRowTable<GlDoc>(ctx, "gl_do
         using var cmd = new Npgsql.NpgsqlCommand(
             $"select kind, max(({seg})::int) from {Table} where {seg} ~ '^[0-9]{{1,9}}$' group by kind", Ctx.Conn, Ctx.Tx);
         using var r = cmd.ExecuteReader();
-        while (r.Read())
+        while (PgStats.Read(r))
         {
             var n = r.GetInt32(1);
             if (n > 0) res[(GlKind)from(r.GetString(0))!] = n;

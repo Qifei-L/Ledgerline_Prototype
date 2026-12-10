@@ -425,12 +425,18 @@ create table if not exists gl_line (
     primary key (doc_id, pos)
 );
 
+create index if not exists gl_line_receipt_ile_ix on gl_line (receipt_ile_no) where receipt_ile_no is not null;
+create index if not exists gl_line_shipment_ile_ix on gl_line (shipment_ile_no) where shipment_ile_no is not null;
+create index if not exists gl_line_return_receipt_ile_ix on gl_line (return_receipt_ile_no) where return_receipt_ile_no is not null;
+create index if not exists gl_line_return_shipment_ile_ix on gl_line (return_shipment_ile_no) where return_shipment_ile_no is not null;
+
 create table if not exists gl_line_charge_assign (
     doc_id integer not null, line_pos integer not null, pos integer not null,
     ile_no integer, qty numeric, amount numeric,
     primary key (doc_id, line_pos, pos),
     foreign key (doc_id, line_pos) references gl_line (doc_id, pos) on delete cascade
 );
+create index if not exists gl_line_charge_assign_ile_ix on gl_line_charge_assign (ile_no);
 
 -- ===================================================================================================
 -- 五、分录和登记（追加为主）

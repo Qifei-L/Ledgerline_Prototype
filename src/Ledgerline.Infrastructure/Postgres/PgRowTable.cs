@@ -120,7 +120,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
         var keys = new List<string>();
         using (var cmd = new NpgsqlCommand($"select \"{Info.Columns[_keyIdx].Name}\" from {Table} order by pos desc limit {n}", Ctx.Conn, Ctx.Tx))
         using (var r = cmd.ExecuteReader())
-            while (r.Read()) keys.Add(PgTableInfo.Join([PgRows.Norm(r.GetValue(0))]));
+            while (PgStats.Read(r)) keys.Add(PgTableInfo.Join([PgRows.Norm(r.GetValue(0))]));
         using (var cmd = new NpgsqlCommand($"delete from {Table} where pos in (select pos from {Table} order by pos desc limit {n})", Ctx.Conn, Ctx.Tx))
             cmd.ExecuteNonQuery();
         foreach (var k in keys)
@@ -164,7 +164,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
             foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
             using var r = cmd.ExecuteReader();
             var cols = Info.Columns.Length;
-            while (r.Read())
+            while (PgStats.Read(r))
             {
                 var row = new object?[cols];
                 for (var i = 0; i < cols; i++) row[i] = r.IsDBNull(i) ? null : PgRows.Norm(r.GetValue(i));
@@ -207,7 +207,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
             using var cmd = new NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
             cmd.Parameters.Add(KeysParam("k", keyCol, keys));
             using var r = cmd.ExecuteReader();
-            while (r.Read())
+            while (PgStats.Read(r))
             {
                 var row = new object?[info.Columns.Length];
                 for (var i = 0; i < row.Length; i++) row[i] = r.IsDBNull(i) ? null : PgRows.Norm(r.GetValue(i));
@@ -374,7 +374,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
         using var cmd = new NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
         foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
         using var r = cmd.ExecuteReader();
-        while (r.Read()) res.Add(r.GetString(0));
+        while (PgStats.Read(r)) res.Add(r.GetString(0));
         return res;
     }
 
@@ -385,7 +385,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
         using var cmd = new NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
         foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
         using var r = cmd.ExecuteReader();
-        while (r.Read()) res.Add(r.GetInt32(0));
+        while (PgStats.Read(r)) res.Add(r.GetInt32(0));
         return res;
     }
 

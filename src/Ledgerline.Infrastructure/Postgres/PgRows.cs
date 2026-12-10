@@ -18,7 +18,7 @@ public static class PgRows
         using var cmd = new NpgsqlCommand(sql, conn, tx);
         using var r = cmd.ExecuteReader();
         var n = t.Columns.Length;
-        while (r.Read())
+        while (PgStats.Read(r))
         {
             var row = new object?[n];
             for (var i = 0; i < n; i++) row[i] = r.IsDBNull(i) ? null : r.GetValue(i);

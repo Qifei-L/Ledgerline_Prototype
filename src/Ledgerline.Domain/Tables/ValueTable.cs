@@ -41,6 +41,8 @@ public interface IValueTable : IAppendTable<ValueEntry>
     Dictionary<(int Ile, int Acc), decimal> ActualByIleAccount(ICollection<int>? itemIds);
     /// 这些商品分类账分录的成本合计、预期成本合计（只含不为 0 的）、已开票数量合计（只含不为 0 的），按分录号。
     (Dictionary<int, decimal> Cost, Dictionary<int, decimal> Expected, Dictionary<int, decimal> Invoiced) SumsByIle(ICollection<int> ileNos);
+    /// 这些商品的分录上直接过账的成本（直接成本 + 间接成本，不含调整）和其中的间接成本，按商品分类账分录号（成本重放用，不必读整张表）。
+    (Dictionary<int, decimal> Direct, Dictionary<int, decimal> Indirect) DirectCostsOf(ICollection<int> itemIds);
 }
 
 public sealed class MemValueTable : MemAppendTable<ValueEntry>, IValueTable
@@ -55,6 +57,17 @@ public sealed class MemValueTable : MemAppendTable<ValueEntry>, IValueTable
             if (v.InvoicedQty != 0) inv[v.IleNo] = inv.GetValueOrDefault(v.IleNo) + v.InvoicedQty;
         }
         return (cost, exp, inv);
+    }
+    public (Dictionary<int, decimal> Direct, Dictionary<int, decimal> Indirect) DirectCostsOf(ICollection<int> itemIds)
+    {
+        Dictionary<int, decimal> direct = new(), indirect = new();
+        foreach (var v in Rows)
+        {
+            if (v.IsAdjustment || v.EntryType is not (ValueEntryType.DirectCost or ValueEntryType.IndirectCost) || !itemIds.Contains(v.ItemId.Value)) continue;
+            direct[v.IleNo] = direct.GetValueOrDefault(v.IleNo) + v.Amount;
+            if (v.EntryType == ValueEntryType.IndirectCost) indirect[v.IleNo] = indirect.GetValueOrDefault(v.IleNo) + v.Amount;
+        }
+        return (direct, indirect);
     }
     public IReadOnlyList<ValueEntry> OfIle(int ileNo) => Rows.Where(v => v.IleNo.Value == ileNo).ToList();
     public IReadOnlyList<ValueEntry> OfIlesOrDoc(HashSet<int> ileNos, string docNo) => Rows.Where(v => ileNos.Contains(v.IleNo.Value) || v.DocNo == docNo).ToList();

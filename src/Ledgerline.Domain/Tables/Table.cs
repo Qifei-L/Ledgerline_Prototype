@@ -47,8 +47,8 @@ public abstract class MemAppendTable<T> : IAppendTable<T> where T : class
     public T Get(int no) => Rows[no - 1];
     public T? Last() => Rows.Count == 0 ? null : Rows[^1];
     public IEnumerable<T> ScanAll() => Rows;
-    public void ReplaceAll(IEnumerable<T> rows) { Rows.Clear(); Rows.AddRange(rows); }
-    public void TrimTo(int count) { while (Rows.Count > count) Rows.RemoveAt(Rows.Count - 1); }
+    public virtual void ReplaceAll(IEnumerable<T> rows) { Rows.Clear(); Rows.AddRange(rows); }
+    public virtual void TrimTo(int count) { while (Rows.Count > count) Rows.RemoveAt(Rows.Count - 1); }
     /// 标记点之后追加的行（试过账、撤销用）。
     public IReadOnlyList<T> After(int count) => Rows.Skip(count).ToList();
 }

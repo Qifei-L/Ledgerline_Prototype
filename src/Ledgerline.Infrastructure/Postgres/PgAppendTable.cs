@@ -278,7 +278,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
             foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
             using var r = cmd.ExecuteReader();
             var cols = Info.Columns.Length;
-            while (r.Read())
+            while (PgStats.Read(r))
             {
                 var row = new object?[cols];
                 for (var i = 0; i < cols; i++) row[i] = r.IsDBNull(i) ? null : PgRows.Norm(r.GetValue(i));
@@ -309,7 +309,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
             using var cmd = new NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
             cmd.Parameters.AddWithValue("n", fresh);
             using var r = cmd.ExecuteReader();
-            while (r.Read())
+            while (PgStats.Read(r))
             {
                 var row = new object?[info.Columns.Length];
                 for (var i = 0; i < row.Length; i++) row[i] = r.IsDBNull(i) ? null : PgRows.Norm(r.GetValue(i));
@@ -476,7 +476,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         using var cmd = new Npgsql.NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
         foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
         using var r = cmd.ExecuteReader();
-        while (r.Read()) res.Add(((T1)Convert.ChangeType(r.GetValue(0), typeof(T1)), (T2)Convert.ChangeType(r.GetValue(1), typeof(T2))));
+        while (PgStats.Read(r)) res.Add(((T1)Convert.ChangeType(r.GetValue(0), typeof(T1)), (T2)Convert.ChangeType(r.GetValue(1), typeof(T2))));
         return res;
     }
 
@@ -487,7 +487,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         using var cmd = new Npgsql.NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
         foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
         using var r = cmd.ExecuteReader();
-        while (r.Read()) res.Add((r.GetInt32(0), r.GetInt32(1), r.GetDecimal(2)));
+        while (PgStats.Read(r)) res.Add((r.GetInt32(0), r.GetInt32(1), r.GetDecimal(2)));
         return res;
     }
 
@@ -499,7 +499,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         using var cmd = new Npgsql.NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
         foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
         using var r = cmd.ExecuteReader();
-        while (r.Read()) res.Add((r.GetInt32(0), r.GetDecimal(1), r.GetDecimal(2)));
+        while (PgStats.Read(r)) res.Add((r.GetInt32(0), r.GetDecimal(1), r.GetDecimal(2)));
         return res;
     }
 
@@ -510,7 +510,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         using var cmd = new Npgsql.NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
         foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
         using var r = cmd.ExecuteReader();
-        while (r.Read()) res.Add(r.GetInt32(0));
+        while (PgStats.Read(r)) res.Add(r.GetInt32(0));
         return res;
     }
 
@@ -521,7 +521,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         using var cmd = new Npgsql.NpgsqlCommand(sql, Ctx.Conn, Ctx.Tx);
         foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
         using var r = cmd.ExecuteReader();
-        while (r.Read()) res.Add(r.GetString(0));
+        while (PgStats.Read(r)) res.Add(r.GetString(0));
         return res;
     }
 

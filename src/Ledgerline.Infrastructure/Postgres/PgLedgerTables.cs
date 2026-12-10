@@ -276,6 +276,15 @@ public sealed class PgValueTable(PgOpContext ctx) : PgAppendTable<ValueEntry>(ct
         var d = IntDecDec($"select ile_no, coalesce(sum(invoiced_qty), 0), 0 from {Table} where ile_no = any(@l) and coalesce(invoiced_qty, 0) <> 0 group by ile_no order by min(no)", ("l", l));
         return (a.ToDictionary(x => x.Item1, x => x.Item2), b.ToDictionary(x => x.Item1, x => x.Item2), d.ToDictionary(x => x.Item1, x => x.Item2));
     }
+    public (Dictionary<int, decimal> Direct, Dictionary<int, decimal> Indirect) DirectCostsOf(ICollection<int> itemIds)
+    {
+        var it = itemIds.ToArray();
+        var d = IntDecDec($"select ile_no, sum(amount), 0 from {Table} where coalesce(is_adjustment, false) = false and entry_type = any(@t) and item_id = any(@it) group by ile_no",
+            ("t", new[] { (string)Db("entry_type", ValueEntryType.DirectCost)!, (string)Db("entry_type", ValueEntryType.IndirectCost)! }), ("it", it));
+        var i = IntDecDec($"select ile_no, sum(amount), 0 from {Table} where coalesce(is_adjustment, false) = false and entry_type = @t and item_id = any(@it) group by ile_no",
+            ("t", Db("entry_type", ValueEntryType.IndirectCost)), ("it", it));
+        return (d.ToDictionary(x => x.Item1, x => x.Item2), i.ToDictionary(x => x.Item1, x => x.Item2));
+    }
     public Dictionary<int, decimal> AmountByItem() =>
         Pairs<int, decimal>($"select item_id, sum(amount) from {Table} where entry_type <> @t group by item_id order by min(no)", [("t", Db("entry_type", ValueEntryType.Variance))])
             .ToDictionary(x => x.Item1, x => x.Item2);
@@ -492,6 +501,8 @@ public sealed class PgDtlTable : PgAppendTable<DtlEntry>, IDtlTable
     }
 
     public DtlEntry Get(int no) => GetOrThrow(no);
+    public List<DtlEntry> OfEntry(CvSide side, int entryNo) =>
+        Query("where side = @s and entry_no = @e", null, ("s", Db("side", side)), ("e", entryNo)).ToList();
     public IReadOnlyList<DtlEntry> OfSide(CvSide side) => Query("where side = @s", null, ("s", Db("side", side)));
     public IReadOnlyList<DtlEntry> OfApplication(CvSide side, int applicationNo) =>
         Query("where side = @s and application_no = @a", null, ("s", Db("side", side)), ("a", applicationNo));

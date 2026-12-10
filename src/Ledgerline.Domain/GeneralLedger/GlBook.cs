@@ -1343,13 +1343,13 @@ public partial class GlBook
         bool Get(int no, out Ile e) { e = Iles.Find(no)!; return e != null; }
         GetIle getIle = Get;
 
-        var direct = DirectCosts();
-        var indirect = IndirectCosts();
+        // 只重放一部分商品时，直接成本只取这些商品的分录上的（数据库里不读整张价值分录表）。
+        var orderedIds = OrderItemsForReplay(itemIds);
+        var itemSet = orderedIds.ToHashSet();
+        var (direct, indirect) = itemIds == null ? (DirectCosts(), IndirectCosts()) : Values.DirectCostsOf(itemSet);
         decimal Fixed(Ile e, decimal f) => direct.TryGetValue(e.No, out var posted) ? posted : f;
 
         // Index revaluation ValueEntries per item for chronological interleaving
-        var orderedIds = OrderItemsForReplay(itemIds);
-        var itemSet = orderedIds.ToHashSet();
         var revalsByItem = Values.Revaluations(itemIds == null ? null : itemSet, upToDate)
             .GroupBy(v => v.ItemId)
             .ToDictionary(g => g.Key, g => g.OrderBy(v => v.Date).ThenBy(v => v.No).ToList());
@@ -2045,7 +2045,7 @@ public partial class GlBook
         Views.Clear(); Analyses.Clear();
         VatEntries.ReplaceAll([]); VatPeriods.ReplaceAll([]); VatReturns.ReplaceAll([]); WhtEntries.ReplaceAll([]);
         CvEntries.ReplaceAll([]); DtlEntries.ReplaceAll([]); BankEntries.ReplaceAll([]); BankRecs.ReplaceAll([]); Reminders.ReplaceAll([]); FinChargeMemos.ReplaceAll([]); ExchAdjRegisters.ReplaceAll([]);
-        _dtlIdx = null; _undo.Clear();
+        _undo.Clear();
         ResetFeatures();
         _id = 1;
         AllowFrom = def.AllowFrom;
