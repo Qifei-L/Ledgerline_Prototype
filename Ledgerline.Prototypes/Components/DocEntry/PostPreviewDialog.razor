@@ -16,6 +16,7 @@
             <MudText Typo="Typo.body2">@L.T("{0} total", pt.Currency) <b class="ll-num">@pt.Gross.ToString($"N{pt.Decimals}")</b>@L.T(", tax") <b class="ll-num">@pt.Tax.ToString($"N{pt.Decimals}")</b>@L.T("({0})", pr)</MudText>
         }
         <CorrectionBanner DraftNo="@DraftNo" Chain="true" />
+        @ChildContent
         @if (Preview is { } pv)
         {
             @if (pv.Error != null)
@@ -58,6 +59,8 @@
     [Parameter] public Ledgerline.Application.Ledger.PostPreviewView? Preview { get; set; }
     /// Post and new instead of Post.
     [Parameter] public bool ThenNew { get; set; }
+    /// Anything the page adds between the totals and the entries (for example, what each line of a receipt applies to).
+    [Parameter] public RenderFragment? ChildContent { get; set; }
     /// The Post button.
     [Parameter] public EventCallback OnPost { get; set; }
 }
