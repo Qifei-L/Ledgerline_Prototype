@@ -564,7 +564,7 @@ else
         new() { Visible = tracked, Header = L.T("Lot no. / serial no."), HeaderClass = "ll-lc-track", Display = line => TrackCell(line), Edit = line => TrackEdit(line) },
         new() { Visible = variants, Header = L.T("Variant"), HeaderClass = "ll-lc-track", Display = line => VariantCell(line), Edit = line => VariantEdit(line) },
         new() { Header = L.T("Unit"), HeaderClass = "ll-lc-unit", Display = line => UnitCell(line) },
-        new() { Header = L.T("Return quantity"), HeaderClass = "ll-dt-num ll-lc-qty", CellClass = "ll-dt-num", Display = line => QtyCell(line), Edit = line => QtyEdit(line) },
+        new() { Header = L.T("Return quantity"), HeaderClass = "ll-dt-num ll-lc-rqty", CellClass = "ll-dt-num", Display = line => QtyCell(line), Edit = line => QtyEdit(line) },
         new() { Header = L.T("Unit price"), HeaderClass = "ll-dt-num ll-lc-price", CellClass = "ll-dt-num", Display = line => PriceCell(line), Edit = line => PriceEdit(line) },
         new() { Header = L.T("Disc. %"), HeaderClass = "ll-dt-num ll-lc-disc", CellClass = "ll-dt-num", Display = line => DiscCell(line), Edit = line => DiscEdit(line) },
         new() { Header = L.T("Taxes"), HeaderClass = "ll-lc-tax", Display = line => TaxCell(line), Edit = line => TaxEdit(ctx, line) },

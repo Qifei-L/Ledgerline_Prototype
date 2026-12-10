@@ -10,21 +10,34 @@ Goal: the invoice page's entry design (FastTab header, `DocLines` inline row edi
 
 ## Per document
 
-| Document | State |
-|---|---|
-| OrdersPage | converted, UI-saved draft and UI posting equal REST |
-| ReturnOrdersPage | converted, UI-saved draft equal REST (post refused identically, see README) |
-| NoteDocs | converted, UI draft equal REST; sales debit memo posting equal REST |
-| GlVouchers, BankPaymentDocs, BankTransferDocs, InvDocsPage, TransfersPage, PhysCountsPage, ApplicationDocs | not started |
+| Document | State | Preview | UI post compared |
+|---|---|---|---|
+| OrdersPage | converted | own dialogs | yes (REST) |
+| ReturnOrdersPage | converted | own dialogs | no (refused identically) |
+| NoteDocs | converted | own confirmation | debit memo yes |
+| GlVouchers | converted | own confirmation (no preview call) | yes |
+| BankPaymentDocs (receipts, payments) | converted | PostPreviewDialog, `PaymentPostPreview.View` | yes, both |
+| BankTransferDocs | converted, no lines | PostPreviewDialog, `TransferDocPostPreview` | yes |
+| InvDocsPage (receipt, shipment) | converted | own confirmation (no preview call) | yes, both |
+| TransfersPage | converted | own confirmation (no preview call) | yes, one-step only |
+| PhysCountsPage | partly (generated lines, no DocLines) | own confirmation | yes |
+| ApplicationDocs | partly (tick panels, no DocLines) | PostPreviewDialog, `ApplicationDocPostPreview` | yes, by ledger effect (no REST draft exists) |
+
+Screenshots: `D:epos\Ledgerline_Prototype-i18n-harness\docentry\shots\<doc>-en.png`.
+
+## Application layer additions (pure mapping, no new posting logic)
+
+- `BankDocsApp.PaymentPostPreview.View` (`PostPreviewView.Of(gl, p)`), `BankDocsApp.TransferDocPostPreview` (+ private `TransferDryRun`), `FinanceApp.ApplicationDocPostPreview`.
 
 ## Kept on purpose
 
-- `PostPreviewDialog` is only usable where the Application layer returns a `PostPreviewView` (today only `TradeApp.InvoiceDraftPreview`). Orders, return orders and memos keep their own action / confirmation dialogs. Bank documents have `PostingPreview` results (`BankDocsApp.PaymentDocPreview`, `TransferDocPreview`), a different type shown by `PreviewPanel`; converting that to `PostPreviewView` needs `PostPreviewView.Of(gl, p)` which lives in the Application layer: not done (no new preview logic).
-- No part of Domain / Application / Api changed. One new zh.json entry (default narrow-screen notice of `DocLines`).
+- No `PostPreviewDialog` where the Application layer has no preview call: vouchers, orders, return orders, memos, inventory documents, stock transfers, physical counts.
+- Documents without free lines keep their structure (bank transfer, physical count, application document).
+- Domain and Api unchanged. New zh entries: "Entry lines ({0})", "Overage {0} lines" (same Chinese as before).
 
 ## Next step
 
-Convert `GlVouchers.razor` (own copy of the pattern: columns in a `LineCols(...)` method, one `RenderFragment` method per cell, `IsTyped` / `NewLine` / `LayoutKey`, `DocFooter` with the notes field moved out of the header, then drop the "Add a line" button). Then BankPaymentDocs, BankTransferDocs, InvDocsPage, TransfersPage, PhysCountsPage, ApplicationDocs. After each: build, `bash i18n/verify.sh`, `python i18n/pagecheck.py alt`, a UI-driven check (Playwright, headless Chrome) that the saved draft equals the same document created through REST, one commit.
+Drive the two-step stock transfer (Ship, then Receive) and a posted-correction run through the UI; then decide whether physical count and application lines should get a `DocLines` variant with fixed rows.
 
 ## Checks used
 

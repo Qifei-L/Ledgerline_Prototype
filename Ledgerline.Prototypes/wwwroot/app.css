@@ -1408,7 +1408,8 @@ h1:focus { outline: none; }
    the item and description columns share the remaining width; narrow screens are no longer squeezed, the table is at least 1080px wide and scrolls sideways inside the box. */
 .ll-line-table table.mud-table-root { table-layout: fixed; width: 100%; }
 /* Column widths: the number takes 22% of the table, the description column has no width written (it takes what is left). */
-.ll-line-table th.ll-lc-no { width: 40px; }
+.ll-line-table th.ll-lc-no { width: 46px; }
+.ll-line-table th.ll-lc-rqty { width: 130px; }
 .ll-line-table th.ll-lc-type { width: 96px; }
 .ll-line-table th.ll-lc-item { width: 22%; }
 .ll-line-table th.ll-lc-track { width: 130px; }
@@ -1440,10 +1441,11 @@ h1:focus { outline: none; }
     .ll-line-table th.ll-lc-type { width: 84px; }
     .ll-line-table th.ll-lc-item { width: 18%; }
     .ll-line-table th.ll-lc-track { width: 110px; }
-    .ll-line-table th.ll-lc-qty { width: 80px; }
-    .ll-line-table th.ll-lc-unit { width: 50px; }
+    .ll-line-table th.ll-lc-qty { width: 84px; }
+    .ll-line-table th.ll-lc-rqty { width: 124px; }
+    .ll-line-table th.ll-lc-unit { width: 54px; }
     .ll-line-table th.ll-lc-price { width: 100px; }
-    .ll-line-table th.ll-lc-disc { width: 64px; }
+    .ll-line-table th.ll-lc-disc { width: 70px; }
     .ll-line-table th.ll-lc-tax { width: 130px; }
     .ll-line-table th.ll-lc-amt { width: 110px; }
     .ll-line-table th.ll-lc-defer { width: 110px; }
@@ -1451,9 +1453,9 @@ h1:focus { outline: none; }
     .ll-line-table th.ll-lc-acct { width: 26%; }
     .ll-line-table th.ll-lc-kind { width: 104px; }
     .ll-line-table th.ll-lc-date { width: 140px; }
-    .ll-line-table th.ll-lc-stock { width: 110px; }
+    .ll-line-table th.ll-lc-stock { width: 112px; }
     .ll-line-table th.ll-lc-lot { width: 150px; }
-    .ll-line-table th.ll-lc-est { width: 150px; }
+    .ll-line-table th.ll-lc-est { width: 156px; }
     .ll-line-table th.ll-lc-onh { width: 200px; }
 }
 /* Window narrower than 1400: columns are tightened again, so that it also fits on a tablet in landscape (1024) without a horizontal scrollbar. */
@@ -1461,20 +1463,21 @@ h1:focus { outline: none; }
     .ll-line-table th.ll-lc-type { width: 84px; }
     .ll-line-table th.ll-lc-item { width: 18%; }
     .ll-line-table th.ll-lc-track { width: 90px; }
-    .ll-line-table th.ll-lc-qty { width: 64px; }
-    .ll-line-table th.ll-lc-unit { width: 44px; }
+    .ll-line-table th.ll-lc-qty { width: 76px; }
+    .ll-line-table th.ll-lc-rqty { width: 116px; }
+    .ll-line-table th.ll-lc-unit { width: 52px; }
     .ll-line-table th.ll-lc-price { width: 84px; }
-    .ll-line-table th.ll-lc-disc { width: 58px; }
+    .ll-line-table th.ll-lc-disc { width: 66px; }
     .ll-line-table th.ll-lc-tax { width: 120px; }
     .ll-line-table th.ll-lc-amt { width: 96px; }
     .ll-line-table th.ll-lc-defer { width: 104px; }
-    .ll-line-table th.ll-lc-dim { width: 90px; }
+    .ll-line-table th.ll-lc-dim { width: 100px; }
     .ll-line-table th.ll-lc-acct { width: 26%; }
     .ll-line-table th.ll-lc-kind { width: 100px; }
     .ll-line-table th.ll-lc-date { width: 124px; }
-    .ll-line-table th.ll-lc-stock { width: 96px; }
+    .ll-line-table th.ll-lc-stock { width: 104px; }
     .ll-line-table th.ll-lc-lot { width: 136px; }
-    .ll-line-table th.ll-lc-est { width: 136px; }
+    .ll-line-table th.ll-lc-est { width: 146px; }
     .ll-line-table th.ll-lc-onh { width: 170px; }
     /* At this small size: the tag has no border and no left / right space, only the text, so the two tax codes still fit. */
     .ll-line-table .mud-chip.ll-tag { padding: 0; border: 0; }
@@ -1505,7 +1508,8 @@ h1:focus { outline: none; }
 /* English captions are longer than the Chinese ones: the unit and the unit price headers keep a gap to the right-aligned number headers before them. */
 html[lang="en"] .ll-line-table th.ll-lc-unit, html[lang="en"] .ll-line-table th.ll-lc-price, html[lang="en"] .ll-line-table th.ll-lc-disc { padding-left: 12px; }
 html[lang="en"] .ll-line-table th.ll-lc-qty { white-space: nowrap; }
-html[lang="en"] .ll-line-table th.ll-lc-qty { width: 72px; }
+html[lang="en"] .ll-line-table th.ll-lc-qty { width: 84px; }
+html[lang="en"] .ll-line-table th.ll-lc-rqty { white-space: nowrap; }
 /* The last column that Mud inline editing brings (for the check mark, which we do not use): takes no width. */
 .ll-line-table .mud-table-head th:last-child { width: 1px; padding: 0; }
 .ll-line-table .mud-table-body td:last-child { padding: 0; }
@@ -1710,7 +1714,7 @@ html[lang="en"] .ll-line-table th.ll-lc-qty { width: 72px; }
    a light line appears on hover and gets darker when clicked into. The address block (.ll-addr) uses the same label width inside it, and its values line up on the left with the field values. */
 .ll-form-grid.ll-rows { gap: 2px 32px; --ll-row-label: 100px; }
 /* English labels are longer (Gen. bus. posting group, External doc. no.): a wider label column, the Chinese layout stays at 100px. */
-html[lang="en"] .ll-form-grid.ll-rows { --ll-row-label: 140px; }
+html[lang="en"] .ll-form-grid.ll-rows { --ll-row-label: 160px; }
 .ll-rows .mud-input-control { margin: 0 !important; }
 .ll-rows .mud-input-control > .mud-input-control-input-container { display: flex; flex-direction: row; align-items: center; min-height: 28px; }
 .ll-rows .mud-input-control > .mud-input-control-input-container > label.mud-input-label {
