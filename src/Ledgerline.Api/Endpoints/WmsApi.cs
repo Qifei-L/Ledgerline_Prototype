@@ -6,7 +6,7 @@ namespace Ledgerline.Api.Endpoints;
 
 /// Minimal APIs for multi-book Advanced Warehouse WMS (bins, bin contents, Put-away/Pick/Movement activities,
 /// two-step Transfer Orders with In-Transit location, and Inventory Revaluation preview & G/L posting).
-/// 只转发：权限、锁、保存、审计都在服务里经统一入口完成。
+/// Only forwards: permissions, lock, saving and audit are all done in the service through the unified entry.
 public static class WmsApi
 {
     public static void MapWmsApi(this WebApplication app)

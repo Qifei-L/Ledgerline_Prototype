@@ -10,13 +10,13 @@
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
 
-@* 退货订单 (BC: Sales / Purchase Return Order): the list (?side=sales|purchase) and the card of one order
+@* Return order (BC: Sales / Purchase Return Order): the list (?side=sales|purchase) and the card of one order
    (/trade/return-orders/{sales|purchase}/{No}, No = new for a new one).
    While nothing has been received / shipped / credited the card is saved automatically while typing (AutoSave →
-   NotesApp.SaveReturnOrder); every check happens on the actions. The actions — 退货收货 (sales), 退货发货 (purchase) and
-   开贷项通知单 — each ask for the posting date, the quantities per line, 外部单据号 and 原因代码, then post through the
+   NotesApp.SaveReturnOrder); every check happens on the actions. The actions - return receipt (sales), return shipment (purchase) and
+   issue credit memo - each ask for the posting date, the quantities per line, external document number and reason code, then post through the
    same NotesApp calls as before. Lines can be copied from the original invoice, choosing lines and quantities.
-   冲销 / 更正 of a return receipt or shipment is done on that document's card (/gl/doc/{No}). *@
+   Reversal / correction of a return receipt or shipment is done on that document's card (/gl/doc/{No}). *@
 @{
     var ctx = Ctx();
 }
@@ -32,7 +32,7 @@
 
     var rnc = Rnc();
     var mine = rnc.Lines.Where(l => (l.Side == "SalesReturn") == IsSales).ToList();
-    @* 已退货、未开贷项：和上面的列表用同一个 DataTable；截至日期和暂估成本合计放在表格工具栏。 *@
+    @* Returned but not yet credited: uses the same DataTable as the list above; the as-of date and the total of the accrued cost sit in the table toolbar. *@
     <div class="ll-form-sec mt-6">@(IsSales ? L.T("Returned and received, no credit memo yet") : L.T("Returned and shipped, no credit memo yet"))</div>
     <DataTable T="ReturnedNotCreditedLine" Items="@mine" Columns="RncCols" PageKey="@($"trade-return-rnc-{SideKey}")"
                Empty="@(L.T("As of {0}, nothing returned is waiting for a credit memo.", rnc.AsOf))" Toolbar="RncBar" />
@@ -165,7 +165,7 @@ else
             }
         </span>
     </div>
-    @* 退货单行：MudDataGrid 格子编辑（EditMode=Cell），输入框在各列的 EditTemplate 里；不能再改时用同样的表格只读显示。 *@
+    @* Return order lines: MudDataGrid cell editing (EditMode=Cell), with the input boxes in the EditTemplate of each column; when no longer editable the same table is shown read-only. *@
     <div @onfocusout="@(() => _auto?.Flush())">
         @if (edit)
         {
@@ -296,7 +296,7 @@ else
     }
 }
 
-@* ---------- 从原发票带出行 ---------- *@
+@* ---------- Bring in lines from the original invoice ---------- *@
 <MudDialog @bind-Visible="_copyOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Bring lines from {0}", _orig)</MudText></TitleContent>
     <DialogContent>
@@ -332,7 +332,7 @@ else
     </DialogActions>
 </MudDialog>
 
-@* ---------- 退货收货 / 退货发货 / 开贷项通知单 ---------- *@
+@* ---------- Return receipt / Return shipment / Issue credit memo ---------- *@
 <MudDialog @bind-Visible="_actOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@ActTitle</MudText></TitleContent>
     <DialogContent>
@@ -383,7 +383,7 @@ else
     [Parameter] public string? SideSeg { get; set; }
     [Parameter] public string? No { get; set; }
 
-    /// ?side=sales / ?side=purchase on the list (opened from the 销售 or 采购 menu).
+    /// ?side=sales / ?side=purchase on the list (opened from the Sales or Purchases menu).
     string? SideQuery => System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query)["side"];
     bool IsSales => (_orderSide ?? SideSeg ?? SideQuery) != "purchase";
     string SideKey => IsSales ? "sales" : "purchase";
@@ -415,17 +415,17 @@ else
         return _variantList.Where(v => v.ItemId.Value == itemId).ToList();
     }
 
-    /// 还能在单据上冲销 / 更正的退货收货 / 发货单（还有没冲销、没开贷项的数量）。
+    /// Return receipts / shipments that can still be reversed / corrected on the document (there is still a quantity that is not reversed and not credited).
     static HashSet<string> UndoableDocs(ReturnOrderView o) =>
         o.Lines.SelectMany(l => l.ReceiptsOrShipments).Where(rf => rf.OpenToCredit > 0m).Select(rf => rf.DocNo).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    /// 行金额（不含税）= 数量 × 单价 × (1 − 折扣 %)，按本位币小数位舍入。
+    /// Line amount (excluding tax) = quantity x unit price x (1 - discount %), rounded to the local currency decimals.
     static decimal Net(decimal qty, decimal price, decimal disc) => Money.Round(disc == 0 ? qty * price : qty * price * (100 - disc) / 100);
 
     class LineEdit
     {
         public Item? Item { get; set; }
-        /// 行折扣 %（0 = 没有）。
+        /// Line discount % (0 = none).
         public decimal Disc { get; set; }
         public string? Track { get; set; }
         public DateTime? Expiry { get; set; }
@@ -437,7 +437,7 @@ else
         public bool TaxChosen { get; set; }
         public bool TaxDefault { get; set; }
         public bool TaxFromItem { get; set; }
-        /// 原发票上的行（从 0 起，-1 = 没有）和原商品分录号。
+        /// The line on the original invoice (from 0, -1 = none) and the original item entry number.
         public int OrigLine { get; set; } = -1;
         public int OrigIleNo { get; set; }
     }
@@ -553,7 +553,7 @@ else
     ];
     List<DataCol<OrderRow>>? _listCols;
 
-    /// 已退货、未开贷项表的工具栏：截至日期（暂估成本合计在表尾合计行）。
+    /// Toolbar of the table of returned-but-not-credited: the as-of date (the total accrued cost is in the totals row at the foot of the table).
     RenderFragment RncBar => __builder =>
     {
         <DateField Value="_rncAsOf" ValueChanged="@(d => { _rncAsOf = d; _rnc = null; })" Label="@L.T("As of")" Width="160px" />
@@ -699,7 +699,7 @@ else
         Nav.NavigateTo($"/trade/return-orders?side={SideKey}");
     }
 
-    // ---------- 从原发票带出行 ----------
+    // ---------- Bring in lines from the original invoice ----------
     sealed class CopyLine
     {
         public required InvoiceCopyLineView Line { get; init; }
@@ -717,7 +717,7 @@ else
         if (_orig is not { } inv) return;
         try
         {
-            // 这张订单上已经带出的原发票行，还能退的数量里先扣掉。
+            // The original invoice lines already brought in on this order are first deducted from the quantity that can still be returned.
             var already = Lines().Where(l => l.OrigLine >= 0).GroupBy(l => l.OrigLine).ToDictionary(g => g.Key + 1, g => g.Sum(l => l.Qty));
             _copyLines = Notes.InvoiceCopyLines(Book.Me, inv, false)
                 .Where(l => l.IsInventory)
@@ -750,7 +750,7 @@ else
         _auto?.EditedNow();
     }
 
-    // ---------- 收货 / 发货 / 开贷项 ----------
+    // ---------- Receive / Ship / Issue credit memo ----------
     enum ActionKind { Fulfill, Credit }
 
     sealed class ActLine

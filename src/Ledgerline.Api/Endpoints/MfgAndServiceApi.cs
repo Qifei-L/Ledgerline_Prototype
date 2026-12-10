@@ -8,7 +8,7 @@ namespace Ledgerline.Api.Endpoints;
 /// Minimal APIs for Manufacturing (BOMs, Work Centers, Routings, Standard Cost Rollup, MRP,
 /// Production Orders, Shopfloor Reporting, Subcontracting) and After-Sales Service Management
 /// (Service Items & Warranty, Loaners, Service Contracts & Deferrals, Service Orders & SLA).
-/// 只转发：权限、锁、保存、审计都在服务里经统一入口完成。
+/// Only forwards: permissions, lock, saving and audit are all done in the service through the unified entry.
 public static class MfgAndServiceApi
 {
     public static void MapMfgAndServiceApi(this WebApplication app)

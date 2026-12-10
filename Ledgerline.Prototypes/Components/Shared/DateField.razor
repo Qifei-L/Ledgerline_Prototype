@@ -1,5 +1,5 @@
 @* One date: MudDatePicker set up once for the whole app — Chinese names, Monday first, yyyy-MM-dd,
-   no big toolbar, 清除 / 今天 buttons — plus BC-style typing (2026-01-31, 20260131, 0131, 31, t).
+   no big toolbar, Clear / Today buttons - plus BC-style typing (2026-01-31, 20260131, 0131, 31, t).
    Width goes on the wrapper, never on the picker: MudDatePicker copies Style onto its popup,
    which is what squeezed the old calendars to 150px. *@
 
@@ -20,7 +20,7 @@
     [Parameter] public DateTime? Value { get; set; }
     [Parameter] public EventCallback<DateTime?> ValueChanged { get; set; }
     [Parameter] public string? Label { get; set; }
-    /// <summary>A date is always needed: no 清除, and an empty entry is an error that keeps the old date.</summary>
+    /// <summary>A date is always needed: no Clear, and an empty entry is an error that keeps the old date.</summary>
     [Parameter] public bool Required { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string Width { get; set; } = "140px";

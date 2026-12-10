@@ -8,14 +8,14 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddMudServices();
 builder.Services.AddScoped<Ledgerline.Prototypes.Components.Shared.DocNavPopup>();
-// 页面读写账套的唯一入口（经统一入口：权限、锁、保存、审计）。
+// The only entry through which pages read and write the book (through the unified entry: permissions, lock, saving, audit).
 builder.Services.AddScoped<Ledgerline.Prototypes.Components.Shared.UiBook>();
 // Text for MudBlazor's own chrome (data grid, pagers) follows the chosen language.
 builder.Services.AddTransient<MudBlazor.MudLocalizer, Ledgerline.Prototypes.Components.Shared.MudLocalizerL>();
 
 // Layered Ledgerline ERP core (Domain + Application + Infrastructure)
 builder.Services.AddLedgerlineCore();
-// 登录：页面用 cookie，接口（/api，或带 Authorization 头的请求）仍只认令牌，所以 cookie 打不开接口。
+// Sign-in: pages use a cookie, while the API (/api, or requests with an Authorization header) still only accepts tokens, so a cookie cannot open the API.
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAuthentication(o => o.DefaultScheme = UiAuth.Pick)
     .AddPolicyScheme(UiAuth.Pick, null, o => o.ForwardDefaultSelector = ctx =>

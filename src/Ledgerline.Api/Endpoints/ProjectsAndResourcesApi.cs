@@ -7,7 +7,7 @@ namespace Ledgerline.Api.Endpoints;
 
 /// Minimal APIs for multi-book Projects (WBS Tasks, Usage/Invoice Ledger, 4 WIP Recognition Methods + G/L Bridge)
 /// and Resources (Person/Machine Masters, Cost/Price Rates, Timesheet/Usage Ledger & Utilization).
-/// 只转发：权限、锁、保存、审计都在服务里经统一入口完成。
+/// Only forwards: permissions, lock, saving and audit are all done in the service through the unified entry.
 public static class ProjectsAndResourcesApi
 {
     public static void MapProjectsAndResourcesApi(this WebApplication app)

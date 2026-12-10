@@ -5,9 +5,9 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 
-@* 已过账单据的两个动作：冲销、更正（docs/architecture-and-roadmap.md §3.3）。单据本身是冲销单、或者已经被冲销时不显示按钮，
-   显示是谁冲销的。冲销先列出整条连锁（从后往前）、冲销日期、原因代码和会写的分录，确认后一起冲销；要审批时成为待审批。
-   更正同样先列出连锁，再建（或打开）照原单复制的更正单，到更正单自己的页面上改、过账。 *@
+@* The two actions of a posted document: Reverse and Correct (docs/architecture-and-roadmap.md section 3.3). When the document is itself a reversal document or has already been reversed, the buttons are not shown,
+   and who reversed it is shown. Reversal first lists the whole chain (from last to first), the reversal date, the reason code and the entries that will be written, and reverses them all together after confirmation; when approval is needed it becomes pending approval.
+   Correction likewise lists the chain first, then creates (or opens) a correction document copied from the original, and edits and posts it on the correction document's own page. *@
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 @if (_state is { } s && !s.IsReversal)
 {
@@ -101,9 +101,9 @@
 </MudDialog>
 
 @code {
-    /// 已过账单据号，或已过账的核销单号。
+    /// The posted document number, or the number of a posted application document.
     [Parameter, EditorRequired] public string DocNo { get; set; } = "";
-    /// 冲销以后（页面重新读单据）。
+    /// After reversal (the page rereads the document).
     [Parameter] public EventCallback OnChanged { get; set; }
 
     PostedDocState? _state;
@@ -172,7 +172,7 @@
         Nav.NavigateTo(DraftHref(d));
     }
 
-    /// 更正单自己的页面。
+    /// The correction document's own page.
     public static string DraftHref(CorrectionDraftRef d) => d.Kind switch
     {
         CorrectionDraftKind.Voucher => $"/gl/vouchers/{d.No}",
@@ -189,6 +189,6 @@
         _ => $"/trade/applications/{d.No}"
     };
 
-    /// 被更正的已过账单据的页面（核销单在核销单页，其余在单据卡片）。
+    /// The page of the posted document being corrected (an application document is on the application document page, the others on the document card).
     public static string PostedHref(string no) => no.StartsWith("AL-") ? $"/trade/applications/{no}" : $"/gl/doc/{Uri.EscapeDataString(no)}";
 }

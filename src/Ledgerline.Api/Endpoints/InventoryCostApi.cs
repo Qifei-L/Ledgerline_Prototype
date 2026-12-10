@@ -18,7 +18,7 @@ public static class InventoryCostApi
         api.MapDelete("/item-charges/{id:int}", (HttpContext http, int id, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeleteItemCharge(c, id)));
         api.MapGet("/setup/inventory-settings", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.InventorySettings(c)));
         api.MapPut("/setup/inventory-settings", (HttpContext http, InventorySettingsReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetInventorySettings(c, r)));
-        // 存货功能开关: one feature, or a level (简单 / 标准 / 完整) for all of them.
+        // Inventory feature switches: one feature, or a level (Simple / Standard / Full) for all of them.
         api.MapGet("/setup/inventory-features", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.InvFeatures(c)));
         api.MapPut("/setup/inventory-features", (HttpContext http, InvFeaturesReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetInvFeatures(c, r)));
         api.MapGet("/value-entries", (HttpContext http, string? item, int? itemLedgerEntry, string? doc, InventoryApp inv) =>

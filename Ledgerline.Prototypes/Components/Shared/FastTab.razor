@@ -1,6 +1,6 @@
 @* One FastTab of a card page: a MudExpansionPanel (CardPage puts them in one MudExpansionPanels). Fields flow into two
    columns (one on narrow screens). Collapsed: the header shows the Promoted fields' values on the right, as BC does.
-   Additional fields stay hidden until "显示更多". KeepContentAlive keeps the body rendered while collapsed, so the Fields
+   Additional fields stay hidden until "Show more". KeepContentAlive keeps the body rendered while collapsed, so the Fields
    can register their importance with the tab and auto-sized text boxes measure their content. *@
 <MudExpansionPanel @bind-Expanded="_open" KeepContentAlive="true" Class="@Css">
     <TitleContent>

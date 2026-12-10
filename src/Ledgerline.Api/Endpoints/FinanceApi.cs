@@ -13,19 +13,19 @@ public static partial class FinanceApi
     {
         var api = app.MapGroup("/api");
 
-        // ---------- 币种 / 汇率 ----------
+        // ---------- Currencies / exchange rates ----------
         api.MapGet("/currencies", (HttpContext http, FinanceApp fin) => ApiExecutor.App(http, c => fin.Currencies(c)));
         api.MapPut("/currencies/{code}", (HttpContext http, string code, CurrencyReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.PutCurrency(c, code, r)));
         api.MapPut("/currencies/{code}/rates", (HttpContext http, string code, List<ExchRateReq> r, FinanceApp fin) => ApiExecutor.App(http, c => fin.PutRates(c, code, r)));
 
-        // ---------- 平行币种 ----------
+        // ---------- Parallel currencies ----------
         api.MapGet("/parallel-currencies", (HttpContext http, FinanceApp fin) => ApiExecutor.App(http, c => fin.ParallelCurrencies(c)));
         // Adding one gives the whole history its amounts in it (translated, rounding lines, closings): it cannot be taken out again.
         api.MapPost("/parallel-currencies", (HttpContext http, ParallelCurrencyReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.AddParallelCurrency(c, r)));
         api.MapGet("/parallel-currencies/{currency}/trial-balance", (HttpContext http, string currency, DateTime? from, DateTime? to, FinanceApp fin) =>
             ApiExecutor.App(http, c => fin.ParallelTrialBalance(c, currency, from, to)));
 
-        // ---------- 条件 / 设置 ----------
+        // ---------- Terms / setup ----------
         api.MapGet("/payment-terms", (HttpContext http, FinanceApp fin) => ApiExecutor.App(http, c => fin.PaymentTerms(c)));
         api.MapPut("/payment-terms/{code}", (HttpContext http, string code, PaymentTermsReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.PutPaymentTerms(c, code, r)));
         api.MapGet("/reminder-terms", (HttpContext http, FinanceApp fin) => ApiExecutor.App(http, c => fin.ReminderTerms(c)));
@@ -37,7 +37,7 @@ public static partial class FinanceApi
         api.MapPut("/setup/vendor-posting-groups", (HttpContext http, PartyGroupFullReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.PutVendorPostingGroup(c, r)));
         api.MapPut("/contacts/{name}/finance", (HttpContext http, string name, PartyFinanceReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.SetPartyFinance(c, name, r)));
 
-        // ---------- 客户 / 供应商 ----------
+        // ---------- Customers / vendors ----------
         foreach (var (side, path) in new[] { (CvSide.Customer, "customer"), (CvSide.Vendor, "vendor") })
         {
             api.MapGet($"/{path}s", (HttpContext http, FinanceApp fin) => ApiExecutor.App(http, c => fin.Parties(c, side)));
@@ -53,18 +53,18 @@ public static partial class FinanceApi
             api.MapGet($"/{path}s/{{name}}/statement", (HttpContext http, string name, DateTime from, DateTime to, FinanceApp fin) =>
                 ApiExecutor.App(http, c => fin.Statements(c, side, name, from, to)));
         }
-        // 信用额度检查: the customer's balance + an amount about to be invoiced (LCY) against the card's credit limit, and the overdue
+        // Credit limit check: the customer's balance + an amount about to be invoiced (LCY) against the card's credit limit, and the overdue
         // balance on the date (default today).
         api.MapGet("/customers/{name}/credit-check", (HttpContext http, string name, decimal? amount, DateTime? date, FinanceApp fin) =>
             ApiExecutor.App(http, c => fin.CreditCheck(c, name, amount, date)));
-        // 缺货检查: an item's stock at a warehouse against a quantity about to be sold; warn = Sales Setup 缺货提醒 applies.
+        // Stock-out check: an item's stock at a warehouse against a quantity about to be sold; warn = the Sales Setup stock-out warning applies.
         api.MapGet("/items/{name}/stock-check", (HttpContext http, string name, decimal? qty, string? location, InventoryApp inv) =>
             ApiExecutor.App(http, c => inv.StockCheck(c, name, qty, location)));
         api.MapPost("/applications", (HttpContext http, ApplyReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.Apply(c, r)));
         api.MapPost("/applications/preview", (HttpContext http, ApplyReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.ApplyPreview(c, r)));
         api.MapPost("/payments/preview", (HttpContext http, WhtPaymentReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.PaymentPreview(c, r)));
 
-        // ---------- 催款单 / 财务费用通知单 ----------
+        // ---------- Reminders / finance charge memos ----------
         api.MapGet("/reminders", (HttpContext http, FinanceApp fin) => ApiExecutor.App(http, c => fin.Reminders(c)));
         api.MapPost("/reminders/create", (HttpContext http, CreateRemindersReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.CreateReminders(c, r)));
         api.MapGet("/finance-charge-memos", (HttpContext http, FinanceApp fin) => ApiExecutor.App(http, c => fin.FinChargeMemos(c)));
@@ -72,12 +72,12 @@ public static partial class FinanceApi
         api.MapPost("/reminders/{no}/issue", (HttpContext http, string no, IssueReq? r, FinanceApp fin) => ApiExecutor.App(http, c => fin.Issue(c, no, r)));
         api.MapPost("/finance-charge-memos/{no}/issue", (HttpContext http, string no, IssueReq? r, FinanceApp fin) => ApiExecutor.App(http, c => fin.Issue(c, no, r)));
 
-        // ---------- 直接收付款单 / 费用账单 ----------
+        // ---------- Direct receipts and payments / expense bills ----------
         api.MapPost("/payments/direct", (HttpContext http, DirectPaymentReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.DirectPayment(c, r)));
         api.MapPost("/payments/direct/preview", (HttpContext http, DirectPaymentReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.DirectPaymentPreview(c, r)));
         api.MapPost("/bills/direct", (HttpContext http, DirectBillReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.DirectBill(c, r)));
 
-        // ---------- 银行 ----------
+        // ---------- Bank ----------
         api.MapGet("/bank-accounts", (HttpContext http, FinanceApp fin) => ApiExecutor.App(http, c => fin.BankAccounts(c)));
         api.MapPut("/bank-accounts/{code}", (HttpContext http, string code, BankReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.PutBank(c, code, r)));
         api.MapPut("/bank-accounts/{id:int}/code", (HttpContext http, int id, RenameCodeReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.RenameBankCode(c, id, r)));
@@ -98,7 +98,7 @@ public static partial class FinanceApi
         api.MapPost("/bank-reconciliations/{bank}/{no}/preview", (HttpContext http, string bank, string no, FinanceApp fin) => ApiExecutor.App(http, c => fin.RecPreview(c, bank, no)));
         api.MapPost("/bank-reconciliations/{bank}/{no}/post", (HttpContext http, string bank, string no, FinanceApp fin) => ApiExecutor.App(http, c => fin.PostRec(c, bank, no)));
 
-        // ---------- 汇率调整 ----------
+        // ---------- Exchange rate adjustment ----------
         api.MapPost("/exch-rate-adjustments/preview", (HttpContext http, ExchAdjReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.ExchAdjPreview(c, r)));
         api.MapPost("/exch-rate-adjustments", (HttpContext http, ExchAdjReq r, FinanceApp fin) => ApiExecutor.App(http, c => fin.AdjustExchRates(c, r)));
         api.MapGet("/exch-rate-adjustment-registers", (HttpContext http, FinanceApp fin) => ApiExecutor.App(http, c => fin.ExchAdjRegisters(c)));

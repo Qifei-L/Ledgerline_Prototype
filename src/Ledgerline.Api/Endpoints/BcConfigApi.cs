@@ -7,7 +7,7 @@ namespace Ledgerline.Api.Endpoints;
 /// Minimal APIs for Business Central Settings & Customizations:
 /// G/L Setup, Sales & Receivables Setup, Purchases & Payables Setup, User Posting Windows,
 /// Multi-Dimensions + Default/Combination Validation, Item UOMs, Item Variants, and Live Role Centers.
-/// 只转发：权限、锁、保存、审计都在服务里经统一入口完成。
+/// Only forwards: permissions, lock, saving and audit are all done in the service through the unified entry.
 public static class BcConfigApi
 {
     public static void MapBcConfigApi(this WebApplication app)

@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Http;
 namespace Ledgerline.Api.Endpoints;
 
 /// Minimal APIs for the File Center, Document Archive & Field History, and the 27 Standard Reports + Export Engine.
-/// 只转发：权限、锁、审计都在服务里经统一入口完成；下载和导出只把结果包成文件。
+/// Only forwards: permissions, lock and audit are all done in the service through the unified entry; download and export only wrap the result as a file.
 public static class FilesAndReportsApi
 {
     public static void MapFilesAndReportsApi(this WebApplication app)
@@ -59,7 +59,7 @@ public static class FilesAndReportsApi
         bookGroup.MapPost("/history/archives", (HttpContext http, DocumentHistoryService history, CreateArchiveReq req) =>
             ApiExecutor.App(http, c => history.ArchiveDocument(c, req), StatusCodes.Status201Created));
 
-        // 字段变更不再在这里记：账本自己的变更日志（总账接口的 change-log）是唯一的修改日志。
+        // Field changes are no longer recorded here: the ledger's own change log (the change-log of the G/L API) is the only change log.
 
         // ============================================================
         // 3. Standard Reports & Export Engine (/api/books/{bookId}/standard-reports)

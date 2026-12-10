@@ -6,7 +6,7 @@ namespace Ledgerline.Api.Endpoints;
 
 /// Minimal APIs for multi-book Fixed Assets (cards, depreciation books, acquisition, depreciation,
 /// write-down/appreciation, reclassification, disposal, schedule, ledger, register, and insurance).
-/// 只转发：权限、锁、保存、审计都在服务里经统一入口完成。
+/// Only forwards: permissions, lock, saving and audit are all done in the service through the unified entry.
 public static class FixedAssetsApi
 {
     public static void MapFixedAssetsApi(this WebApplication app)

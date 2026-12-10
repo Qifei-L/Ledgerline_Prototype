@@ -2,9 +2,9 @@
 @inject UiBook Book
 @inject DeferralApp Deferrals
 
-@* 一行的递延（发票行、收付款单的科目行，BC 的「递延计划」）：选递延模板，可以改开始日期和期数，下面是每期的日期和金额。
-   只编辑这个弹窗自己的一份，点「完成」才交回页面（OnDone），取消就不变；把模板清空再点「完成」= 这一行不递延。
-   已过账的单据只读打开（ReadOnly）。计划和过账用同一个算法试算；过账时按这一行的不含税本位币金额分期。 *@
+@* Deferral of one line (invoice lines, account lines of receipt / payment documents, BC's "Deferral Schedule"): pick a deferral template, the start date and number of periods can be changed, and below are the date and amount of each period.
+   It only edits its own copy; clicking "Done" hands it back to the page (OnDone), and cancelling changes nothing; clearing the template and then clicking "Done" = this line is not deferred.
+   A posted document opens read-only (ReadOnly). The schedule and the posting use the same algorithm for the trial calculation; at posting the periods follow this line's local-currency amount excluding tax. *@
 
 <MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Deferral: {0}", string.IsNullOrWhiteSpace(What) ? "" : $" · {What}")</MudText></TitleContent>
@@ -87,20 +87,20 @@
 @code {
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
-    /// 这一行是什么（标题用）：商品或科目。
+    /// What this line is (for the title): an item or an account.
     [Parameter] public string? What { get; set; }
-    /// 行上现在的：模板代码（空 = 不递延）、改的开始日期、期数。
+    /// What the line has now: template code (empty = no deferral), the changed start date, the number of periods.
     [Parameter] public string? Template { get; set; }
     [Parameter] public DateTime? Start { get; set; }
     [Parameter] public int? Periods { get; set; }
-    /// 单据的过账日期、行金额、单据币种（空 = 本位币）：试算计划用。
+    /// The document's posting date, the line amount, the document currency (empty = local currency): used to work out the schedule.
     [Parameter] public DateTime? PostingDate { get; set; }
     [Parameter] public decimal Amount { get; set; }
     [Parameter] public string? Currency { get; set; }
     [Parameter] public bool ReadOnly { get; set; }
     [Parameter] public EventCallback<Result> OnDone { get; set; }
 
-    /// What 完成 hands back: the template (null = 不递延), and the start date / periods typed on the line (null = the template's).
+    /// What Done hands back: the template (null = no deferral), and the start date / periods typed on the line (null = the template's).
     public sealed record Result(string? Template, DateTime? Start, int? Periods);
 
     string? _code;
@@ -128,7 +128,7 @@
         if (code == null) (_start, _periods) = (null, null);
     }
 
-    /// The line's short text: 递延 T12 · 12 期 · 2026-12-09 起 (blank when the line is not deferred).
+    /// The line's short text: Deferral T12 - 12 periods - from 2026-12-09 (blank when the line is not deferred).
     public static string Summary(string? template, DateTime? start, int? periods) => template == null ? ""
         : L.T("Deferral {0}{1}{2}", template, (periods is { } n ? L.T(" · {0} periods", n) : ""), (start is { } s ? L.T(" · from {0:yyyy-MM-dd}", s) : ""));
 

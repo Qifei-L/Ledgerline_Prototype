@@ -5,9 +5,9 @@
 @inject IDialogService Dialogs
 @inject IJSRuntime JS
 
-@* 单据的附件：放在卡片标题栏右上角（CardPage 的 Actions 里），一个「附件 n」按钮，点开弹窗列出文件，下面是拖放 / 点选加文件的框。
-   本单的文件 + 带过来的文件（已过账单据带上过出它的草稿的文件，更正单带上原单的文件，都只读）。
-   加、删都经 FileCenterService（权限、审计在那里）；已过账的单据，文件只能加不能删。还没有单号的新单不能加。 *@
+@* Attachments of a document: placed at the top right of the card title bar (in CardPage's Actions), one "Attachments n" button; clicking it opens a dialog listing the files, with a box below to drop / pick files to add.
+   This document's files + files brought over (a posted document brings the files of the draft that issued it, and a correction document brings the files of the original; both are read-only).
+   Adding and deleting both go through FileCenterService (permissions and audit are there); for a posted document, files can only be added, not deleted. A new document without a number cannot add any. *@
 <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.AttachFile" OnClick="Open">
     @L.T("Attachments{0}", _view?.Files.Count is > 0 and var n ? $" {n}" : "")
 </MudButton>
@@ -79,11 +79,11 @@
 }
 
 @code {
-    /// 单据类型（DocFileKinds 里的一个）。
+    /// The document type (one of DocFileKinds).
     [Parameter, EditorRequired] public string Kind { get; set; } = "";
-    /// 单号（草稿号或过账单号）；新单还没存时为 null。
+    /// The document number (draft number or posted number); null for a new document not saved yet.
     [Parameter] public string? No { get; set; }
-    /// 还没有单号时点「附件」：让页面先把这张单存成草稿、拿到单号（页面给了才这样做；没给的页面和以前一样，要先填内容）。
+    /// Clicking "Attachments" when there is no number yet: have the page first save this document as a draft to get a number (only done when the page supplies it; pages that do not supply it behave as before, content must be filled in first).
     [Parameter] public EventCallback EnsureNo { get; set; }
     DocFilesView? _view;
     string? _err;
@@ -95,7 +95,7 @@
 
     async Task Open()
     {
-        // 页面存稿后会带着新单号重新给参数（OnParametersSet → Load），弹窗里就是能上传的样子。
+        // After the page saves the draft it supplies the parameters again with the new number (OnParametersSet -> Load), and the dialog then looks uploadable.
         if (string.IsNullOrWhiteSpace(No) && EnsureNo.HasDelegate) await EnsureNo.InvokeAsync();
         _open = true;
     }

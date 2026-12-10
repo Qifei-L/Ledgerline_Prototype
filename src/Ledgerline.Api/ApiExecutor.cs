@@ -9,7 +9,7 @@ namespace Ledgerline.Api;
 /// Unified permission-checked, approval-gated, book-locked execution wrapper for all Minimal API endpoints.
 public static class ApiExecutor
 {
-    /// API 只转发：取出调用方，交给应用层的方法，按统一的错误映射返回。
+    /// The API only forwards: takes out the caller, hands it to the application-layer method, and returns by the unified error mapping.
     public static IResult App(HttpContext http, Func<Caller, object?> call, int successStatus = StatusCodes.Status200OK) =>
         PlatformHttp.Run(() => call(PlatformHttp.CallerOf(http)), successStatus);
 

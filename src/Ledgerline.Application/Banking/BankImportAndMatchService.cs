@@ -77,7 +77,7 @@ public sealed record ApplyProposalsResult(
 
 /// Application service orchestrating multi-format bank statement import (with SHA-256 deduplication),
 /// payment matching rules, automated scoring against live GlBook open AR/AP entries, and voucher posting.
-/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
+/// Every method goes through BookCommandExecutor (permissions, this book's lock, saving, audit); what is returned is a copy.
 public sealed class BankImportAndMatchService(
     IBankImportStore importStore,
     IPaymentMatchStore matchStore,
@@ -89,7 +89,7 @@ public sealed class BankImportAndMatchService(
     public ImportBankStatementResult ImportStatement(Caller caller, ImportBankStatementReq req) =>
         exec.Write(caller, Permissions.BankReconcile, NoPosting, AuditAction.BankStatementImported, gl =>
     {
-        // 模块开关「银行对账」: statement import, match rules and payment matching belong to it.
+        // Module switch "Bank reconciliation": statement import, match rules and payment matching belong to it.
         gl.M.RequireModule(BookModule.BankRec);
         var bookId = caller.BookId;
 

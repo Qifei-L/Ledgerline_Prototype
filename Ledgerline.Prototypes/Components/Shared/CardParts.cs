@@ -7,6 +7,6 @@ public enum Importance
     Promoted,
     /// <summary>Shown always.</summary>
     Standard,
-    /// <summary>Hidden until the user clicks "显示更多" on the FastTab.</summary>
+    /// <summary>Hidden until the user clicks "Show more" on the FastTab.</summary>
     Additional,
 }

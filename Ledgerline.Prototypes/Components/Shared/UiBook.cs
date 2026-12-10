@@ -6,10 +6,10 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Prototypes.Components.Shared;
 
-/// 页面的身份和账套选择：谁（登录的用户、所在组织）、哪本账（Me），外加几个小帮手。
-/// 页面读写账套一律调应用层的具名方法（LedgerApp、FinanceApp ……，传 Me），不拿 GlBook。
-/// 谁：登录的用户（cookie）。哪本账：这个用户选的公司（存在他的"默认账套"偏好里），
-/// 没选或已无权打开时取他能打开的第一本。每个用户各开各的账套，互不影响。
+/// The page's identity and book selection: who (the signed-in user, their organization), which book (Me), plus a few small helpers.
+/// Pages always read and write the book through named methods of the application layer (LedgerApp, FinanceApp ..., passing Me), and never take a GlBook.
+/// Who: the signed-in user (cookie). Which book: the company this user picked (stored in his "default book" preference),
+/// or, when none was picked or he can no longer open it, the first one he can open. Each user has his own book open, with no effect on others.
 public sealed class UiBook(Ledgerline.Application.Ledger.LedgerApp ledger, Ledgerline.Application.Ledger.AnalysisApp analysis,
     AccessControlService access, UserPreferenceService prefs,
     Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider auth)
@@ -18,7 +18,7 @@ public sealed class UiBook(Ledgerline.Application.Ledger.LedgerApp ledger, Ledge
     int? _uid;
     bool _uidRead;
 
-    /// 登录的用户号；没登录返回 null。
+    /// The signed-in user id; null when not signed in.
     public int? UserId
     {
         get
@@ -30,25 +30,25 @@ public sealed class UiBook(Ledgerline.Application.Ledger.LedgerApp ledger, Ledge
 
     public bool SignedIn => UserId != null && access.FindUser(UserId.Value) is { IsActive: true };
 
-    /// 登录进的组织号；没登录返回 null。
+    /// The id of the organization signed in to; null when not signed in.
     public int? OrgId => UiAuth.OrgId(auth.GetAuthenticationStateAsync().GetAwaiter().GetResult().User);
 
-    /// 登录进的组织号；没有就拒绝。
+    /// The id of the organization signed in to; refuse if there is none.
     public int Org => OrgId ?? throw new UnauthorizedDomainException(L.T("Sign in first"));
 
-    /// 当前用户是不是所在组织的管理员（管用户要这个身份）。
+    /// Whether the current user is an administrator of his organization (managing users needs this identity).
     public bool IsOrgAdmin => SignedIn && OrgId is int org && access.IsOrgAdmin(UserId!.Value, org);
 
-    /// 显示用的名字：姓名，没有就用用户名。
+    /// The name for display: the full name, or the user name if there is none.
     public string UserName() => UserId is int uid && access.FindUser(uid) is { } u ? (u.DisplayName != "" ? u.DisplayName : u.Username) : "";
 
-    /// 这个用户在所在组织里能打开的公司（账套），不含已归档的。
+    /// The companies (books) this user can open in his organization, not including archived ones.
     public IReadOnlyList<UserBookAccessView> Books() =>
         UserId is int uid && OrgId is int org
             ? access.GetUserBookAccess(uid, orgId: org).Where(b => b.Status == nameof(BookStatus.Active)).ToList()
             : [];
 
-    /// 页面的调用方：谁、哪个账套。也用于直接调应用层方法（LedgerApp、FinanceApp ……）。
+    /// The caller of the page: who, which book. Also used to call application-layer methods directly (LedgerApp, FinanceApp ...).
     public Caller Me => _me ??= ResolveMe();
 
     Caller ResolveMe()
@@ -61,7 +61,7 @@ public sealed class UiBook(Ledgerline.Application.Ledger.LedgerApp ledger, Ledge
         return new Caller(uid, book.BookId, Ledgerline.Domain.GeneralLedger.ActorChannel.Page);
     }
 
-    /// 换公司：记成这个用户的默认账套，页面整页刷新后生效。
+    /// Switch company: recorded as this user's default book; it takes effect after the whole page refreshes.
     public void OpenBook(int bookId)
     {
         var uid = UserId ?? throw new UnauthorizedDomainException(L.T("Sign in first"));
@@ -70,12 +70,12 @@ public sealed class UiBook(Ledgerline.Application.Ledger.LedgerApp ledger, Ledge
         _me = null;
     }
 
-    /// 当前用户在当前账套有没有这项权限（菜单、按钮用来决定显不显示）。
+    /// Whether the current user has this permission in the current book (menus and buttons use it to decide whether to show).
     public bool Can(string permission) => SignedIn && access.HasPermission(Me.UserId, Me.BookId, permission);
 
-    // ---------- 很多页面都要的小东西（都经应用层方法） ----------
+    // ---------- Small things many pages need (all through application-layer methods) ----------
 
-    /// 报表抬头：公司名称、代码、国家、本位币。
+    /// Report heading: company name, code, country, local currency.
     public sealed record CompanyHead(string Name, string Code, string Country, string Currency);
 
     public CompanyHead Company()
@@ -84,14 +84,14 @@ public sealed class UiBook(Ledgerline.Application.Ledger.LedgerApp ledger, Ledge
         return new CompanyHead(c.Name, c.Code, c.Country, c.Currency);
     }
 
-    /// 工作日期。
+    /// Work date.
     public DateTime WorkDate() => ledger.WorkDate(Me);
 
-    // ---------- 界面偏好（列表显示哪些列、行距；存在账本里） ----------
+    // ---------- UI preferences (which columns a list shows, row spacing; stored in the ledger) ----------
 
-    /// 读一项界面偏好；没有返回 null。
+    /// Read one UI preference; returns null if there is none.
     public List<string>? Pref(string key) => analysis.UiPref(Me, key);
 
-    /// 改一项界面偏好（null = 删掉）。只是界面偏好，不是账务数据，不记审计。
+    /// Change one UI preference (null = delete). It is only a UI preference, not accounting data, and no audit is written.
     public void SetPref(string key, List<string>? value) => analysis.SetUiPref(Me, key, value);
 }

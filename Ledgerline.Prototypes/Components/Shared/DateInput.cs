@@ -13,7 +13,7 @@ public static class DateInput
 
     /// <summary>
     /// Reads what the user typed. Empty means "no date". Accepted:
-    /// t / today / 今天 → today; 2026-01-31, 2026/1/31, 2026.1.31, 2026年1月31日; 20260131 (yyyyMMdd);
+    /// t / today / the word for "today" in Chinese -> today; 2026-01-31, 2026/1/31, 2026.1.31, the Chinese-style date 2026-1-31 (year, month, day characters); 20260131 (yyyyMMdd);
     /// 260131 (yyMMdd); 1-31 or 0131 (month and day in the current year); 31 (day in the current month).
     /// </summary>
     public static bool TryParse(string? text, DateTime today, out DateTime? result)

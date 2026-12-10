@@ -16,7 +16,7 @@
     [Parameter] public string[] Off { get; set; } = [];
 
     IList<ValueEntry> _rows = [];
-    /// 列里要从账本查的（名称对照、单据链接），经应用层和行一起取出。
+    /// What the columns need from the ledger (name lookups, document links), fetched with the rows through the application layer.
     sealed record Extra(string? DocHref, string Item, string InvAccount, string OffsetAccount);
     Dictionary<ValueEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
 
@@ -25,7 +25,7 @@
         _rows = Values as IList<ValueEntry> ?? Values.ToList();
         var distinct = _rows.Distinct<ValueEntry>(ReferenceEqualityComparer.Instance).ToList();
         var names = Ledger.Names(Book.Me, Permissions.InventoryRead);
-        // An adjustment ("调整成本 SI-033") opens the document it corrects: the one that made its item ledger entry.
+        // An adjustment ("Adjust cost SI-033") opens the document it corrects: the one that made its item ledger entry.
         var docs = Inventory.ValueDocIds(Book.Me, distinct);
         _x = distinct.ToDictionary(v => v, v => new Extra(
             docs.TryGetValue(v.No, out var id) ? $"/gl/doc/{id}" : null,

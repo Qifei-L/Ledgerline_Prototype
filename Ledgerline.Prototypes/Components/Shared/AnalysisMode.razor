@@ -1,4 +1,4 @@
-@* 分析模式 (BC's data analysis mode): drag fields into 行 / 列 / 值 / 筛选; the server groups and totals; click a cell to see its rows. *@
+@* Analysis mode (BC's data analysis mode): drag fields into Rows / Columns / Values / Filters; the server groups and totals; click a cell to see its rows. *@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.AnalysisApp AnaApp
 
@@ -137,7 +137,7 @@
     {
         _error = null;
         _layout = Layout();
-        // 字段（科目名称、往来方……）已由应用层在账套锁里对这些行算好，这里不再碰账本。
+        // The fields (account name, party ...) were already worked out for these rows under the book lock by the application layer, so the ledger is not touched again here.
         try { _res = Analysis.Pivot(_rows, Set, _layout); }
         catch (ArgumentException e) { _error = e.Message; _res = null; }
     }
@@ -166,7 +166,7 @@
 
     void Move(Chip c, string zone) => Place(c, zone, int.MaxValue);
 
-    /// A click on a field in the list: amounts go to 值, the rest to 行.
+    /// A click on a field in the list: amounts go to Values, the rest to Rows.
     void Quick(Chip c)
     {
         if (c.Zone != "fields") return;
@@ -230,7 +230,7 @@
         return "N0";
     }
 
-    /// A group whose only sub-group is "（无）" (e.g. a top category with no sub-category): the sub-group repeats the
+    /// A group whose only sub-group is "(none)" (e.g. a top category with no sub-category): the sub-group repeats the
     /// group's numbers, so it is not shown and the group reads as a plain row. Returns the hidden children's keys, plus
     /// "{parent key}child" markers for their parents.
     static HashSet<string> LoneBlanks(List<PivotNode> nodes)

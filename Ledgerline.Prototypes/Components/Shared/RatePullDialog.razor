@@ -1,5 +1,5 @@
-@* 拉取汇率对话框：选汇率源和日期区间，把区间里每个公布日的汇率写进账套（补历史汇率：如 2024 年开账、2026 年才加平行币种）。
-   Currency 有值 = 只拉这一个币种（币种明细页）；空 = 账套全部外币（币种汇率列表）。区间默认从最早一笔分录到今天。 *@
+@* Pull rates dialog: pick the rate source and a date range, and write the rates of every published day in the range into the book (to fill in historical rates: e.g. a book opened in 2024 and a parallel currency only added in 2026).
+   Currency set = pull only this one currency (currency details page); empty = all the book's foreign currencies (currency rates list). The range defaults from the earliest entry to today. *@
 @inject UiBook Book
 @inject ISnackbar Snackbar
 @inject Ledgerline.Application.Platform.RateSourceService Rates
@@ -31,9 +31,9 @@
 @code {
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
-    /// 只拉这个币种；空 = 账套全部外币。
+    /// Pull only this currency; empty = all the book's foreign currencies.
     [Parameter] public string? Currency { get; set; }
-    /// 拉完（写进了汇率）后。
+    /// After pulling (the rates were written).
     [Parameter] public EventCallback OnDone { get; set; }
 
     IReadOnlyList<RateSourceInfo> _sources = [];
@@ -41,7 +41,7 @@
     DateTime? _from, _to;
     bool _busy, _wasVisible;
 
-    /// 每次打开：来源默认第一个，区间默认最早一笔分录（没有分录时是今年 1 月 1 日）到今天。
+    /// Every time it opens: the source defaults to the first one, the range from the earliest entry (this year's 1 January when there are no entries) to today.
     protected override void OnParametersSet()
     {
         if (Visible && !_wasVisible)

@@ -4,16 +4,16 @@ using Microsoft.AspNetCore.Http;
 using Ledgerline.Domain.GeneralLedger;
 namespace Ledgerline.Api.Endpoints;
 
-/// Local JSON API for 银行交易 drafts (收款单 / 付款单 / 转账单): only forwards to BankDocsApp.
+/// Local JSON API for bank transaction drafts (receipt document / payment document / transfer voucher): only forwards to BankDocsApp.
 public static class BankDocsApi
 {
     public static void MapBankDocsApi(this WebApplication app)
     {
         var api = app.MapGroup("/api");
 
-        // ---------- 收款单 / 付款单 ----------
+        // ---------- Receipt documents / Payment documents ----------
         // Body: { date, bank, currency, description, extDocNo, reasonCode, lines: [{ type: customer|vendor|account, contact, account,
-        // amount, description, dept, project }] } (收款单: customer / account lines; 付款单: vendor / account lines).
+        // amount, description, dept, project }] } (receipt document: customer / account lines; payment document: vendor / account lines).
         foreach (var (path, dir) in new[] { ("/bank-receipts", PaymentDirection.Receipt), ("/bank-payments", PaymentDirection.Payment) })
         {
             api.MapGet(path, (HttpContext http, BankDocsApp bank) => ApiExecutor.App(http, c => bank.PaymentDocs(c, dir)));
@@ -24,7 +24,7 @@ public static class BankDocsApi
             api.MapPost(path + "/{no}/post", (HttpContext http, string no, BankDocsApp bank) => ApiExecutor.App(http, c => bank.PostPaymentDoc(c, no)));
         }
 
-        // ---------- 转账单 ----------
+        // ---------- Transfer vouchers ----------
         api.MapGet("/bank-transfers", (HttpContext http, BankDocsApp bank) => ApiExecutor.App(http, c => bank.TransferDocs(c)));
         api.MapGet("/bank-transfers/{no}", (HttpContext http, string no, BankDocsApp bank) => ApiExecutor.App(http, c => bank.TransferDoc(c, no)));
         api.MapPost("/bank-transfers", (HttpContext http, TransferDocReq r, BankDocsApp bank) => ApiExecutor.App(http, c => bank.SaveTransferDoc(c, null, r)));

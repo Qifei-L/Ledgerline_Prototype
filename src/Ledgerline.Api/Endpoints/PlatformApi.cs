@@ -235,7 +235,7 @@ public static class PlatformApi
 
         var users = app.MapGroup("/api/users");
 
-        // 用户管理凭组织管理员身份，组织是登录时进的那个
+        // User management uses the organization administrator's identity, and the organization is the one signed in to
         users.MapGet("", (HttpContext http, AccessControlService access) =>
             PlatformHttp.Run(() =>
             {

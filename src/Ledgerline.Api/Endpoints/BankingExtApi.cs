@@ -6,7 +6,7 @@ namespace Ledgerline.Api.Endpoints;
 
 /// Book-scoped Minimal APIs for multi-format bank statement import (MT940 / OFX / CAMT.053 / CSV + SHA-256 dedup)
 /// and automatic payment matching rules, scoring sessions, and G/L + AR/AP voucher application.
-/// 只转发：权限、锁、保存、审计都在服务里经统一入口完成。
+/// Only forwards: permissions, lock, saving and audit are all done in the service through the unified entry.
 public static class BankingExtApi
 {
     public static void MapBankingExtApi(this WebApplication app)

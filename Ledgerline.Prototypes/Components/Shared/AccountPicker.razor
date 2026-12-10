@@ -12,7 +12,7 @@
     [Parameter] public string Label { get; set; } = L.T("Account");
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Class { get; set; }
-    /// Only accounts of this 科目类型 (a posting group's control account); None lists every posting account.
+    /// Only accounts of this account type (a posting group's control account); None lists every posting account.
     [Parameter] public Ledgerline.Domain.GeneralLedger.AccKind Kind { get; set; }
     Ledgerline.Application.Ledger.AccountPickView? Current => Value == null ? null : Ledger.AccountChoices(Book.Me, Permissions.BooksRead).FirstOrDefault(a => a.Code == Value);
 

@@ -10,11 +10,11 @@ public static class PageMap
 {
     static string[] AllModules => L.Cached<string[]>(() => [L.T("General ledger"), L.T("Sales"), L.T("Purchases"), L.T("Bank"), L.T("Inventory"), L.T("Warehouse"), L.T("Manufacturing (menu)"), L.T("Project"), L.T("Service"), L.T("Fixed assets (menu)"), L.T("Human resources"), L.T("Document pages"), L.T("Approvals"), L.T("Tax"), L.T("Settings")]);
 
-    /// 开发者模式（设置 › 公司与系统 › 开发者模式）：逐项勾选要显示的占位页面；没勾的都藏起来，
-    /// 只剩藏起来的页面的模块和设置区也一起藏。Whole-app: the prototype has one user.
+    /// Developer mode (Settings > Company and system > Developer mode): tick the placeholder pages to show one by one; those not ticked are all hidden,
+    /// and modules and settings areas left with only hidden pages are hidden with them. Whole-app: the prototype has one user.
     public static bool IsShown(PageInfo p) => !IsOptional(p) || (_shown.Contains(p.Path) && !Dropped.ContainsKey(p.Path));
 
-    /// 定了不做的占位页面，和替代的做法：开发者模式里标“不做”，不能勾，也不进菜单。
+    /// Placeholder pages decided not to be built, and the alternative: marked "Will not build" in developer mode, cannot be ticked and do not enter the menu.
     static Dictionary<string, string> Dropped => L.Cached<Dictionary<string, string>>(() => new()
     {
         ["/todo/gl-journals"] = L.T("Use the voucher"),
@@ -44,10 +44,10 @@ public static class PageMap
     /// A top-menu module (not a settings area).
     public static bool IsTopModule(string module) => AllModules.Contains(module);
 
-    /// 做好了、但平时不放在菜单里的页面（审计、排查用）：和占位页面一样在开发者模式里勾选才显示，那里标“已完成”。
+    /// Pages that are done but not normally put in the menu (for audit and troubleshooting): like placeholder pages they only show when ticked in developer mode, where they are marked "Done".
     static readonly HashSet<string> DevOnly = ["/gl/registers"];
     public static bool IsDevOnly(PageInfo p) => DevOnly.Contains(p.Path);
-    /// 只做了一半的页面，和还差什么：先收进开发者模式，那里标“做了一半”，勾了才显示。
+    /// Pages that are only half done, and what is still missing: first put them into developer mode, where they are marked "Half done" and show only when ticked.
     static Dictionary<string, string> HalfDone => L.Cached<Dictionary<string, string>>(() => new()
     {
         ["/gl/budget-matrix"] = L.T("Can be compared; budgets cannot be edited yet"),
@@ -55,7 +55,7 @@ public static class PageMap
     public static string? HalfDoneNote(PageInfo p) => HalfDone.GetValueOrDefault(p.Path);
     static bool IsOptional(PageInfo p) => IsTodo(p) || IsDevOnly(p) || HalfDone.ContainsKey(p.Path);
 
-    /// Pages listed on the 开发者模式 page: placeholders and the finished pages kept out of the menu.
+    /// Pages listed on the Developer mode page: placeholders and the finished pages kept out of the menu.
     public static IEnumerable<PageInfo> Optional => Everything.Where(IsOptional);
 
     static readonly HashSet<string> _shown = [];
@@ -77,7 +77,7 @@ public static class PageMap
 
     /// Every page, placeholders included: titles and breadcrumbs resolve from this.
     static List<PageInfo> Everything => L.Cached<List<PageInfo>>(() => [
-        // 总账
+        // G/L
         new(L.T("General ledger"), L.T("Ledgers"), "/gl/coa", L.T("Chart of accounts"), "Chart of Accounts", L.T("Account hierarchy, turnover and balance drill-down"), Icons.Material.Outlined.AccountTree),
         new(L.T("General ledger"), L.T("Ledgers"), "/todo/gl-account-categories", L.T("Account categories"), "G/L Account Categories", L.T("Main and sub categories of accounts; financial statements take figures by category"), Icons.Material.Outlined.Category),
         new(L.T("General ledger"), L.T("Ledgers"), "/gl/entries", L.T("G/L entries"), "General Ledger Entries", L.T("Append-only general ledger detail with multi-dimension filters"), Icons.Material.Outlined.ListAlt),
@@ -118,7 +118,7 @@ public static class PageMap
         new(L.T("General ledger"), L.T("Tools"), "/gl", L.T("Posted documents"), "Posted Documents", L.T("List and details of posted documents"), Icons.Material.Outlined.Description),
         new(L.T("General ledger"), L.T("Tools"), "/gl/change-log", L.T("Change log"), "Change Log Entries", L.T("Audit of changes to master data and configuration fields"), Icons.Material.Outlined.ManageHistory),
         new(L.T("General ledger"), L.T("Tools"), "/todo/audit-file-export", L.T("Audit file export"), "Audit File Export (SAF-T)", L.T("Export general ledger, partner and document data to tax audit standards"), Icons.Material.Outlined.FileDownload),
-        // 销售
+        // Sales
         new(L.T("Sales"), L.T("Customer"), "/ar/customers", L.T("Customer"), "Customers", L.T("Customer master data, balances and credit overview"), Icons.Material.Outlined.Person),
         new(L.T("Sales"), L.T("Customer"), "/todo/customer-invoice-discounts", L.T("Customer invoice discounts"), "Customer Invoice Discounts", L.T("Discount to a customer by total document amount"), Icons.Material.Outlined.Loyalty),
         new(L.T("Sales"), L.T("Document"), "/todo/sales-quotes", L.T("Sales quotes"), "Sales Quotes", L.T("Quotes to customers; can be converted into sales orders"), Icons.Material.Outlined.RequestQuote),
@@ -158,7 +158,7 @@ public static class PageMap
         new(L.T("Sales"), L.T("Reports"), "/todo/customer-order-detail", L.T("Customer order details"), "Customer - Order Detail", L.T("Open sales orders listed by customer and ship date"), Icons.Material.Outlined.PendingActions),
         new(L.T("Sales"), L.T("Reports"), "/todo/customer-top", L.T("Customer sales ranking"), "Customer - Top 10 List", L.T("Customers with the largest sales or balances in the period"), Icons.Material.Outlined.Leaderboard),
         new(L.T("Sales"), L.T("Reports"), "/todo/customer-item-sales", L.T("Customer item sales"), "Customer/Item Sales", L.T("Which items each customer bought, with quantity and amount"), Icons.Material.Outlined.TableView),
-        // 采购
+        // Purchases
         new(L.T("Purchases"), L.T("Vendor"), "/ap/vendors", L.T("Vendor"), "Vendors", L.T("Vendor master data and payable balance overview"), Icons.Material.Outlined.Store),
         new(L.T("Purchases"), L.T("Vendor"), "/todo/vendor-invoice-discounts", L.T("Vendor invoice discounts"), "Vendor Invoice Discounts", L.T("Discount obtained from a vendor by total document amount"), Icons.Material.Outlined.Loyalty),
         new(L.T("Purchases"), L.T("Document"), "/todo/purchase-quotes", L.T("Purchase quotes"), "Purchase Quotes", L.T("Request quotes from vendors; can be converted into purchase orders"), Icons.Material.Outlined.RequestQuote),
@@ -187,7 +187,7 @@ public static class PageMap
         new(L.T("Purchases"), L.T("Reports"), "/todo/vendor-order-detail", L.T("Vendor order details"), "Vendor - Order Detail", L.T("Open purchase orders listed by vendor and expected receipt date"), Icons.Material.Outlined.PendingActions),
         new(L.T("Purchases"), L.T("Reports"), "/todo/vendor-top", L.T("Vendor purchase ranking"), "Vendor - Top 10 List", L.T("Vendors with the largest purchases or balances in the period"), Icons.Material.Outlined.Leaderboard),
         new(L.T("Purchases"), L.T("Reports"), "/todo/vendor-item-purchases", L.T("Vendor item purchases"), "Vendor/Item Purchases", L.T("Which items were bought from each vendor, with quantity and amount"), Icons.Material.Outlined.TableView),
-        // 银行
+        // Bank
         new(L.T("Bank"), L.T("Bank account"), "/bank/accounts", L.T("Bank account"), "Bank Accounts", L.T("Bank account currency, account and live balance"), Icons.Material.Outlined.AccountBalance),
         new(L.T("Bank"), L.T("Bank account"), "/bank/entries", L.T("Bank account ledger entries"), "Bank Account Ledger Entries", L.T("Bank transaction list and reconciliation status"), Icons.Material.Outlined.ReceiptLong),
         new(L.T("Bank"), L.T("Bank account"), "/todo/check-entries", L.T("Check ledger entries"), "Check Ledger Entries", L.T("Issued checks: registration, voiding and cashing status"), Icons.Material.Outlined.Money),
@@ -199,7 +199,7 @@ public static class PageMap
         new(L.T("Bank"), L.T("Reconciliation"), "/todo/payment-reconciliations", L.T("Payment reconciliation journal"), "Payment Reconciliation Journals", L.T("Import bank transactions, match customer receipts and vendor payments automatically and post"), Icons.Material.Outlined.Rule),
         new(L.T("Bank"), L.T("Reports"), "/todo/bank-detail-tb", L.T("Bank account details"), "Bank Acc. - Detail Trial Bal.", L.T("Opening, entry-by-entry receipts and payments and closing balance of each bank account"), Icons.Material.Outlined.MenuBook),
         new(L.T("Bank"), L.T("Reports"), "/todo/cash-flow-forecast", L.T("Cash flow forecast"), "Cash Flow Forecasts", L.T("Forecast future cash balances from receivables, payables, orders and budgets"), Icons.Material.Outlined.ShowChart),
-        // 存货
+        // Inventory
         new(L.T("Inventory"), L.T("Master data"), "/gl/items", L.T("Item"), "Items", L.T("Item master data, category filters and stock analysis"), Icons.Material.Outlined.Inventory2),
         new(L.T("Inventory"), L.T("Master data"), "/items/categories", L.T("Item categories"), "Item Categories", L.T("Item hierarchy and statistics tree"), Icons.Material.Outlined.FolderOpen),
         new(L.T("Inventory"), L.T("Master data"), "/items/charges", L.T("Item charges"), "Item Charges", L.T("Allocation items for freight, customs duty and other charges"), Icons.Material.Outlined.LocalShipping),
@@ -247,7 +247,7 @@ public static class PageMap
         new(L.T("Inventory"), L.T("Period end"), "/todo/inventory-periods", L.T("Inventory periods"), "Inventory Periods", L.T("Once an inventory period is closed, stock cannot be posted in it"), Icons.Material.Outlined.EventAvailable),
         new(L.T("Inventory"), L.T("Period end"), "/todo/standard-cost-worksheet", L.T("Standard cost worksheet"), "Standard Cost Worksheet", L.T("Change standard costs in bulk and revalue"), Icons.Material.Outlined.Calculate),
         new(L.T("Inventory"), L.T("Period end"), "/todo/avg-cost-overview", L.T("Average cost calculation overview"), "Average Cost Calc. Overview", L.T("How the average cost is worked out step by step"), Icons.Material.Outlined.Insights),
-        // 仓库（BC: Warehouse Management）
+        // Warehouse (BC: Warehouse Management)
         new(L.T("Warehouse"), L.T("Master data"), "/todo/whse-bins", L.T("Bins"), "Bins", L.T("Shelf positions in the warehouse, divided by zone"), Icons.Material.Outlined.GridView),
         new(L.T("Warehouse"), L.T("Master data"), "/todo/whse-bin-contents", L.T("Bin contents"), "Bin Contents", L.T("Which items are in each bin, and how many"), Icons.Material.Outlined.ViewModule),
         new(L.T("Warehouse"), L.T("Master data"), "/todo/whse-employees", L.T("Warehouse employees"), "Warehouse Employees", L.T("Who can receive, pick and put away in which warehouse"), Icons.Material.Outlined.Badge),
@@ -259,7 +259,7 @@ public static class PageMap
         new(L.T("Warehouse"), L.T("In-warehouse"), "/todo/whse-movements", L.T("Bin movements"), "Movements", L.T("Move goods between bins without changing the warehouse"), Icons.Material.Outlined.SwapHoriz),
         new(L.T("Warehouse"), L.T("In-warehouse"), "/todo/whse-registered", L.T("Registered warehouse activities"), "Registered Whse. Activities", L.T("Completed put-aways, picks and movements"), Icons.Material.Outlined.TaskAlt),
         new(L.T("Warehouse"), L.T("Ledgers"), "/todo/whse-entries", L.T("Warehouse entries"), "Warehouse Entries", L.T("Quantity movements of each bin"), Icons.Material.Outlined.SwapVert),
-        // 制造（BC: Manufacturing）
+        // Manufacturing (BC: Manufacturing)
         new(L.T("Manufacturing (menu)"), L.T("Master data"), "/todo/mfg-boms", L.T("Production BOMs"), "Production BOMs", L.T("Raw materials and quantities needed to produce a finished item"), Icons.Material.Outlined.AccountTree),
         new(L.T("Manufacturing (menu)"), L.T("Master data"), "/todo/mfg-routings", L.T("Routings"), "Routings", L.T("Operation sequence of production, work center and hours of each operation"), Icons.Material.Outlined.Route),
         new(L.T("Manufacturing (menu)"), L.T("Master data"), "/todo/mfg-work-centers", L.T("Work centers"), "Work Centers", L.T("Workshops and lines: capacity, calendar and unit cost"), Icons.Material.Outlined.Factory),
@@ -277,7 +277,7 @@ public static class PageMap
         new(L.T("Manufacturing (menu)"), L.T("Ledgers"), "/todo/mfg-capacity-entries", L.T("Capacity ledger entries"), "Capacity Ledger Entries", L.T("Actual hours and cost used by each operation"), Icons.Material.Outlined.Timer),
         new(L.T("Manufacturing (menu)"), L.T("Reports"), "/todo/mfg-wip", L.T("Work in progress valuation"), "Inventory Valuation - WIP", L.T("Work-in-progress cost on unfinished production orders"), Icons.Material.Outlined.Inventory),
         new(L.T("Manufacturing (menu)"), L.T("Reports"), "/todo/mfg-load", L.T("Work center load"), "Work Center Load", L.T("Capacity and scheduled load of each work center by period"), Icons.Material.Outlined.Speed),
-        // 项目（BC: Projects / Jobs）
+        // Projects (BC: Projects / Jobs)
         new(L.T("Project"), L.T("Project"), "/todo/jobs", L.T("Project"), "Projects", L.T("Job cards: customer, tasks, budget and progress"), Icons.Material.Outlined.Work),
         new(L.T("Project"), L.T("Project"), "/todo/job-planning", L.T("Job planning lines"), "Project Planning Lines", L.T("Resources, items, expenses and billing amount planned for each task"), Icons.Material.Outlined.ViewTimeline),
         new(L.T("Project"), L.T("Project"), "/todo/job-journals", L.T("Job journal"), "Project Journals", L.T("Record actual hours, materials and expenses to the job"), Icons.Material.Outlined.EditNote),
@@ -287,7 +287,7 @@ public static class PageMap
         new(L.T("Project"), L.T("Ledgers"), "/todo/resource-entries", L.T("Resource ledger entries"), "Resource Ledger Entries", L.T("Quantity each resource actually used and invoiced"), Icons.Material.Outlined.FormatListBulleted),
         new(L.T("Project"), L.T("Period end"), "/todo/job-wip", L.T("Calculate and post job work in progress"), "Calc. and Post Project WIP", L.T("Recognize work in progress and revenue by completion progress"), Icons.Material.Outlined.Calculate),
         new(L.T("Project"), L.T("Reports"), "/todo/job-actual-budget", L.T("Job actual vs. budget"), "Project Actual to Budget", L.T("Budget, actual and difference of each job task"), Icons.Material.Outlined.CompareArrows),
-        // 服务（BC: Service Management）
+        // Service (BC: Service Management)
         new(L.T("Service"), L.T("Master data"), "/todo/service-items", L.T("Service items"), "Service Items", L.T("Equipment sold to customers that needs repair and maintenance, with warranty period"), Icons.Material.Outlined.Devices),
         new(L.T("Service"), L.T("Document"), "/todo/service-quotes", L.T("Service quotes"), "Service Quotes", L.T("Repair quotes; can be converted into service orders"), Icons.Material.Outlined.RequestQuote),
         new(L.T("Service"), L.T("Document"), "/todo/service-orders", L.T("Service orders"), "Service Orders", L.T("Repair work orders: fault, dispatch, materials and hours"), Icons.Material.Outlined.Handyman),
@@ -299,7 +299,7 @@ public static class PageMap
         new(L.T("Service"), L.T("Posted"), "/todo/posted-service-invoices", L.T("Posted service invoices"), "Posted Service Invoices", L.T("Posted service invoice records"), Icons.Material.Outlined.ReceiptLong),
         new(L.T("Service"), L.T("Ledgers"), "/todo/service-entries", L.T("Service ledger entries"), "Service Ledger Entries", L.T("Materials, hours and invoicing of each service item and contract"), Icons.Material.Outlined.FormatListBulleted),
         new(L.T("Service"), L.T("Ledgers"), "/todo/warranty-entries", L.T("Warranty entries"), "Warranty Ledger Entries", L.T("Cost of free repairs within the warranty period"), Icons.Material.Outlined.VerifiedUser),
-        // 固定资产（BC: Fixed Assets）
+        // Fixed assets (BC: Fixed Assets)
         new(L.T("Fixed assets (menu)"), L.T("Master data"), "/todo/fixed-assets", L.T("Fixed assets (menu)"), "Fixed Assets", L.T("Asset cards: category, location, owner, depreciation method"), Icons.Material.Outlined.Business),
         new(L.T("Fixed assets (menu)"), L.T("Master data"), "/todo/fa-classes", L.T("Fixed asset classes"), "FA Classes / Subclasses", L.T("Asset classification: buildings, equipment, vehicles and so on"), Icons.Material.Outlined.FolderOpen),
         new(L.T("Fixed assets (menu)"), L.T("Master data"), "/todo/fa-insurance", L.T("Fixed asset insurance"), "FA Insurance", L.T("Policies, insured amounts and which assets are insured"), Icons.Material.Outlined.VerifiedUser),
@@ -311,21 +311,21 @@ public static class PageMap
         new(L.T("Fixed assets (menu)"), L.T("Ledgers"), "/todo/fa-maintenance-entries", L.T("Maintenance ledger entries"), "Maintenance Ledger Entries", L.T("Repair cost details of each asset"), Icons.Material.Outlined.FormatListBulleted),
         new(L.T("Fixed assets (menu)"), L.T("Reports"), "/todo/fa-book-value", L.T("Asset book values"), "FA - Book Value", L.T("Changes in cost, accumulated depreciation and net value in the period"), Icons.Material.Outlined.Assessment),
         new(L.T("Fixed assets (menu)"), L.T("Reports"), "/todo/fa-projected", L.T("Depreciation forecast"), "FA - Projected Value", L.T("Depreciation and net value of future periods"), Icons.Material.Outlined.ShowChart),
-        // 文档
+        // Documents
         new(L.T("Document pages"), L.T("Document pages"), "/todo/documents", L.T("All documents"), "Documents", L.T("Uploaded contracts, invoices and voucher attachments; find by partner, document or period"), Icons.Material.Outlined.FolderCopy),
         new(L.T("Document pages"), L.T("Document pages"), "/todo/documents-unlinked", L.T("Unlinked documents"), "Unlinked Documents", L.T("Files uploaded but not yet attached to a document or partner"), Icons.Material.Outlined.LinkOff),
         new(L.T("Document pages"), L.T("Document pages"), "/todo/notes-links", L.T("Notes and links"), "Notes & Links", L.T("Remarks and URLs on any record"), Icons.Material.Outlined.StickyNote2),
         new(L.T("Document pages"), L.T("Electronic documents"), "/todo/e-documents", L.T("Electronic documents"), "E-Documents", L.T("Creation, sending, receiving and status of e-invoices"), Icons.Material.Outlined.CloudSync),
-        // 人力资源（BC: Human Resources）
+        // Human resources (BC: Human Resources)
         new(L.T("Human resources"), L.T("Employees"), "/todo/employees", L.T("Employees"), "Employees", L.T("Employee records, departments, positions and contact details"), Icons.Material.Outlined.Person),
         new(L.T("Human resources"), L.T("Employees"), "/todo/employee-absences", L.T("Absence registration"), "Employee Absences", L.T("Leave, sick leave and other absence records"), Icons.Material.Outlined.EventBusy),
         new(L.T("Human resources"), L.T("Employees"), "/todo/employee-qualifications", L.T("Qualifications and contracts"), "Qualifications / Contracts", L.T("Employee qualifications, employment contracts and expiry reminders"), Icons.Material.Outlined.Description),
         new(L.T("Human resources"), L.T("Ledgers"), "/todo/employee-entries", L.T("Employee ledger entries"), "Employee Ledger Entries", L.T("Open balance of employee reimbursements and advances"), Icons.Material.Outlined.ReceiptLong),
-        // 审批（BC: Approvals / Workflows）
+        // Approvals (BC: Approvals / Workflows)
         new(L.T("Approvals"), L.T("Approvals"), "/todo/approvals-mine", L.T("Awaiting my approval"), "Requests to Approve", L.T("Documents waiting for my approval or rejection"), Icons.Material.Outlined.Inbox),
         new(L.T("Approvals"), L.T("Approvals"), "/todo/approvals-sent", L.T("My submitted approvals"), "Approval Request Entries", L.T("Approvals I started and their progress"), Icons.Material.Outlined.Send),
         new(L.T("Approvals"), L.T("Approvals"), "/todo/approvals-log", L.T("Approval log"), "Posted Approval Entries", L.T("History of completed approvals"), Icons.Material.Outlined.History),
-        // 税务
+        // Tax
         new(L.T("Tax"), L.T("Ledgers"), "/tax/entries", L.T("VAT entries list"), "VAT Entries", L.T("Output, input and settlement VAT details"), Icons.Material.Outlined.ReceiptLong),
         new(L.T("Tax"), L.T("Reports"), "/tax/statement", L.T("VAT statement"), "VAT Statement", L.T("VAT report summarized by tax code and tag"), Icons.Material.Outlined.Summarize),
         new(L.T("Tax"), L.T("Returns"), "/tax/returns", L.T("VAT returns (menu)"), "VAT Returns", L.T("Create and submit the VAT return of each period"), Icons.Material.Outlined.AssignmentTurnedIn),
@@ -334,7 +334,7 @@ public static class PageMap
         new(L.T("Tax"), L.T("Withholding tax"), "/tax/wht", L.T("Withholding tax entries list"), "WHT Entries", L.T("Withholding tax on payments: details and voucher summary"), Icons.Material.Outlined.RequestQuote),
         new(L.T("Tax"), L.T("Tools"), "/tax/calculator", L.T("Tax trial calculation"), "Tax Calculator", L.T("Trial-calculate tax base and tax amount live by tax type and document"), Icons.Material.Outlined.Calculate),
         new(L.T("Tax"), L.T("Import and export statistics"), "/todo/intrastat", L.T("EU import and export statistics"), "Intrastat", L.T("Statistical reporting of goods moving within the EU"), Icons.Material.Outlined.Public),
-        // 设置：下拉菜单只放 6 个区；每个区一页，区里的设置项 Module = 区名
+        // Settings: the drop-down menu holds only 6 areas; one page per area, and the settings in an area have Module = the area name
         new(L.T("Settings"), L.T("Settings"), "/settings/area/system", L.T("Company and system"), L.T("Setup · Company and system"), L.T("Company information, system parameters, numbering rules, language and extensions"), Icons.Material.Outlined.Business),
         new(L.T("Settings"), L.T("Settings"), "/settings/area/users", L.T("Users and permissions"), L.T("Setup · Users and permissions"), L.T("Users, roles, approval workflows and personal settings"), Icons.Material.Outlined.ManageAccounts),
         new(L.T("Settings"), L.T("Settings"), "/settings/area/posting", L.T("Posting setup"), L.T("Setup · Posting setup"), L.T("Which account each business combination maps to"), Icons.Material.Outlined.GridOn),
@@ -414,16 +414,16 @@ public static class PageMap
         return p == "" ? "/" : p;
     }
 
-    /// A page by its path, or by path + "?side=" (one list page that 销售 and 采购 each open for their side);
+    /// A page by its path, or by path + "?side=" (one list page that Sales and Purchases each open for their side);
     /// a bare path of such a page resolves to its first entry.
     public static PageInfo? Page(string path) =>
         Everything.FirstOrDefault(x => x.Path == path) ?? Everything.FirstOrDefault(x => x.Path.StartsWith(path + "?"))
         ?? (path == "/settings" ? AreaOf(L.T("Company and system")) : null);
 
-    /// 设置的 6 个区：每区一页（/settings/area/…），区里的设置项以区名为 Module，不在顶部菜单里单列。
+    /// The 6 settings areas: one page per area (/settings/area/...), and the settings in an area have the area name as Module and are not listed separately in the top menu.
     public static IReadOnlyList<PageInfo> Areas => All.Where(x => x.Path.StartsWith("/settings/area/")).ToList();
 
-    /// The settings area page of a 设置 item's module (its area name), or null.
+    /// The settings area page of a Settings item's module (its area name), or null.
     public static PageInfo? AreaOf(string module) => Everything.FirstOrDefault(a => a.Path.StartsWith("/settings/area/") && a.Name == module);
 
     /// The menu key of an address: its path, plus ?side= when the menu has an entry for that side.
@@ -436,7 +436,7 @@ public static class PageMap
     }
 
     /// The page itself, or the list page a detail page belongs to, plus the detail label.
-    /// Name turns an internal id into the record's business number and name ("/ar/customers/", "45" → "C00010 华东机械").
+    /// Name turns an internal id into the record's business number and name ("/ar/customers/", "45" -> "C00010 East China Machinery").
     public static (PageInfo? Page, string? Detail) Resolve(string path, Func<string, int, string?>? name = null)
     {
         if (Page(path) is { } p) return (p, null);
@@ -444,7 +444,7 @@ public static class PageMap
             if (path.StartsWith(prefix))
             {
                 var rest = path[prefix.Length..];
-                // "117/edit" is the record's edit page: "10001 热轧钢板 · 编辑".
+                // "117/edit" is the record's edit page: "10001 Hot-rolled steel plate - Edit".
                 var edit = rest.EndsWith("/edit");
                 var key = edit ? rest[..^5] : rest;
                 var known = name != null && int.TryParse(key, out var id) ? name(prefix, id) : null;
@@ -454,11 +454,11 @@ public static class PageMap
         return (null, null);
     }
 
-    /// The record's key from the path, decoded ("中行美元户/2026-11" → "中行美元户 2026-11"): a number shows as "客户 #41", a code as itself.
+    /// The record's key from the path, decoded ("BOC USD account/2026-11" -> "BOC USD account 2026-11"): a number shows as "Customer #41", a code as itself.
     static string DetailLabel(string label, string rest)
     {
         var parts = rest.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToList();
-        // A print view of a record ("PHYS-001/print") reads as "PHYS-001 · 打印", not as part of its key.
+        // A print view of a record ("PHYS-001/print") reads as "PHYS-001 - Print", not as part of its key.
         if (parts.Count > 1 && parts[^1] == "print") return L.T("{0} · Print", string.Join(" ", parts.SkipLast(1)));
         if (parts is ["new"]) return L.T("New");
         var key = string.Join(" ", parts);

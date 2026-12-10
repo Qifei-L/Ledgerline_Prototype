@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 namespace Ledgerline.Api.Endpoints;
 
-/// Local API for the 往来与购销功能开关 and 模块功能开关 (one feature, or a level 简单 / 标准 / 完整 for all of them):
+/// Local API for the party and trade feature switches and the module feature switches (one feature, or a level Simple / Standard / Full for all of them):
 /// only forwards to FeatureSwitchApp.
 public static class FeatureSwitchApi
 {

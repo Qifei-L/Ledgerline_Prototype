@@ -2,8 +2,8 @@
 @inject PostedDocApp Posted
 @inject UiBook Book
 
-@* 更正单草稿页上的「更正自 单号（过账时会先冲销它）」；Chain = true 时（放在过账确认里）再列一遍过账时要先冲销的连锁。
-   不是更正单时什么都不显示。 *@
+@* "Corrected from number (it will be reversed first when posting)" on the draft page of a correction document; with Chain = true (put in the posting confirmation) it lists the chain to be reversed first at posting once more.
+   Nothing is shown when it is not a correction document. *@
 @if (_ref is { } r)
 {
     @if (!Chain)
@@ -21,9 +21,9 @@
 }
 
 @code {
-    /// 草稿号（新建还没存时为 null）。
+    /// The draft number (null for a new one not saved yet).
     [Parameter] public string? DraftNo { get; set; }
-    /// 过账确认里：列出要先冲销的连锁。
+    /// In the posting confirmation: list the chain to be reversed first.
     [Parameter] public bool Chain { get; set; }
 
     CorrectionDraftRef? _ref;

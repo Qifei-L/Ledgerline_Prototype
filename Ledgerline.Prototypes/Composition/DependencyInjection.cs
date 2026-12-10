@@ -29,7 +29,7 @@ using Microsoft.Extensions.Options;
 
 namespace Ledgerline.Prototypes.Composition;
 
-/// 宿主的组装点：把领域、应用层、基础设施适配器和 HTTP 管道接在一起。
+/// The host's assembly point: connects the domain, the application layer, the infrastructure adapters and the HTTP pipeline.
 public static class DependencyInjection
 {
     /// Registers the layered Ledgerline ERP stack (Domain + Application + Platform Auth/Multi-Book/RBAC/Preferences + Storage).
@@ -72,11 +72,11 @@ public static class DependencyInjection
         services.AddSingleton<IUserPostingWindowProvider>(sp => sp.GetRequiredService<BcConfigService>());
         services.AddSingleton<IBookPrePostValidator>(sp => sp.GetRequiredService<BcConfigService>());
         services.AddSingleton<BookCommandExecutor>();
-        // BC 设置服务给统一入口提供过账前校验，自己又经统一入口读写：延迟取入口，免得构造时互相等。
+        // The BC setup service gives the unified entry its pre-posting checks, and itself reads and writes through the unified entry: the entry is fetched lazily, so they do not wait for each other at construction.
         services.AddSingleton(sp => new Lazy<BookCommandExecutor>(sp.GetRequiredService<BookCommandExecutor>));
-        // 界面的登录会话（每个 Blazor 连接一份）
+        // The UI's sign-in session (one per Blazor connection)
         services.AddScoped<UserSession>();
-        // 各模块的应用层：界面和 API 都从这里读写
+        // The application layer of each module: the UI and the API both read and write from here
         services.AddSingleton<InventoryApp>();
         services.AddSingleton<Ledgerline.Application.Trade.TradeApp>();
         services.AddSingleton<Ledgerline.Application.Trade.NotesApp>();
@@ -95,7 +95,7 @@ public static class DependencyInjection
         // P0 Governance (No. Series + Approval Workflow)
         services.AddSingleton<NumberingService>();
         services.AddSingleton<ApprovalService>();
-        // 审批功能挂在统一入口的写前钩子上：声明了审批检查的写入，命令执行前先确认已审批。
+        // Approval is hooked onto the pre-write hook of the unified entry: for writes that declared an approval check, approval is confirmed before the command runs.
         services.AddSingleton<IBookPreWriteHook, ApprovalPreWriteHook>();
         services.AddSingleton<GovernanceApp>();
         services.AddSingleton<InfraGovernanceApp>();
@@ -134,7 +134,7 @@ public static class DependencyInjection
         // P1 AI, 19 Declarative Accounting Skills & MCP Dispatcher
         services.AddSingleton<AccountingSkillsService>();
         services.AddSingleton<McpDispatcherService>();
-        // 配了 Ai:Endpoint + Ai:ApiKey 走外部模型，没配走本地开发回答。
+        // With Ai:Endpoint + Ai:ApiKey configured it uses the external model; without them it uses the local development answers.
         services.AddSingleton<ILlmClient>(sp =>
         {
             var config = sp.GetRequiredService<IConfiguration>();

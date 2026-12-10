@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Ledgerline.Api;
 
-/// 模块开关 at the API: a request to the routes of a module the book has turned off is refused (400) before it reaches
+/// Module switches at the API: a request to the routes of a module the book has turned off is refused (400) before it reaches
 /// the endpoint. Posting is also refused in the domain (GlBook), so this only stops the module's own pages of data early.
 static class ModuleGuard
 {

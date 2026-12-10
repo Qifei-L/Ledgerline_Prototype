@@ -1,7 +1,7 @@
 @using Ledgerline.Application.Trade
-@* 附加费分摊弹窗（采购发票、借项通知单的附加费行，BC 的「商品附加费分摊」）：顶部选分摊方式，中间勾分到哪些已过账的收货单 /
-   采购发票（逐条分摊时改填每条入库分录分多少数量），底部是合计。只编辑这个弹窗自己的一份，点「完成」才交回页面
-   （OnDone），取消就不变。不拦任何东西：没分完、分超了只标红，过账时按分摊规则检查。 *@
+@* Additional fee allocation dialog (additional fee lines of a purchase invoice or debit memo, BC's "Item Charge Assignment"): at the top the allocation method is picked, in the middle you tick which posted receipts /
+   purchase invoices to allocate to (for entry-by-entry allocation, fill in the quantity allocated to each receipt entry), and at the bottom is the total. It only edits its own copy; clicking "Done" hands it back to the page
+   (OnDone), and cancelling changes nothing. It blocks nothing: if it is not fully allocated or over-allocated it is only marked in red, and posting checks it by the allocation rules. *@
 
 <MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="@(new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Allocate charge {0}", Charge)</MudText></TitleContent>
@@ -88,22 +88,22 @@
 @code {
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
-    /// 附加费的编号和名称（标题用）。
+    /// The number and name of the additional fee (for the title).
     [Parameter] public string? Charge { get; set; }
-    /// 附加费行的数量（逐条分摊的合计要等于它）。
+    /// The quantity of the additional fee line (the total of the entry-by-entry allocation must equal it).
     [Parameter] public decimal Qty { get; set; }
     [Parameter] public ChargeAssignMethod? Method { get; set; }
     [Parameter] public IReadOnlyList<string> AssignTo { get; set; } = [];
-    /// 逐条分摊：入库分录号 → 分摊数量。
+    /// Entry-by-entry allocation: receipt entry number -> allocated quantity.
     [Parameter] public IReadOnlyDictionary<int, decimal>? Assigns { get; set; }
-    /// The methods this document offers (逐条分摊 only where Entries is given).
+    /// The methods this document offers (entry-by-entry only where Entries is given).
     [Parameter] public IReadOnlyList<ChargeAssignMethod?> Methods { get; set; } = [];
     [Parameter] public IEnumerable<InboundDocPick> Docs { get; set; } = [];
-    /// 采购入库分录（逐条分摊、显示每张单据的商品）；null = 这种单据没有。
+    /// Purchase receipt entries (for entry-by-entry allocation, and to show the items of each document); null = this kind of document has none.
     [Parameter] public IEnumerable<InboundEntryPick>? Entries { get; set; }
     [Parameter] public EventCallback<Result> OnDone { get; set; }
 
-    /// What 完成 hands back: the method, the documents (for the methods that spread by document), the 逐条分摊 quantities.
+    /// What Done hands back: the method, the documents (for the methods that spread by document), the entry-by-entry quantities.
     public sealed record Result(ChargeAssignMethod? Method, List<string> AssignTo, Dictionary<int, decimal> Assigns);
 
     ChargeAssignMethod? _method;
@@ -131,7 +131,7 @@
         ChargeAssignMethod.Volume => L.T("Spread by volume"), ChargeAssignMethod.Manual => L.T("Line-by-line assignments"), _ => ""
     };
 
-    /// The line's button text and whether it is done: 去分摊 / 平均 · 2 张 / 逐条 3/5.
+    /// The line's button text and whether it is done: Allocate / Equally - 2 documents / By entry 3/5.
     public static (string Text, bool Done) Status(ChargeAssignMethod? m, int docs, decimal given, decimal qty) => m switch
     {
         null or ChargeAssignMethod.None => (L.T("Go to allocation"), false),

@@ -6,7 +6,7 @@ namespace Ledgerline.Api.Endpoints;
 
 /// Minimal APIs for multi-book Advanced Trade & Procurement extensions:
 /// Blanket Orders, Purchase Requisitions, Drop Shipments, Tiered Pricing, Copy Posted Document, and Fulfillment Undo.
-/// 只转发：权限、锁、保存、审计都在 TradeExtService 里经统一入口完成。
+/// Only forwards: permissions, lock, saving and audit are all done in TradeExtService through the unified entry.
 public static class TradeExtApi
 {
     public static void MapTradeExtApi(this WebApplication app)

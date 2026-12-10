@@ -19,7 +19,7 @@ public static class GlApi
         api.MapGet("/company", (HttpContext http, LedgerApp gl) => ApiExecutor.App(http, c => gl.Company(c)));
         api.MapPost("/companies/{code}/open", (HttpContext http, string code, LedgerApp gl) => ApiExecutor.App(http, c => gl.OpenCompany(c, code)));
 
-        // ---------- 纯配置化税种 (Taxes) 与 税务映射规则 (Fiscal Positions) ----------
+        // ---------- Purely configurable taxes (Taxes) and tax mapping rules (Fiscal Positions) ----------
         api.MapGet("/taxes", (HttpContext http, string? category, TaxApp tax) => ApiExecutor.App(http, c => tax.Taxes(c, CodeEnum.ParseOptional<TaxCategory>(category))));
         api.MapPut("/taxes", (HttpContext http, TaxReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.PutTax(c, r)));
         api.MapPut("/taxes/{id:int}/code", (HttpContext http, int id, RenameCodeReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.RenameTaxCode(c, id, r)));
@@ -27,7 +27,7 @@ public static class GlApi
         api.MapPut("/fiscal-positions", (HttpContext http, FiscalPositionReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.PutFiscalPosition(c, r)));
         api.MapPut("/fiscal-positions/{id:int}/code", (HttpContext http, int id, RenameCodeReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.RenameFiscalPositionCode(c, id, r)));
 
-        // ---------- 预扣税 (WHT) ----------
+        // ---------- Withholding tax (WHT) ----------
         api.MapGet("/wht/setup", (HttpContext http, TaxApp tax) => ApiExecutor.App(http, c => tax.WhtSetup(c)));
         api.MapPost("/wht/payments", (HttpContext http, WhtPaymentReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.Payment(c, r)));
         api.MapPost("/payments", (HttpContext http, WhtPaymentReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.Payment(c, r)));
@@ -40,12 +40,12 @@ public static class GlApi
         api.MapPut("/accounts/{code}", (HttpContext http, string code, RenameReq r, LedgerApp gl) => ApiExecutor.App(http, c => gl.RenameAccount(c, code, r)));
         api.MapPut("/accounts/{code}/settings", (HttpContext http, string code, AccountSettingsReq r, LedgerApp gl) => ApiExecutor.App(http, c => gl.SetAccountSettings(c, code, r)));
         api.MapPut("/accounts/{id:int}/code", (HttpContext http, int id, RenameCodeReq r, LedgerApp gl) => ApiExecutor.App(http, c => gl.RenameAccountCode(c, id, r)));
-        // 删除科目: refused when it has entries, or (检查科目使用情况 on) when a setup still points to it.
+        // Delete account: refused when it has entries, or (with check account usage on) when a setup still points to it.
         api.MapDelete("/accounts/{code}", (HttpContext http, string code, LedgerApp gl) => ApiExecutor.App(http, c => gl.DeleteAccount(c, code)));
-        // 模块开关 (per book): 总账、税务、应收应付、银行 always on; the rest can be turned off.
+        // Module switches (per book): G/L, tax, receivables and payables, and bank are always on; the rest can be turned off.
         api.MapGet("/setup/modules", (HttpContext http, LedgerApp gl) => ApiExecutor.App(http, c => gl.Modules(c)));
         api.MapPut("/setup/modules", (HttpContext http, ModuleSwitchReq r, LedgerApp gl) => ApiExecutor.App(http, c => gl.SetModule(c, r)));
-        // 用户过账时间登记 (总账设置 / 用户设置 · 登记时间).
+        // User posting time registration (G/L setup / user setup - registration time).
         api.MapGet("/setup/time-register", (HttpContext http, string? user, LedgerApp gl) => ApiExecutor.App(http, c => gl.TimeRegister(c, user)));
         api.MapPost("/locations", (HttpContext http, LocationReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.AddLocation(c, r)));
         api.MapPut("/locations/{id:int}", (HttpContext http, int id, LocationReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetLocation(c, id, r)));
@@ -77,14 +77,14 @@ public static class GlApi
         api.MapPut("/setup/vendor-groups", (HttpContext http, PartyGroupReq r, SetupApp setup) => ApiExecutor.App(http, c => setup.PutVendorGroup(c, r)));
         api.MapPost("/documents", (HttpContext http, DocReq r, LedgerApp gl) => ApiExecutor.App(http, c => gl.Post(c, r)));
         api.MapPost("/documents/{no}/reverse", (HttpContext http, string no, ReverseReq? r, LedgerApp gl) => ApiExecutor.App(http, c => gl.Reverse(c, no, r)));
-        // 冲销 / 更正（任何已过账单据或已过账的核销单）：连锁计划、冲销（连锁一起，要审批时成为待审批）、建更正草稿
+        // Reversal / correction (of any posted document or posted application document): chain plan, reversal (the chain together; becomes pending approval when approval is needed), creating the correction draft
         api.MapGet("/documents/{no}/reversal-plan", (HttpContext http, string no, DateTime? date, PostedDocApp p) => ApiExecutor.App(http, c => p.Plan(c, no, date)));
         api.MapPost("/documents/{no}/reversal", (HttpContext http, string no, PostedReverseReq? r, PostedDocApp p) => ApiExecutor.App(http, c => p.Reverse(c, no, r)));
         api.MapPost("/documents/{no}/correction", (HttpContext http, string no, PostedDocApp p) => ApiExecutor.App(http, c => p.StartCorrection(c, no)));
         api.MapGet("/documents/{no}/actions", (HttpContext http, string no, PostedDocApp p) => ApiExecutor.App(http, c => p.State(c, no)));
         api.MapPost("/adjust-cost", (HttpContext http, AdjustCostReq? r, InventoryApp inv) => ApiExecutor.App(http, c => inv.AdjustCost(c, r)));
 
-        // 凭证单：草稿保存、删除，过账成普通凭证
+        // Voucher documents: draft save and delete, posting as an ordinary voucher
         api.MapGet("/vouchers", (HttpContext http, LedgerApp gl) => ApiExecutor.App(http, c => gl.Vouchers(c)));
         api.MapGet("/vouchers/{no}", (HttpContext http, string no, LedgerApp gl) => ApiExecutor.App(http, c => gl.Voucher(c, no)));
         api.MapPost("/vouchers", (HttpContext http, VoucherReq r, LedgerApp gl) => ApiExecutor.App(http, c => gl.SaveVoucher(c, null, r)));
@@ -106,7 +106,7 @@ public static class GlApi
         api.MapGet("/chart", (HttpContext http, DateTime? from, DateTime? to, LedgerApp gl) => ApiExecutor.App(http, c => gl.Chart(c, from, to)));
         api.MapGet("/navigate", (HttpContext http, string doc, DateTime? date, LedgerApp gl) => ApiExecutor.App(http, c => gl.Navigate(c, doc, date)));
 
-        // ---------- 税务 (Purely Configurable Taxes) ----------
+        // ---------- Tax (Purely Configurable Taxes) ----------
         api.MapGet("/vat/setup", (HttpContext http, TaxApp tax) => ApiExecutor.App(http, c => tax.VatSetup(c)));
         api.MapPut("/vat/settings", (HttpContext http, VatSettingsReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.SetVatSettings(c, r)));
         api.MapPost("/vat/compute", (HttpContext http, TaxCalcReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.Compute(c, r)));

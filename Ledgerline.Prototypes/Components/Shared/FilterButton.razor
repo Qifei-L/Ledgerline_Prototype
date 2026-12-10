@@ -1,4 +1,4 @@
-@* The 筛选 button at the left of a table toolbar (as on 商品): its box opens under the button and applies at once,
+@* The Filter button at the left of a table toolbar (as on Item): its box opens under the button and applies at once,
    closes on a click outside or Esc; each filter that is set shows as a chip after the button. *@
 
 <div class="ll-filter-anchor">
@@ -23,7 +23,7 @@
 @code {
     /// The filters that are set: chip text and how to clear it.
     [Parameter] public List<(string Text, Action Clear)> Active { get; set; } = [];
-    /// After a chip or 清除 cleared filters.
+    /// After a chip or Clear cleared filters.
     [Parameter] public EventCallback OnChange { get; set; }
     /// The fields of the box (two columns; a date range takes a whole row).
     [Parameter] public RenderFragment? ChildContent { get; set; }

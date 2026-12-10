@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Ledgerline.Prototypes.Components.Shared;
 
 /// A list page's filters as the text dictionary a saved view keeps (ListViews).
-/// A date range that is a quick period (本月, 本年…) is kept as that period, so the view still means 本月 next month.
+/// A date range that is a quick period (This month, This year ...) is kept as that period, so the view still means This month next month.
 public static class ViewDict
 {
     public static void Put(Dictionary<string, string> d, string key, string? value)

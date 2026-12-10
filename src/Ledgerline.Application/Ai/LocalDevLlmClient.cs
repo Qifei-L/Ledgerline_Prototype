@@ -4,7 +4,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace Ledgerline.Application.Ai;
 
-/// 没配 Ai:Endpoint / Ai:ApiKey 时用的本地回答：列出已加载的会计技能，让 AI 接口在本机开发时也能用。
+/// The local answers used when Ai:Endpoint / Ai:ApiKey are not configured: lists the loaded accounting skills, so the AI interface also works in local development.
 public sealed class LocalDevLlmClient(IConfiguration configuration, AccountingSkillsService skills) : ILlmClient
 {
     readonly AccountingSkillsService _skills = skills;

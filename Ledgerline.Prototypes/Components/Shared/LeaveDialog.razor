@@ -1,6 +1,6 @@
-@* 离开前问一句（不自动保存的页面用，如商品编辑）：保存并离开 / 不保存离开 / 取消，样子和各页的「过账」确认框一样。
-   用法：<LeaveDialog @ref="_leave" />，在 NavigationLock 的 OnBeforeInternalNavigation 里 await _leave.Ask("……")。
-   关标签页、刷新时浏览器只认它自己的提示框，那个改不了样子。 *@
+@* Asks one question before leaving (for pages that do not save automatically, such as item editing): Save and leave / Leave without saving / Cancel, looking like the "Post" confirmation box on each page.
+   Usage: <LeaveDialog @ref="_leave" />, and in NavigationLock's OnBeforeInternalNavigation await _leave.Ask("...").
+   When closing the tab or refreshing, the browser only accepts its own prompt box, and its look cannot be changed. *@
 <MudDialog Visible="_open" VisibleChanged="Closed" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@Title</MudText></TitleContent>
     <DialogContent>
@@ -22,7 +22,7 @@
     string _message = "";
     TaskCompletionSource<LeaveChoice>? _answer;
 
-    /// 弹出来，等会计选：保存并离开、不保存离开，或取消（留在这页；点框外、按 Esc 也算取消）。
+    /// Pops up and waits for the accountant to choose: Save and leave, Leave without saving, or Cancel (stay on this page; clicking outside the box or pressing Esc also counts as Cancel).
     public Task<LeaveChoice> Ask(string message)
     {
         _answer?.TrySetResult(LeaveChoice.Stay);

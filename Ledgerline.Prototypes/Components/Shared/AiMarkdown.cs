@@ -17,7 +17,7 @@ public static partial class AiMarkdown
         .Build();
 
     /// A pattern that finds any of these document numbers as a whole (not inside a longer number or code);
-    /// null when there are none. Numbers can hold Chinese text and dashes ("中行美元户-2026-11-1"), so the real list is matched.
+    /// null when there are none. Numbers can hold Chinese text and dashes ("BOC USD account-2026-11-1"), so the real list is matched.
     public static Regex? DocPattern(IEnumerable<string> docNos)
     {
         var nos = docNos.Where(n => n != "").Distinct().OrderByDescending(n => n.Length).Select(Regex.Escape).ToList();

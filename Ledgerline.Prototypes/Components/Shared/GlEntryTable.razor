@@ -1,4 +1,4 @@
-@* G/L entries in a DataTable. Defaults: 序号, 过账日期, 单据, 科目, 摘要, 借方, 贷方, 部门; the rest in the column chooser and the detail panel. *@
+@* G/L entries in a DataTable. Defaults: serial no., posting date, document, account, description, debit, credit, department; the rest in the column chooser and the detail panel. *@
 @inject DocNavPopup DocNavPopup
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
@@ -7,11 +7,11 @@
            RowClass="@(e => e.Reversed ? "strike" : null)" Groupable="true" PageSize="100" MaxHeight="@MaxHeight" />
 
 @code {
-    /// 列里要从账本查的（名称对照、单据链接），经应用层和行一起取出。
+    /// What the columns need from the ledger (name lookups, document links), fetched with the rows through the application layer.
     sealed record Extra(string? DocHref, string Account, string Contact, string Location, string? ReversedByDoc, string? ReversalOfDoc);
     Dictionary<GlEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
 
-    /// A document's entries open it; an adjust-cost entry ("调整成本 SI-033") opens the document it corrects.
+    /// A document's entries open it; an adjust-cost entry ("Adjust cost SI-033") opens the document it corrects.
     static string? DocHref(Ledgerline.Application.Ledger.EntryLinksView links, GlEntry e) => e.DocId != 0 ? $"/gl/doc/{e.DocId}"
         : L.StartsWithText(e.DocNo, "Adjust cost ") && links.AdjustedDocs.TryGetValue(e.DocNo[L.PrefixLength(e.DocNo, "Adjust cost ")..], out var d) ? $"/gl/doc/{d}" : null;
     string? DocHref(GlEntry e) => _x[e].DocHref;
@@ -61,7 +61,7 @@
     ]);
     List<DataCol<GlEntry>>? _cols;
 
-    /// 账套有平行币种时，贷方后面每个平行币种一列：分录的平行币种金额（借正贷负），页脚合计。
+    /// When the book has parallel currencies, one column per parallel currency after Credit: the entry's parallel-currency amount (debit positive, credit negative), with a total in the footer.
     List<DataCol<GlEntry>> WithParallel(List<DataCol<GlEntry>> cols)
     {
         IReadOnlyList<Ledgerline.Application.Ledger.ParallelRatePick> pars;

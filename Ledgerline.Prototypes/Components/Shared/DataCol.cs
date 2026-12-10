@@ -46,7 +46,7 @@ public class DataCol<T>
 
     Func<T, string?>? _text; Func<T, decimal>? _num; Func<T, int>? _int; Func<T, DateTime?>? _date;
 
-    /// Int: an entry or line number (序号, 分录号), not a quantity: left-aligned like other labels.
+    /// Int: an entry or line number (sequence number, entry number), not a quantity: left-aligned like other labels.
     public bool Id { get; init; }
 
     public bool IsNumeric => Kind is ColKind.Money or ColKind.Number or ColKind.Int;

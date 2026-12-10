@@ -175,7 +175,7 @@ public sealed class McpDispatcherService(
     static readonly TimeSpan ConfirmationTtl = TimeSpan.FromMinutes(5);
     static ApprovalRequirement TaxSetup => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Creates/changes tax types only; nothing is posted")));
 
-    /// 两步确认的票据存放处：默认在内存里；postgres 模式换成管理库的表。
+    /// Where the tickets of the two-step confirmation are kept: in memory by default; in postgres mode they switch to a table of the management database.
     readonly IMcpTicketStore _tickets = ticketStore ?? new InMemoryMcpTicketStore();
     readonly object _ticketLock = new();
 
@@ -769,7 +769,7 @@ public sealed class McpDispatcherService(
 
     // =========================================================================
     // Write Tool Phase 2: Confirmed Real Execution on GlBook
-    // 走统一入口：和网页记账一样受用户记账期间、过账前校验、审批规则约束。
+    // Goes through the unified entry: like posting from the web, it is bound by the user's posting period, the pre-posting checks and the approval rules.
     // =========================================================================
 
     object ExecutePostVoucher(Caller c, JsonElement args) =>

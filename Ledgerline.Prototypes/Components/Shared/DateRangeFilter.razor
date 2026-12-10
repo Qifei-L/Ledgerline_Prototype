@@ -1,5 +1,5 @@
-@* A 从/到 date filter: ONE MudDateRangePicker (click the first day, then the last day), with the quick periods
-   本月 上月 本季 本年 上年 (and 全部 when not Required) as text buttons inside the popup. Chinese names, Monday first. *@
+@* A from / to date filter: ONE MudDateRangePicker (click the first day, then the last day), with the quick periods
+   This month, Last month, This quarter, This year, Last year (and All when not Required) as text buttons inside the popup. Names follow the current language, Monday first. *@
 
 <div class="ll-range" title="@Hint">
     <MudDateRangePicker @key="_gen" @ref="_picker" DateRange="_range" DateRangeChanged="Picked" Label="@Label" Culture="DateInput.Zh"
@@ -24,7 +24,7 @@
     [Parameter] public DateTime? To { get; set; }
     [Parameter] public EventCallback<DateTime?> ToChanged { get; set; }
     [Parameter] public string Label { get; set; } = L.T("Period");
-    /// <summary>Both dates are always needed: no 全部.</summary>
+    /// <summary>Both dates are always needed: no "All".</summary>
     [Parameter] public bool Required { get; set; }
 
     static string Hint => L.T("Click the start date, then the end date");

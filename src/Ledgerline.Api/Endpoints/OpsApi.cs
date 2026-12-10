@@ -14,7 +14,7 @@ public static class OpsApi
     {
         var api = app.MapGroup("/api");
 
-        // 实物盘点
+        // Physical count
         api.MapGet("/phys-counts", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.PhysCounts(c)));
         api.MapGet("/phys-counts/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PhysCount(c, no)));
         api.MapPost("/phys-counts", (HttpContext http, PhysCountReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.NewPhysCount(c, r)));
@@ -23,7 +23,7 @@ public static class OpsApi
         api.MapDelete("/phys-counts/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeletePhysCount(c, no)));
         api.MapPost("/phys-counts/{no}/post", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PostPhysCount(c, no)));
 
-        // 库存收货单、库存发货单（kind = receipt / shipment）
+        // Inventory receipts and inventory shipments (kind = receipt / shipment)
         api.MapGet("/inv-docs", (HttpContext http, string? kind, InventoryApp inv) => ApiExecutor.App(http, c => inv.InvDocs(c, kind)));
         api.MapGet("/inv-docs/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.InvDoc(c, no)));
         api.MapPost("/inv-docs", (HttpContext http, InvDocReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SaveInvDoc(c, null, r)));
@@ -31,7 +31,7 @@ public static class OpsApi
         api.MapDelete("/inv-docs/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeleteInvDoc(c, no)));
         api.MapPost("/inv-docs/{no}/post", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PostInvDoc(c, no)));
 
-        // 调拨单：一步用 post，两步用 ship 再 receive
+        // Transfer orders: one step uses post, two steps use ship and then receive
         api.MapGet("/transfers", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.Transfers(c)));
         api.MapGet("/transfers/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.Transfer(c, no)));
         api.MapPost("/transfers", (HttpContext http, TransferReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SaveTransfer(c, null, r)));
@@ -42,21 +42,21 @@ public static class OpsApi
         api.MapPost("/transfers/{no}/receive", (HttpContext http, string no, DateTime? date, InventoryApp inv) =>
             ApiExecutor.App(http, c => inv.ReceiveTransfer(c, no, date ?? DateTime.Today)));
 
-        // 组装
+        // Assembly
         api.MapGet("/boms", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.Boms(c)));
         api.MapPut("/boms", (HttpContext http, BomReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.PutBom(c, r)));
         api.MapDelete("/boms/{id:int}", (HttpContext http, int id, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeleteBom(c, id)));
         api.MapGet("/assemblies", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.Assemblies(c)));
         api.MapPost("/assemblies", (HttpContext http, AssemblyReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.Assemble(c, r)));
 
-        // 补货
+        // Replenishment
         api.MapGet("/planning", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.Plannings(c)));
         api.MapPut("/planning", (HttpContext http, PlanningReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.PutPlanning(c, r)));
         api.MapDelete("/planning/{item}", (HttpContext http, string item, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeletePlanning(c, item)));
         api.MapGet("/planning/suggestions", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.PlanningSuggestions(c)));
         api.MapPost("/planning/carry-out", (HttpContext http, DateTime date, string? location, InventoryApp inv) => ApiExecutor.App(http, c => inv.CarryOutPlanning(c, date, location)));
 
-        // 订单
+        // Orders
         api.MapGet("/orders", (HttpContext http, string? type, TradeApp t) => ApiExecutor.App(http, c => t.Orders(c, type)));
         api.MapGet("/orders/{no}", (HttpContext http, string no, TradeApp t) => ApiExecutor.App(http, c => t.Order(c, no)));
         api.MapPost("/orders", (HttpContext http, OrderReq r, TradeApp t) => ApiExecutor.App(http, c => t.NewOrder(c, r)));
@@ -73,7 +73,7 @@ public static class OpsApi
         api.MapPost("/orders/{no}/prepayment-invoice", (HttpContext http, string no, PrepaymentInvoiceReq r, TradeApp t) => ApiExecutor.App(http, c => t.PrepaymentInvoice(c, no, r)));
         api.MapPost("/documents/{no}/partial-return", (HttpContext http, string no, PartialReturnReq r, TradeApp t) => ApiExecutor.App(http, c => t.PartialReturn(c, no, r)));
 
-        // 发票草稿（销售发票 / 采购发票：草稿 → 过账）
+        // Invoice drafts (sales invoice / purchase invoice: draft -> post)
         api.MapGet("/invoice-drafts", (HttpContext http, string? side, TradeApp t) => ApiExecutor.App(http, c => t.InvoiceDrafts(c, side)));
         api.MapGet("/invoice-drafts/{no}", (HttpContext http, string no, TradeApp t) => ApiExecutor.App(http, c => t.InvoiceDraft(c, no)));
         api.MapPost("/invoice-drafts", (HttpContext http, InvoiceDraftReq r, TradeApp t) => ApiExecutor.App(http, c => t.SaveInvoiceDraft(c, null, r)));
@@ -84,17 +84,17 @@ public static class OpsApi
             ApiExecutor.App(http, c => t.InvoiceSourceLines(c, side, contact, draft)));
         api.MapPost("/invoice-drafts/{no}/post", (HttpContext http, string no, TradeApp t) => ApiExecutor.App(http, c => t.PostInvoiceDraft(c, no)));
 
-        // 价目表
+        // Price list
         api.MapGet("/price-lines", (HttpContext http, string? type, string? item, TradeApp t) => ApiExecutor.App(http, c => t.Prices(c, type, item)));
         api.MapPost("/price-lines", (HttpContext http, PriceLineReq r, TradeApp t) => ApiExecutor.App(http, c => t.AddPrice(c, r)));
         api.MapPut("/price-lines/{id:int}", (HttpContext http, int id, PriceLineReq r, TradeApp t) => ApiExecutor.App(http, c => t.SetPrice(c, id, r)));
         api.MapDelete("/price-lines/{id:int}", (HttpContext http, int id, TradeApp t) => ApiExecutor.App(http, c => t.DeletePrice(c, id)));
 
-        // 预付款科目
+        // Prepayment accounts
         api.MapGet("/setup/prepayment-accounts", (HttpContext http, TradeApp t) => ApiExecutor.App(http, c => t.PrepaymentAccounts(c)));
         api.MapPut("/setup/prepayment-accounts", (HttpContext http, PrepaymentSetupReq r, TradeApp t) => ApiExecutor.App(http, c => t.SetPrepaymentAccounts(c, r)));
 
-        // 费用单、取消、更正、更新单据
+        // Expense documents, cancel, correct, update document
         api.MapPost("/bills", (HttpContext http, BillReq r, TradeApp t) => ApiExecutor.App(http, c => t.PostBill(c, r)));
         api.MapPost("/bills/{no}/cancel", (HttpContext http, string no, CancelReq? r, TradeApp t) => ApiExecutor.App(http, c => t.CancelBill(c, no, r)));
         api.MapPost("/documents/{no}/correct", (HttpContext http, string no, CancelReq? r, TradeApp t) => ApiExecutor.App(http, c => t.Correct(c, no, r)));

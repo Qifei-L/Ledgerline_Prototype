@@ -12,7 +12,7 @@
     [Parameter] public RenderFragment? Summary { get; set; }
 
     IList<VatEntry> _rows = [];
-    /// 列里要从账本查的（名称对照），经应用层和行一起取出。
+    /// What the columns need from the ledger (name lookups), fetched with the rows through the application layer.
     sealed record Extra(string TaxCode, string TaxName, string Contact, string Account);
     Dictionary<VatEntry, Extra> _x = new(ReferenceEqualityComparer.Instance);
 
@@ -57,7 +57,7 @@
     ]);
     List<DataCol<VatEntry>>? _cols;
 
-    /// 账套有平行币种时，税额后面每个平行币种两列：平行币种税基、税额（和本位币同号），页脚合计。
+    /// When the book has parallel currencies, two columns per parallel currency after the tax amount: parallel-currency tax base and tax amount (same sign as the local currency), with a total in the footer.
     List<DataCol<VatEntry>> WithParallel(List<DataCol<VatEntry>> cols)
     {
         IReadOnlyList<Ledgerline.Application.Ledger.ParallelRatePick> pars;

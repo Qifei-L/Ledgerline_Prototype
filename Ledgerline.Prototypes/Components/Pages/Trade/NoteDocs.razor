@@ -800,7 +800,7 @@ else
         _auto?.EditedNow();
     }
 
-    /// 换了商品 / 附加费：会计没动过税的，税重新按默认取。
+    /// Changed the item / additional fee: where the accountant did not touch the tax, the tax is taken from the default again.
     void ResetTax(LineEdit line)
     {
         if (line.TaxChosen) return;
@@ -825,7 +825,7 @@ else
         _assignOpen = true;
     }
 
-    /// 分摊弹窗点「完成」：方式、单据写回这一行。
+    /// "Done" in the allocation dialog: the method and documents are written back to this line.
     void ApplyAssign(ChargeAssignDialog.Result r)
     {
         if (_assignLine is not { } line) return;
@@ -932,7 +932,7 @@ else
 
     void AfterSave() => StateHasChanged();
 
-    /// 合计：按草稿试过账一遍（没存过的新单没有）。
+    /// Totals: trial posting from the draft (a new document that was never saved has none).
     void LoadTotals()
     {
         if (_no is not { } no) { _totals = null; return; }
@@ -940,7 +940,7 @@ else
         catch (Exception ex) { _totals = new NoteTotalsView(ex.Message, 0m, 0m, 0m, "", null, ""); }
     }
 
-    /// 过账前：先存下还没存的，再按草稿试过账一遍给出确认（不保存）。
+    /// Before posting: save what is not saved yet, then try the posting once from the draft to give the confirmation (nothing is saved).
     void AskPost()
     {
         _err = null;
@@ -950,7 +950,7 @@ else
         _confirm = true;
     }
 
-    /// 过账: whatever is still waiting is saved first, then the draft posts.
+    /// Post: whatever is still waiting is saved first, then the draft posts.
     void Post()
     {
         _confirm = false;
@@ -978,7 +978,7 @@ else
         Nav.NavigateTo($"{ListBase}?side={SideKey}");
     }
 
-    // ---------- 从发票复制 ----------
+    // ---------- Copy from invoice ----------
     sealed class CopyLine
     {
         public required InvoiceCopyLineView Line { get; init; }
@@ -1037,7 +1037,7 @@ else
         }
     }
 
-    // ---------- 核销 ----------
+    // ---------- Application ----------
     sealed record CvPick(int No, string DocNo, DateTime Date, decimal Remaining);
 
     bool _applyOpen;

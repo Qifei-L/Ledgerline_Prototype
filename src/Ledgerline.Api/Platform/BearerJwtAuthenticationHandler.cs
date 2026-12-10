@@ -26,7 +26,7 @@ public sealed class BearerJwtAuthenticationHandler(
     AccessControlService access)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
-    /// 组织声明的名字：登录令牌里带着登录时进的组织。
+    /// The claim name of the organization: the sign-in token carries the organization signed in to.
     public const string OrgClaim = "org";
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -57,7 +57,7 @@ public sealed class BearerJwtAuthenticationHandler(
                 new("sa", patUser.IsSuperAdmin ? "true" : "false")
             };
             if (patUser.IsSuperAdmin) patClaims.Add(new Claim(ClaimTypes.Role, "superadmin"));
-            // 个人令牌不带组织：请求头 X-Org 写了组织代码就用它，没写时用户只在一个组织里就是那个；定不下来就不带，要组织的接口会拒绝。
+            // A personal token carries no organization: if the X-Org header gives an organization code it is used; when it does not and the user is in only one organization, that one; if it cannot be decided none is carried, and APIs that need an organization refuse.
             try
             {
                 var patOrg = access.ResolveLoginOrg(patUser, Request.Headers["X-Org"].ToString());

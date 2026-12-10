@@ -1,5 +1,5 @@
-@* 查找分录的表格部分：一张单据在每张分类账里的分录，每张表一个页签（只列有分录的表）。
-   查找分录（DocNavPanel，已过账的）和过账前的强制预览（PostPreviewDialog，试过账出的）共用。 *@
+@* The table part of Find entries: the entries of one document in each ledger, one tab per table (only tables that have entries are listed).
+   Shared by Find entries (DocNavPanel, posted) and the forced preview before posting (PostPreviewDialog, from trial posting). *@
 @using Ledgerline.Prototypes.Components.Pages.Finance
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
@@ -21,9 +21,9 @@
 @code {
     [Parameter, EditorRequired] public Ledgerline.Application.Ledger.DocEntriesView Entries { get; set; } = default!;
     [Parameter] public DateTime? Date { get; set; }
-    /// 每个页签上「在列表中打开」（只列本单据分录的列表）；预览时分录还没过账，不给。
+    /// "Open in list" on each tab (a list of only this document's entries); in a preview the entries are not posted yet, so it is not offered.
     [Parameter] public bool OpenLinks { get; set; } = true;
-    /// 页签上的表格各自记列宽、列选择用的前缀。
+    /// The tables on the tabs each remember their column widths; prefix used for column selection.
     [Parameter] public string PageKey { get; set; } = "nav";
 
     /// Each tab's entries, plus the names its columns show (party, item, location, bank code, cost of an item ledger entry).

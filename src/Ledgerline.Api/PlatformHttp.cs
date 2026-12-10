@@ -21,7 +21,7 @@ public static class PlatformHttp
         return id;
     }
 
-    /// 这个请求所在的组织（登录时进的那个，令牌里带着）。
+    /// The organization this request belongs to (the one signed in to, carried in the token).
     public static int RequireOrgId(HttpContext http)
     {
         RequireUserId(http);
@@ -49,7 +49,7 @@ public static class PlatformHttp
         return null;
     }
 
-    /// 这个请求的调用方：令牌里的用户 + 账套（路径里的 /books/{bookId} 优先，其次请求头 / 查询串，都没给就是默认账套）+ 来源 IP。
+    /// The caller of this request: the user in the token + the book (/books/{bookId} in the path first, then the request header / query string, and the default book if none is given) + the source IP.
     public static Caller CallerOf(HttpContext http)
     {
         var userId = RequireUserId(http);

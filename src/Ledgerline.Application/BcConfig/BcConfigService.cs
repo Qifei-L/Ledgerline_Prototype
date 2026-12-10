@@ -63,7 +63,7 @@ public sealed record UpsertUserPostingSetupReq(
     string? PurchaseRespCenter = null,
     string? Notes = null);
 
-/// 维度选择框的一项：Dimension = DEPT / PROJECT，维度值代码、名称。
+/// One item of the dimension picker: Dimension = DEPT / PROJECT, the dimension value code and name.
 public sealed record DimChoiceView(string Dimension, string Code, string Name);
 
 public sealed record UpsertDimensionValueReq(
@@ -109,8 +109,8 @@ public sealed record DimensionValidationResult(
     int CheckedRuleCount,
     string Message);
 
-/// 信用额度检查: Balance + Amount = Total (LCY) against CreditLimit (0 = no limit); Warn / Block per Sales Setup;
-/// Overdue = open invoices past due, OverdueWarn when 逾期余额提醒 is on.
+/// Credit limit check: Balance + Amount = Total (LCY) against CreditLimit (0 = no limit); Warn / Block per Sales Setup;
+/// Overdue = open invoices past due, OverdueWarn when the overdue balance warning is on.
 public sealed record CreditCheckResult(
     string Customer,
     decimal CreditLimit,
@@ -152,8 +152,8 @@ public sealed record UpsertItemVariantReq(
 
 /// Business Central configuration & customization engine (G/L, Sales, Purchases, User Posting Windows,
 /// Multi-Dimensions + Default/Combination Validation, Item UOMs, Item Variants, and Live Role Centers).
-/// 按调用方读写的方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）。
-/// 统一入口本身要用这里的过账前校验和用户过账期间，所以入口是延迟取的（Lazy），免得互相等着构造。
+/// Methods that read and write per caller all go through BookCommandExecutor (permissions, this book's lock, saving, audit).
+/// The unified entry itself needs the pre-posting checks and the user posting period here, so the entry is fetched lazily (Lazy), so they do not wait for each other to be constructed.
 public sealed class BcConfigService(
     MultiBookManager books,
     AccessControlService access,
@@ -163,9 +163,9 @@ public sealed class BcConfigService(
     Lazy<BookCommandExecutor> lazyExec,
     IBcConfigStore? bcStore = null) : IUserPostingWindowProvider, IBookPrePostValidator
 {
-    /// 每个账套的设置（用户过账窗口、维度和规则、计量单位、变体）：内存里的工作副本，改了立刻写进存放处。
+    /// Each book's setup (user posting window, dimensions and rules, units of measure, variants): a working copy in memory, written to the store immediately when changed.
     readonly ConcurrentDictionary<BookId, BookBcConfigState> _states = new();
-    /// 设置存放处：默认在内存里；postgres 模式换成账套库的表（重启后从表里读回来）。
+    /// The setup store: in memory by default; in postgres mode it switches to tables of the book database (read back from the tables after a restart).
     readonly IBcConfigStore _bc = bcStore ?? new InMemoryBcConfigStore();
     int _bcSubscribed;
 
@@ -193,7 +193,7 @@ public sealed class BcConfigService(
         }
     }
 
-    /// 用户设置 · 登记时间 for this user in this book.
+    /// User setup - registration time for this user in this book.
     public bool RegisterTime(int bookId, int userId)
     {
         if (bookId <= 0 || userId <= 0) return false;
@@ -211,7 +211,7 @@ public sealed class BcConfigService(
         if (bookId <= 0) return;
         if (PeekState(bookId) is not { } state) return;
 
-        // The setup switches (总账 / 销售 / 采购 / 存货设置) are checked by GlBook itself; here only what this service keeps:
+        // The setup switches (G/L / Sales / Purchases / Inventory setup) are checked by GlBook itself; here only what this service keeps:
         // dimensions and their rules, and item variants.
         bool hasDimRules;
         bool hasVariants;
@@ -226,7 +226,7 @@ public sealed class BcConfigService(
                 .ToList();
         }
 
-        // 有变体必须选变体 (存货设置): a stock line of an item that has variants names one.
+        // Variant required (Inventory setup): a stock line of an item that has variants names one.
         if (hasVariants && gl.M.InvSetup.VariantMandatoryIfExists)
         {
             foreach (var l in doc.Lines)
@@ -240,7 +240,7 @@ public sealed class BcConfigService(
             }
         }
 
-        // 冻结的维度 / 维度值: on every posting, also in a book with no dimension rules.
+        // Blocked dimensions / dimension values: on every posting, also in a book with no dimension rules.
         if (blockedDims.Count > 0)
         {
             foreach (var l in doc.Lines)
@@ -288,7 +288,7 @@ public sealed class BcConfigService(
         }
     }
 
-    /// 信用额度检查 for a customer and an amount about to be invoiced (LCY): balance now + amount against the card's credit limit,
+    /// Credit limit check for a customer and an amount about to be invoiced (LCY): balance now + amount against the card's credit limit,
     /// and the overdue balance on the date. Warn / Block / OverdueWarn say what Sales Setup does with it; a credit limit of 0 means no limit.
     public static CreditCheckResult CreditCheck(GlBook gl, Contact c, decimal amountLcy, DateTime asOf)
     {
@@ -321,7 +321,7 @@ public sealed class BcConfigService(
         _ => v?.ToString() ?? ""
     };
 
-    /// 总账设置 as the page shows it: the book's GlSetup, with the posting window and the LCY read from where they live.
+    /// G/L setup as the page shows it: the book's GlSetup, with the posting window and the LCY read from where they live.
     static GlSetup GlSetupOf(GlBook gl, int bookId)
     {
         var s = gl.M.GlSetup.Clone();
@@ -350,7 +350,7 @@ public sealed class BcConfigService(
             if (nextFrom > nextTo)
                 throw new ValidationDomainException(L.T("The allowed posting start date ({0:yyyy-MM-dd}) cannot be later than the end date ({1:yyyy-MM-dd})", nextFrom, nextTo));
 
-            // 本位币 is 公司信息's currency: it can change only while the book has no entries.
+            // The local currency is the company information's currency: it can change only while the book has no entries.
             if (!string.IsNullOrWhiteSpace(req.LocalCurrencyCode))
             {
                 var lcy = req.LocalCurrencyCode.Trim().ToUpperInvariant();
@@ -535,7 +535,7 @@ public sealed class BcConfigService(
             }
         });
 
-    /// 部门 / 项目 的可选值（单据页的维度选择框用，界面只读）：DEPT、PROJECT 两个维度下没冻结的维度值（代码、名称）。
+    /// Selectable values of department / project (for the dimension picker on document pages, read-only in the UI): the unblocked dimension values (code, name) under the two dimensions DEPT and PROJECT.
     public IReadOnlyList<DimChoiceView> DimensionChoices(Caller caller) =>
         exec.Read(caller, Permissions.BooksRead, gl =>
         {
@@ -892,7 +892,7 @@ public sealed class BcConfigService(
         }
     }, r => $"#{r.Id} {r.Dimension1Code}×{r.Dimension2Code}");
 
-    /// 维度校验（试一组维度值能不能过账）。
+    /// Dimension validation (try whether a set of dimension values can be posted).
     public DimensionValidationResult ValidateDimensions(Caller caller, ValidateDimensionsReq req) =>
         exec.Read(caller, Permissions.BooksRead, gl => ValidateDimensions(
             gl,
@@ -1045,7 +1045,7 @@ public sealed class BcConfigService(
     // 4. Item Units of Measure (BC Table 5404)
     // ============================================================
 
-    /// What this service holds that still uses a 存货功能 (变体, 多计量单位), for turning it off.
+    /// What this service holds that still uses an inventory feature (variants, multiple units of measure), for turning it off.
     public List<string> InvFeatureUse(int bookId, InvFeature f)
     {
         var state = GetOrSeedState(bookId);
@@ -1061,7 +1061,7 @@ public sealed class BcConfigService(
         }
     }
 
-    /// What this service holds that still uses a 模块功能 (维度规则: default-dimension and combination rules).
+    /// What this service holds that still uses a module feature (dimension rules: default-dimension and combination rules).
     public List<string> ModuleFeatureUse(int bookId, ModuleFeature f)
     {
         if (f != ModuleFeature.DimensionRules) return [];
@@ -1104,7 +1104,7 @@ public sealed class BcConfigService(
         if (req.Length < 0m || req.Width < 0m || req.Height < 0m || req.Weight < 0m)
             throw new ValidationDomainException(L.T("Length, width, height and weight of a unit of measure cannot be negative"));
 
-        // 多计量单位 off: only the item's base unit.
+        // Multiple units of measure off: only the item's base unit.
         if (!req.IsBase) gl.M.RequireInvFeature(InvFeature.MultiUom);
         var (itemId, canonicalItemCode) = ResolveItemIdentity(gl, rawItemCode);
         var state = GetOrSeedState(bookId);
@@ -1155,7 +1155,7 @@ public sealed class BcConfigService(
             existing.Height = req.Height;
             existing.Weight = req.Weight;
 
-            // 改基本单位时同一个商品的其他几条也变了，一起写。
+            // When the base unit is changed, several other rows of the same item change too; write them together.
             var touched = state.ItemUoms
                 .Where(u => ReferenceEquals(u, existing) || u.ItemCode.Equals(canonicalItemCode, StringComparison.OrdinalIgnoreCase))
                 .ToList();
@@ -1508,14 +1508,14 @@ public sealed class BcConfigService(
         var key = BookId.From(bookId);
         if (_states.TryGetValue(key, out var cached)) return cached;
 
-        // 和原来的 GetOrAdd 一样不在锁里种：两个线程同时种，Initialize 只认第一次，工作副本只留先放进去的那份（两份种子内容一样）。
+        // As with the original GetOrAdd, seeding is not done under the lock: when two threads seed at the same time, Initialize only accepts the first, and the working copy keeps only the one put in first (both seeds have the same content).
         if (PeekState(bookId) is { } loaded) return loaded;
         var seeded = SeedBookState(bookId);
         _bc.Initialize(bookId, ToData(seeded));
         return CacheState(key, seeded);
     }
 
-    /// 这个账套的设置，只看不种：工作副本里有就用，没有就从存放处读（读到了放进工作副本）；存放处也没有 = 还没初始化过，返回 null。
+    /// This book's setup, look only and do not seed: use the working copy if it has it, otherwise read from the store (and put what was read into the working copy); not in the store either = not initialized yet, return null.
     BookBcConfigState? PeekState(int bookId)
     {
         var key = BookId.From(bookId);
@@ -1525,7 +1525,7 @@ public sealed class BcConfigService(
 
     BookBcConfigState CacheState(BookId key, BookBcConfigState state)
     {
-        // 账套数据被整体换掉（复制、重置、恢复、删除）时，丢掉这个账套的工作副本，下次从存放处重新读。
+        // When a book's data is replaced as a whole (copy, reset, restore, delete), drop this book's working copy and read it again from the store next time.
         if (Interlocked.Exchange(ref _bcSubscribed, 1) == 0)
             _bc.BookDataReplaced += id => _states.TryRemove(BookId.From(id), out _);
         return _states.GetOrAdd(key, state);
@@ -1546,7 +1546,7 @@ public sealed class BcConfigService(
         state.DimensionCombinations.AddRange(data.DimensionCombinations);
         state.ItemUoms.AddRange(data.ItemUoms);
         state.ItemVariants.AddRange(data.ItemVariants);
-        // 角色中心是代码里的模板，不存。
+        // The role center is a template in code and is not stored.
         foreach (var rc in CreateBuiltInRoleCenters())
             state.RoleCenters[rc.RoleCode] = rc;
         return state;
@@ -1603,10 +1603,10 @@ public sealed class BcConfigService(
             return 0;
         });
 
-        // 总账 / 销售 / 采购设置 live in the book itself (BcMaster), written by the template when the book is made.
+        // G/L / Sales / Purchases setup live in the book itself (BcMaster), written by the template when the book is made.
         var state = new BookBcConfigState();
 
-        // Seed Global Dimension 1: DEPT (部门)
+        // Seed Global Dimension 1: DEPT (Department)
         var deptDim = new DimensionDef
         {
             BookId = bid,
@@ -1631,7 +1631,7 @@ public sealed class BcConfigService(
         }
         state.Dimensions[deptDim.Code] = deptDim;
 
-        // Seed Global Dimension 2: PROJECT (项目)
+        // Seed Global Dimension 2: PROJECT (Project)
         var projDim = new DimensionDef
         {
             BookId = bid,
@@ -1972,14 +1972,14 @@ public sealed class BcConfigService(
         _ => 99
     };
 
-    /// 计量单位、变体：有「设置查看」或「存货查看」都能看。给统一入口的是调用方有的那一个；两个都没有时按「设置查看」报错，和原来一样。
+    /// Units of measure, variants: either "Setup view" or "Inventory view" can read them. What is given to the unified entry is whichever the caller has; when the caller has neither, the error is for "Setup view", as before.
     string SettingsOrInventoryRead(Caller c) =>
         !access.HasPermission(c.UserId, c.BookId, Permissions.SettingsRead)
         && access.HasPermission(c.UserId, c.BookId, Permissions.InventoryRead)
             ? Permissions.InventoryRead
             : Permissions.SettingsRead;
 
-    /// 计量单位、变体：有「设置管理」或「存货编辑」都能改；两个都没有时按「设置管理」报错。
+    /// Units of measure, variants: either "Setup manage" or "Inventory edit" can change them; when the caller has neither, the error is for "Setup manage".
     string SettingsOrInventoryWrite(Caller c) =>
         !access.HasPermission(c.UserId, c.BookId, Permissions.SettingsManage)
         && access.HasPermission(c.UserId, c.BookId, Permissions.InventoryWrite)

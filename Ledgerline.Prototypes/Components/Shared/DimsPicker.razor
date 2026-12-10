@@ -1,5 +1,5 @@
-@* 维度（部门、项目）合成一个框：点开是左右两列（Mud 的 MudList）——左边是维度，右边是选中那个维度的值，打勾选。
-   一行每个维度最多一个值：再勾一个就换掉原来那个，取消勾就清掉；框上的 × 两个都清。值仍是维度值的名称，和 DimPicker 一样。 *@
+@* Dimensions (department, project) merged into one box: opening it shows two columns side by side (Mud's MudList) - dimensions on the left, and on the right the values of the selected dimension, picked with a tick.
+   At most one value per dimension on a line: ticking another replaces the previous one, and unticking clears it; the x on the box clears both. The value is still the name of the dimension value, as with DimPicker. *@
 @inject UiBook Book
 @inject Ledgerline.Application.BcConfig.BcConfigService BcConfig
 
@@ -31,7 +31,7 @@
 @code {
     [Parameter] public string? Dept { get; set; }
     [Parameter] public string? Project { get; set; }
-    /// 改了以后给出（部门, 项目），没选的是 null。
+    /// Given after a change as (department, project); one not selected is null.
     [Parameter] public EventCallback<(string? Dept, string? Project)> ValueChanged { get; set; }
     [Parameter] public string? Label { get; set; }
     [Parameter] public string? Placeholder { get; set; }
@@ -65,7 +65,7 @@
 
     string Text() => string.Join(" · ", new[] { NameOf(DeptDim, Dept), NameOf(ProjectDim, Project) }.Where(x => x != null));
 
-    /// 勾了新的就换成新的（每个维度只留一个）；取消勾就清掉这个维度。
+    /// Ticking a new one replaces it with the new one (only one is kept for each dimension); unticking clears this dimension.
     Task Pick(string dim, IReadOnlyCollection<string>? values)
     {
         var old = Picked(dim);

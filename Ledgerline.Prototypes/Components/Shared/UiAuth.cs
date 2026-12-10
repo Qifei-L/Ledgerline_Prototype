@@ -7,24 +7,24 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ledgerline.Prototypes.Components.Shared;
 
-/// 页面登录：用户名或邮箱 + 密码经 AuthService 校验（失败、停用都记安全日志），通过后发一个 cookie，
-/// 里面只放用户号、令牌版本和登录进的组织。改密码、停用、"退出所有设备"都会让令牌版本变，旧 cookie 下次请求就失效；
-/// 被移出组织后 cookie 也失效。
+/// Page sign-in: user name or email + password checked through AuthService (failures and disabled accounts are written to the security log); once passed a cookie is issued,
+/// holding only the user id, the token version and the organization signed in to. Changing the password, disabling, and "sign out of all devices" all change the token version, so the old cookie is invalid on the next request;
+/// after being removed from the organization the cookie is invalid too.
 public static class UiAuth
 {
     public const string Cookie = "ll-ui";
     public const string Pick = "ll-pick";
     const string Uid = "ll:uid", Tv = "ll:tv", Org = "ll:org";
 
-    /// 当前登录用户号；没登录返回 null。
+    /// The id of the user currently signed in; null when not signed in.
     public static int? UserId(ClaimsPrincipal? p) =>
         p?.FindFirst(Uid)?.Value is { } s && int.TryParse(s, out var id) ? id : null;
 
-    /// 登录进的组织；没有返回 null。
+    /// The organization signed in to; null if none.
     public static int? OrgId(ClaimsPrincipal? p) =>
         p?.FindFirst(Org)?.Value is { } s && int.TryParse(s, out var id) ? id : null;
 
-    /// 只接受本站的相对地址，防止登录后被带去别的网站。
+    /// Only accepts relative addresses of this site, to prevent being taken to another website after signing in.
     public static string SafeReturn(string? url) =>
         !string.IsNullOrEmpty(url) && url.StartsWith('/') && !url.StartsWith("//") && !url.StartsWith("/\\") && !url.StartsWith("/login") ? url : "/";
 
@@ -60,7 +60,7 @@ public static class UiAuth
         });
     }
 
-    /// 每个请求核对一次：用户还在、没停用、令牌版本没变、还在登录进的组织里。
+    /// Checked on every request: the user still exists, is not disabled, the token version has not changed, and is still in the organization signed in to.
     public static async Task Validate(CookieValidatePrincipalContext ctx)
     {
         var users = ctx.HttpContext.RequestServices.GetRequiredService<Ledgerline.Domain.Abstractions.ManagementStore.IUserStore>();

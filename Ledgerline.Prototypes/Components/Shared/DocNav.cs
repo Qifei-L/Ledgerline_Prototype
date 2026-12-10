@@ -2,10 +2,10 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Prototypes.Components.Shared;
 
-/// One row of 查找分录 (Navigate): a table, how many entries this document has in it, and the list page filtered to them.
+/// One row of Find entries (Navigate): a table, how many entries this document has in it, and the list page filtered to them.
 public record NavRow(string Table, int Count, string Href)
 {
-    /// The table's short name for a collapsed summary: 总账, 客户, 明细客户, 增值税, 商品, 价值 ...
+    /// The table's short name for a collapsed summary: G/L, Customer, Detailed customer, VAT, Item, Value ...
     public string Short => L.Norm(Table) switch
     {
         "G/L entries" => L.T("General ledger"),

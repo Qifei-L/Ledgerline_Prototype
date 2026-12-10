@@ -12,7 +12,7 @@ using Microsoft.Extensions.Configuration;
 namespace Ledgerline.Application.Bulk;
 
 /// Batch importer supporting RFC 4180 CSV and Excel SpreadsheetML XML for Accounts, Contacts, Items, ExchangeRates, and OpeningBalances.
-/// 只做技术活：权限和审计在应用层 InfraIoApp 里。读文件（Parse）不碰账本；写账本（Apply）只用统一入口交来的账本，
+/// Only does the technical work: permissions and audit are in the application layer InfraIoApp. Reading a file (Parse) does not touch the ledger; writing to the ledger (Apply) only uses the ledger handed over by the unified entry,
 /// 自己不取账本、不加锁、不保存。
 public sealed class SpreadsheetImporter : ISpreadsheetImporter
 {

@@ -1,5 +1,5 @@
 @* A document's totals as posting would make them (Ledgerline.Application.Trade.DocTotalsView, from a trial posting):
-   不含税金额, 税额, 含税合计; a foreign-currency document also in 本位币. Without totals (posted, or not computed) only the
+   Amount excluding tax, tax amount, total including tax; a foreign-currency document also in local currency. Without totals (posted, or not computed) only the
    lines' amount; when the document cannot post yet, the reason is the tooltip and only the lines' amount shows. *@
 <span class="ll-count-sum">
     @if (Totals is not { } t)
@@ -26,12 +26,12 @@
     [Parameter] public Ledgerline.Application.Trade.DocTotalsView? Totals { get; set; }
     /// Shown when there are no totals: the lines' amount before tax.
     [Parameter] public decimal LineNet { get; set; }
-    /// 价格含税的单据：行金额是含税的。
+    /// Documents with prices including tax: the line amount includes tax.
     [Parameter] public bool Included { get; set; }
 
     static string Cur(Ledgerline.Application.Trade.DocTotalsView t) => t.Currency == null ? "" : $" {t.Currency}";
 
-    // 税额按税的类别分开（增值税、预扣税、其他税各一项）；没有税时显示「税额 0.00」。
+    // The tax amount is separated by tax category (one item each for VAT, withholding tax and other taxes); when there is no tax it shows "Tax amount 0.00".
     static RenderFragment Taxes(Ledgerline.Application.Trade.DocTotalsView t) => __builder =>
     {
         if (t.TaxByCategory is not { Count: > 0 } parts)

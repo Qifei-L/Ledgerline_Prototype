@@ -9,10 +9,10 @@
 @inject NavigationManager Nav
 @inject IDialogService Dialogs
 
-@* 销售订单 / 采购订单 (BC: Sales Order / Purchase Order): one page for both sides (?side=sales|purchase on the list,
+@* Sales order / Purchase order (BC: Sales Order / Purchase Order): one page for both sides (?side=sales|purchase on the list,
    /trade/orders/{sales|purchase}/{No} for a card). The order itself is the draft: saved automatically while typing
-   (AutoSave → TradeApp.SaveOrder), customer / item / quantity may stay empty until something is posted. 收货 / 发货 /
-   开票 / 预付款发票 call the existing TradeApp methods unchanged (冲销 / 更正 of a receipt or shipment: PostedDocActions); their checks (and OrderOps.CheckComplete) run then.
+   (AutoSave -> TradeApp.SaveOrder), customer / item / quantity may stay empty until something is posted. Receive / Ship /
+   Invoice / Prepayment invoice call the existing TradeApp methods unchanged (reversal / correction of a receipt or shipment: PostedDocActions); their checks (and OrderOps.CheckComplete) run then.
    Once something is posted, the header's party, currency and warehouse are locked, posted lines keep their item and
    cannot go below what is already received / shipped or invoiced. *@
 @{
@@ -156,7 +156,7 @@ else
         <div class="ll-form-sec" style="margin:0">@L.T("Order lines ({0})", open ? Lines().Count() : order!.Lines.Count)</div>
         <TotalsLine Totals="@(open ? _totals : null)" LineNet="@total" Included="@(open ? _incl : order!.PricesIncludeTax)" />
     </div>
-    @* 订单行：MudDataGrid 格子编辑（EditMode=Cell），输入框在各列的 EditTemplate 里；关了的订单用同样的表格只读显示。 *@
+    @* Order lines: MudDataGrid cell editing (EditMode=Cell), with the input boxes in the EditTemplate of each column; closed orders are shown read-only in the same table. *@
     <div @onfocusout="@(() => _auto?.Flush())">
         @if (open)
         {
@@ -312,7 +312,7 @@ else
 @code {
     [Parameter] public string? SideSeg { get; set; }
     [Parameter] public string? No { get; set; }
-    /// ?side=sales / ?side=purchase on the list (opened from the 销售 or 采购 menu).
+    /// ?side=sales / ?side=purchase on the list (opened from the Sales or Purchases menu).
     [SupplyParameterFromQuery(Name = "side")] public string? SideQuery { get; set; }
 
     bool IsSales => (SideSeg ?? SideQuery) != "purchase";
@@ -335,10 +335,10 @@ else
 
     static bool Posted(OrderView o) => o.PostedDocuments.Count > 0 || o.Lines.Any(l => l.QtyDelivered != 0 || l.QtyInvoiced != 0 || l.PrepaidGross != 0);
 
-    /// 开预付款发票前页面要的：往来方、每行商品和数量都有了（预付款发票本身不查这些）。
+    /// What the page needs before a prepayment invoice is issued: the party, and each line has item and quantity (the prepayment invoice itself does not check these).
     static bool Complete(OrderView o) => o.Contact != "" && o.Lines.Count > 0 && o.Lines.All(l => l.ItemId != 0 && l.Qty > 0);
 
-    /// 行金额（不含税）= 数量 × 单价 × (1 − 折扣 %)；折扣为 0 时就是 数量 × 单价。
+    /// Line amount (excluding tax) = quantity x unit price x (1 - discount %); with a discount of 0 it is quantity x unit price.
     static decimal Net(decimal qty, decimal price, decimal disc) => disc == 0 ? qty * price : qty * price * (100 - disc) / 100;
 
     class LineEdit
@@ -347,7 +347,7 @@ else
         public Item? Item { get; set; }
         public decimal Qty { get; set; }
         public decimal? Price { get; set; }
-        /// 行折扣 %（0 = 没有）。
+        /// Line discount % (0 = none).
         public decimal Disc { get; set; }
         public List<string> Taxes { get; set; } = [];
         public decimal Delivered { get; set; }
@@ -358,7 +358,7 @@ else
         public bool PriceLocked { get; set; }
         public string? Dept { get; set; }
         public string? Project { get; set; }
-        /// 行上没选税时开票会用的税（上次保存时算的）。
+        /// The tax that invoicing will use when no tax was picked on the line (worked out at the last save).
         public IReadOnlyList<string>? DefaultTaxes { get; set; }
     }
 
@@ -420,7 +420,7 @@ else
         _totals = o.Status == OrderStatus.Open.Text() ? LoadTotals(o.No) : null;
     }
 
-    /// 合计：整张订单当一张发票试过账（过账同一算法）；没有权限或算不出来就不显示。
+    /// Totals: the whole order is trial-posted as one invoice (same algorithm as posting); not shown without permission or when they cannot be worked out.
     DocTotalsView? LoadTotals(string no)
     {
         try { return Trade.OrderTotals(Book.Me, no); }
@@ -529,7 +529,7 @@ else
         _reason, _terms, _due, _vatDate, _dept, _project, DocumentDate: _docDate, CurrencyRate: string.IsNullOrEmpty(_currency) ? null : _rate,
         PricesIncludeTax: _incl, Salesperson: _person, ShipTo: _shipTo, BillTo: _billTo, Version: _version);
 
-    /// 采购：换仓库时，收货地址还空着就带出这个仓库的地址。
+    /// Purchases: when the warehouse changes and the ship-to address is still empty, this warehouse's address is filled in.
     void ShipFromLocation()
     {
         if (!IsSales && _shipTo == null) _shipTo = LedgerSvc.DocAddresses(Book.Me, _contact, _location, false).ShipTo;
@@ -573,7 +573,7 @@ else
         Nav.NavigateTo($"/trade/orders?side={SideKey}");
     }
 
-    // ---------- 收货 / 发货 / 开票 ----------
+    // ---------- Receive / Ship / Invoice ----------
     enum PostMode { Receive, Ship, InvoiceReceived, InvoiceShipped, ShipAndInvoice }
 
     static string ModeText(PostMode m) => m switch
@@ -601,7 +601,7 @@ else
     string? _postExt;
     List<PostLine> _postLines = [];
 
-    /// 关了的订单行（只读）：和列表同一个 DataTable。
+    /// Lines of a closed order (read-only): the same DataTable as the list.
     List<DataCol<OrderLineView>> PostedCols =>
     [
         DataCol<OrderLineView>.Int("line", L.T("Lines"), l => l.LineNo, Id: true, MinWidth: 40),
@@ -619,7 +619,7 @@ else
 
     string OrderTaxText(OrderLineView l) => l.Taxes == null ? DefaultTaxText(l.DefaultTaxes) : string.Join(L.T(" / "), l.Taxes);
 
-    /// 订单过账出的单据：单号、类型、日期，收货单 / 发货单带冲销 / 更正按钮。
+    /// Documents posted from the order: number, type, date; receipts / shipments carry reverse / correct buttons.
     List<DataCol<OrderDocView>> DocCols =>
     [
         DataCol<OrderDocView>.Text("no", L.T("Doc. no."), d => d.No, MinWidth: 120, Href: d => $"/gl/doc/{d.No}"),
@@ -628,7 +628,7 @@ else
         DataCol<OrderDocView>.Text("act", "", d => "", MinWidth: 120, Sortable: false, Filterable: false, Cell: DocActCell),
     ];
 
-    /// 冲销 / 更正：先列出连锁再确认；订单上的已收货 / 已发货数量随冲销退回。
+    /// Reversal / correction: list the chain first, then confirm; the received / shipped quantities on the order go back with the reversal.
     RenderFragment DocActCell(OrderDocView d) => __builder =>
     {
         if (d.IsReceiptOrShipment)
@@ -638,7 +638,7 @@ else
     };
 
     /// Saves whatever is still waiting, then opens the dialog with each line's open quantity
-    /// (默认发货 / 收货数量 = 空白: starts at 0, the accountant fills it in).
+    /// (Default ship / receive quantity = blank: starts at 0, the accountant fills it in).
     void AskPost(PostMode mode)
     {
         _err = null;

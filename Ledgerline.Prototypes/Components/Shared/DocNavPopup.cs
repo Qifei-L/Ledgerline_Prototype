@@ -1,6 +1,6 @@
 namespace Ledgerline.Prototypes.Components.Shared;
 
-/// Opens 查找分录 as a large popup over the current page (one per browser tab), so looking up a document's entries needs no page jump.
+/// Opens Find entries as a large popup over the current page (one per browser tab), so looking up a document's entries needs no page jump.
 public sealed class DocNavPopup
 {
     public string? Doc { get; private set; }

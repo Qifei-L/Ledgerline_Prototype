@@ -6,7 +6,7 @@ namespace Ledgerline.Api.Endpoints;
 
 /// Minimal API endpoints for Data & Runtime Infrastructure management:
 /// config, secrets, rolling logs, book time zones, snapshot backups, data residency, embedded PG, and upgrade codeunits.
-/// 授权和审计都在 InfraRuntimeApp 里，这里只转发。
+/// Authorization and audit are in InfraRuntimeApp; this only forwards.
 public static class InfraRuntimeApi
 {
     public static void MapInfraRuntimeApi(this WebApplication app)

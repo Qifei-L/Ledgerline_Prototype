@@ -2,7 +2,7 @@
 @* One label–value pair inside a FastTab. Value is plain text; ChildContent overrides it
    with rich content (a link, a note). Numeric values are right-aligned in tabular figures inside a fixed-width
    value box right next to the label, so they line up the same way in the left and the right column.
-   ValueTip: the full description of a code (付款条件 2%10天净30 → its formula and discount) as a tooltip on the value. *@
+   ValueTip: the full description of a code (payment terms 2%10 net 30 -> its formula and discount) as a tooltip on the value. *@
 <div class="@Css">
     <span class="ll-f-l">@Label</span>
     <span class="ll-f-v">@if (ChildContent != null) { @ChildContent } else { @Value }</span>

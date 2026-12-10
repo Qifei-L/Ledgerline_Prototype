@@ -1,4 +1,4 @@
-@* 币种设置对话框：新增币种（Code 为空）或改一个币种的名称、小数位和汇兑损益科目。币种汇率列表和币种明细页共用。 *@
+@* Currency setup dialog: add a currency (Code empty) or change a currency's name, decimals and exchange gain / loss accounts. Shared by the currency exchange rates list and the currency details page. *@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.FinanceApp Finance
 @inject ISnackbar Snackbar
@@ -11,7 +11,7 @@
             <MudItem xs="4">
                 @if (Code == null)
                 {
-                    @* 新增：只能从 ISO 4217 币种里选（输代码或英文名搜），不让手打，免得填错代码。 *@
+                    @* Add: can only pick from the ISO 4217 currencies (type the code or English name to search), typing by hand is not allowed, so that a wrong code is not entered. *@
                     <MudAutocomplete T="IsoCurrency" Value="_pick" ValueChanged="Picked" SearchFunc="Search" ToStringFunc="@(x => x == null ? "" : $"{x.Code} {x.Name}")"
                                      Label="@L.T("Currency")" Required="true" Strict="false" CoerceText="true" ResetValueOnEmptyText="true" MaxItems="null"
                                      Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" HelperText="@L.T("Type a code or name to search, then pick from the list")">
@@ -44,11 +44,11 @@
 @code {
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
-    /// 改哪个币种；空 = 新增。
+    /// Which currency is edited; empty = add.
     [Parameter] public string? Code { get; set; }
-    /// 已有的币种代码（新增时查重）。
+    /// The currency codes that already exist (to check for duplicates when adding).
     [Parameter] public IReadOnlySet<string> Existing { get; set; } = new HashSet<string>();
-    /// 保存后：新增时传新币种代码。
+    /// After saving: when adding, the new currency code is passed on.
     [Parameter] public EventCallback<string> OnSaved { get; set; }
 
     sealed class CurForm
@@ -66,7 +66,7 @@
     string? _err;
     bool _wasVisible;
 
-    /// ISO 4217 币种：代码、英文名、常用的金额小数位（.NET 各地区设置里的）。
+    /// ISO 4217 currencies: code, English name, the usual amount decimals (from the .NET region settings).
     public sealed record IsoCurrency(string Code, string Name, int Decimals);
     static readonly List<IsoCurrency> IsoAll = System.Globalization.CultureInfo.GetCultures(System.Globalization.CultureTypes.SpecificCultures)
         .Select(c =>
@@ -83,7 +83,7 @@
 
     IsoCurrency? _pick;
 
-    /// 可选的：ISO 币种里账套还没有的（本位币也不列）。
+    /// Selectable: ISO currencies that the book does not have yet (the local currency is not listed either).
     Task<IEnumerable<IsoCurrency>> Search(string? text, CancellationToken _)
     {
         var lcy = Book.Company().Currency;
@@ -93,7 +93,7 @@
         return Task.FromResult(list);
     }
 
-    /// 选了一个：带出代码、名称和小数位（都还能改名称、小数位）。
+    /// One was picked: fills in the code, name and decimals (the name and decimals can still be changed).
     void Picked(IsoCurrency? x)
     {
         _pick = x;
@@ -101,7 +101,7 @@
         if (x != null) { _f.Name = x.Name; _f.Decimals = Math.Min(x.Decimals, 4); }
     }
 
-    /// 每次打开时按当前币种重新填表。
+    /// Refill the form from the current currency every time it opens.
     protected override void OnParametersSet()
     {
         if (Visible && !_wasVisible)
