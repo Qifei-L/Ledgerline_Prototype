@@ -1,0 +1,46 @@
+@typeparam TDoc where TDoc : class
+
+@* Copy document (BC: Copy Document): pick another document of the same kind from a search box; the page copies its header and lines onto the one being edited (OnCopy). The page closes the dialog (Visible) in OnCopy and decides what is copied. *@
+<MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Copy document")</MudText></TitleContent>
+    <DialogContent>
+        <MudAutocomplete T="TDoc" @bind-Value="_from" Label="@Label" SearchFunc="Search"
+                         ToStringFunc="@(d => d == null ? "" : Text(d))" Variant="Variant.Outlined" Margin="Margin.Dense"
+                         MaxItems="50" Clearable="true" ResetValueOnEmptyText="true" />
+        <MudText Typo="Typo.caption" Class="mt-2" Style="color:var(--ll-gray-600)">@Hint</MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Copy" Disabled="@(_from == null)">@L.T("Copy")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    /// The documents that can be copied from.
+    [Parameter, EditorRequired] public IReadOnlyList<TDoc> Docs { get; set; } = [];
+    /// One line of text per document (shown in the list and searched).
+    [Parameter, EditorRequired] public Func<TDoc, string> Text { get; set; } = default!;
+    /// The caption of the search box and the explanation below it.
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    /// The "Copy" button with the picked document.
+    [Parameter] public EventCallback<TDoc> OnCopy { get; set; }
+
+    TDoc? _from;
+    bool _wasVisible;
+
+    /// Every time the dialog opens, nothing is picked.
+    protected override void OnParametersSet()
+    {
+        if (Visible && !_wasVisible) _from = null;
+        _wasVisible = Visible;
+    }
+
+    Task<IEnumerable<TDoc>> Search(string? text, CancellationToken _) =>
+        Task.FromResult(string.IsNullOrWhiteSpace(text) ? Docs.AsEnumerable()
+            : Docs.Where(d => Text(d).Contains(text.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    Task Copy() => _from is { } d ? OnCopy.InvokeAsync(d) : Task.CompletedTask;
+}

@@ -36,7 +36,8 @@ public sealed record PaymentApplyPreview(int LineNo, string? Contact, int EntryN
 public sealed record PaymentLinePreview(int LineNo, string? Contact, string? Currency, decimal Amount, decimal Applied);
 
 /// Posting preview of a receipt / payment document: the entries that will be recorded, the receipt / payment entry of each party line, and the entries each line will apply.
-public sealed record PaymentPostPreview(PostingPreview Posting, IReadOnlyList<PaymentLinePreview> Lines, IReadOnlyList<PaymentApplyPreview> Applied);
+public sealed record PaymentPostPreview(PostingPreview Posting, IReadOnlyList<PaymentLinePreview> Lines, IReadOnlyList<PaymentApplyPreview> Applied,
+    PostPreviewView View);
 
 /// Transfer voucher: draft or posted. AmountIn only exists when the two accounts have different currencies.
 public sealed record TransferDocView(int Id, string No, string Date, int FromBankAccountId, string? FromBank, string? FromCurrency,
@@ -119,7 +120,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
         {
             // The same function as posting: for account lines with a deferral picked, the deferral entries are also in the preview.
             var p = gl.DryRun($"{BankDocOps.TableOf(DirectionOf(no))} {no}", () => BankDocOps.PostWithDeferrals(gl, no));
-            if (p.Error != null) return new PaymentPostPreview(p, [], []);
+            if (p.Error != null) return new PaymentPostPreview(p, [], [], PostPreviewView.Of(gl, p));
             var d = gl.M.PaymentDocs.ByNo(no) ?? throw new InvalidOperationException("Sequence contains no matching element");
             // The posting writes one payment entry per party line, in line order.
             var partyLines = BankDocOps.LinesOf(d).Where(l => l.Kind != PaymentLineKind.Account).ToList();
@@ -143,7 +144,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
                         Math.Abs(g.Where(x => x.Type is DtlType.PaymentDiscount or DtlType.PaymentTolerance).Sum(x => x.Amount))));
                 }
             }
-            return new PaymentPostPreview(p, lines, rows);
+            return new PaymentPostPreview(p, lines, rows, PostPreviewView.Of(gl, p));
         });
 
     public BankDocsPageData PaymentPage(Caller c, PaymentDirection dir) =>
@@ -172,8 +173,14 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
             AuditAction.FinanceBankTransferPosted, gl => Transfer(gl, BankDocOps.PostTransfer(gl, no)), v => $"{v.No} → {v.PostedDocument}");
 
     public PostingPreview TransferDocPreview(Caller c, string no) =>
-        exec.Read(c, Permissions.BankRead, gl =>
-            gl.DryRun(L.T("Transfer voucher {0}", no), () => gl.PostBankTransfer(BankDocOps.TransferReq(gl.M, no))));
+        exec.Read(c, Permissions.BankRead, gl => TransferDryRun(gl, no));
+
+    /// The same preview in the shape of the posting confirmation (PostPreviewDialog): the entries of each ledger table, as Find entries shows them.
+    public PostPreviewView TransferDocPostPreview(Caller c, string no) =>
+        exec.Read(c, Permissions.BankRead, gl => PostPreviewView.Of(gl, TransferDryRun(gl, no)));
+
+    static PostingPreview TransferDryRun(GlBook gl, string no) =>
+        gl.DryRun(L.T("Transfer voucher {0}", no), () => gl.PostBankTransfer(BankDocOps.TransferReq(gl.M, no)));
 
     public BankDocsPageData TransferPage(Caller c) =>
         exec.Read(c, Permissions.BankRead, gl => Page(gl, []));

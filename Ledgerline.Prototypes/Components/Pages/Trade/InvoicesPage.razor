@@ -204,302 +204,25 @@ else
     <div @onfocusout="@(() => _auto?.Flush())">
         @if (open)
         {
-            @* Window narrower than a tablet in landscape (under 960): the line table does not fit, so no table is shown and a hint to change device is displayed (ll-line-narrow in app.css). *@
-            <MudAlert Severity="Severity.Info" Dense="true" Class="ll-line-narrow">@L.T("The screen is too narrow to lay out the invoice lines. Use a computer or a tablet in landscape, or widen the window.")</MudAlert>
-            @* There is no "add a line": as soon as something is filled in on the last row, an empty row is added below it automatically (OnAfterRender).
-               MudTable does not redraw while a row is being edited: when the number of rows changes, change the @key so that it is rebuilt, then set the original row back to editing (OnAfterRender). *@
-            <MudTable @ref="_table" @key="_tableKey" T="LineEdit" Items="@_lines.ToList()" RowEditPreview="@(o => _editing = o as LineEdit)" Dense="true" Elevation="0" Hover="true" HorizontalScrollbar="true"
-                      EditTrigger="TableEditTrigger.RowClick" CanCancelEdit="false" IsEditRowSwitchingBlocked="false"
-                      ApplyButtonPosition="TableApplyButtonPosition.End" CommitEditIcon="" CommitEditTooltip="" Class="ll-dt ll-line-table">
-                @* Style follows the list (ll-dt). Column widths are fixed (table-layout: fixed): the widths do not jump when a row is opened for editing; the item and description columns share the remaining width. Number columns are right-aligned. *@
-                <HeaderContent>
-                    @* Column widths are in app.css (ll-lc-*): one set for wide screens and a tighter one for narrow screens (under 1400); the type has a fixed width, the number takes 22%, and everything else goes to the description column. *@
-                    <MudTh Class="ll-lc-no">@L.T("Line")</MudTh>
-                    <MudTh Class="ll-lc-type">@L.T("Type")</MudTh>
-                    <MudTh Class="ll-lc-item">@L.T("No.")</MudTh>
-                    <MudTh>@L.T("Description")</MudTh>
-                    @* Columns follow the line types: quantity, unit, unit price and discount only with item / additional fee lines; the tax base only with full-amount tax lines; the lot / serial column only with items that have lots / serial numbers. *@
-                    @if (tracked) { <MudTh Class="ll-lc-track">@L.T("Lot no. / serial no.")</MudTh> }
-                    @if (qtyCols)
-                    {
-                        <MudTh Class="ll-dt-num ll-lc-qty">@L.T("Quantity")</MudTh>
-                        <MudTh Class="ll-lc-unit">@L.T("Unit")</MudTh>
-                        <MudTh Class="ll-dt-num ll-lc-price">@L.T("Unit price")</MudTh>
-                        <MudTh Class="ll-dt-num ll-lc-disc">@L.T("Disc. %")</MudTh>
-                    }
-                    <MudTh Class="ll-lc-tax">@L.T("Taxes")</MudTh>
-                    @if (baseCol) { <MudTh Class="ll-dt-num ll-lc-amt">@L.T("Tax base")</MudTh> }
-                    <MudTh Class="ll-dt-num ll-lc-amt">@L.T("Amount")</MudTh>
-                    @if (deferCol) { <MudTh Class="ll-lc-defer">@L.T("Deferral")</MudTh> }
-                    <MudTh Class="ll-lc-dim">@L.T("Dimension")</MudTh>
-                    <MudTh Class="ll-lc-no"></MudTh>
-                </HeaderContent>
-                <RowTemplate>
-                    @{ var line = context; }
-                    <MudTd>@(_lines.IndexOf(line) + 1)</MudTd>
-                    <MudTd>@KindText(KindOf(line))</MudTd>
-                    <MudTd>
-                        @* A product name that is too long: shown with an ellipsis beyond the maximum width; hover to see the full name *@
-                        <div class="ll-line-cut" title="@LineText(line)">@LineText(line)</div>
-                        @if (line.Type == "Item" && line.SourceDoc != null)
-                        {
-                            <MudText Typo="Typo.caption">@L.T("{0} {1} line {2}{3}{4}", IsSales ? L.T("Shipment") : L.T("Receipt"), line.SourceDoc, line.SourceLine, line.Track != null ? $" · {line.Track}" : "", line.Open is decimal op ? L.T(" · not invoiced {0:0.###}", op) : "")</MudText>
-                        }
-                    </MudTd>
-                    @* A description that is too long: wraps at the maximum width *@
-                    <MudTd><div class="ll-line-wrap">@line.Description</div></MudTd>
-                    @if (tracked) { <MudTd>@line.Track</MudTd> }
-                    @* Numbers are right-aligned (also in the input box when editing, so they do not jump when the row is switched for editing) *@
-                    @if (qtyCols)
-                    {
-                        <MudTd Class="ll-dt-num">@(line.Type != "Account" && line.Qty != 0 ? line.Qty.ToString("#,0.###") : "")</MudTd>
-                        <MudTd>@UnitText(line)</MudTd>
-                        @* Unit price has at least two decimals (like amounts); longer ones are shown as they are *@
-                        <MudTd Class="ll-dt-num">@(line.Type != "Account" ? line.Price?.ToString("#,0.00####") : "")</MudTd>
-                        <MudTd Class="ll-dt-num">@(line.Type != "Account" && line.Disc != 0 ? line.Disc.ToString("0.##") : "")</MudTd>
-                    }
-                    @* Tax and dimension each have a column: each tax / dimension is a small tag (as Odoo); if they do not fit they wrap within their own cell and the column does not need to be widened.
-                       The tax of a full-amount tax line is already in the first column, so this tax cell is left empty and the tax base is in the tax base column. *@
-                    <MudTd>
-                        @if (!IsFull(line))
-                        {
-                            <div class="ll-tags" title="@string.Join(L.T(" / "), line.Taxes)">@foreach (var tx in line.Taxes) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ll-tag">@tx</MudChip> }</div>
-                        }
-                    </MudTd>
-                    @if (baseCol) { <MudTd Class="ll-dt-num">@(IsFull(line) ? line.VatBase?.ToString("N2") : "")</MudTd> }
-                    <MudTd Class="ll-dt-num">@(Amount(line) is var a && a != 0 ? a.ToString("N2") : "")</MudTd>
-                    @if (deferCol)
-                    {
-                        @* Deferral: template code; for those whose start date or number of periods was changed on the line, hover to see *@
-                        <MudTd><div class="ll-line-cut" title="@DeferralDialog.Summary(line.Deferral, line.DeferralStart, line.DeferralPeriods)">@line.Deferral</div></MudTd>
-                    }
-                    <MudTd><div class="ll-tags" title="@string.Join(" · ", new[] { line.Dept, line.Project }.Where(x => !string.IsNullOrWhiteSpace(x)))">@foreach (var dim in new[] { line.Dept, line.Project }.Where(x => !string.IsNullOrWhiteSpace(x))) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ll-tag">@dim</MudChip> }</div></MudTd>
-                    <MudTd Class="ll-lc-x">
-                        @* The empty row added automatically at the end has nothing to delete, so no x is shown *@
-                        @if (IsTyped(line))
-                        {
-                            <span @onclick:stopPropagation="true"><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="@L.T("Remove this line")" OnClick="@(() => RemoveLine(line))" /></span>
-                        }
-                    </MudTd>
-                </RowTemplate>
-                <RowEditingTemplate>
-                    @{ var line = context; }
-                    <MudTd>@(_lines.IndexOf(line) + 1)</MudTd>
-                    <MudTd>
-                        @* Type: whichever kind is chosen, the number on the right lists only that kind. Item lines brought in from a shipment / receipt cannot change type. *@
-                        @if (line.Type == "Item" && line.SourceDoc != null)
-                        {
-                            <span>@KindText("Item")</span>
-                        }
-                        else
-                        {
-                            <MudSelect T="string" Value="@KindOf(line)" ValueChanged="@(k => SetKind(line, k))" Variant="Variant.Text" Margin="Margin.Dense" Dense="true">
-                                <MudSelectItem T="string" Value="@("Item")">@L.T("Item")</MudSelectItem>
-                                @if (!IsSales || line.Type == "Charge")
-                                {
-                                    <MudSelectItem T="string" Value="@("Charge")">@L.T("Item charge")</MudSelectItem>
-                                }
-                                <MudSelectItem T="string" Value="@("Account")">@L.T("Account")</MudSelectItem>
-                                @if (FullCodes.Count > 0)
-                                {
-                                    <MudSelectItem T="string" Value="@("FullTax")">@L.T("Full tax")</MudSelectItem>
-                                }
-                            </MudSelect>
-                        }
-                    </MudTd>
-                    <MudTd>
-                        @if (line.Type == "Item" && line.SourceDoc != null)
-                        {
-                            <span>@line.Item?.Name</span>
-                            <MudText Typo="Typo.caption">@L.T("{0} {1} line {2}{3}{4}", IsSales ? L.T("Shipment") : L.T("Receipt"), line.SourceDoc, line.SourceLine, line.Track != null ? $" · {line.Track}" : "", line.Open is decimal op ? L.T(" · not invoiced {0:0.###}", op) : "")</MudText>
-                        }
-                        else
-                        {
-                            @* Number: lists only the kind of the type on the left (for a sales invoice, additional fees are only listed for lines that are already additional fees) *@
-                            <div class="d-flex align-center gap-1">
-                                <div style="flex:1;min-width:0">
-                                    <LinePicker Only="@KindOf(line)" Kind="@line.Type" Item="line.Item" Account="@line.Account" Charge="@line.Charge" Where="@(i => !i.Blocked)" Variant="Variant.Text"
-                                                Charges="@(!IsSales || line.Type == "Charge" ? ChargeChoices.Select(ch => (ch.No, ch.Description)) : null)"
-                                                FullTaxes="@FullCodes.Select(kv => (kv.Key, kv.Value))" FullTax="@FullCode(line)"
-                                                ValueChanged="@(p => PickLine(line, p))" />
-                                </div>
-                                @if (line.Type == "Charge")
-                                {
-                                    var (st, stDone) = ChargeAssignDialog.Status(line.AssignMethod, line.AssignTo.Count, line.Assigns.Sum(x => x.Qty), line.Qty);
-                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="@(stDone ? Color.Primary : Color.Warning)" StartIcon="@Icons.Material.Outlined.CallSplit"
-                                               Disabled="@(line.Charge == null)" OnClick="@(() => OpenAssign(line))" Style="white-space:nowrap">@st</MudButton>
-                                }
-                            </div>
-                        }
-                    </MudTd>
-                    <MudTd>
-                        <MudTextField T="string" Value="line.Description" ValueChanged="@(v => { line.Description = v; _auto?.EditedNow(); })" Margin="Margin.Dense" />
-                    </MudTd>
-                    @if (tracked)
-                    {
-                        <MudTd>
-                            @if (line.Type == "Item" && line.SourceDoc == null && line.Item?.Tracking is { } t && t != TrackingCode.None)
-                            {
-                                <MudTextField T="string" Value="line.Track" ValueChanged="@(v => { line.Track = v; _auto?.EditedNow(); })"
-                                              Placeholder="@(t == TrackingCode.Serial ? L.T("Serial no.") : L.T("Lot no."))" Margin="Margin.Dense" />
-                                @if (!IsSales && t == TrackingCode.LotExpiry)
-                                {
-                                    <DateField Value="line.Expiry" ValueChanged="@(d => { line.Expiry = d; _auto?.EditedNow(); })" Label="@L.T("Due date")" Width="100%" />
-                                }
-                            }
-                        </MudTd>
-                    }
-                    @if (qtyCols)
-                    {
-                        <MudTd Class="ll-dt-num">
-                            @if (line.Type != "Account")
-                            {
-                                <MudNumericField T="decimal" Value="line.Qty" ValueChanged="@(v => { line.Qty = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
-                            }
-                        </MudTd>
-                        <MudTd>@UnitText(line)</MudTd>
-                        <MudTd Class="ll-dt-num">
-                            @if (line.Type != "Account")
-                            {
-                                <MudNumericField T="decimal?" Value="line.Price" ValueChanged="@(v => { line.Price = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
-                            }
-                        </MudTd>
-                        <MudTd Class="ll-dt-num">
-                            @if (line.Type != "Account")
-                            {
-                                <MudNumericField T="decimal" Value="line.Disc" ValueChanged="@(v => { line.Disc = v; _auto?.Edited(); })" Min="0" Max="100" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
-                            }
-                        </MudTd>
-                    }
-                    <MudTd>
-                        @* Tax: multi-select drop-down. A full-amount tax is not chosen here but in the first column (the whole line is that tax); this cell is empty on a full-amount tax line *@
-                        @if (!IsFull(line))
-                        {
-                            <MudSelect T="string" SelectedValues="line.Taxes" SelectedValuesChanged="@(v => { line.Taxes = v.ToList(); _auto?.EditedNow(); })" MultiSelection="true"
-                                       Placeholder="@L.T("No tax")" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive" Dense="true">
-                                @foreach (var tx in ctx.Taxes.Where(t => !t.FullTax)) { <MudSelectItem T="string" Value="tx.Code">@tx.Code @tx.Name</MudSelectItem> }
-                            </MudSelect>
-                        }
-                    </MudTd>
-                    @if (baseCol)
-                    {
-                        <MudTd Class="ll-dt-num">
-                            @* Tax base: only filled in on full-amount tax lines (the tax base this tax corresponds to) *@
-                            @if (IsFull(line))
-                            {
-                                <MudNumericField T="decimal?" Value="line.VatBase" ValueChanged="@(v => { line.VatBase = v; _auto?.Edited(); })"
-                                                 HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
-                            }
-                        </MudTd>
-                    }
-                    <MudTd Class="ll-dt-num">
-                        @if (line.Type != "Account")
-                        {
-                            @(Amount(line) is var a && a != 0 ? a.ToString("N2") : "")
-                        }
-                        else
-                        {
-                            <MudNumericField T="decimal?" Value="line.Amount" ValueChanged="@(v => { line.Amount = v; _auto?.Edited(); })" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
-                        }
-                    </MudTd>
-                    @if (deferCol)
-                    {
-                        <MudTd>
-                            @* Deferral (BC's "Deferral Code"): picking a template = the income / expense of this line is recognized in periods; the button beside it shows the deferral schedule and changes the start date and number of periods.
-                               Only item lines and account lines can pick one (not additional fee lines, full-amount tax lines, or purchase lines brought in from a receipt). *@
-                            @if (CanDefer(line))
-                            {
-                                <div class="d-flex align-center">
-                                    <div style="flex:1;min-width:0">
-                                        <MudSelect T="string" Value="line.Deferral" ValueChanged="@(c => PickDeferral(line, c))" Clearable="true" Placeholder="@L.T("No deferral")"
-                                                   Variant="Variant.Text" Margin="Margin.Dense" Dense="true" RelativeWidth="DropdownWidth.Adaptive">
-                                            @foreach (var t in _deferrals?.Templates ?? []) { <MudSelectItem T="string" Value="t.Code">@t.Code @t.Description</MudSelectItem> }
-                                        </MudSelect>
-                                    </div>
-                                    <MudIconButton Icon="@Icons.Material.Outlined.EventRepeat" Size="Size.Small" title="@L.T("Deferral schedule")" Disabled="@(line.Deferral == null)" OnClick="@(() => OpenDeferral(line))" />
-                                </div>
-                            }
-                        </MudTd>
-                    }
-                    <MudTd>
-                        @* Dimensions (department, project) are merged into one box: open it, pick the dimension on the left and tick the value on the right, at most one per dimension; when empty it shows the header's department / project (the header's is used when the line has none) *@
-                        <DimsPicker Dept="@line.Dept" Project="@line.Project" ValueChanged="@(v => { line.Dept = v.Dept; line.Project = v.Project; _auto?.EditedNow(); })"
-                                    Placeholder="@string.Join(" · ", new[] { _dept, _project }.Where(x => !string.IsNullOrWhiteSpace(x)))" Variant="Variant.Text" />
-                    </MudTd>
-                    <MudTd Class="ll-lc-x">
-                        @if (IsTyped(line))
-                        {
-                            <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="@L.T("Remove this line")" OnClick="@(() => RemoveLine(line))" />
-                        }
-                    </MudTd>
-                </RowEditingTemplate>
-            </MudTable>
-            @* Below the invoice lines (as BC and Xero invoices): remarks on the left (printed on the invoice output, so the customer sees them), totals on the right, one item per row, amounts right-aligned. *@
-            <div class="ll-doc-foot">
-                <div class="ll-doc-note">
-                    <MudTextField T="string" Value="_comment" ValueChanged="@(v => { _comment = v; _auto?.EditedNow(); })" Label="@L.T("Notes")"
-                                  Lines="4" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                </div>
-                @Totals(doc, total, true)
-            </div>
+            @* The line table (DocLines, inline row editing) and below it the notes and totals (DocFooter); the columns are declared in LineCols. *@
+            <DocLines TLine="LineEdit" Lines="_lines" Columns="LineCols(ctx, tracked, qtyCols, baseCol, deferCol)" IsTyped="IsTyped" NewLine="NewLine" LayoutKey="LayoutKey" Appended="StateHasChanged"
+                      NarrowText="@L.T("The screen is too narrow to lay out the invoice lines. Use a computer or a tablet in landscape, or widen the window.")" />
+            <DocFooter Notes="@_comment" NotesChanged="@(v => { _comment = v; _auto?.EditedNow(); })">@Totals(doc, total, true)</DocFooter>
         }
         else
         {
             <DataTable T="InvoiceDraftLineView" Items="@doc!.Lines" Columns="PostedCols" ShowToolbar="false" Paging="false" MaxHeight="none" />
             @* After posting: looks the same as the draft, remarks on the left (read-only), totals on the right taken from the invoice entries that were posted. *@
-            <div class="ll-doc-foot solo">
-                <div class="ll-doc-note">
-                    @if (!string.IsNullOrWhiteSpace(doc.Comment)) { <div class="ll-doc-note-label">@L.T("Notes")</div><div class="ll-doc-note-text">@doc.Comment</div> }
-                </div>
-                @Totals(doc, total, false)
-            </div>
+            <DocFooter ReadOnly="true" Notes="@doc.Comment">@Totals(doc, total, false)</DocFooter>
         }
     </div>
     @* Posting confirmation = forced preview: date and totals above; below, one tab per table as in Find entries, listing the entries a trial posting would write (value entries included). *@
-    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post the {0}", SideText)</MudText></TitleContent>
-        <DialogContent>
-            <MudText Class="mb-2">@L.T("Post by {0}{1}:", _date?.ToString("yyyy-MM-dd"), _contact == null ? "" : L.T(", {0} {1}", PartyText, _contact))</MudText>
-            <MudText>@L.T("{0} lines:", Lines().Count())<TotalsLine Totals="_totals" LineNet="total" /></MudText>
-            @foreach (var pt in _totals?.Parallel ?? [])
-            {
-                var pr = _parRates != null && _parRates.TryGetValue(pt.Currency, out var typedRate) ? L.T("Per the rate on the document {0:#,0.######}", typedRate) : L.T("Per rate table");
-                <MudText Typo="Typo.body2">@L.T("{0} total", pt.Currency) <b class="ll-num">@pt.Gross.ToString($"N{pt.Decimals}")</b>@L.T(", tax") <b class="ll-num">@pt.Tax.ToString($"N{pt.Decimals}")</b>@L.T("({0})", pr)</MudText>
-            }
-            <CorrectionBanner DraftNo="@_no" Chain="true" />
-            @if (_pv is { } pv)
-            {
-                @if (pv.Error != null)
-                {
-                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@L.T("Posting would be rejected: {0}", pv.Error)</MudAlert>
-                }
-                else
-                {
-                    <MudText Typo="Typo.subtitle2" Class="mt-4">@L.T("Entries to be written")</MudText>
-                    <EntryTabs Entries="pv.Entries" OpenLinks="false" PageKey="post-preview" />
-                }
-            }
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_pv?.Error != null)">@(_thenNew ? L.T("Post and new") : L.T("Post"))</MudButton>
-        </DialogActions>
-    </MudDialog>
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@L.T("Post the {0}", SideText)" Date="_date" PartyLabel="@PartyText" Party="@_contact" LineCount="Lines().Count()"
+                       Totals="_totals" LineNet="total" ParallelRates="_parRates" DraftNo="@_no" Preview="_pv" ThenNew="_thenNew" OnPost="Post" />
 
     @* Copy document: pick another invoice of this side (unposted or posted); its header and lines are copied onto this one; the date and number are not copied, and lines brought in from shipments / receipts do not keep their source. *@
-    <MudDialog @bind-Visible="_copyOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Copy document")</MudText></TitleContent>
-        <DialogContent>
-            <MudAutocomplete T="InvoiceDraftView" @bind-Value="_copyFrom" Label="@(L.T("Copy from which {0}", SideText))" SearchFunc="SearchCopy"
-                             ToStringFunc="@(d => d == null ? "" : CopyText(d))" Variant="Variant.Outlined" Margin="Margin.Dense"
-                             MaxItems="50" Clearable="true" ResetValueOnEmptyText="true" />
-            <MudText Typo="Typo.caption" Class="mt-2" Style="color:var(--ll-gray-600)">@L.T("The header and lines now on this invoice will be replaced by those of the chosen one; the posting date stays.")</MudText>
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _copyOpen = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="CopyNow" Disabled="@(_copyFrom == null)">@L.T("Copy")</MudButton>
-        </DialogActions>
-    </MudDialog>
+    <CopyDocDialog TDoc="InvoiceDraftView" @bind-Visible="_copyOpen" Docs="_copyList" Text="CopyText" Label="@(L.T("Copy from which {0}", SideText))"
+                   Hint="@L.T("The header and lines now on this invoice will be replaced by those of the chosen one; the posting date stays.")" OnCopy="CopyNow" />
 
     @* Bring in from receipts / shipments: the posted receipt / shipment lines of this party that are not invoiced yet; those ticked are added as invoice lines (the quantity is the uninvoiced quantity first and may be reduced). *@
     <MudDialog @bind-Visible="_sourceOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
@@ -686,55 +409,26 @@ else
     /// A draft is worked out by trial posting (_totals); after posting they are taken from the invoice entries that were posted (_postedTotals); when they cannot be worked out the tax amount and total including tax show "-" and the reason is written at the bottom.
     RenderFragment Totals(InvoiceDraftView? doc, decimal total, bool editable) => __builder =>
     {
-        var t0 = editable ? _totals : _postedTotals;
-        var incl = editable ? _incl : doc?.PricesIncludeTax == true;
-        var cur = t0?.Currency is { } tc ? $" {tc}" : "";
-        <dl class="ll-doc-totals">
-            <dt>@(incl ? L.T("Line amount (incl. tax)") : L.T("Line amount"))</dt><dd>@((t0?.LineNet ?? total).ToString("N2"))@cur</dd>
-            @* Whole-document discount % (BC: Invoice Discount %): applied once more after the line discounts, and only to item lines and additional fee lines; it cannot be filled in on an invoice with only account lines. *@
-            <dt>@L.T("Invoice discount %")</dt>
-            <dd class="ll-doc-disc">
-                @if (doc?.InvoiceDiscountAmount is > 0 and var off) { <span class="off">−@off.ToString("N2")</span> }
-                @if (editable)
-                {
-                    <MudNumericField T="decimal?" Value="_invDisc" ValueChanged="@(v => { _invDisc = v; _auto?.EditedNow(); })" Min="0" Max="100" HideSpinButtons="true"
-                                     Format="0.##" Variant="Variant.Text" Margin="Margin.Dense" Underline="true"
-                                     Disabled="@(doc?.PostsAsBill == true && _invDisc is null or 0)" />
-                }
-                else
-                {
-                    <span>@(doc?.InvoiceDiscountPct is > 0 and var pct ? pct.ToString("0.##") : "—")</span>
-                }
-            </dd>
-            @if (t0 is { Error: null } t)
-            {
-                if (t.Currency != null)
-                {
-                    <dt class="grand">@L.T("Total including tax")</dt><dd class="grand">@(t.Gross?.ToString("N2"))@cur</dd>
-                    <dt class="sub">@L.T("Local currency excl. tax")</dt><dd class="sub">@(t.NetLcy?.ToString("N2"))</dd>
-                    @foreach (var part in TaxRows(t)) { <dt class="sub">@L.T("Local currency {0}", part.Name)</dt><dd class="sub">@part.Amount.ToString("N2")</dd> }
-                    <dt class="sub">@L.T("Local currency total incl. tax")</dt><dd class="sub">@(t.GrossLcy?.ToString("N2"))</dd>
-                }
-                else
-                {
-                    <dt>@L.T("Amount excl. tax")</dt><dd>@(t.NetLcy?.ToString("N2"))</dd>
-                    @foreach (var part in TaxRows(t)) { <dt>@part.Name</dt><dd>@part.Amount.ToString("N2")</dd> }
-                    <dt class="grand">@L.T("Total including tax")</dt><dd class="grand">@(t.GrossLcy?.ToString("N2"))</dd>
-                }
-            }
-            else
-            {
-                <dt>@L.T("Tax amount")</dt><dd class="none">—</dd>
-                <dt class="grand">@L.T("Total including tax")</dt><dd class="grand none">—</dd>
-                @if (t0?.Error is { } why) { <dd class="why">@why</dd> }
-            }
-        </dl>
+        <DocTotals Totals="@(editable ? _totals : _postedTotals)" LineNet="total" Included="@(editable ? _incl : doc?.PricesIncludeTax == true)">
+            <Extra>
+                @* Whole-document discount % (BC: Invoice Discount %): applied once more after the line discounts, and only to item lines and additional fee lines; it cannot be filled in on an invoice with only account lines. *@
+                <dt>@L.T("Invoice discount %")</dt>
+                <dd class="ll-doc-disc">
+                    @if (doc?.InvoiceDiscountAmount is > 0 and var off) { <span class="off">−@off.ToString("N2")</span> }
+                    @if (editable)
+                    {
+                        <MudNumericField T="decimal?" Value="_invDisc" ValueChanged="@(v => { _invDisc = v; _auto?.EditedNow(); })" Min="0" Max="100" HideSpinButtons="true"
+                                         Format="0.##" Variant="Variant.Text" Margin="Margin.Dense" Underline="true"
+                                         Disabled="@(doc?.PostsAsBill == true && _invDisc is null or 0)" />
+                    }
+                    else
+                    {
+                        <span>@(doc?.InvoiceDiscountPct is > 0 and var pct ? pct.ToString("0.##") : "—")</span>
+                    }
+                </dd>
+            </Extra>
+        </DocTotals>
     };
-
-    /// Tax rows in the totals: separated by tax category (VAT, withholding tax and other taxes, one row each); when there is no tax, one row "Tax amount 0.00". Local currency.
-    static IEnumerable<(string Name, decimal Amount)> TaxRows(Ledgerline.Application.Trade.DocTotalsView t) =>
-        t.TaxByCategory is { Count: > 0 } parts ? parts.Select(x => (x.Category, x.AmountLcy)) : [(L.T("Tax amount"), t.TaxLcy ?? 0)];
-
     bool _incl;
     /// Totals after posting (taken from the invoice entries that were posted); empty for a draft.
     Ledgerline.Application.Trade.DocTotalsView? _postedTotals;
@@ -1156,45 +850,288 @@ else
         _auto?.EditedNow();
     }
 
-    MudTable<LineEdit>? _table;
-    /// The line being edited in the table (MudTable tells it in RowEditPreview).
-    LineEdit? _editing;
-    /// How many lines the table was built with; the table's @key (a new key rebuilds it).
-    int _tableCount, _tableKey;
-    /// Which optional columns the table was built with (quantity etc. = 1, tax base = 2, lot / serial = 4).
-    int _tableCols;
-    /// The line to put back into editing once the rebuilt table has rendered.
-    LineEdit? _reEdit;
+    // ---------- line table (DocLines) ----------
+    /// The columns of the line table. Which optional columns exist follows the line types (tracked, qtyCols, baseCol, deferCol); the cell contents below are the old row templates, one method per cell.
+    List<DocColumn<LineEdit>> LineCols(TradeDocPageData ctx, bool tracked, bool qtyCols, bool baseCol, bool deferCol) =>
+    [
+        // Column widths are in app.css (ll-lc-*): one set for wide screens and a tighter one for narrow screens (under 1400); the type has a fixed width, the number takes 22%, and everything else goes to the description column.
+        new() { Header = L.T("Line"), HeaderClass = "ll-lc-no", Display = line => NoCell(line) },
+        new() { Header = L.T("Type"), HeaderClass = "ll-lc-type", Display = line => TypeCell(line), Edit = line => TypeEdit(line) },
+        new() { Header = L.T("No."), HeaderClass = "ll-lc-item", Display = line => WhatCell(line), Edit = line => WhatEdit(line) },
+        new() { Header = L.T("Description"), Display = line => DescCell(line), Edit = line => DescEdit(line) },
+        // Columns follow the line types: quantity, unit, unit price and discount only with item / additional fee lines; the tax base only with full-amount tax lines; the lot / serial column only with items that have lots / serial numbers.
+        new() { Visible = tracked, Header = L.T("Lot no. / serial no."), HeaderClass = "ll-lc-track", Display = line => TrackCell(line), Edit = line => TrackEdit(line) },
+        // Numbers are right-aligned (also in the input box when editing, so they do not jump when the row is switched for editing)
+        new() { Visible = qtyCols, Header = L.T("Quantity"), HeaderClass = "ll-dt-num ll-lc-qty", CellClass = "ll-dt-num", Display = line => QtyCell(line), Edit = line => QtyEdit(line) },
+        new() { Visible = qtyCols, Header = L.T("Unit"), HeaderClass = "ll-lc-unit", Display = line => UnitCell(line) },
+        new() { Visible = qtyCols, Header = L.T("Unit price"), HeaderClass = "ll-dt-num ll-lc-price", CellClass = "ll-dt-num", Display = line => PriceCell(line), Edit = line => PriceEdit(line) },
+        new() { Visible = qtyCols, Header = L.T("Disc. %"), HeaderClass = "ll-dt-num ll-lc-disc", CellClass = "ll-dt-num", Display = line => DiscCell(line), Edit = line => DiscEdit(line) },
+        new() { Header = L.T("Taxes"), HeaderClass = "ll-lc-tax", Display = line => TaxCell(line), Edit = line => TaxEdit(ctx, line) },
+        new() { Visible = baseCol, Header = L.T("Tax base"), HeaderClass = "ll-dt-num ll-lc-amt", CellClass = "ll-dt-num", Display = line => BaseCell(line), Edit = line => BaseEdit(line) },
+        new() { Header = L.T("Amount"), HeaderClass = "ll-dt-num ll-lc-amt", CellClass = "ll-dt-num", Display = line => AmountCell(line), Edit = line => AmountEdit(line) },
+        new() { Visible = deferCol, Header = L.T("Deferral"), HeaderClass = "ll-lc-defer", Display = line => DeferCell(line), Edit = line => DeferEdit(line) },
+        new() { Header = L.T("Dimension"), HeaderClass = "ll-lc-dim", Display = line => DimCell(line), Edit = line => DimEdit(line) },
+        new() { HeaderClass = "ll-lc-no", CellClass = "ll-lc-x", Display = line => RemoveCell(line), Edit = line => RemoveEdit(line) },
+    ];
 
-    /// The table always keeps one empty row at the end (as BC, with no "add a line"): once the last row has something filled in a row is added, with the same type as the previous row.
-    /// While a row is being edited MudTable does not redraw, and it cannot see that the number of rows changed: change @key to rebuild the table, and after rebuilding set the original row back to editing.
-    protected override void OnAfterRender(bool firstRender)
+    /// A number that changes when the set of optional columns changes: quantity etc. = 1, tax base = 2, lot / serial = 4 (DocLines rebuilds the table when it changes).
+    int LayoutKey() => (_lines.Any(l => l.Type != "Account") ? 1 : 0) + (_lines.Any(IsFull) ? 2 : 0)
+        + (Lines().Any(l => l.Item?.Tracking is { } t && t != TrackingCode.None) ? 4 : 0);
+
+    /// The empty row appended at the end: the same type as the previous row.
+    static LineEdit NewLine(LineEdit? prev) => new() { Type = prev?.Type ?? "Item" };
+
+    RenderFragment NoCell(LineEdit line) => __builder =>
     {
-        if (_reEdit is { } re && _table != null)
+        @(_lines.IndexOf(line) + 1)
+    };
+
+    RenderFragment TypeCell(LineEdit line) => __builder =>
+    {
+        @KindText(KindOf(line))
+    };
+
+    RenderFragment TypeEdit(LineEdit line) => __builder =>
+    {
+        @* Type: whichever kind is chosen, the number on the right lists only that kind. Item lines brought in from a shipment / receipt cannot change type. *@
+        @if (line.Type == "Item" && line.SourceDoc != null)
         {
-            _reEdit = null;
-            if (_lines.Contains(re)) _table.SetEditingItem(re);
+            <span>@KindText("Item")</span>
         }
-        if (_lines.Count == 0 || Typed().Contains(_lines[^1]))
+        else
         {
-            _lines.Add(new() { Type = _lines.LastOrDefault()?.Type ?? "Item" });
-            StateHasChanged();
-            return;
+            <MudSelect T="string" Value="@KindOf(line)" ValueChanged="@(k => SetKind(line, k))" Variant="Variant.Text" Margin="Margin.Dense" Dense="true">
+                <MudSelectItem T="string" Value="@("Item")">@L.T("Item")</MudSelectItem>
+                @if (!IsSales || line.Type == "Charge")
+                {
+                    <MudSelectItem T="string" Value="@("Charge")">@L.T("Item charge")</MudSelectItem>
+                }
+                <MudSelectItem T="string" Value="@("Account")">@L.T("Account")</MudSelectItem>
+                @if (FullCodes.Count > 0)
+                {
+                    <MudSelectItem T="string" Value="@("FullTax")">@L.T("Full tax")</MudSelectItem>
+                }
+            </MudSelect>
         }
-        // Columns are the same: which columns appear changed (the line types changed), and the table being edited cannot see it, so it is rebuilt too.
-        var cols = (_lines.Any(l => l.Type != "Account") ? 1 : 0) + (_lines.Any(IsFull) ? 2 : 0)
-            + (Lines().Any(l => l.Item?.Tracking is { } t && t != TrackingCode.None) ? 4 : 0);
-        if (_lines.Count != _tableCount || cols != _tableCols)
+    };
+
+    RenderFragment WhatCell(LineEdit line) => __builder =>
+    {
+        @* A product name that is too long: shown with an ellipsis beyond the maximum width; hover to see the full name *@
+        <div class="ll-line-cut" title="@LineText(line)">@LineText(line)</div>
+        @if (line.Type == "Item" && line.SourceDoc != null)
         {
-            _tableCount = _lines.Count; _tableCols = cols;
-            if (_editing != null)
+            <MudText Typo="Typo.caption">@L.T("{0} {1} line {2}{3}{4}", IsSales ? L.T("Shipment") : L.T("Receipt"), line.SourceDoc, line.SourceLine, line.Track != null ? $" · {line.Track}" : "", line.Open is decimal op ? L.T(" · not invoiced {0:0.###}", op) : "")</MudText>
+        }
+    };
+
+    RenderFragment WhatEdit(LineEdit line) => __builder =>
+    {
+        @if (line.Type == "Item" && line.SourceDoc != null)
+        {
+            <span>@line.Item?.Name</span>
+            <MudText Typo="Typo.caption">@L.T("{0} {1} line {2}{3}{4}", IsSales ? L.T("Shipment") : L.T("Receipt"), line.SourceDoc, line.SourceLine, line.Track != null ? $" · {line.Track}" : "", line.Open is decimal op ? L.T(" · not invoiced {0:0.###}", op) : "")</MudText>
+        }
+        else
+        {
+            @* Number: lists only the kind of the type on the left (for a sales invoice, additional fees are only listed for lines that are already additional fees) *@
+            <div class="d-flex align-center gap-1">
+                <div style="flex:1;min-width:0">
+                    <LinePicker Only="@KindOf(line)" Kind="@line.Type" Item="line.Item" Account="@line.Account" Charge="@line.Charge" Where="@(i => !i.Blocked)" Variant="Variant.Text"
+                                Charges="@(!IsSales || line.Type == "Charge" ? ChargeChoices.Select(ch => (ch.No, ch.Description)) : null)"
+                                FullTaxes="@FullCodes.Select(kv => (kv.Key, kv.Value))" FullTax="@FullCode(line)"
+                                ValueChanged="@(p => PickLine(line, p))" />
+                </div>
+                @if (line.Type == "Charge")
+                {
+                    var (st, stDone) = ChargeAssignDialog.Status(line.AssignMethod, line.AssignTo.Count, line.Assigns.Sum(x => x.Qty), line.Qty);
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="@(stDone ? Color.Primary : Color.Warning)" StartIcon="@Icons.Material.Outlined.CallSplit"
+                               Disabled="@(line.Charge == null)" OnClick="@(() => OpenAssign(line))" Style="white-space:nowrap">@st</MudButton>
+                }
+            </div>
+        }
+    };
+
+    RenderFragment DescCell(LineEdit line) => __builder =>
+    {
+        @* A description that is too long: wraps at the maximum width *@
+        <div class="ll-line-wrap">@line.Description</div>
+    };
+
+    RenderFragment DescEdit(LineEdit line) => __builder =>
+    {
+        <MudTextField T="string" Value="line.Description" ValueChanged="@(v => { line.Description = v; _auto?.EditedNow(); })" Margin="Margin.Dense" />
+    };
+
+    RenderFragment TrackCell(LineEdit line) => __builder =>
+    {
+        @line.Track
+    };
+
+    RenderFragment TrackEdit(LineEdit line) => __builder =>
+    {
+        @if (line.Type == "Item" && line.SourceDoc == null && line.Item?.Tracking is { } t && t != TrackingCode.None)
+        {
+            <MudTextField T="string" Value="line.Track" ValueChanged="@(v => { line.Track = v; _auto?.EditedNow(); })"
+                          Placeholder="@(t == TrackingCode.Serial ? L.T("Serial no.") : L.T("Lot no."))" Margin="Margin.Dense" />
+            @if (!IsSales && t == TrackingCode.LotExpiry)
             {
-                _reEdit = _editing;
-                _tableKey++;
-                StateHasChanged();
+                <DateField Value="line.Expiry" ValueChanged="@(d => { line.Expiry = d; _auto?.EditedNow(); })" Label="@L.T("Due date")" Width="100%" />
             }
         }
-    }
+    };
+
+    RenderFragment QtyCell(LineEdit line) => __builder =>
+    {
+        @(line.Type != "Account" && line.Qty != 0 ? line.Qty.ToString("#,0.###") : "")
+    };
+
+    RenderFragment QtyEdit(LineEdit line) => __builder =>
+    {
+        @if (line.Type != "Account")
+        {
+            <MudNumericField T="decimal" Value="line.Qty" ValueChanged="@(v => { line.Qty = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
+        }
+    };
+
+    RenderFragment UnitCell(LineEdit line) => __builder =>
+    {
+        @UnitText(line)
+    };
+
+    RenderFragment PriceCell(LineEdit line) => __builder =>
+    {
+        @* Unit price has at least two decimals (like amounts); longer ones are shown as they are *@
+        @(line.Type != "Account" ? line.Price?.ToString("#,0.00####") : "")
+    };
+
+    RenderFragment PriceEdit(LineEdit line) => __builder =>
+    {
+        @if (line.Type != "Account")
+        {
+            <MudNumericField T="decimal?" Value="line.Price" ValueChanged="@(v => { line.Price = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
+        }
+    };
+
+    RenderFragment DiscCell(LineEdit line) => __builder =>
+    {
+        @(line.Type != "Account" && line.Disc != 0 ? line.Disc.ToString("0.##") : "")
+    };
+
+    RenderFragment DiscEdit(LineEdit line) => __builder =>
+    {
+        @if (line.Type != "Account")
+        {
+            <MudNumericField T="decimal" Value="line.Disc" ValueChanged="@(v => { line.Disc = v; _auto?.Edited(); })" Min="0" Max="100" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
+        }
+    };
+
+    // Tax and dimension each have a column: each tax / dimension is a small tag (as Odoo); if they do not fit they wrap within their own cell and the column does not need to be widened.
+    // The tax of a full-amount tax line is already in the first column, so this tax cell is left empty and the tax base is in the tax base column.
+    RenderFragment TaxCell(LineEdit line) => __builder =>
+    {
+        @if (!IsFull(line))
+        {
+            <div class="ll-tags" title="@string.Join(L.T(" / "), line.Taxes)">@foreach (var tx in line.Taxes) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ll-tag">@tx</MudChip> }</div>
+        }
+    };
+
+    RenderFragment TaxEdit(TradeDocPageData ctx, LineEdit line) => __builder =>
+    {
+        @* Tax: multi-select drop-down. A full-amount tax is not chosen here but in the first column (the whole line is that tax); this cell is empty on a full-amount tax line *@
+        @if (!IsFull(line))
+        {
+            <MudSelect T="string" SelectedValues="line.Taxes" SelectedValuesChanged="@(v => { line.Taxes = v.ToList(); _auto?.EditedNow(); })" MultiSelection="true"
+                       Placeholder="@L.T("No tax")" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive" Dense="true">
+                @foreach (var tx in ctx.Taxes.Where(t => !t.FullTax)) { <MudSelectItem T="string" Value="tx.Code">@tx.Code @tx.Name</MudSelectItem> }
+            </MudSelect>
+        }
+    };
+
+    RenderFragment BaseCell(LineEdit line) => __builder =>
+    {
+        @(IsFull(line) ? line.VatBase?.ToString("N2") : "")
+    };
+
+    RenderFragment BaseEdit(LineEdit line) => __builder =>
+    {
+        @* Tax base: only filled in on full-amount tax lines (the tax base this tax corresponds to) *@
+        @if (IsFull(line))
+        {
+            <MudNumericField T="decimal?" Value="line.VatBase" ValueChanged="@(v => { line.VatBase = v; _auto?.Edited(); })"
+                             HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
+        }
+    };
+
+    RenderFragment AmountCell(LineEdit line) => __builder =>
+    {
+        @(Amount(line) is var a && a != 0 ? a.ToString("N2") : "")
+    };
+
+    RenderFragment AmountEdit(LineEdit line) => __builder =>
+    {
+        @if (line.Type != "Account")
+        {
+            @(Amount(line) is var a && a != 0 ? a.ToString("N2") : "")
+        }
+        else
+        {
+            <MudNumericField T="decimal?" Value="line.Amount" ValueChanged="@(v => { line.Amount = v; _auto?.Edited(); })" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
+        }
+    };
+
+    RenderFragment DeferCell(LineEdit line) => __builder =>
+    {
+        @* Deferral: template code; for those whose start date or number of periods was changed on the line, hover to see *@
+        <div class="ll-line-cut" title="@DeferralDialog.Summary(line.Deferral, line.DeferralStart, line.DeferralPeriods)">@line.Deferral</div>
+    };
+
+    RenderFragment DeferEdit(LineEdit line) => __builder =>
+    {
+        @* Deferral (BC's "Deferral Code"): picking a template = the income / expense of this line is recognized in periods; the button beside it shows the deferral schedule and changes the start date and number of periods.
+           Only item lines and account lines can pick one (not additional fee lines, full-amount tax lines, or purchase lines brought in from a receipt). *@
+        @if (CanDefer(line))
+        {
+            <div class="d-flex align-center">
+                <div style="flex:1;min-width:0">
+                    <MudSelect T="string" Value="line.Deferral" ValueChanged="@(c => PickDeferral(line, c))" Clearable="true" Placeholder="@L.T("No deferral")"
+                               Variant="Variant.Text" Margin="Margin.Dense" Dense="true" RelativeWidth="DropdownWidth.Adaptive">
+                        @foreach (var t in _deferrals?.Templates ?? []) { <MudSelectItem T="string" Value="t.Code">@t.Code @t.Description</MudSelectItem> }
+                    </MudSelect>
+                </div>
+                <MudIconButton Icon="@Icons.Material.Outlined.EventRepeat" Size="Size.Small" title="@L.T("Deferral schedule")" Disabled="@(line.Deferral == null)" OnClick="@(() => OpenDeferral(line))" />
+            </div>
+        }
+    };
+
+    RenderFragment DimCell(LineEdit line) => __builder =>
+    {
+        <div class="ll-tags" title="@string.Join(" · ", new[] { line.Dept, line.Project }.Where(x => !string.IsNullOrWhiteSpace(x)))">@foreach (var dim in new[] { line.Dept, line.Project }.Where(x => !string.IsNullOrWhiteSpace(x))) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ll-tag">@dim</MudChip> }</div>
+    };
+
+    RenderFragment DimEdit(LineEdit line) => __builder =>
+    {
+        @* Dimensions (department, project) are merged into one box: open it, pick the dimension on the left and tick the value on the right, at most one per dimension; when empty it shows the header's department / project (the header's is used when the line has none) *@
+        <DimsPicker Dept="@line.Dept" Project="@line.Project" ValueChanged="@(v => { line.Dept = v.Dept; line.Project = v.Project; _auto?.EditedNow(); })"
+                    Placeholder="@string.Join(" · ", new[] { _dept, _project }.Where(x => !string.IsNullOrWhiteSpace(x)))" Variant="Variant.Text" />
+    };
+
+    RenderFragment RemoveCell(LineEdit line) => __builder =>
+    {
+        @* The empty row added automatically at the end has nothing to delete, so no x is shown *@
+        @if (IsTyped(line))
+        {
+            <span @onclick:stopPropagation="true"><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="@L.T("Remove this line")" OnClick="@(() => RemoveLine(line))" /></span>
+        }
+    };
+
+    RenderFragment RemoveEdit(LineEdit line) => __builder =>
+    {
+        @if (IsTyped(line))
+        {
+            <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="@L.T("Remove this line")" OnClick="@(() => RemoveLine(line))" />
+        }
+    };
 
     void RemoveLine(LineEdit line)
     {
@@ -1289,27 +1226,20 @@ else
 
     // ---------- Copy document ----------
     bool _copyOpen;
-    InvoiceDraftView? _copyFrom;
     List<InvoiceDraftView> _copyList = [];
 
     void OpenCopy()
     {
         _copyList = Trade.InvoiceDrafts(Book.Me, SideKey).Where(d => d.No != _no).OrderByDescending(d => d.Id).ToList();
-        _copyFrom = null;
         _copyOpen = true;
     }
 
     static string CopyText(InvoiceDraftView d) => $"{d.PostedDocument ?? d.No} · {d.Contact ?? L.T("(no partner chosen)")} · {d.Date} · {d.TotalAmount:N2} · {d.Status}";
 
-    Task<IEnumerable<InvoiceDraftView>> SearchCopy(string? text, CancellationToken _) =>
-        Task.FromResult(string.IsNullOrWhiteSpace(text) ? _copyList.AsEnumerable()
-            : _copyList.Where(d => CopyText(d).Contains(text.Trim(), StringComparison.OrdinalIgnoreCase)));
-
     /// Copy the header and lines of the picked invoice onto this one (posting date, due date, document date, VAT date and manually entered rates are not copied: they belong to that document);
     /// lines brought in from a receipt / shipment only copy item, quantity and unit price, and do not keep the source, so that the same receipt / shipment line is not invoiced twice.
-    void CopyNow()
+    void CopyNow(InvoiceDraftView d)
     {
-        if (_copyFrom is not { } d) return;
         _copyOpen = false;
         _contact = d.Contact; _location = d.Location; _currency = d.Currency; _ext = null; _comment = d.Comment;
         _terms = d.PaymentTerms; _reason = d.ReasonCode; _dept = d.Dept; _project = d.Project;

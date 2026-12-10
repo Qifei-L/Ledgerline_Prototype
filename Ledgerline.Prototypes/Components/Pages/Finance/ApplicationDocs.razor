@@ -19,7 +19,6 @@
    shows what will post, then posts through FinanceApp.PostApplicationDoc (GlBook.PostApplication). A posted one has
    Reversal / Correction (PostedDocActions); after a reversal it stays, marked Reversed.
    ?side=customer|vendor picks the side of a list or a new one; ?entry={no} on a new one pre-fills the party and that money entry. *@
-<PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 @if (No == null)
 {
     var listSide = SideFromQuery();
@@ -87,7 +86,7 @@ else
             @if (open)
             {
                 <FastTab Title="@L.T("General")" Wide="true">
-                    <div class="ll-form-grid">
+                    <div class="ll-form-grid ll-rows">
                         <MudAutocomplete T="int?" Value="_contact" ValueChanged="PickContact" Label="@side.Text()"
                                          SearchFunc="@((t, _) => FindParty(contacts, side, t))"
                                          ToStringFunc="@(id => contacts.FirstOrDefault(c => c.Id == id) is { } c ? Ui.PartyLabel(c, side) : "")"
@@ -174,7 +173,7 @@ else
                             <MudSpacer />
                             <MudText Typo="Typo.body2">@L.T("{0} items selected", _from.Count)</MudText>
                         </div>
-                        <MudTable T="ApplicationEntryView" Items="left" Dense="true" Hover="true" Elevation="0" Class="ll-apply-table">
+                        <MudTable T="ApplicationEntryView" Items="left" Dense="true" Hover="true" Elevation="0" HorizontalScrollbar="true" Class="ll-apply-table">
                             <HeaderContent>
                                 <MudTh Style="width:40px">
                                     <MudCheckBox T="bool" Value="@(left.Count > 0 && left.All(e => _from.Contains(e.No)))" ValueChanged="@(v => TickAllLeft(left, v))"
@@ -203,7 +202,7 @@ else
                             <MudSpacer />
                             <MudText Typo="Typo.body2">@L.T("{0} documents selected", _lines.Count)</MudText>
                         </div>
-                        <MudTable T="ApplicationEntryView" Items="right" Dense="true" Hover="true" Elevation="0" Class="ll-apply-table">
+                        <MudTable T="ApplicationEntryView" Items="right" Dense="true" Hover="true" Elevation="0" HorizontalScrollbar="true" Class="ll-apply-table">
                             <HeaderContent>
                                 <MudTh Style="width:40px"></MudTh>
                                 <MudTh>@L.T("Document no.")</MudTh>
@@ -303,35 +302,19 @@ else
         </MudGrid>
     }
 
-    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post application")</MudText></TitleContent>
-        <DialogContent>
-            @if (open)
-            {
-                <MudText Class="mb-2">@L.T("Apply {1} items (available {2}) of {0} to {3} documents, totaling", _date?.ToString("yyyy-MM-dd"), _from.Count, Amt(cur, avail), _lines.Count) <b>@Amt(cur, alloc)</b></MudText>
-            }
-            @if (_correctPlan is { } cp)
-            {
-                <MudText Class="mb-2">@L.T("This is a correction of {0}: on posting it first reverses {1} (with everything below it), then posts this one, in one go.", cp.No, cp.No)</MudText>
-                <ChainTable Steps="cp.Steps" />
-                @if (cp.Blocked is { } why) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@L.T("Cannot reverse: {0}", why)</MudAlert> }
-            }
-            @if (_postPreview?.Error is { } pe)
-            {
-                <MudAlert Severity="Severity.Error" Dense="true">@L.T("Posting would be rejected: {0}", pe)</MudAlert>
-            }
-            else if (_postPreview != null)
-            {
-                <MudText>@L.T("{0} detail entries and {1} G/L entries will be written.", _postPreview.Dtl.Count, _postPreview.Entries.Count)</MudText>
-                <MudButton Class="mt-2" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility"
-                           OnClick="@(() => { _confirm = false; _preview = _postPreview; })">@L.T("View the entries that will be written")</MudButton>
-            }
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_postPreview?.Error != null)">@L.T("Post")</MudButton>
-        </DialogActions>
-    </MudDialog>
+    @* Posting confirmation = forced preview (the entries of every ledger table the posting would write); the page's own sentences come first. *@
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@L.T("Post application")" Date="_date" Preview="_postPreview" OnPost="Post">
+        @if (open)
+        {
+            <MudText Class="mb-2">@L.T("Apply {1} items (available {2}) of {0} to {3} documents, totaling", _date?.ToString("yyyy-MM-dd"), _from.Count, Amt(cur, avail), _lines.Count) <b>@Amt(cur, alloc)</b></MudText>
+        }
+        @if (_correctPlan is { } cp)
+        {
+            <MudText Class="mb-2">@L.T("This is a correction of {0}: on posting it first reverses {1} (with everything below it), then posts this one, in one go.", cp.No, cp.No)</MudText>
+            <ChainTable Steps="cp.Steps" />
+            @if (cp.Blocked is { } why) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@L.T("Cannot reverse: {0}", why)</MudAlert> }
+        }
+    </PostPreviewDialog>
 
 }
 
@@ -392,13 +375,13 @@ else
     string? _no;
     int? _version;
     AutoSave? _auto;
-    PostingPreview? _preview, _postPreview;
+    PostPreviewView? _postPreview;
 
     protected override void OnParametersSet()
     {
         var key = Nav.Uri;
         if (_shown == key) return;
-        _shown = key; _err = null; _preview = null;
+        _shown = key; _err = null;
         _no = No is null or "new" ? null : No;
         _version = null;
         _auto?.Reset();
@@ -654,7 +637,7 @@ else
         _err = null;
         if (_auto?.Flush() == false) { _err = _auto.Error; return; }
         if (_no is not { } no) return;
-        _postPreview = Finance.ApplicationDocPostingPreview(Book.Me, no, L.T("Application {0}", no));
+        _postPreview = Finance.ApplicationDocPostPreview(Book.Me, no, L.T("Application {0}", no));
         _correctPlan = _correctOf is { Open: true } co ? Posted.Plan(Book.Me, co.CorrectsNo) : null;
         _confirm = true;
     }

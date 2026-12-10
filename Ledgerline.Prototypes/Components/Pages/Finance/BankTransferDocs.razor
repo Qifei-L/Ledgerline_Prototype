@@ -57,7 +57,7 @@ else
             @if (open)
             {
                 <FastTab Title="@L.T("General")" Wide="true">
-                    <div class="ll-form-grid">
+                    <div class="ll-form-grid ll-rows">
                         <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="@L.T("Posting date")" Required="true" Width="100%" />
                         <MudSelect T="string" Value="_from" ValueChanged="@(v => { _from = v; _auto?.EditedNow(); })" Label="@L.T("From bank account")" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var b in ctx.Banks) { <MudSelectItem T="string" Value="b.Code">@BankText(b)</MudSelectItem> }
@@ -73,18 +73,22 @@ else
                                              Min="0" HideSpinButtons="true" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                                              HelperText="@(_amount is > 0 && _amountIn is > 0 ? L.T("Equivalent 1 {0} = {1:0.######} {2}", CurText(ctx, fromCur), _amountIn.Value / _amount.Value, CurText(ctx, toCur)) : null)" />
                         }
+                        <MudTextField T="string" Value="_desc" ValueChanged="@(v => { _desc = v; _auto?.Edited(); })" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
+                    </div>
+                    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
+                        @L.T("Saved as a draft automatically while you type; posting needs a from and a to bank account and an amount. When the two accounts differ in currency, enter both the out and in amounts.")
+                    </MudText>
+                </FastTab>
+                <FastTab Title="@L.T("More")" Wide="true" Expanded="@(_reason != null || !string.IsNullOrWhiteSpace(_dept) || !string.IsNullOrWhiteSpace(_project) || _docDate != null)">
+                    <div class="ll-form-grid ll-rows">
                         <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var r in ctx.ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
                         </MudSelect>
-                        <MudTextField T="string" Value="_desc" ValueChanged="@(v => { _desc = v; _auto?.Edited(); })" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
                         <MudTextField T="string" Value="_dept" ValueChanged="@(v => { _dept = v; _auto?.Edited(); })" Label="@L.T("Department")" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
                         <MudTextField T="string" Value="_project" ValueChanged="@(v => { _project = v; _auto?.Edited(); })" Label="@L.T("Project")" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
                         <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
                     </div>
                 </FastTab>
-                <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
-                    @L.T("Saved as a draft automatically while you type; posting needs a from and a to bank account and an amount. When the two accounts differ in currency, enter both the out and in amounts.")
-                </MudText>
             }
             else
             {
@@ -112,43 +116,8 @@ else
         </ChildContent>
     </CardPage>
 
-    <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post transfer")</MudText></TitleContent>
-        <DialogContent>
-            @if (_preview is { } p)
-            {
-                @if (p.Error != null)
-                {
-                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@L.T("Posting would be rejected: {0}", p.Error)</MudAlert>
-                }
-                else
-                {
-                    var names = Ledger.Names(Book.Me);
-                    <MudText Class="mb-2">@L.T("Posting by {0} will record these entries:", _date?.ToString("yyyy-MM-dd"))</MudText>
-                    <MudSimpleTable Dense="true">
-                        <thead><tr><th>@L.T("Account")</th><th>@L.T("Summary")</th><th style="text-align:right">@L.T("Debit")</th><th style="text-align:right">@L.T("Credit")</th></tr></thead>
-                        <tbody>
-                            @foreach (var e in p.Entries)
-                            {
-                                <tr><td>@names.Acc(e.AccountId)</td><td>@e.Memo</td>
-                                    <td style="text-align:right">@(e.Debit == 0 ? "" : e.Debit.ToString("N2"))</td>
-                                    <td style="text-align:right">@(e.Credit == 0 ? "" : e.Credit.ToString("N2"))</td></tr>
-                            }
-                        </tbody>
-                    </MudSimpleTable>
-                    @foreach (var b in p.Bank)
-                    {
-                        <MudText Typo="Typo.body2" Class="mt-2">@L.T("Bank account {0}: {1} {2} {3}", b.Bank, b.Amount >= 0 ? L.T("Income") : L.T("Expenditure"), Math.Abs(b.Amount).ToString("N2"), b.Currency == "" ? "" : b.Currency)</MudText>
-                    }
-                }
-            }
-            <CorrectionBanner DraftNo="@_no" Chain="true" />
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_preview?.Error != null)">@L.T("Post")</MudButton>
-        </DialogActions>
-    </MudDialog>
+    @* Posting confirmation = forced preview (the entries of every ledger table the posting would write). *@
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@L.T("Post transfer")" Date="_date" DraftNo="@_no" Preview="_preview" OnPost="Post" />
 }
 
 @code {
@@ -172,7 +141,7 @@ else
     string? _from, _to, _reason, _desc, _dept, _project, _err;
     decimal? _amount, _amountIn;
     bool _confirm;
-    PostingPreview? _preview;
+    PostPreviewView? _preview;
     string? _shown;
     string? _no;
     int? _version;
@@ -302,7 +271,7 @@ else
         _err = null;
         if (_auto?.Flush() == false) { _err = _auto.Error; return; }
         if (_no is not { } no) return;
-        try { _preview = Bank.TransferDocPreview(Book.Me, no); }
+        try { _preview = Bank.TransferDocPostPreview(Book.Me, no); }
         catch (Exception ex) { _err = ex.Message; return; }
         _confirm = true;
     }

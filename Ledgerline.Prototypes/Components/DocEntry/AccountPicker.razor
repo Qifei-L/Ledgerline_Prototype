@@ -4,7 +4,7 @@
 
 <MudAutocomplete T="Ledgerline.Application.Ledger.AccountPickView" Value="Current" ValueChanged="Changed" SearchFunc="Find" ToStringFunc="@(a => a == null ? "" : a.Label)"
                  Label="@Label" Disabled="Disabled" Clearable="true" ResetValueOnEmptyText="true" MaxItems="50"
-                 Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="150" Class="@Class" />
+                 Variant="Variant" Margin="Margin.Dense" DebounceInterval="150" Class="@Class" />
 
 @code {
     [Parameter] public string? Value { get; set; }
@@ -12,6 +12,8 @@
     [Parameter] public string Label { get; set; } = L.T("Account");
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Class { get; set; }
+    /// Style of the box: bordered by default; inline editing in a table uses Text (underline only).
+    [Parameter] public Variant Variant { get; set; } = Variant.Outlined;
     /// Only accounts of this account type (a posting group's control account); None lists every posting account.
     [Parameter] public Ledgerline.Domain.GeneralLedger.AccKind Kind { get; set; }
     Ledgerline.Application.Ledger.AccountPickView? Current => Value == null ? null : Ledger.AccountChoices(Book.Me, Permissions.BooksRead).FirstOrDefault(a => a.Code == Value);

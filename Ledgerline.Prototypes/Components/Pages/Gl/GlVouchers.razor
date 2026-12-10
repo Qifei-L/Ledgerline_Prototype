@@ -56,121 +56,55 @@ else
             <CorrectionBanner DraftNo="@_no" />
             @if (open)
             {
-                <div class="ll-vch-head">
-                    <div class="ll-vch-head-row">
-                        <div style="width:180px;flex:none">
-                            <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="@L.T("Posting date")" Required="true" Width="100%" />
-                        </div>
+                <FastTab Title="@L.T("General")" Wide="true">
+                    <div class="ll-form-grid ll-rows">
+                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="@L.T("Posting date")" Required="true" Width="100%" />
                         <MudTextField T="string" Value="_memo" ValueChanged="@(v => { _memo = v; _auto?.EditedNow(); })" Label="@L.T("Summary")" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                      Style="flex:1" />
-                        <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => _more = !_more)" Style="white-space:nowrap"
-                                   EndIcon="@(MoreShown() ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)">
-                            @L.T("More {0}", MoreCount() is > 0 and var mc ? L.T("({0})", mc) : "")
-                        </MudButton>
+                                      Class="ll-span-2" />
                     </div>
-                    <MudCollapse Expanded="MoreShown()">
-                        <div class="ll-form-grid mt-3">
-                            <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                @foreach (var r in ctx.Reasons) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Text</MudSelectItem> }
-                            </MudSelect>
-                            <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
-                            <DateField Value="_vatDate" ValueChanged="@(d => { _vatDate = d; _auto?.EditedNow(); })" Label="@L.T("VAT date")" Width="100%" />
-                            <DimPicker Dimension="DEPT" Label="@L.T("Department")" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
-                            <DimPicker Dimension="PROJECT" Label="@L.T("Project")" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
-                        </div>
-                    </MudCollapse>
-                </div>
+                </FastTab>
+                <FastTab Title="@L.T("More")" Wide="true" Expanded="@(MoreCount() > 0)">
+                    <div class="ll-form-grid ll-rows">
+                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var r in ctx.Reasons) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Text</MudSelectItem> }
+                        </MudSelect>
+                        <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
+                        <DateField Value="_vatDate" ValueChanged="@(d => { _vatDate = d; _auto?.EditedNow(); })" Label="@L.T("VAT date")" Width="100%" />
+                        <DimsPicker Label="@L.T("Dimension")" Dept="@_dept" Project="@_project" ValueChanged="@(v => { _dept = v.Dept; _project = v.Project; _auto?.EditedNow(); })" />
+                    </div>
+                </FastTab>
             }
             else
             {
-                <div class="ll-vch-head ll-vch-facts">
-                    <div><span>@L.T("Posting date")</span><b>@doc!.Date</b></div>
-                    <div><span>@L.T("Summary")</span><b>@doc.Memo</b></div>
-                    <div><span>@L.T("Status")</span><b>@doc.Status</b></div>
+                <FastTab Title="@L.T("General")">
+                    <Field Label="@L.T("Posting date")" Value="@doc!.Date" Importance="Importance.Promoted" />
+                    <Field Label="@L.T("Summary")" Value="@doc.Memo" Importance="Importance.Promoted" />
+                    <Field Label="@L.T("Status")" Value="@doc.Status" />
                     @if (doc.PostedDocument != null)
                     {
-                        <div><span>@L.T("Posting documents")</span><MudLink Href="@($"/gl/doc/{doc.PostedDocument}")" Typo="Typo.inherit">@doc.PostedDocument</MudLink></div>
+                        <Field Label="@L.T("Posting documents")" Summary="@doc.PostedDocument">
+                            <MudLink Href="@($"/gl/doc/{doc.PostedDocument}")" Typo="Typo.inherit">@doc.PostedDocument</MudLink>
+                        </Field>
                     }
-                    @if (doc.ReasonCode != null) { <div><span>@L.T("Reason code")</span><b>@doc.ReasonCode</b></div> }
-                    @if (doc.DocumentDate != null) { <div><span>@L.T("Document date")</span><b>@doc.DocumentDate</b></div> }
-                    @if (doc.VatDate != null) { <div><span>@L.T("VAT date")</span><b>@doc.VatDate</b></div> }
-                    @if (doc.Dept != null) { <div><span>@L.T("Department")</span><b>@doc.Dept</b></div> }
-                    @if (doc.Project != null) { <div><span>@L.T("Project")</span><b>@doc.Project</b></div> }
-                </div>
+                    @if (doc.ReasonCode != null) { <Field Label="@L.T("Reason code")" Value="@doc.ReasonCode" /> }
+                    @if (doc.DocumentDate != null) { <Field Label="@L.T("Document date")" Value="@doc.DocumentDate" /> }
+                    @if (doc.VatDate != null) { <Field Label="@L.T("VAT date")" Value="@doc.VatDate" /> }
+                    @if (doc.Dept != null) { <Field Label="@L.T("Department")" Value="@doc.Dept" /> }
+                    @if (doc.Project != null) { <Field Label="@L.T("Project")" Value="@doc.Project" /> }
+                </FastTab>
             }
         </ChildContent>
     </CardPage>
 
-    <div class="ll-vch-lines" @onfocusout="@(() => _auto?.Flush())">
-        <div class="ll-vch-lines-title">@L.T("Entry lines") <span>@(open ? _lines.Count : doc!.Lines.Count)</span></div>
-        @* Entry lines: MudDataGrid cell editing (EditMode=Cell); after posting the same table is read-only. *@
+    <div class="ll-count-head">
+        <div class="ll-form-sec" style="margin:0">@L.T("Entry lines ({0})", open ? Lines().Count() : doc!.Lines.Count)</div>
+    </div>
+    @* Entry lines: DocLines (inline row editing, an empty row is appended automatically) and below it the totals (DocFooter, no notes box: the summary is in the header); after posting the lines are shown read-only. *@
+    <div @onfocusout="@(() => _auto?.Flush())">
         @if (open)
         {
-            <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
-                         SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
-                <Columns>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Line")" Editable="false" HeaderStyle="width:40px">
-                        <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Account / bank account")" HeaderStyle="width:34%">
-                        <EditTemplate Context="c">
-                            @{ var line = c.Item; }
-                            <div class="d-flex align-center gap-1">
-                                <MudToggleIconButton Toggled="line.IsBank" ToggledChanged="@(v => SetBank(line, v))" Size="Size.Small"
-                                                     Icon="@Icons.Material.Outlined.AccountTree" ToggledIcon="@Icons.Material.Outlined.AccountBalance" ToggledColor="Color.Primary"
-                                                     title="@(line.IsBank ? L.T("Bank account line; click to change it to an account") : L.T("Account line; click to change it to a bank account"))" />
-                                <div style="flex:1;min-width:0">
-                                    @if (line.IsBank)
-                                    {
-                                        <MudSelect T="string" Value="line.Bank" ValueChanged="@(v => PickBank(line, v))" Placeholder="@L.T("Bank account")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                                   RelativeWidth="DropdownWidth.Adaptive">
-                                            @foreach (var b in ctx.Banks) { <MudSelectItem T="string" Value="b.Code">@b.Code @(b.Name != b.Code ? b.Name : "") @(b.Currency != "" ? L.T("({0})", b.Currency) : "")</MudSelectItem> }
-                                        </MudSelect>
-                                    }
-                                    else
-                                    {
-                                        <AccountPicker Value="@line.Account" ValueChanged="@(a => PickAccount(line, a))" Label="" />
-                                    }
-                                </div>
-                            </div>
-                            @if (DetailText(line) is { } detail) { <MudText Typo="Typo.caption">@detail</MudText> }
-                        </EditTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Description")">
-                        <EditTemplate Context="c">
-                            <MudTextField T="string" Value="c.Item.Description" ValueChanged="@(v => { c.Item.Description = v; _auto?.EditedNow(); })"
-                                          Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@(_memo ?? "")" />
-                        </EditTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Department")" HeaderStyle="width:120px">
-                        <EditTemplate Context="c"><DimPicker Dimension="DEPT" Value="@c.Item.Dept" ValueChanged="@(v => { c.Item.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" /></EditTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Project")" HeaderStyle="width:120px">
-                        <EditTemplate Context="c"><DimPicker Dimension="PROJECT" Value="@c.Item.Project" ValueChanged="@(v => { c.Item.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" /></EditTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Debit")" HeaderStyle="width:130px">
-                        <EditTemplate Context="c">
-                            <MudNumericField T="decimal?" Value="c.Item.Debit" ValueChanged="@(v => SetDebit(c.Item, v))" Min="0" HideSpinButtons="true" Immediate="true"
-                                             Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </EditTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Credit")" HeaderStyle="width:130px">
-                        <EditTemplate Context="c">
-                            <MudNumericField T="decimal?" Value="c.Item.Credit" ValueChanged="@(v => SetCredit(c.Item, v))" Min="0" HideSpinButtons="true" Immediate="true"
-                                             Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </EditTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="" Editable="false" HeaderStyle="width:76px" CellStyle="white-space:nowrap">
-                        <CellTemplate Context="c">
-                            @if (!c.Item.IsBank)
-                            {
-                                <MudIconButton Icon="@Icons.Material.Outlined.Tune" Size="Size.Small" title="@L.T("Tax / allocation")" OnClick="@(() => OpenDetail(c.Item))" />
-                            }
-                            <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="@L.T("Remove this line")" OnClick="@(() => RemoveLine(c.Item))" />
-                        </CellTemplate>
-                    </TemplateColumn>
-                </Columns>
-            </MudDataGrid>
+            <DocLines TLine="LineEdit" Lines="_lines" Columns="LineCols(ctx)" IsTyped="IsTyped" NewLine="NewLine" Appended="StateHasChanged" />
+            <DocFooter HideNotes="true">@VoucherTotals(sumDr, sumCr)</DocFooter>
         }
         else
         {
@@ -199,24 +133,8 @@ else
                     </TemplateColumn>
                 </Columns>
             </MudDataGrid>
+            <DocFooter ReadOnly="true" HideNotes="true">@VoucherTotals(sumDr, sumCr)</DocFooter>
         }
-        <div class="ll-vch-foot">
-            @if (open)
-            {
-                <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine">@L.T("Add a line")</MudButton>
-            }
-            <MudSpacer />
-            <div class="ll-vch-sum"><span>@L.T("Total debit")</span><b>@sumDr.ToString("N2")</b></div>
-            <div class="ll-vch-sum"><span>@L.T("Total credit")</span><b>@sumCr.ToString("N2")</b></div>
-            @if (sumDr == sumCr)
-            {
-                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Icon="@Icons.Material.Outlined.CheckCircle">@L.T("Debits equal credits")</MudChip>
-            }
-            else
-            {
-                <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Icon="@Icons.Material.Outlined.ErrorOutline">@L.T("Gap {0}", (sumDr - sumCr).ToString("N2"))</MudChip>
-            }
-        </div>
     </div>
 
     <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
@@ -332,13 +250,9 @@ else
     DateTime? _date, _vatDate, _docDate;
     string? _reason, _memo, _err, _dept, _project;
     bool _confirm, _detailOpen;
-    /// "More" is expanded (expanded on open when something was filled in).
-    bool _more;
     LineEdit? _detail;
 
-    bool MoreShown() => _more;
-
-    /// How many items are filled in under "More" (shown on the button).
+    /// How many items are filled in under "More" (the tab is open when there are any).
     int MoreCount() => new object?[] { _reason, _docDate, _vatDate, _dept, _project }.Count(v => v is not null and not "");
 
     string? _shown, _posted;
@@ -376,7 +290,6 @@ else
             _date = Ledger.DefaultPostDate(Book.Me); _reason = null; _memo = null; _lines = [new()];
             _vatDate = null; _docDate = null; _dept = null; _project = null;
         }
-        _more = MoreCount() > 0;
     }
 
     // ---------- list ----------
@@ -462,9 +375,7 @@ else
     IEnumerable<LineEdit> Lines() => _lines.Where(l => l.IsBank ? l.Bank != null : l.Account != null);
 
     /// Lines with anything typed: the draft keeps them all, even without an account or amount yet.
-    IEnumerable<LineEdit> Typed() => _lines.Where(l => l.Account != null || l.Bank != null || l.Debit != null || l.Credit != null
-        || !string.IsNullOrWhiteSpace(l.Description) || !string.IsNullOrWhiteSpace(l.Dept) || !string.IsNullOrWhiteSpace(l.Project)
-        || l.TaxType != null || l.Taxes.Count > 0 || l.Allocs.Count > 0);
+    IEnumerable<LineEdit> Typed() => _lines.Where(IsTyped);
 
     void PickAccount(LineEdit line, string? code)
     {
@@ -522,18 +433,163 @@ else
         _auto?.Edited();
     }
 
-    /// A blank line holds nothing to save; whatever is still waiting is saved now.
-    void AddLine()
-    {
-        _lines.Add(new());
-        _auto?.Flush();
-    }
-
     void RemoveLine(LineEdit line)
     {
         _lines.Remove(line);
+        if (_lines.Count == 0) _lines.Add(new());
         _auto?.EditedNow();
     }
+
+    // ---------- line table (DocLines) ----------
+    /// The columns of the line table (inline row editing, as on the invoice page). The cell contents are the old DataGrid cell editors, one method per cell.
+    List<DocColumn<LineEdit>> LineCols(Ctx ctx) =>
+    [
+        new() { Header = L.T("Line"), HeaderClass = "ll-lc-no", Display = line => NoCell(line) },
+        new() { Header = L.T("Account / bank account"), HeaderClass = "ll-lc-acct", Display = line => AccountCell(ctx, line), Edit = line => AccountEdit(ctx, line) },
+        new() { Header = L.T("Description"), Display = line => DescCell(line), Edit = line => DescEdit(line) },
+        new() { Header = L.T("Department"), HeaderClass = "ll-lc-dim", Display = line => DeptCell(line), Edit = line => DeptEdit(line) },
+        new() { Header = L.T("Project"), HeaderClass = "ll-lc-dim", Display = line => ProjectCell(line), Edit = line => ProjectEdit(line) },
+        new() { Header = L.T("Debit"), HeaderClass = "ll-dt-num ll-lc-amt", CellClass = "ll-dt-num", Display = line => DebitCell(line), Edit = line => DebitEdit(line) },
+        new() { Header = L.T("Credit"), HeaderClass = "ll-dt-num ll-lc-amt", CellClass = "ll-dt-num", Display = line => CreditCell(line), Edit = line => CreditEdit(line) },
+        new() { HeaderClass = "ll-lc-act", CellClass = "ll-lc-x", Display = line => ActionCell(line), Edit = line => ActionCell(line) },
+    ];
+
+    /// The empty row appended at the end.
+    static LineEdit NewLine(LineEdit? prev) => new();
+
+    /// Lines with anything typed (the draft keeps them all, even without an account or amount yet).
+    static bool IsTyped(LineEdit l) => l.Account != null || l.Bank != null || l.Debit != null || l.Credit != null
+        || !string.IsNullOrWhiteSpace(l.Description) || !string.IsNullOrWhiteSpace(l.Dept) || !string.IsNullOrWhiteSpace(l.Project)
+        || l.TaxType != null || l.Taxes.Count > 0 || l.Allocs.Count > 0;
+
+    Dictionary<string, string>? _accLabels;
+
+    /// The text shown on a row that is not being edited: the account (code and name) or the bank account (code, name, currency).
+    string AccountText(Ctx ctx, LineEdit l) => l.IsBank
+        ? ctx.Banks.FirstOrDefault(b => b.Code == l.Bank) is { Code: not null } b ? $"{b.Code}{(b.Name != b.Code ? " " + b.Name : "")}{(b.Currency != "" ? " " + L.T("({0})", b.Currency) : "")}" : l.Bank ?? ""
+        : l.Account == null ? "" : (_accLabels ??= Ledger.AccountChoices(Book.Me, Permissions.BooksRead).ToDictionary(x => x.Code, x => x.Label)).GetValueOrDefault(l.Account) ?? l.Account;
+
+    RenderFragment NoCell(LineEdit line) => __builder =>
+    {
+        @(_lines.IndexOf(line) + 1)
+    };
+
+    RenderFragment AccountCell(Ctx ctx, LineEdit line) => __builder =>
+    {
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@(line.IsBank ? Icons.Material.Outlined.AccountBalance : Icons.Material.Outlined.AccountTree)" Size="Size.Small"
+                     Style="color:var(--ll-gray-600)" title="@(line.IsBank ? L.T("Bank account") : L.T("Account"))" />
+            <div class="ll-line-cut" title="@AccountText(ctx, line)">@AccountText(ctx, line)</div>
+        </div>
+        @if (DetailText(line) is { } detail) { <MudText Typo="Typo.caption">@detail</MudText> }
+    };
+
+    RenderFragment AccountEdit(Ctx ctx, LineEdit line) => __builder =>
+    {
+        <div class="d-flex align-center gap-1">
+            <MudToggleIconButton Toggled="line.IsBank" ToggledChanged="@(v => SetBank(line, v))" Size="Size.Small"
+                                 Icon="@Icons.Material.Outlined.AccountTree" ToggledIcon="@Icons.Material.Outlined.AccountBalance" ToggledColor="Color.Primary"
+                                 title="@(line.IsBank ? L.T("Bank account line; click to change it to an account") : L.T("Account line; click to change it to a bank account"))" />
+            <div style="flex:1;min-width:0">
+                @if (line.IsBank)
+                {
+                    <MudSelect T="string" Value="line.Bank" ValueChanged="@(v => PickBank(line, v))" Placeholder="@L.T("Bank account")" Clearable="true" Variant="Variant.Text" Margin="Margin.Dense"
+                               RelativeWidth="DropdownWidth.Adaptive">
+                        @foreach (var b in ctx.Banks) { <MudSelectItem T="string" Value="b.Code">@b.Code @(b.Name != b.Code ? b.Name : "") @(b.Currency != "" ? L.T("({0})", b.Currency) : "")</MudSelectItem> }
+                    </MudSelect>
+                }
+                else
+                {
+                    <AccountPicker Value="@line.Account" ValueChanged="@(a => PickAccount(line, a))" Label="" Variant="Variant.Text" />
+                }
+            </div>
+        </div>
+        @if (DetailText(line) is { } detail) { <MudText Typo="Typo.caption">@detail</MudText> }
+    };
+
+    RenderFragment DescCell(LineEdit line) => __builder =>
+    {
+        <div class="ll-line-wrap">@line.Description</div>
+    };
+
+    RenderFragment DescEdit(LineEdit line) => __builder =>
+    {
+        <MudTextField T="string" Value="line.Description" ValueChanged="@(v => { line.Description = v; _auto?.EditedNow(); })" Margin="Margin.Dense" Placeholder="@(_memo ?? "")" />
+    };
+
+    RenderFragment DeptCell(LineEdit line) => __builder =>
+    {
+        <div class="ll-tags" title="@line.Dept">@if (!string.IsNullOrWhiteSpace(line.Dept)) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ll-tag">@line.Dept</MudChip> }</div>
+    };
+
+    RenderFragment DeptEdit(LineEdit line) => __builder =>
+    {
+        <DimPicker Dimension="DEPT" Value="@line.Dept" ValueChanged="@(v => { line.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" Variant="Variant.Text" />
+    };
+
+    RenderFragment ProjectCell(LineEdit line) => __builder =>
+    {
+        <div class="ll-tags" title="@line.Project">@if (!string.IsNullOrWhiteSpace(line.Project)) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ll-tag">@line.Project</MudChip> }</div>
+    };
+
+    RenderFragment ProjectEdit(LineEdit line) => __builder =>
+    {
+        <DimPicker Dimension="PROJECT" Value="@line.Project" ValueChanged="@(v => { line.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" Variant="Variant.Text" />
+    };
+
+    RenderFragment DebitCell(LineEdit line) => __builder =>
+    {
+        @(line.Debit is decimal d && d != 0 ? d.ToString("N2") : "")
+    };
+
+    RenderFragment DebitEdit(LineEdit line) => __builder =>
+    {
+        <MudNumericField T="decimal?" Value="line.Debit" ValueChanged="@(v => SetDebit(line, v))" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
+    };
+
+    RenderFragment CreditCell(LineEdit line) => __builder =>
+    {
+        @(line.Credit is decimal c && c != 0 ? c.ToString("N2") : "")
+    };
+
+    RenderFragment CreditEdit(LineEdit line) => __builder =>
+    {
+        <MudNumericField T="decimal?" Value="line.Credit" ValueChanged="@(v => SetCredit(line, v))" Min="0" HideSpinButtons="true" Immediate="true" Margin="Margin.Dense" />
+    };
+
+    /// Tax / allocation and remove; the empty row added automatically at the end has nothing to delete, so no buttons are shown.
+    RenderFragment ActionCell(LineEdit line) => __builder =>
+    {
+        @if (IsTyped(line))
+        {
+            <span @onclick:stopPropagation="true" style="white-space:nowrap">
+                @if (!line.IsBank)
+                {
+                    <MudIconButton Icon="@Icons.Material.Outlined.Tune" Size="Size.Small" title="@L.T("Tax / allocation")" OnClick="@(() => OpenDetail(line))" />
+                }
+                <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="@L.T("Remove this line")" OnClick="@(() => RemoveLine(line))" />
+            </span>
+        }
+    };
+
+    /// The totals under the lines (DocFooter): total debit, total credit and whether they balance.
+    RenderFragment VoucherTotals(decimal sumDr, decimal sumCr) => __builder =>
+    {
+        <dl class="ll-doc-totals">
+            <dt>@L.T("Total debit")</dt><dd>@sumDr.ToString("N2")</dd>
+            <dt>@L.T("Total credit")</dt><dd>@sumCr.ToString("N2")</dd>
+            <dd class="why">
+                @if (sumDr == sumCr)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Icon="@Icons.Material.Outlined.CheckCircle">@L.T("Debits equal credits")</MudChip>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Icon="@Icons.Material.Outlined.ErrorOutline">@L.T("Gap {0}", (sumDr - sumCr).ToString("N2"))</MudChip>
+                }
+            </dd>
+        </dl>
+    };
 
     VoucherReq Req() => new(_date ?? DateTime.Today, _memo, _reason,
         Typed().Select(l => new VoucherLineReq(l.IsBank ? "" : l.Account ?? "", l.Debit ?? 0, l.Credit ?? 0, l.Description, l.Dept, l.Project,

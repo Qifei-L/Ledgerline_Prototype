@@ -1,0 +1,66 @@
+@using Ledgerline.Application.Trade
+
+@* Posting confirmation = forced preview: date, party and totals above; below, one tab per table as in Find entries, listing the entries a trial posting would write (value entries included).
+   The page saves the draft and asks the application layer for the preview (Preview) before it opens the dialog; Post is the page's own posting method. *@
+<MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="@(new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@Title</MudText></TitleContent>
+    <DialogContent>
+        <MudText Class="mb-2">@L.T("Post by {0}{1}:", Date?.ToString("yyyy-MM-dd"), Party == null ? "" : L.T(", {0} {1}", PartyLabel, Party))</MudText>
+        @if (LineCount is { } n)
+        {
+            <MudText>@L.T("{0} lines:", n)<TotalsLine Totals="Totals" LineNet="LineNet" /></MudText>
+        }
+        @foreach (var pt in Totals?.Parallel ?? [])
+        {
+            var pr = ParallelRates != null && ParallelRates.TryGetValue(pt.Currency, out var typedRate) ? L.T("Per the rate on the document {0:#,0.######}", typedRate) : L.T("Per rate table");
+            <MudText Typo="Typo.body2">@L.T("{0} total", pt.Currency) <b class="ll-num">@pt.Gross.ToString($"N{pt.Decimals}")</b>@L.T(", tax") <b class="ll-num">@pt.Tax.ToString($"N{pt.Decimals}")</b>@L.T("({0})", pr)</MudText>
+        }
+        <CorrectionBanner DraftNo="@DraftNo" Chain="true" />
+        @ChildContent
+        @if (Preview is { } pv)
+        {
+            @if (pv.Error != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@L.T("Posting would be rejected: {0}", pv.Error)</MudAlert>
+            }
+            else
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-4">@L.T("Entries to be written")</MudText>
+                <EntryTabs Entries="pv.Entries" OpenLinks="false" PageKey="post-preview" />
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="OnPost" Disabled="@(Preview?.Error != null)">@(ThenNew ? L.T("Post and new") : L.T("Post"))</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    /// Dialog title, e.g. "Post the sales invoice".
+    [Parameter] public string Title { get; set; } = "";
+    /// Posting date.
+    [Parameter] public DateTime? Date { get; set; }
+    /// The party's caption ("Customer") and name; the party is left out of the sentence when Party is null.
+    [Parameter] public string? PartyLabel { get; set; }
+    [Parameter] public string? Party { get; set; }
+    /// How many lines post; null leaves the lines-and-totals sentence out.
+    [Parameter] public int? LineCount { get; set; }
+    /// Totals as posting would make them (trial posting) and the lines' amount shown when there are none; the parallel-currency totals come from Totals.
+    [Parameter] public DocTotalsView? Totals { get; set; }
+    [Parameter] public decimal LineNet { get; set; }
+    /// Parallel rates typed on the document (currency to rate); a currency without one is "per rate table".
+    [Parameter] public IReadOnlyDictionary<string, decimal>? ParallelRates { get; set; }
+    /// The draft number, for the correction banner (the chain that is reversed first at posting).
+    [Parameter] public string? DraftNo { get; set; }
+    /// The trial-posting result: an error (posting would be rejected; the Post button is disabled) or the entries to be written.
+    [Parameter] public Ledgerline.Application.Ledger.PostPreviewView? Preview { get; set; }
+    /// Post and new instead of Post.
+    [Parameter] public bool ThenNew { get; set; }
+    /// Anything the page adds between the totals and the entries (for example, what each line of a receipt applies to).
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    /// The Post button.
+    [Parameter] public EventCallback OnPost { get; set; }
+}
