@@ -8,7 +8,7 @@
     }
     else if (t.Error != null)
     {
-        <span title="@t.Error">@L.T("Line amount total") <b>@t.LineNet.ToString("N2")</b>@Cur(t)&#12288;<span class="muted">@L.T("Tax cannot be calculated yet ({0})", t.Error)</span></span>
+        <span title="@t.Error">@L.T("Line amount total") <b>@t.LineNet.ToString("N2")</b>@Cur(t)&emsp;<span class="muted">@L.T("Tax cannot be calculated yet ({0})", t.Error)</span></span>
     }
     else if (t.Currency == null)
     {

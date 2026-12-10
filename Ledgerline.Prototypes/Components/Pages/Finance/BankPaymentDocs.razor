@@ -311,7 +311,7 @@ else
                 <MudText Typo="Typo.body2" Class="mb-2">
                     @L.T("{0} amount on this line", ctx.Parties.FirstOrDefault(c => c.Id == al.ContactId)?.Name) <b>@((al.Amount ?? 0).ToString("N2"))</b>
                     @if (plus != 0) { <span>@L.T(" plus selected entries of the same direction") <b>@plus.ToString("N2")</b></span> }
-                    @L.T(" selected to apply") <b>@chosen.ToString("N2")</b>@L.T(" remaining available") <b>@(((al.Amount ?? 0) + plus - chosen).ToString("N2"))</b>&#12288;@curText
+                    @L.T(" selected to apply") <b>@chosen.ToString("N2")</b>@L.T(" remaining available") <b>@(((al.Amount ?? 0) + plus - chosen).ToString("N2"))</b>&emsp;@curText
                 </MudText>
                 <MudDataGrid T="ApplicationEntryView" Items="@rows" Dense="true" Elevation="0" Outlined="true" Hover="true"
                              SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
