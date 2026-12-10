@@ -38,14 +38,14 @@ public record WhtFormLine(string ReturnForm, string RevenueType, decimal Percent
 
 public static class WhtText
 {
-    public static string Text(this WhtEntryType t) => t == WhtEntryType.Sale ? "被扣缴（客户代扣）" : "代扣（付款时扣）";
+    public static string Text(this WhtEntryType t) => t == WhtEntryType.Sale ? L.T("Withheld (by customer)") : L.T("Withholding (at payment)");
 }
 
 public partial class GlBook
 {
     public Ledgerline.Domain.Tables.IWhtTable WhtEntries { get; private set; } = new Ledgerline.Domain.Tables.MemWhtTable();
 
-    static string PayOrigin(GlDoc inv) => $"{(inv.Kind == GlKind.SalesInvoice || IsCustomerBill(inv) ? "收款" : "付款")} {inv.No}";
+    static string PayOrigin(GlDoc inv) => $"{(inv.Kind == GlKind.SalesInvoice || IsCustomerBill(inv) ? L.T("Payment received") : L.T("Payment"))} {inv.No}";
 
     public string TaxCodeOf(WhtEntry w) => w.TaxId != 0 ? (M.Tax(w.TaxId)?.Code ?? w.TaxCode) : w.TaxCode;
 
@@ -74,7 +74,7 @@ public partial class GlBook
     void CheckWhtReversible(HashSet<int> txns)
     {
         if (WhtEntries.OfTransactions(txns).FirstOrDefault(w => w.CertificateNo != "") is { } w)
-            throw new ArgumentException($"{w.DocNo} 代扣的预扣税已开出预扣税凭证 {w.CertificateNo}：凭证开出后不能冲销");
+            throw new ArgumentException(L.T("The withholding tax withheld by {0} has a withholding tax certificate {1} issued: it cannot be reversed once the certificate is issued", w.DocNo, w.CertificateNo));
     }
 
     /// The WHT entries of a reversed transaction, mirrored (same date, invoice, tax and form, opposite base and amount), so the

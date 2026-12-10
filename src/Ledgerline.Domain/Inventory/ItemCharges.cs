@@ -51,7 +51,7 @@ public partial class GlBook
         var purch = M.Purchase(pseudo, contact);
         l.ChargeAccountId = AccountId.From(purch.Id);
         var (vat, nd) = PostLineTaxes(d, l, pseudo, calc, purch.Id);
-        Gl(d, d.Date, purch, net + nd, $"{pseudo.Name}（附加费）", 0, 0, l, NetF(1, true));
+        Gl(d, d.Date, purch, net + nd, L.T("{0} (item charge)", pseudo.Name), 0, 0, l, NetF(1, true));
         gross -= net + vat;
         return net + nd;
     }
@@ -61,7 +61,7 @@ public partial class GlBook
     void AssignCharge(GlDoc d, Contact contact, GlLine l, ItemCharge ch, decimal total)
     {
         var assigned = l.Assign.Sum(a => a.Qty);
-        if (l.Assign.Count == 0 || assigned != l.Qty) throw new ArgumentException($"附加费 {ch.No} 的数量 {l.Qty:0.#####} 没有全部分配（已分配 {assigned:0.#####}）：BC 要求全部分配后才能开票");
+        if (l.Assign.Count == 0 || assigned != l.Qty) throw new ArgumentException(L.T("Quantity {1:0.#####} of item charge {0} is not fully assigned (assigned {2:0.#####}): BC requires full assignment before invoicing", ch.No, l.Qty, assigned));
         var dca = M.DirectCostApplied(contact.GenBus, ch.GenProd);
         l.DirectCostAppliedId = AccountId.From(dca.Id);
         var left = total;
@@ -73,7 +73,7 @@ public partial class GlBook
             a.Amount = amt;
             var ile = Iles.Get(a.IleNo);
             var item = M.ItemById(ile.ItemId)!;
-            var memo = $"{item.Name} 附加费 {ch.No}（{ile.DocNo}）";
+            var memo = L.T("{0} item charge {1} ({2})", item.Name, ch.No, ile.DocNo);
             if (item.Costing == CostingMethod.Standard)
             {
                 // Standard Cost items keep inventory strictly at StandardCost; landed charges post to Purchase Variance.
@@ -81,7 +81,7 @@ public partial class GlBook
                 var ve = AddValue(d, ile, d.Date, 0, varCell.Id, amt, false);
                 ve.EntryType = ValueEntryType.Variance;
                 ve.ChargeNo = ch.No;
-                Gl(d, d.Date, varCell, amt, $"{memo}（标准成本采购价差）", ile.LocationId, item.Id, l);
+                Gl(d, d.Date, varCell, amt, L.T("{0} (standard cost purchase price variance)", memo), ile.LocationId, item.Id, l);
                 Gl(d, d.Date, dca, -amt, memo, ile.LocationId, item.Id, l);
             }
             else
@@ -99,10 +99,10 @@ public partial class GlBook
     void PostChargeCreditLine(GlDoc d, GlLine l, GlLine ol, GlDoc orig, Item pseudo, LineTaxResult calc, decimal net, ref decimal gross)
     {
         if (ol.ChargeAccountId == 0 || ol.Assign.Count == 0)
-            throw new ArgumentException($"{orig.No} 的附加费 {ol.ChargeNo} 过账时没有记下采购科目和分配：不能照原样冲销");
+            throw new ArgumentException(L.T("Purchase account and assignment of item charge {1} of {0} were not recorded at posting: it cannot be reversed as is", orig.No, ol.ChargeNo));
         l.ChargeAccountId = ol.ChargeAccountId; l.DirectCostAppliedId = ol.DirectCostAppliedId;
         var (vat, nd) = PostLineTaxes(d, l, pseudo, calc, ol.ChargeAccountId);
-        Gl(d, d.Date, new Cell(ol.ChargeAccountId, $"附加费采购科目（原 {orig.No}）"), -(net + nd), $"{pseudo.Name}（冲附加费）", 0, 0, l, NetF(-1, true));
+        Gl(d, d.Date, new Cell(ol.ChargeAccountId, L.T("Item charge purchase account (originally {0})", orig.No)), -(net + nd), L.T("{0} (reverse item charge)", pseudo.Name), 0, 0, l, NetF(-1, true));
         gross += net + vat;
     }
 
@@ -121,21 +121,21 @@ public partial class GlBook
                 var ve = src.ElementAtOrDefault(at + i);
                 var a = ol.Assign[i];
                 if (ve == null || ve.IleNo != a.IleNo || ve.ChargeNo != ol.ChargeNo)
-                    throw new ArgumentException($"{orig.No} 的附加费 {ol.ChargeNo} 找不到它分配时记的价值分录：不能照原样冲销");
+                    throw new ArgumentException(L.T("The value entries recorded when item charge {1} of {0} was assigned cannot be found: it cannot be reversed as is", orig.No, ol.ChargeNo));
                 var ile = Iles.Get(ve.IleNo);
                 var item = M.ItemById(ile.ItemId)!;
                 var dca = ol.DirectCostAppliedId != 0 ? (int)ol.DirectCostAppliedId
                     : ve.EntryType != ValueEntryType.Variance ? (int)ve.OffsetAccountId
-                    : throw new ArgumentException($"{orig.No} 的附加费 {ol.ChargeNo} 过账时没有记下直接成本应用科目：不能照原样冲销");
-                var memo = $"{item.Name} 冲附加费 {ol.ChargeNo}（{ile.DocNo}，原 {orig.No}）";
+                    : throw new ArgumentException(L.T("The direct cost applied account of item charge {1} of {0} was not recorded at posting: it cannot be reversed as is", orig.No, ol.ChargeNo));
+                var memo = L.T("{0} reverse item charge {1} ({2}, originally {3})", item.Name, ol.ChargeNo, ile.DocNo, orig.No);
                 var rv = AddValue(d, ile, d.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
                 rv.EntryType = ve.EntryType;
                 rv.ChargeNo = ve.ChargeNo;
                 var debitCell = ve.EntryType == ValueEntryType.Variance
-                    ? new Cell(ve.OffsetAccountId, $"标准成本采购价差（原 {orig.No}）")
+                    ? new Cell(ve.OffsetAccountId, L.T("Standard cost purchase price variance (originally {0})", orig.No))
                     : new Cell(ve.InvAccountId, InvSource(item, ile, ve.InvAccountId));
                 Gl(d, d.Date, debitCell, -ve.Amount, memo, ile.LocationId, item.Id, l);
-                Gl(d, d.Date, new Cell(dca, $"直接成本应用科目（原 {orig.No}）"), ve.Amount, memo, ile.LocationId, item.Id, l);
+                Gl(d, d.Date, new Cell(dca, L.T("Direct cost applied account (originally {0})", orig.No)), ve.Amount, memo, ile.LocationId, item.Id, l);
             }
         }
     }
@@ -149,16 +149,16 @@ public partial class GlBook
         {
             // The cost goes back at what the invoice put on the receipt's entry: only the same exchange rate gives the same payables amount.
             if (d.Currency != "" && d.Rate != orig.Rate)
-                throw new ArgumentException($"{orig.No} 是外币发票，{d.Date:yyyy-MM-dd} 的汇率和开票时不同：从收货行开的票要按开票时的成本冲回，请用开票日期冲销");
+                throw new ArgumentException(L.T("{0} is a foreign-currency invoice and the rate on {1:yyyy-MM-dd} differs from the rate at invoicing: an invoice from receipt lines is reversed at the cost at invoicing, so reverse it with the invoice date", orig.No, d.Date));
             var rile = Iles.Get(ol.ReceiptIleNo);
             var (vat, nd) = PostLineTaxes(d, l, item, calc, rile.InvAccountId);
             gross += net + vat;
             return net + nd;
         }
-        if (ol.SalesAccountId == 0) throw new ArgumentException($"{orig.No} 的 {item.Name} 过账时没有记下收入科目：不能照原样冲销");
+        if (ol.SalesAccountId == 0) throw new ArgumentException(L.T("The revenue account of {1} of {0} was not recorded at posting: it cannot be reversed as is", orig.No, item.Name));
         l.SalesAccountId = ol.SalesAccountId; l.CogsAccountId = ol.CogsAccountId;
-        l.SalesSource = ol.SalesSource + $"（原 {orig.No}）"; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
-        Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入（发货开票，原 {orig.No}）", 0, item.Id, l, NetF(1));
+        l.SalesSource = L.T("{0} (originally {1})", ol.SalesSource, orig.No); l.CogsSource = L.T("{0} (originally {1})", ol.CogsSource, orig.No);
+        Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, L.T("{0} reverse revenue (shipment invoiced, originally {1})", item.Name, orig.No), 0, item.Id, l, NetF(1));
         var (svat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
         gross -= net + svat;
         return net;
@@ -176,16 +176,16 @@ public partial class GlBook
             var ile = Iles.Get(g.Key);
             var item = M.ItemById(ile.ItemId)!;
             var vs = Values.OfDocNo(orig.No).Where(v => v.IleNo == ile.No && v.ChargeNo == null && !v.IsAdjustment).ToList();
-            if (vs.Count == 0) throw new ArgumentException($"{orig.No} 的 {item.Name} 找不到开票时记在 {ile.DocNo} 上的价值分录：不能照原样冲销");
+            if (vs.Count == 0) throw new ArgumentException(L.T("The value entries recorded on {2} when {1} of {0} was invoiced cannot be found: it cannot be reversed as is", orig.No, item.Name, ile.DocNo));
             if (purchase && item.Costing == CostingMethod.Standard)
             {
                 // Standard cost: inventory at standard + the variance = the invoiced cost + the indirect cost, whose account was not recorded.
                 var std = vs.Where(v => v.EntryType != ValueEntryType.Variance).Sum(v => v.Amount - v.ExpectedAmount);
                 var variance = vs.Where(v => v.EntryType == ValueEntryType.Variance).Sum(v => v.Amount);
                 if (std + variance != g.Sum(x => x.Cost))
-                    throw new ArgumentException($"{orig.No} 的 {item.Name} 是标准成本商品，开票时分摊了间接成本：已分摊间接费用科目过账时没有记下，不能照原样冲销");
+                    throw new ArgumentException(L.T("{1} of {0} is a standard cost item and overhead was applied when invoiced: the overhead applied account was not recorded at posting, so it cannot be reversed as is", orig.No, item.Name));
             }
-            var memo = $"{item.Name} 冲销开票（{ile.DocNo}，原 {orig.No}）";
+            var memo = L.T("{0} reverse invoicing ({1}, originally {2})", item.Name, ile.DocNo, orig.No);
             foreach (var ve in vs)
             {
                 var rv = AddValue(d, ile, d.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
@@ -194,21 +194,21 @@ public partial class GlBook
                 switch (ve.EntryType)
                 {
                     case ValueEntryType.Variance:
-                        Gl(d, d.Date, new Cell(ve.OffsetAccountId, $"开票时的采购价差科目（原 {orig.No}）"), -ve.Amount, memo, ile.LocationId, item.Id, l);
+                        Gl(d, d.Date, new Cell(ve.OffsetAccountId, L.T("Purchase variance account at invoicing (originally {0})", orig.No)), -ve.Amount, memo, ile.LocationId, item.Id, l);
                         break;
                     case ValueEntryType.IndirectCost:
                         Gl(d, d.Date, new Cell(ve.InvAccountId, InvSource(item, ile, ve.InvAccountId)), -ve.Amount, memo, ile.LocationId, item.Id, l);
-                        Gl(d, d.Date, new Cell(ve.OffsetAccountId, $"开票时的已分摊间接费用科目（原 {orig.No}）"), ve.Amount, memo, ile.LocationId, item.Id, l);
+                        Gl(d, d.Date, new Cell(ve.OffsetAccountId, L.T("Overhead applied account at invoicing (originally {0})", orig.No)), ve.Amount, memo, ile.LocationId, item.Id, l);
                         break;
                     default:
                         if (ve.ExpectedPostedToGl != 0 && ile.InterimAccountId != 0)
                         {
-                            Gl(d, d.Date, new Cell(ile.InterimAccountId, $"{(purchase ? "收货" : "发货")}时的存货科目（暂估）"), -ve.ExpectedPostedToGl, $"{memo}（预期成本）", ile.LocationId, item.Id, l);
-                            Gl(d, d.Date, new Cell(ile.AccrualAccountId, purchase ? "收货时的存货应计科目（暂估）" : "发货时的发出商品（暂估）"), ve.ExpectedPostedToGl, $"{memo}（预期成本）", ile.LocationId, item.Id, l);
+                            Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory account at {0} (provisional)", (purchase ? L.T("Goods receipt") : L.T("Shipping")))), -ve.ExpectedPostedToGl, L.T("{0} (expected cost)", memo), ile.LocationId, item.Id, l);
+                            Gl(d, d.Date, new Cell(ile.AccrualAccountId, purchase ? L.T("Inventory accrual account at receipt (provisional)") : L.T("Goods shipped at shipment (provisional)")), ve.ExpectedPostedToGl, L.T("{0} (expected cost)", memo), ile.LocationId, item.Id, l);
                         }
                         var actual = ve.Amount - ve.ExpectedAmount;
                         Gl(d, d.Date, new Cell(ve.InvAccountId, InvSource(item, ile, ve.InvAccountId)), -actual, memo, ile.LocationId, item.Id, l);
-                        if (!purchase) Gl(d, d.Date, new Cell(ve.OffsetAccountId, $"开票时的销售成本科目（原 {orig.No}）"), actual, memo, ile.LocationId, item.Id, l);
+                        if (!purchase) Gl(d, d.Date, new Cell(ve.OffsetAccountId, L.T("Cost of sales account at invoicing (originally {0})", orig.No)), actual, memo, ile.LocationId, item.Id, l);
                         break;
                 }
             }
@@ -293,8 +293,8 @@ public partial class GlBook
         }
         if (ile.InterimAccountId == 0 || glAmount == 0) return;
         ve.ExpectedPostedToGl = glAmount;
-        Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), glAmount, $"{item.Name} {(ile.Qty < 0 ? "撤销收货（预期成本）" : "收货（预期成本）")}", ile.LocationId, item.Id, line);
-        Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 存货应计科目（暂估）"), -glAmount, $"{item.Name} {(ile.Qty < 0 ? "撤销收货未开票（预期成本）" : "收货未开票（预期成本）")}", ile.LocationId, item.Id, line);
+        Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory posting setup · Inventory account (provisional)")), glAmount, $"{item.Name} {(ile.Qty < 0 ? L.T("Undo receipt (expected cost)") : L.T("Receipt (expected cost)"))}", ile.LocationId, item.Id, line);
+        Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("General posting setup · Inventory accrual account (provisional)")), -glAmount, $"{item.Name} {(ile.Qty < 0 ? L.T("Undo receipt not invoiced (expected cost)") : L.T("Receipt not invoiced (expected cost)"))}", ile.LocationId, item.Id, line);
     }
 
     /// Sales Shipment (or partial/full Undo Shipment): expected COGS posted to interim accounts until invoiced.
@@ -322,8 +322,8 @@ public partial class GlBook
             if (ile.InterimAccountId != 0 && glAmount != 0)
             {
                 ve.ExpectedPostedToGl = glAmount;
-                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), glAmount, $"{item.Name} 撤销发货（预期成本）", ile.LocationId, item.Id, line);
-                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 发出商品/待结转成本（暂估）"), -glAmount, $"{item.Name} 撤销发货（发出商品）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory posting setup · Inventory account (provisional)")), glAmount, L.T("{0} undo shipment (expected cost)", item.Name), ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("General posting setup · Goods shipped / cost to be carried forward (provisional)")), -glAmount, L.T("{0} undo shipment (goods shipped)", item.Name), ile.LocationId, item.Id, line);
             }
             return;
         }
@@ -340,8 +340,8 @@ public partial class GlBook
             if (ile.InterimAccountId != 0 && amount != 0)
             {
                 ve.ExpectedPostedToGl = amount; // negative on outbound
-                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), amount, $"{item.Name} 销售发货（预期成本）", ile.LocationId, item.Id, line);
-                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 发出商品/待结转成本（暂估）"), -amount, $"{item.Name} 销售发货（发出商品）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory posting setup · Inventory account (provisional)")), amount, L.T("{0} sales shipment (expected cost)", item.Name), ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("General posting setup · Goods shipped / cost to be carried forward (provisional)")), -amount, L.T("{0} sales shipment (goods shipped)", item.Name), ile.LocationId, item.Id, line);
             }
         }
     }
@@ -353,7 +353,7 @@ public partial class GlBook
         var c = M.Cogs(item, contact);
         l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
         l.CogsAccountId = AccountId.From(c.Id); l.CogsSource = c.Source;
-        Gl(d, d.Date, s, -net, $"{item.Name} 收入（发货开票）", 0, item.Id, l, NetF(-1));
+        Gl(d, d.Date, s, -net, L.T("{0} revenue (shipment invoiced)", item.Name), 0, item.Id, l, NetF(-1));
         var (vat, _) = PostLineTaxes(d, l, item, calc, s.Id);
         gross += net + vat;
         return l;
@@ -368,7 +368,7 @@ public partial class GlBook
         var vs = Values.OfIle(ile.No).Where(v => v.EntryType != ValueEntryType.Variance).ToList();
         var open = Math.Abs(ile.Qty) - Math.Abs(vs.Sum(v => v.InvoicedQty));
         if (l.Qty > open)
-            throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.####} 没开票，不能开 {l.Qty:0.####}");
+            throw new ArgumentException(L.T("Only {2:0.####} of {1} of {0} is left uninvoiced; cannot invoice {3:0.####}", ile.DocNo, item.Name, open, l.Qty));
 
         var undone = UndoneShipmentExpected(ile.No);
         decimal expOpen = vs.Sum(v => v.ExpectedAmount) + undone.Expected; // negative
@@ -383,12 +383,12 @@ public partial class GlBook
 
         if (revGl != 0 && ile.InterimAccountId != 0)
         {
-            Gl(d, d.Date, new Cell(ile.InterimAccountId, "发货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回发货暂估（{ile.DocNo}）", ile.LocationId, item.Id, l);
-            Gl(d, d.Date, new Cell(ile.AccrualAccountId, "发货时的发出商品（暂估）"), revGl, $"{item.Name} 冲回发出商品（{ile.DocNo}）", ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory account at shipment (provisional)")), -revGl, L.T("{0} reverse shipment provisional ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("Goods shipped at shipment (provisional)")), revGl, L.T("{0} reverse goods shipped ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
         }
         var cogsAcc = l.CogsAccountId != 0 ? l.CogsAccountId : ile.OffsetAccountId;
-        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 存货结转（{ile.DocNo}）", ile.LocationId, item.Id, l);
-        Gl(d, d.Date, new Cell(cogsAcc, l.CogsSource == "" ? "销售成本" : l.CogsSource), -actual, $"{item.Name} 销售成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
+        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, L.T("{0} inventory carry-forward ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
+        Gl(d, d.Date, new Cell(cogsAcc, l.CogsSource == "" ? L.T("Cost of sales") : l.CogsSource), -actual, L.T("{0} cost of sales ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
     }
 
     /// The invoice side of a line invoicing a receipt: VAT only here; the cost goes on the receipt's entry afterwards.
@@ -409,7 +409,7 @@ public partial class GlBook
         var item = M.ItemById(ile.ItemId)!;
         var vs = Values.OfIle(ile.No).ToList();
         var open = ile.Qty - vs.Sum(v => v.InvoicedQty);
-        if (l.Qty > open) throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.###} 没开票，不能开 {l.Qty:0.###}");
+        if (l.Qty > open) throw new ArgumentException(L.T("Only {2:0.###} of {1} of {0} is left uninvoiced; cannot invoice {3:0.###}", ile.DocNo, item.Name, open, l.Qty));
         var undone = UndoneReceiptExpected(ile.No);
         decimal expOpen = vs.Sum(v => v.ExpectedAmount) + undone.Expected;
         decimal glOpen = vs.Sum(v => v.ExpectedPostedToGl) + undone.Gl;
@@ -425,29 +425,29 @@ public partial class GlBook
             ve.ExpectedAmount = -rev; ve.ExpectedPostedToGl = -revGl; ve.InvoicedQty = l.Qty;
             if (revGl != 0)
             {
-                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "收货时的存货应计科目（暂估）"), revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
-                Gl(d, d.Date, new Cell(ile.InterimAccountId, "收货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("Inventory accrual account at receipt (provisional)")), revGl, L.T("{0} reverse expected cost ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory account at receipt (provisional)")), -revGl, L.T("{0} reverse expected cost ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
             }
-            Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), stdVal, $"{item.Name} 存货（标准成本，{ile.DocNo}）", ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), stdVal, L.T("{0} inventory (standard cost, {1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
             if (variance != 0)
             {
                 var varCell = M.PurchaseVariance(item, M.PostingContact(d));
                 var vve = AddValue(d, ile, d.Date, 0, varCell.Id, variance, false);
                 vve.EntryType = ValueEntryType.Variance;
-                Gl(d, d.Date, varCell, variance, $"{item.Name} 标准成本采购价差（{ile.DocNo}）", ile.LocationId, item.Id, l);
+                Gl(d, d.Date, varCell, variance, L.T("{0} standard cost purchase price variance ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
             }
-            if (ind != 0) Gl(d, d.Date, M.OverheadApplied(item, M.PostingContact(d)), -ind, $"{item.Name} 已分摊间接费用（{item.IndirectCostPercent:0.##}%，{ile.DocNo}）", ile.LocationId, item.Id, l);
+            if (ind != 0) Gl(d, d.Date, M.OverheadApplied(item, M.PostingContact(d)), -ind, L.T("{0} overhead applied ({1:0.##}%, {2})", item.Name, item.IndirectCostPercent, ile.DocNo), ile.LocationId, item.Id, l);
             return;
         }
         var ve2 = AddValue(d, ile, d.Date, ile.InvAccountId, 0, actual - rev, false);
         ve2.ExpectedAmount = -rev; ve2.ExpectedPostedToGl = -revGl; ve2.InvoicedQty = l.Qty;
         if (revGl != 0)
         {
-            Gl(d, d.Date, new Cell(ile.AccrualAccountId, "收货时的存货应计科目（暂估）"), revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
-            Gl(d, d.Date, new Cell(ile.InterimAccountId, "收货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("Inventory accrual account at receipt (provisional)")), revGl, L.T("{0} reverse expected cost ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory account at receipt (provisional)")), -revGl, L.T("{0} reverse expected cost ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
         }
-        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 存货（实际成本，{ile.DocNo}）", ile.LocationId, item.Id, l);
-        PostIndirect(d, ile, item, M.PostingContact(d), l, actual, $"，{ile.DocNo}");
+        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, L.T("{0} inventory (actual cost, {1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
+        PostIndirect(d, ile, item, M.PostingContact(d), l, actual, L.T(", {0}", ile.DocNo));
     }
 
     /// Sales Return Receipt (or partial/full Undo Sales Return Receipt): expected cost posted to interim accounts (DR 1409 / CR 1406) until credited.
@@ -476,8 +476,8 @@ public partial class GlBook
             if (ile.InterimAccountId != 0 && glAmount != 0)
             {
                 ve.ExpectedPostedToGl = glAmount;
-                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), glAmount, $"{item.Name} 撤销销售退货收货（预期成本）", ile.LocationId, item.Id, line);
-                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 发出商品/待结转成本（暂估）"), -glAmount, $"{item.Name} 撤销销售退货收货（发出商品）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory posting setup · Inventory account (provisional)")), glAmount, L.T("{0} undo sales return receipt (expected cost)", item.Name), ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("General posting setup · Goods shipped / cost to be carried forward (provisional)")), -glAmount, L.T("{0} undo sales return receipt (goods shipped)", item.Name), ile.LocationId, item.Id, line);
             }
             return;
         }
@@ -494,8 +494,8 @@ public partial class GlBook
             if (ile.InterimAccountId != 0 && amount != 0)
             {
                 ve.ExpectedPostedToGl = amount; // positive on inbound return receipt
-                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), amount, $"{item.Name} 销售退货收货（预期成本）", ile.LocationId, item.Id, line);
-                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 发出商品/待结转成本（暂估）"), -amount, $"{item.Name} 销售退货收货（发出商品）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory posting setup · Inventory account (provisional)")), amount, L.T("{0} sales return receipt (expected cost)", item.Name), ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("General posting setup · Goods shipped / cost to be carried forward (provisional)")), -amount, L.T("{0} sales return receipt (goods shipped)", item.Name), ile.LocationId, item.Id, line);
             }
         }
     }
@@ -525,8 +525,8 @@ public partial class GlBook
             if (ile.InterimAccountId != 0 && glAmount != 0)
             {
                 ve.ExpectedPostedToGl = glAmount;
-                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), glAmount, $"{item.Name} 撤销采购退货发货（预期成本）", ile.LocationId, item.Id, line);
-                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 存货应计科目（暂估）"), -glAmount, $"{item.Name} 撤销采购退货发货（应付暂估）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory posting setup · Inventory account (provisional)")), glAmount, L.T("{0} undo purchase return shipment (expected cost)", item.Name), ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("General posting setup · Inventory accrual account (provisional)")), -glAmount, L.T("{0} undo purchase return shipment (accrued payable)", item.Name), ile.LocationId, item.Id, line);
             }
             return;
         }
@@ -543,8 +543,8 @@ public partial class GlBook
             if (ile.InterimAccountId != 0 && amount != 0)
             {
                 ve.ExpectedPostedToGl = amount; // negative on outbound return shipment
-                Gl(d, d.Date, new Cell(ile.InterimAccountId, "存货过账设置 · 存货科目（暂估）"), amount, $"{item.Name} 采购退货发货（预期成本）", ile.LocationId, item.Id, line);
-                Gl(d, d.Date, new Cell(ile.AccrualAccountId, "一般过账设置 · 存货应计科目（暂估）"), -amount, $"{item.Name} 采购退货发货（应付暂估）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory posting setup · Inventory account (provisional)")), amount, L.T("{0} purchase return shipment (expected cost)", item.Name), ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("General posting setup · Inventory accrual account (provisional)")), -amount, L.T("{0} purchase return shipment (accrued payable)", item.Name), ile.LocationId, item.Id, line);
             }
         }
     }
@@ -554,8 +554,8 @@ public partial class GlBook
     {
         if (ol != null && ol.SalesAccountId != 0)
         {
-            l.SalesAccountId = ol.SalesAccountId; l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）";
-            l.CogsAccountId = ol.CogsAccountId; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
+            l.SalesAccountId = ol.SalesAccountId; l.SalesSource = L.T("{0} (originally {1})", ol.SalesSource, orig!.No);
+            l.CogsAccountId = ol.CogsAccountId; l.CogsSource = L.T("{0} (originally {1})", ol.CogsSource, orig.No);
         }
         else
         {
@@ -564,7 +564,7 @@ public partial class GlBook
             l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
             l.CogsAccountId = AccountId.From(c.Id); l.CogsSource = c.Source;
         }
-        Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入（退货贷项）", 0, item.Id, l, NetF(1));
+        Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, L.T("{0} reverse revenue (return credit)", item.Name), 0, item.Id, l, NetF(1));
         var (vat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
         gross -= net + vat;
         return l;
@@ -575,12 +575,12 @@ public partial class GlBook
     {
         var ile = Iles.Get(l.ReturnReceiptIleNo);
         if (!ile.FromReturnReceipt || ile.Qty <= 0)
-            throw new ArgumentException($"分录 #{ile.No}（{ile.DocNo}）不是销售退货收货分录");
+            throw new ArgumentException(L.T("Entry #{0} ({1}) is not a sales return receipt entry", ile.No, ile.DocNo));
         var item = M.ItemById(ile.ItemId)!;
         var vs = Values.OfIle(ile.No).Where(v => v.EntryType != ValueEntryType.Variance).ToList();
         var open = ile.Qty - vs.Sum(v => v.InvoicedQty);
         if (l.Qty <= 0 || l.Qty > open)
-            throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.####} 未开贷项，不能开 {l.Qty:0.####}");
+            throw new ArgumentException(L.T("Only {2:0.####} of {1} of {0} is left uncredited; cannot credit {3:0.####}", ile.DocNo, item.Name, open, l.Qty));
 
         var undone = UndoneReturnReceiptExpected(ile.No);
         decimal expOpen = vs.Sum(v => v.ExpectedAmount) + undone.Expected; // positive
@@ -595,11 +595,11 @@ public partial class GlBook
 
         if (revGl != 0 && ile.InterimAccountId != 0)
         {
-            Gl(d, d.Date, new Cell(ile.InterimAccountId, "退货收货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回退货收货暂估（{ile.DocNo}）", ile.LocationId, item.Id, l);
-            Gl(d, d.Date, new Cell(ile.AccrualAccountId, "退货收货时的发出商品（暂估）"), revGl, $"{item.Name} 冲回退货发出商品（{ile.DocNo}）", ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory account at return receipt (provisional)")), -revGl, L.T("{0} reverse return receipt provisional ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("Goods shipped at return receipt (provisional)")), revGl, L.T("{0} reverse returned goods shipped ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
         }
-        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 退货入库存货（{ile.DocNo}）", ile.LocationId, item.Id, l);
-        Gl(d, d.Date, new Cell(cogsAcc, l.CogsSource == "" ? "冲减销售成本" : l.CogsSource), -actual, $"{item.Name} 冲减销售成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
+        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, L.T("{0} returned stock into inventory ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
+        Gl(d, d.Date, new Cell(cogsAcc, l.CogsSource == "" ? L.T("Reduce cost of sales") : l.CogsSource), -actual, L.T("{0} reduce cost of sales ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
     }
 
     /// Credit-memo side of a purchase credit memo line crediting a posted purchase return shipment (PRS): VAT + AP here; inventory & variance settle in CreditReturnShipment.
@@ -617,12 +617,12 @@ public partial class GlBook
     {
         var ile = Iles.Get(l.ReturnShipmentIleNo);
         if (!ile.FromReturnShipment || ile.Qty >= 0)
-            throw new ArgumentException($"分录 #{ile.No}（{ile.DocNo}）不是采购退货发货分录");
+            throw new ArgumentException(L.T("Entry #{0} ({1}) is not a purchase return shipment entry", ile.No, ile.DocNo));
         var item = M.ItemById(ile.ItemId)!;
         var vs = Values.OfIle(ile.No).Where(v => v.EntryType != ValueEntryType.Variance).ToList();
         var open = Math.Abs(ile.Qty) - Math.Abs(vs.Sum(v => v.InvoicedQty));
         if (l.Qty <= 0 || l.Qty > open)
-            throw new ArgumentException($"{ile.DocNo} 的 {item.Name} 只剩 {open:0.####} 未开贷项，不能开 {l.Qty:0.####}");
+            throw new ArgumentException(L.T("Only {2:0.####} of {1} of {0} is left uncredited; cannot credit {3:0.####}", ile.DocNo, item.Name, open, l.Qty));
 
         var undone = UndoneReturnShipmentExpected(ile.No);
         decimal expOpen = vs.Sum(v => v.ExpectedAmount) + undone.Expected; // negative
@@ -636,10 +636,10 @@ public partial class GlBook
 
         if (revGl != 0 && ile.InterimAccountId != 0)
         {
-            Gl(d, d.Date, new Cell(ile.InterimAccountId, "退货发货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回退货发货暂估（{ile.DocNo}）", ile.LocationId, item.Id, l);
-            Gl(d, d.Date, new Cell(ile.AccrualAccountId, "退货发货时的应付暂估（暂估）"), revGl, $"{item.Name} 冲回退货应付暂估（{ile.DocNo}）", ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.InterimAccountId, L.T("Inventory account at return shipment (provisional)")), -revGl, L.T("{0} reverse return shipment provisional ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
+            Gl(d, d.Date, new Cell(ile.AccrualAccountId, L.T("Accrued payable at return shipment (provisional)")), revGl, L.T("{0} reverse return accrued payable ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
         }
-        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 采购退货出库存货（{ile.DocNo}）", ile.LocationId, item.Id, l);
+        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, L.T("{0} purchase return stock out of inventory ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
 
         // The returned goods' share of the indirect cost their purchase put into inventory goes back to 已分摊间接费用.
         var indShare = 0m;
@@ -649,7 +649,7 @@ public partial class GlBook
             if (srcInd != 0)
             {
                 indShare = RoundLcy(srcInd * l.Qty / src.Qty);
-                Gl(d, d.Date, M.OverheadApplied(item, M.PostingContact(d)), indShare, $"{item.Name} 退货冲回已分摊间接费用（{src.DocNo}）", ile.LocationId, item.Id, l);
+                Gl(d, d.Date, M.OverheadApplied(item, M.PostingContact(d)), indShare, L.T("{0} return reverses overhead applied ({1})", item.Name, src.DocNo), ile.LocationId, item.Id, l);
             }
         }
 
@@ -659,8 +659,8 @@ public partial class GlBook
         {
             var varCell = item.Costing == CostingMethod.Standard
                 ? M.PurchaseVariance(item, M.PostingContact(d))
-                : new Cell(ile.OffsetAccountId, "采购退货成本差额");
-            Gl(d, d.Date, varCell, -lineDiff, $"{item.Name} 采购退货成本差额（{ile.DocNo}）", ile.LocationId, item.Id, l);
+                : new Cell(ile.OffsetAccountId, L.T("Purchase return cost difference"));
+            Gl(d, d.Date, varCell, -lineDiff, L.T("{0} purchase return cost difference ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
         }
     }
 
@@ -763,13 +763,13 @@ public partial class GlBook
         foreach (var accId in invAccs)
         {
             var acc = M.Acc(accId);
-            rows.Add(new InvGlReconRow(acc?.Code ?? $"#{accId}", acc?.Name ?? "", "存货（实际）",
+            rows.Add(new InvGlReconRow(acc?.Code ?? $"#{accId}", acc?.Name ?? "", L.T("Inventory (actual)"),
                 subActualByAcc.GetValueOrDefault(AccountId.From(accId)), BalanceAt(accId, asOf)));
         }
         foreach (var accId in interimAccs)
         {
             var acc = M.Acc(accId);
-            rows.Add(new InvGlReconRow(acc?.Code ?? $"#{accId}", acc?.Name ?? "", "存货（暂估）",
+            rows.Add(new InvGlReconRow(acc?.Code ?? $"#{accId}", acc?.Name ?? "", L.T("Inventory (provisional)"),
                 subInterimByAcc.GetValueOrDefault(AccountId.From(accId)), BalanceAt(accId, asOf)));
         }
         return rows;

@@ -15,20 +15,20 @@ public static class TradeFeatureText
 {
     public static string Text(this TradeFeature f) => f switch
     {
-        TradeFeature.MultiCurrency => "多币种",
-        TradeFeature.PaymentDiscount => "付款折扣",
-        TradeFeature.PaymentTolerance => "付款容差",
-        TradeFeature.Reminders => "催款单与罚息单",
-        TradeFeature.Prepayment => "预付款发票",
-        TradeFeature.Orders => "订单与收发货",
-        TradeFeature.PriceLists => "价格表与价格规则",
-        TradeFeature.ReturnOrders => "退货订单",
-        TradeFeature.BlanketOrders => "一揽子订单",
-        TradeFeature.Requisitions => "采购申请",
-        _ => "直运"
+        TradeFeature.MultiCurrency => L.T("Multiple currencies"),
+        TradeFeature.PaymentDiscount => L.T("Payment discount"),
+        TradeFeature.PaymentTolerance => L.T("Payment tolerance"),
+        TradeFeature.Reminders => L.T("Reminders and finance charge memos"),
+        TradeFeature.Prepayment => L.T("Prepayment invoices"),
+        TradeFeature.Orders => L.T("Orders and receipts/shipments"),
+        TradeFeature.PriceLists => L.T("Price lists and price rules"),
+        TradeFeature.ReturnOrders => L.T("Return order"),
+        TradeFeature.BlanketOrders => L.T("Blanket orders"),
+        TradeFeature.Requisitions => L.T("Purchase requisitions"),
+        _ => L.T("Drop shipment")
     };
 
-    public static TradeFeature ParseFeature(string s) => FeatureSwitches.Parse<TradeFeature>(s, Text, "往来与购销");
+    public static TradeFeature ParseFeature(string s) => FeatureSwitches.Parse<TradeFeature>(s, Text, L.T("Customers/vendors and sales/purchases"));
 
     /// The features a level turns on. 简单: none. 标准: 多币种、付款折扣、催款、订单、价格表、退货订单. 完整: all.
     public static HashSet<TradeFeature> On(FeatureLevel l) => l switch
@@ -51,7 +51,7 @@ public partial class BcMaster
     {
         if (!TradeFeatureOn(f))
             throw new Ledgerline.Domain.Platform.ValidationDomainException(
-                $"没有开「{f.Text()}」{(what == null ? "" : $"：{what}")}（在设置 · 往来与购销功能开关里打开）");
+                L.T("\"{0}\" {1} is not turned on (turn it on under Settings · Customer/vendor and sales/purchase feature switches)", f.Text(), (what == null ? "" : L.T(": {0}", what))));
     }
 
     public FeatureLevel CurrentTradeLevel => FeatureSwitches.LevelOf<TradeFeature>(TradeFeaturesOff, TradeFeatureText.On);
@@ -65,7 +65,7 @@ public partial class BcMaster
     /// 多币种 off: a contact, bank account or document can only be in the book's currency.
     public void CheckCurrency(string? currency, string what)
     {
-        if (IsForeign(currency)) RequireTradeFeature(TradeFeature.MultiCurrency, $"{what}不能用外币 {currency}");
+        if (IsForeign(currency)) RequireTradeFeature(TradeFeature.MultiCurrency, L.T("{0} cannot use foreign currency {1}", what, currency));
     }
 }
 
@@ -81,26 +81,26 @@ public partial class GlBook
         var p = m.PurchaseSetup;
         return f switch
         {
-            TradeFeature.MultiCurrency => few(m.Contacts.ScanAll().Where(c => m.IsForeign(c.Currency)).Select(c => $"往来方 {c.Name}（{c.Currency}）")
-                .Concat(m.BankAccounts.Where(b => m.IsForeign(b.Currency)).Select(b => $"银行账户 {b.Code}（{b.Currency}）"))
-                .Concat(CvEntries.OpenCurrencies().Any(c => m.IsForeign(c)) ? ["还有未结清的外币往来分录"] : [])),
-            TradeFeature.PaymentDiscount => few(m.PaymentTermsList.Where(t => t.DiscountPct != 0).Select(t => $"付款条件 {t.Code}（折扣 {t.DiscountPct:0.##}%）")),
+            TradeFeature.MultiCurrency => few(m.Contacts.ScanAll().Where(c => m.IsForeign(c.Currency)).Select(c => L.T("Customer/vendor {0} ({1})", c.Name, c.Currency))
+                .Concat(m.BankAccounts.Where(b => m.IsForeign(b.Currency)).Select(b => L.T("Bank account {0} ({1})", b.Code, b.Currency)))
+                .Concat(CvEntries.OpenCurrencies().Any(c => m.IsForeign(c)) ? [L.T("There are still open foreign-currency customer/vendor entries")] : [])),
+            TradeFeature.PaymentDiscount => few(m.PaymentTermsList.Where(t => t.DiscountPct != 0).Select(t => L.T("Payment terms {0} (discount {1:0.##}%)", t.Code, t.DiscountPct))),
             TradeFeature.PaymentTolerance => m.PaymentTolerancePct != 0 || m.MaxPaymentTolerance != 0
-                ? [$"付款容差 {m.PaymentTolerancePct:0.##}% / 最多 {m.MaxPaymentTolerance:N2}（先改成 0）"] : [],
-            TradeFeature.Reminders => few(Reminders.Unissued().Concat(FinChargeMemos.Unissued()).Select(r => $"未发出的 {r.No}")),
-            TradeFeature.Prepayment => few(m.Orders.ScanAll().Where(o => o.Status == OrderStatus.Open && o.PrepaymentPct > 0).Select(o => $"带预付款的未完成订单 {o.No}")),
-            TradeFeature.Orders => few(m.Orders.Open().Select(o => $"未完成订单 {o.No}")
-                .Concat(!s.DefaultShipmentOnInvoice ? ["销售设置「开票时默认自动发货」是关的（关了订单就开不了发票）"] : [])
-                .Concat(!p.ReceiptOnInvoice ? ["采购设置「开票时默认自动收货」是关的（关了订单就开不了发票）"] : [])),
-            TradeFeature.PriceLists => m.PriceLines.Count > 0 ? [$"已有 {m.PriceLines.Count} 条价格"] : [],
-            TradeFeature.ReturnOrders => few(m.ReturnOrders.Open().Select(o => $"未完成退货订单 {o.No}")
-                .Concat(!s.ReturnReceiptOnCreditMemo ? ["销售设置「贷项通知单时自动退货收货」是关的"] : [])
-                .Concat(!p.ReturnShipmentOnCreditMemo ? ["采购设置「贷项通知单时自动退货发货」是关的"] : [])),
+                ? [L.T("Payment tolerance {0:0.##}% / at most {1:N2} (change it to 0 first)", m.PaymentTolerancePct, m.MaxPaymentTolerance)] : [],
+            TradeFeature.Reminders => few(Reminders.Unissued().Concat(FinChargeMemos.Unissued()).Select(r => L.T("Unissued {0}", r.No))),
+            TradeFeature.Prepayment => few(m.Orders.ScanAll().Where(o => o.Status == OrderStatus.Open && o.PrepaymentPct > 0).Select(o => L.T("Open orders with prepayments {0}", o.No))),
+            TradeFeature.Orders => few(m.Orders.Open().Select(o => L.T("Open orders {0}", o.No))
+                .Concat(!s.DefaultShipmentOnInvoice ? [L.T("\"Ship automatically when invoicing\" is off in sales setup (orders cannot be invoiced while it is off)")] : [])
+                .Concat(!p.ReceiptOnInvoice ? [L.T("\"Receive automatically when invoicing\" is off in purchase setup (orders cannot be invoiced while it is off)")] : [])),
+            TradeFeature.PriceLists => m.PriceLines.Count > 0 ? [L.T("Already has {0} prices", m.PriceLines.Count)] : [],
+            TradeFeature.ReturnOrders => few(m.ReturnOrders.Open().Select(o => L.T("Open return orders {0}", o.No))
+                .Concat(!s.ReturnReceiptOnCreditMemo ? [L.T("\"Receive returns automatically on credit memos\" is off in sales setup")] : [])
+                .Concat(!p.ReturnShipmentOnCreditMemo ? [L.T("\"Ship returns automatically on credit memos\" is off in purchase setup")] : [])),
             _ => []
         };
     }
 
     /// Turn features on or off together; other: what the caller knows still uses a feature (blanket orders, requisitions, drop shipments).
     public void SetTradeFeatures(IReadOnlyDictionary<TradeFeature, bool> want, Func<TradeFeature, List<string>>? other = null) =>
-        FeatureSwitches.Set(M, M.TradeFeaturesOff, want, f => [.. TradeFeatureUse(f), .. other?.Invoke(f) ?? []], TradeFeatureText.Text, "往来与购销功能开关");
+        FeatureSwitches.Set(M, M.TradeFeaturesOff, want, f => [.. TradeFeatureUse(f), .. other?.Invoke(f) ?? []], TradeFeatureText.Text, L.T("Customer/vendor and sales/purchase feature switches"));
 }

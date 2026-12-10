@@ -90,13 +90,13 @@ public static class DeferralOps
 {
     public const int MaxPeriods = 600;
 
-    public static string Text(this DeferralStart s) => s == DeferralStart.NextMonth ? "下月" : "过账当月";
+    public static string Text(this DeferralStart s) => s == DeferralStart.NextMonth ? L.T("Next month") : L.T("Posting month");
 
     public static DeferralStart ParseStart(string? s) => s?.Trim().ToLowerInvariant() switch
     {
         null or "" or "posting" or "postingmonth" or "过账当月" => DeferralStart.PostingMonth,
         "next" or "nextmonth" or "下月" => DeferralStart.NextMonth,
-        var x => throw new ArgumentException($"开始看不懂：{x}（过账当月 / 下月）")
+        var x => throw new ArgumentException(L.T("Unknown start: {0} (posting month / next month)", x))
     };
 
     // ---------- 模板、科目默认模板、允许递延过账期间 ----------
@@ -106,25 +106,25 @@ public static class DeferralOps
     {
         var m = gl.M;
         var code = r.Code?.Trim() ?? "";
-        if (code == "") throw new ArgumentException("要填代码");
-        if (string.IsNullOrWhiteSpace(r.Account)) throw new ArgumentException("要选递延科目");
+        if (code == "") throw new ArgumentException(L.T("Enter a code"));
+        if (string.IsNullOrWhiteSpace(r.Account)) throw new ArgumentException(L.T("Select a deferral account"));
         var acc = m.AccByCode(r.Account.Trim());
-        if (gl.InfoOf(acc).Type != AccType.Posting) throw new ArgumentException($"{m.AccLabel(acc)} 不是过账科目");
-        if (!gl.DirectPostingOf(acc)) throw new ArgumentException($"{m.AccLabel(acc)} 不允许直接过账，不能做递延科目");
-        if (r.Periods < 1 || r.Periods > MaxPeriods) throw new ArgumentException($"期数要在 1 到 {MaxPeriods} 之间");
+        if (gl.InfoOf(acc).Type != AccType.Posting) throw new ArgumentException(L.T("{0} is not a posting account", m.AccLabel(acc)));
+        if (!gl.DirectPostingOf(acc)) throw new ArgumentException(L.T("{0} does not allow direct posting and cannot be a deferral account", m.AccLabel(acc)));
+        if (r.Periods < 1 || r.Periods > MaxPeriods) throw new ArgumentException(L.T("Number of periods must be between 1 and {0}", MaxPeriods));
         var start = ParseStart(r.Start);
         var t = m.DeferralTemplate(code);
         if (t == null)
         {
             t = new DeferralTemplate { Id = m.NextId(), Code = code };
             m.DeferralTemplates.Add(t);
-            m.Log("递延模板", code, "模板", null, code, "新增");
+            m.Log(L.T("Deferral template"), code, L.T("Template"), null, code, L.T("Created"));
         }
         var desc = r.Description?.Trim() ?? "";
-        if (t.Description != desc) m.Log("递延模板", t.Code, "说明", t.Description, desc);
-        if (t.AccountId != acc) m.Log("递延模板", t.Code, "递延科目", t.AccountId == 0 ? null : m.AccLabel(t.AccountId), m.AccLabel(acc));
-        if (t.Periods != r.Periods) m.Log("递延模板", t.Code, "期数", t.Periods.ToString(), r.Periods.ToString());
-        if (t.Start != start) m.Log("递延模板", t.Code, "开始", t.Start.Text(), start.Text());
+        if (t.Description != desc) m.Log(L.T("Deferral template"), t.Code, L.T("Description"), t.Description, desc);
+        if (t.AccountId != acc) m.Log(L.T("Deferral template"), t.Code, L.T("Deferral account"), t.AccountId == 0 ? null : m.AccLabel(t.AccountId), m.AccLabel(acc));
+        if (t.Periods != r.Periods) m.Log(L.T("Deferral template"), t.Code, L.T("Periods"), t.Periods.ToString(), r.Periods.ToString());
+        if (t.Start != start) m.Log(L.T("Deferral template"), t.Code, L.T("Start"), t.Start.Text(), start.Text());
         (t.Description, t.AccountId, t.Periods, t.Start) = (desc, acc, r.Periods, start);
         return t;
     }
@@ -133,13 +133,13 @@ public static class DeferralOps
     public static DeferralTemplate DeleteTemplate(GlBook gl, string code)
     {
         var m = gl.M;
-        var t = m.DeferralTemplate(code) ?? throw new NotFoundDomainException($"找不到递延模板：{code}");
+        var t = m.DeferralTemplate(code) ?? throw new NotFoundDomainException(L.T("Deferral template not found: {0}", code));
         var used = m.InvoiceDrafts.ScanAll().Where(d => d.Status == InvoiceDraftStatus.Open && d.Lines.Any(l => l.DeferralCode == t.Code)).Select(d => d.No)
             .Concat(m.PaymentDocs.ScanAll().Where(d => d.Status == BankDocStatus.Open && d.Lines.Any(l => l.DeferralCode == t.Code)).Select(d => d.No)).ToList();
-        if (used.Count > 0) throw new ArgumentException($"递延模板 {t.Code} 还有未过账的单据在用：{string.Join("、", used.Take(5))}");
+        if (used.Count > 0) throw new ArgumentException(L.T("Deferral template {0} is still used by unposted documents: {1}", t.Code, string.Join(L.T(" / "), used.Take(5))));
         foreach (var acc in m.AccountDeferrals.Where(kv => kv.Value == t.Code).Select(kv => kv.Key).ToList()) m.AccountDeferrals.Remove(acc);
         m.DeferralTemplates.Remove(t);
-        m.Log("递延模板", t.Code, "模板", t.Code, null, "删除");
+        m.Log(L.T("Deferral template"), t.Code, L.T("Template"), t.Code, null, L.T("Deleted"));
         return t;
     }
 
@@ -149,12 +149,12 @@ public static class DeferralOps
         var m = gl.M;
         var acc = m.AccByCode(accountCode.Trim());
         var old = m.AccountDeferrals.GetValueOrDefault(acc);
-        var t = string.IsNullOrWhiteSpace(template) ? null : m.DeferralTemplate(template) ?? throw new ArgumentException($"找不到递延模板：{template}");
-        if (t != null && gl.InfoOf(acc).Type != AccType.Posting) throw new ArgumentException($"{m.AccLabel(acc)} 不是过账科目");
-        if (t != null && t.AccountId == acc) throw new ArgumentException($"{m.AccLabel(acc)} 就是模板 {t.Code} 的递延科目，不能用它做默认模板");
+        var t = string.IsNullOrWhiteSpace(template) ? null : m.DeferralTemplate(template) ?? throw new ArgumentException(L.T("Deferral template not found: {0}", template));
+        if (t != null && gl.InfoOf(acc).Type != AccType.Posting) throw new ArgumentException(L.T("{0} is not a posting account", m.AccLabel(acc)));
+        if (t != null && t.AccountId == acc) throw new ArgumentException(L.T("Account {0} is the deferral account of template {1}; it cannot use that template as its default", m.AccLabel(acc), t.Code));
         if (old == t?.Code) return;
         if (t == null) m.AccountDeferrals.Remove(acc); else m.AccountDeferrals[acc] = t.Code;
-        m.Log("科目", m.Code(acc) ?? "", "默认递延模板", old, t?.Code);
+        m.Log(L.T("Account"), m.Code(acc) ?? "", L.T("Default deferral template"), old, t?.Code);
     }
 
     /// 允许递延过账起 / 止（都空 = 不另设，递延分录的日期按「允许过账起 / 止」查）。
@@ -162,10 +162,10 @@ public static class DeferralOps
     {
         var m = gl.M;
         (from, to) = (from?.Date, to?.Date);
-        if (from is { } f && to is { } t && f > t) throw new ArgumentException("允许递延过账起不能晚于止");
+        if (from is { } f && to is { } t && f > t) throw new ArgumentException(L.T("Allow deferral posting from cannot be later than to"));
         static string? D(DateTime? d) => d?.ToString("yyyy-MM-dd");
-        if (m.DeferralAllowFrom != from) m.Log("总账设置", "递延", "允许递延过账起", D(m.DeferralAllowFrom), D(from));
-        if (m.DeferralAllowTo != to) m.Log("总账设置", "递延", "允许递延过账止", D(m.DeferralAllowTo), D(to));
+        if (m.DeferralAllowFrom != from) m.Log(L.T("General ledger setup"), L.T("Deferral"), L.T("Allow deferral posting from"), D(m.DeferralAllowFrom), D(from));
+        if (m.DeferralAllowTo != to) m.Log(L.T("General ledger setup"), L.T("Deferral"), L.T("Allow deferral posting to"), D(m.DeferralAllowTo), D(to));
         (m.DeferralAllowFrom, m.DeferralAllowTo) = (from, to);
     }
 
@@ -178,7 +178,7 @@ public static class DeferralOps
     /// 分期：第一期在开始日期，以后每期在随后各月的 1 日；每期金额相等，尾差放最后一期。
     public static List<DeferralPeriod> Plan(DateTime start, int periods, decimal amount, int decimals)
     {
-        if (periods < 1 || periods > MaxPeriods) throw new ArgumentException($"递延期数要在 1 到 {MaxPeriods} 之间");
+        if (periods < 1 || periods > MaxPeriods) throw new ArgumentException(L.T("Deferral periods must be between 1 and {0}", MaxPeriods));
         var list = new List<DeferralPeriod>();
         var each = Money.Round(amount / periods, decimals);
         var first = new DateTime(start.Year, start.Month, 1);
@@ -196,8 +196,8 @@ public static class DeferralOps
     public static (string? Code, DateTime? Start, int? Periods) LineChoice(BcMaster m, string? template, DateTime? start, int? periods, int lineNo)
     {
         if (string.IsNullOrWhiteSpace(template)) return (null, null, null);
-        var t = m.DeferralTemplate(template) ?? throw new ArgumentException($"第 {lineNo} 行找不到递延模板：{template.Trim()}");
-        if (periods is < 1 or > MaxPeriods) throw new ArgumentException($"第 {lineNo} 行递延期数要在 1 到 {MaxPeriods} 之间");
+        var t = m.DeferralTemplate(template) ?? throw new ArgumentException(L.T("Line {0}: deferral template not found: {1}", lineNo, template.Trim()));
+        if (periods is < 1 or > MaxPeriods) throw new ArgumentException(L.T("Line {0}: deferral periods must be between 1 and {1}", lineNo, MaxPeriods));
         return (t.Code, start?.Date, periods);
     }
 
@@ -216,8 +216,8 @@ public static class DeferralOps
         var sales = d.Side == OrderSide.Sales;
         DeferralLine Line(InvoiceDraftLine l, int acc, decimal amount)
         {
-            if (acc == 0) throw new ArgumentException($"第 {l.LineNo} 行没有记到收入 / 费用科目，不能递延");
-            if (amount == 0) throw new ArgumentException($"第 {l.LineNo} 行没有不含税金额（整行都是税，或金额为 0），不能递延");
+            if (acc == 0) throw new ArgumentException(L.T("Line {0} is not booked to a revenue / expense account and cannot be deferred", l.LineNo));
+            if (amount == 0) throw new ArgumentException(L.T("Line {0} has no amount excluding tax (the whole line is tax, or the amount is 0) and cannot be deferred", l.LineNo));
             return new DeferralLine(l.LineNo, acc, amount, l.DeferralCode!, l.DeferralStart, l.DeferralPeriods, l.Description);
         }
         if (posted.Kind == GlKind.Journal)
@@ -247,24 +247,24 @@ public static class DeferralOps
             else j++;
             if (l.DeferralCode == null) continue;
             var parts = posted.Lines.Skip(from).Take(j - from).ToList();
-            if (parts.Count == 0) throw new ArgumentException($"第 {l.LineNo} 行对不上过账的单据行，不能递延");
+            if (parts.Count == 0) throw new ArgumentException(L.T("Line {0} does not match a posted document line and cannot be deferred", l.LineNo));
             var net = parts.Sum(p => p.NetAmount);
-            if (l.LineType == "Charge") throw new ArgumentException($"第 {l.LineNo} 行是附加费行（进商品成本），不能递延");
+            if (l.LineType == "Charge") throw new ArgumentException(L.T("Line {0} is an item charge line (added to item cost) and cannot be deferred", l.LineNo));
             if (l.LineType == "Account")
             {
-                if (parts[0].AccountId.Value != l.AccountId) throw new ArgumentException($"第 {l.LineNo} 行对不上过账的单据行，不能递延");
+                if (parts[0].AccountId.Value != l.AccountId) throw new ArgumentException(L.T("Line {0} does not match a posted document line and cannot be deferred", l.LineNo));
                 list.Add(Line(l, l.AccountId, net));
                 continue;
             }
-            if (parts.Any(p => p.ItemId.Value != l.ItemId)) throw new ArgumentException($"第 {l.LineNo} 行对不上过账的单据行，不能递延");
+            if (parts.Any(p => p.ItemId.Value != l.ItemId)) throw new ArgumentException(L.T("Line {0} does not match a posted document line and cannot be deferred", l.LineNo));
             if (sales)
             {
                 list.Add(Line(l, parts[0].SalesAccountId.Value, -net));
                 continue;
             }
-            var item = m.ItemById(l.ItemId) ?? throw new ArgumentException($"第 {l.LineNo} 行要选商品");
-            if (l.SourceDocNo != null) throw new ArgumentException($"第 {l.LineNo} 行是从收货单带入的（已经进了存货），不能递延");
-            if (item.Type == ItemType.Inventory) throw new ArgumentException($"第 {l.LineNo} 行 {item.Name} 是库存商品（进存货），不能递延");
+            var item = m.ItemById(l.ItemId) ?? throw new ArgumentException(L.T("Line {0}: select an item", l.LineNo));
+            if (l.SourceDocNo != null) throw new ArgumentException(L.T("Line {0} was brought in from a receipt (already in inventory) and cannot be deferred", l.LineNo));
+            if (item.Type == ItemType.Inventory) throw new ArgumentException(L.T("Line {0}: {1} is an inventory item (goes to inventory) and cannot be deferred", l.LineNo, item.Name));
             list.Add(Line(l, m.Purchase(item, contact).Id, net));
         }
         return list;
@@ -279,9 +279,9 @@ public static class DeferralOps
         {
             var l = lines[i];
             if (l.DeferralCode == null) continue;
-            if (l.Kind != PaymentLineKind.Account) throw new ArgumentException($"第 {l.LineNo} 行：只有科目行能递延");
+            if (l.Kind != PaymentLineKind.Account) throw new ArgumentException(L.T("Line {0}: only account lines can be deferred", l.LineNo));
             var g = posted.Lines[i];
-            if (g.AccountId.Value != l.AccountId) throw new ArgumentException($"第 {l.LineNo} 行对不上过账的单据行，不能递延");
+            if (g.AccountId.Value != l.AccountId) throw new ArgumentException(L.T("Line {0} does not match a posted document line and cannot be deferred", l.LineNo));
             list.Add(new DeferralLine(l.LineNo, l.AccountId, g.Debit - g.Credit, l.DeferralCode, l.DeferralStart, l.DeferralPeriods, l.Description));
         }
         return list;
@@ -301,12 +301,12 @@ public partial class GlBook
     {
         if (DeferralDateOpen(d)) return;
         var ym = d.ToString("yyyy-MM");
-        if (IsMonthClosed(d)) throw new PeriodClosedDomainException($"会计期间 {ym} 已关账，递延分录不能记在 {d:yyyy-MM-dd}", ym);
+        if (IsMonthClosed(d)) throw new PeriodClosedDomainException(L.T("Accounting period {0} is closed; the deferral entry cannot be posted on {1:yyyy-MM-dd}", ym, d), ym);
         if (M.DeferralAllowFrom == null && M.DeferralAllowTo == null)
             throw new PeriodClosedDomainException(
-                $"递延分录的日期 {d:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd} 内：请在总账设置里填「允许递延过账起 / 止」", ym);
+                L.T("The deferral entry date {0:yyyy-MM-dd} is outside the allowed posting period {1:yyyy-MM-dd} ~ {2:yyyy-MM-dd}: fill in \"Allow deferral posting from / to\" in general ledger setup", d, AllowFrom, AllowTo), ym);
         throw new PeriodClosedDomainException(
-            $"递延分录的日期 {d:yyyy-MM-dd} 不在允许递延过账期间 {M.DeferralAllowFrom:yyyy-MM-dd} ~ {M.DeferralAllowTo:yyyy-MM-dd} 内", ym);
+            L.T("The deferral entry date {0:yyyy-MM-dd} is outside the allowed deferral posting period {1:yyyy-MM-dd} ~ {2:yyyy-MM-dd}", d, M.DeferralAllowFrom, M.DeferralAllowTo), ym);
     }
 
     /// 一笔本位币金额在各平行币种里的金额（按单据过账那天的口径换算，和单据自己的行一样）；账套没有平行币种时为空。
@@ -325,7 +325,7 @@ public partial class GlBook
         GlEntry Entry(int acc, decimal dmc, Dictionary<int, decimal>? p) => new()
         {
             No = Entries.Count + 1, Date = date, DocNo = doc.No, AccountId = AccountId.From(acc),
-            Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, ContactId = doc.ContactId, Memo = memo, Source = "递延",
+            Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, ContactId = doc.ContactId, Memo = memo, Source = L.T("Deferral"),
             RegisterNo = _reg!.No, TransactionNo = _txn, Dept = dept, Project = project, SourceCode = _reg.SourceCode, ReasonCode = doc.ReasonCode,
             AmountFcy = dmc, Parallel = Clean(p)
         };
@@ -347,22 +347,22 @@ public partial class GlBook
         var plans = new List<(DeferralLine Line, DeferralTemplate T, DateTime Start, List<DeferralPeriod> Periods)>();
         foreach (var l in lines)
         {
-            var t = M.DeferralTemplate(l.Template) ?? throw new ArgumentException($"第 {l.LineNo} 行找不到递延模板：{l.Template}");
-            if (t.AccountId == l.AccountId) throw new ArgumentException($"第 {l.LineNo} 行的科目就是模板 {t.Code} 的递延科目，不能递延");
+            var t = M.DeferralTemplate(l.Template) ?? throw new ArgumentException(L.T("Line {0}: deferral template not found: {1}", l.LineNo, l.Template));
+            if (t.AccountId == l.AccountId) throw new ArgumentException(L.T("Line {0}: the account is the deferral account of template {1} and cannot be deferred", l.LineNo, t.Code));
             CheckPostable(t.AccountId);
             CheckPostable(l.AccountId);
             var start = l.Start?.Date ?? DeferralOps.StartOf(t, doc.Date);
-            if (start < doc.Date) throw new ArgumentException($"第 {l.LineNo} 行递延开始日期 {start:yyyy-MM-dd} 不能早于过账日期 {doc.Date:yyyy-MM-dd}");
+            if (start < doc.Date) throw new ArgumentException(L.T("Line {0}: deferral start date {1:yyyy-MM-dd} cannot be earlier than the posting date {2:yyyy-MM-dd}", l.LineNo, start, doc.Date));
             var periods = DeferralOps.Plan(start, l.Periods ?? t.Periods, l.Amount, decimals);
             foreach (var p in periods) CheckDeferralDate(p.Date);
             plans.Add((l, t, start, periods));
         }
-        Open($"递延 {doc.No}", "DEFERRAL");
+        Open(L.T("Deferral {0}", doc.No), "DEFERRAL");
         foreach (var (l, t, start, periods) in plans)
         {
             var src = own.FirstOrDefault(e => e.AccountId.Value == l.AccountId && e.Debit - e.Credit == l.Amount && taken.Add(e.No));
             var (dept, project) = src != null ? (src.Dept, src.Project) : (doc.Dept, doc.Project);
-            var what = string.IsNullOrWhiteSpace(l.Description) ? $"{doc.No} 第 {l.LineNo} 行" : l.Description;
+            var what = string.IsNullOrWhiteSpace(l.Description) ? L.T("{0} line {1}", doc.No, l.LineNo) : l.Description;
             var s = new DeferralSchedule
             {
                 Id = M.NextId(), DocNo = doc.No, DocId = doc.Id, SourceTable = table, SourceNo = sourceNo, LineNo = l.LineNo,
@@ -373,12 +373,12 @@ public partial class GlBook
             var par = DeferralParallel(doc, l.Amount);
             var parPeriods = par == null ? null : M.ParallelCurrencies.ToDictionary(p => p.Slot,
                 p => DeferralOps.Plan(start, periods.Count, par.GetValueOrDefault(p.Slot), p.Decimals));
-            s.EntryNos.AddRange(DeferralPair(doc, doc.Date, t.AccountId, l.AccountId, l.Amount, par, $"转入递延 {what}", dept, project));
+            s.EntryNos.AddRange(DeferralPair(doc, doc.Date, t.AccountId, l.AccountId, l.Amount, par, L.T("Transfer to deferral {0}", what), dept, project));
             for (var i = 0; i < periods.Count; i++)
             {
                 var pp = parPeriods?.ToDictionary(kv => kv.Key, kv => kv.Value[i].Amount);
                 s.EntryNos.AddRange(DeferralPair(doc, periods[i].Date, l.AccountId, t.AccountId, periods[i].Amount, pp,
-                    $"递延确认 {i + 1}/{periods.Count} {what}", dept, project));
+                    L.T("Deferral recognition {0}/{1} {2}", i + 1, periods.Count, what), dept, project));
             }
             M.DeferralSchedules.Add(s);
             // 递延计划不在账本按长度截回的那些表里：过账失败或只是预览时，由这里拿掉。
@@ -396,13 +396,13 @@ public partial class GlBook
         var es = list.SelectMany(s => s.EntryNos).Select(n => Entries.Find(n)!).ToList();
         foreach (var acc in es.Select(x => x.AccountId.Value).Distinct()) CheckPostable(acc);
         if (es.Any(x => !DeferralDateOpen(x.Date))) CheckDeferralDate(date);
-        var reg = Open($"冲销递延 {doc.No}", "DEFERRAL");
+        var reg = Open(L.T("Reverse deferral {0}", doc.No), "DEFERRAL");
         foreach (var x in es)
         {
             Entries.Add(new GlEntry
             {
                 No = Entries.Count + 1, Date = DeferralDateOpen(x.Date) ? x.Date : date, DocNo = x.DocNo, AccountId = x.AccountId,
-                Debit = x.Credit, Credit = x.Debit, ContactId = x.ContactId, Memo = "冲销 " + x.Memo, Source = $"冲销分录 #{x.No}",
+                Debit = x.Credit, Credit = x.Debit, ContactId = x.ContactId, Memo = L.T("Reverse {0}", x.Memo), Source = L.T("Reverse entry #{0}", x.No),
                 RegisterNo = reg.No, TransactionNo = _txn, Dept = x.Dept, Project = x.Project, ReversalOfNo = x.No, Reversed = true,
                 SourceCode = reg.SourceCode, ReasonCode = reason ?? x.ReasonCode, AmountFcy = -x.AmountFcy, Parallel = Neg(x.Parallel)
             });

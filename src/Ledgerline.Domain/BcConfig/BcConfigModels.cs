@@ -24,7 +24,7 @@ public static class RoundingTypeText
 {
     public static string Text(this VatRoundingType t) => t switch
     {
-        VatRoundingType.Up => "向上", VatRoundingType.Down => "向下", _ => "四舍五入"
+        VatRoundingType.Up => L.T("Up"), VatRoundingType.Down => L.T("Down"), _ => L.T("Nearest")
     };
 
     /// Round v to a multiple of precision in the given direction; Up / Down act on the absolute value, the sign stays.

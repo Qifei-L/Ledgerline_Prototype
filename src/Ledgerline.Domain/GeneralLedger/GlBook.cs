@@ -220,7 +220,7 @@ public partial class GlBook
     public DateTime FirstOpenDate()
     {
         if (AllowFrom > AllowTo)
-            throw new Ledgerline.Domain.Platform.PeriodClosedDomainException("当前允许过账期间范围为空", AllowFrom.ToString("yyyy-MM"));
+            throw new Ledgerline.Domain.Platform.PeriodClosedDomainException(L.T("The allowed posting period range is empty"), AllowFrom.ToString("yyyy-MM"));
         var d = AllowFrom.Date;
         while (d <= AllowTo.Date)
         {
@@ -228,7 +228,7 @@ public partial class GlBook
             d = new DateTime(d.Year, d.Month, 1).AddMonths(1);
         }
         throw new Ledgerline.Domain.Platform.PeriodClosedDomainException(
-            $"允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd} 内所有月份均已关账",
+            L.T("All months in the allowed posting period {0:yyyy-MM-dd} ~ {1:yyyy-MM-dd} are closed", AllowFrom, AllowTo),
             AllowFrom.ToString("yyyy-MM"));
     }
 
@@ -236,36 +236,36 @@ public partial class GlBook
     {
         var ym = d.ToString("yyyy-MM");
         if (ClosedMonths.Contains(ym))
-            throw new Ledgerline.Domain.Platform.PeriodClosedDomainException($"会计期间 {ym} 已关账，不能在 {d:yyyy-MM-dd} 过账", ym);
+            throw new Ledgerline.Domain.Platform.PeriodClosedDomainException(L.T("Accounting period {0} is closed; cannot post on {1:yyyy-MM-dd}", ym, d), ym);
         if (d < AllowFrom || d > AllowTo)
-            throw new Ledgerline.Domain.Platform.PeriodClosedDomainException($"{d:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd}", ym);
+            throw new Ledgerline.Domain.Platform.PeriodClosedDomainException(L.T("{0:yyyy-MM-dd} is outside the allowed posting period {1:yyyy-MM-dd} ~ {2:yyyy-MM-dd}", d, AllowFrom, AllowTo), ym);
         if (_userPostingWindow.Value is { } w)
         {
             if (w.From is { } uf && d < uf)
-                throw new Ledgerline.Domain.Platform.PeriodClosedDomainException($"用户 {w.User ?? "当前用户"} 允许过账起始日为 {uf:yyyy-MM-dd}，不能在 {d:yyyy-MM-dd} 过账", ym);
+                throw new Ledgerline.Domain.Platform.PeriodClosedDomainException(L.T("User {0} is allowed to post from {1:yyyy-MM-dd}; cannot post on {2:yyyy-MM-dd}", w.User ?? L.T("Current user"), uf, d), ym);
             if (w.To is { } ut && d > ut)
-                throw new Ledgerline.Domain.Platform.PeriodClosedDomainException($"用户 {w.User ?? "当前用户"} 允许过账截止日为 {ut:yyyy-MM-dd}，不能在 {d:yyyy-MM-dd} 过账", ym);
+                throw new Ledgerline.Domain.Platform.PeriodClosedDomainException(L.T("User {0} is allowed to post until {1:yyyy-MM-dd}; cannot post on {2:yyyy-MM-dd}", w.User ?? L.T("Current user"), ut, d), ym);
         }
     }
 
     public string CloseMonth(int year, int month)
     {
         if (year < 1900 || year > 2999 || month < 1 || month > 12)
-            throw new Ledgerline.Domain.Platform.ValidationDomainException($"无效的会计月份：{year}-{month:00}");
+            throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Invalid accounting month: {0}-{1:00}", year, month));
         var ym = $"{year:0000}-{month:00}";
         ClosedMonths.Add(ym);
-        M.Log("期间控制", ym, "状态", "开放", "已关账");
+        M.Log(L.T("Period control"), ym, L.T("Status"), L.T("Period open"), L.T("Period closed"));
         return ym;
     }
 
     public string ReopenMonth(int year, int month)
     {
         if (year < 1900 || year > 2999 || month < 1 || month > 12)
-            throw new Ledgerline.Domain.Platform.ValidationDomainException($"无效的会计月份：{year}-{month:00}");
+            throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Invalid accounting month: {0}-{1:00}", year, month));
         var ym = $"{year:0000}-{month:00}";
         if (!ClosedMonths.Remove(ym))
-            throw new Ledgerline.Domain.Platform.ValidationDomainException($"会计期间 {ym} 当前未关账");
-        M.Log("期间控制", ym, "状态", "已关账", "开放");
+            throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Accounting period {0} is not closed", ym));
+        M.Log(L.T("Period control"), ym, L.T("Status"), L.T("Period closed"), L.T("Period open"));
         return ym;
     }
 
@@ -416,7 +416,7 @@ public partial class GlBook
         }
         if (debit != credit)
             throw new Ledgerline.Domain.Platform.UnbalancedEntryDomainException(
-                $"过账批次 #{reg.No}（{reg.What}）借贷不平：借方 {debit:N2} ≠ 贷方 {credit:N2}（差额 {debit - credit:N2}），已整体撤回",
+                L.T("Posting batch #{0} ({1}) is unbalanced: debit {2:N2} ≠ credit {3:N2} (difference {4:N2}); rolled back as a whole", reg.No, reg.What, debit, credit, debit - credit),
                 debit, credit);
     }
 
@@ -425,18 +425,18 @@ public partial class GlBook
     /// Rolls back completely on ANY exception (including DomainException, NotFound, Forbidden, PeriodClosed, Unbalanced).
     public string? Post(GlDoc d)
     {
-        if (d.Posted) return $"{d.No} 已过账，不能再改";
-        if (IsMonthClosed(d.Date)) return $"会计期间 {d.Date:yyyy-MM} 已关账，不能在 {d.Date:yyyy-MM-dd} 过账";
-        if (d.Date < AllowFrom || d.Date > AllowTo) return $"{d.Date:yyyy-MM-dd} 不在允许过账期间 {AllowFrom:yyyy-MM-dd} ~ {AllowTo:yyyy-MM-dd}";
+        if (d.Posted) return L.T("{0} is posted and can no longer be changed", d.No);
+        if (IsMonthClosed(d.Date)) return L.T("Accounting period {0:yyyy-MM} is closed; cannot post on {1:yyyy-MM-dd}", d.Date, d.Date);
+        if (d.Date < AllowFrom || d.Date > AllowTo) return L.T("{0:yyyy-MM-dd} is outside the allowed posting period {1:yyyy-MM-dd} ~ {2:yyyy-MM-dd}", d.Date, AllowFrom, AllowTo);
         if (_userPostingWindow.Value is { } uw)
         {
-            if (uw.From is { } uf && d.Date < uf) return $"用户 {uw.User ?? "当前用户"} 允许过账起始日为 {uf:yyyy-MM-dd}，不能在 {d.Date:yyyy-MM-dd} 过账";
-            if (uw.To is { } ut && d.Date > ut) return $"用户 {uw.User ?? "当前用户"} 允许过账截止日为 {ut:yyyy-MM-dd}，不能在 {d.Date:yyyy-MM-dd} 过账";
+            if (uw.From is { } uf && d.Date < uf) return L.T("User {0} is allowed to post from {1:yyyy-MM-dd}; cannot post on {2:yyyy-MM-dd}", uw.User ?? L.T("Current user"), uf, d.Date);
+            if (uw.To is { } ut && d.Date > ut) return L.T("User {0} is allowed to post until {1:yyyy-MM-dd}; cannot post on {2:yyyy-MM-dd}", uw.User ?? L.T("Current user"), ut, d.Date);
         }
-        if (d.Lines.Count == 0) return "没有行";
-        if (d.Kind == GlKind.Journal && d.Lines.Sum(l => l.Debit - l.Credit) != 0) return "凭证借贷不平";
+        if (d.Lines.Count == 0) return L.T("No lines");
+        if (d.Kind == GlKind.Journal && d.Lines.Sum(l => l.Debit - l.Credit) != 0) return L.T("Voucher debits and credits do not balance");
         var orig = d.AppliesToDocId == 0 ? null : Doc(d.AppliesToDocId);
-        if (d.AppliesToDocId != 0 && (orig == null || !orig.Posted)) return "原单据不存在或没过账";
+        if (d.AppliesToDocId != 0 && (orig == null || !orig.Posted)) return L.T("The original document does not exist or is not posted");
 
         var mark = MarkNow();
         _depth++;
@@ -478,7 +478,7 @@ public partial class GlBook
         if (d.Currency == "" || d.EnteredRate is not { } rate) return;
         if (M.ExchRates.OfDate(d.Currency, d.Date.Date) is { Hand: not null }) return;
         FinanceOps.PutRates(M, d.Currency, [new ExchRateReq(d.Date.Date, rate)]);
-        M.Log("货币汇率", $"{d.Currency} {d.Date:yyyy-MM-dd}", "手工值来源", null, $"单据 {d.No} 手填", "新增");
+        M.Log(L.T("Currency exchange rate"), $"{d.Currency} {d.Date:yyyy-MM-dd}", L.T("Manual value source"), null, L.T("Document {0} entered by hand", d.No), L.T("Created"));
     }
 
     /// 单据上手填的平行币种汇率同样写回汇率表：存在它的换算日期（过账日期或单据日期）上。单据上是「1 本位币 = x 平行币种」，
@@ -491,18 +491,18 @@ public partial class GlBook
             var date = TranslationDate(p, d, d.Date).Date;
             if (M.ExchRates.OfDate(p.Currency, date) is { Hand: not null }) continue;
             FinanceOps.PutRates(M, p.Currency, [ExchRateReq.Pair(date, x, 1m)]);
-            M.Log("货币汇率", $"{p.Currency} {date:yyyy-MM-dd}", "手工值来源", null, $"单据 {d.No} 手填平行币种汇率 1 {M.Company.Currency} = {x:0.######} {p.Currency}", "新增");
+            M.Log(L.T("Currency exchange rate"), $"{p.Currency} {date:yyyy-MM-dd}", L.T("Manual value source"), null, L.T("Document {0} parallel currency rate entered by hand: 1 {1} = {2:0.######} {3}", d.No, M.Company.Currency, x, p.Currency), L.T("Created"));
         }
     }
 
     /// Blocked items can't be bought or sold (BC's 冻结 / 销售冻结 / 采购冻结).
     static void CheckBlocked(Item item, GlKind kind)
     {
-        if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
+        if (item.Blocked) throw new ArgumentException(L.T("Item {0} is blocked", item.Name));
         if (item.SalesBlocked && kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote or GlKind.SalesShipment or GlKind.SalesReturnReceipt)
-            throw new ArgumentException($"商品 {item.Name} 已冻结销售");
+            throw new ArgumentException(L.T("Item {0} is blocked for sales", item.Name));
         if (item.PurchaseBlocked && kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote or GlKind.PurchaseReceipt or GlKind.PurchaseReturnShipment)
-            throw new ArgumentException($"商品 {item.Name} 已冻结采购");
+            throw new ArgumentException(L.T("Item {0} is blocked for purchases", item.Name));
     }
 
     /// 冻结 on documents that move goods: shipments, receipts, returns, and a sales invoice shipping its own stock lines.
@@ -518,21 +518,21 @@ public partial class GlBook
             _ => null
         };
         if (side is not { } s || d.Kind != GlKind.SalesInvoice && orig != null) return;
-        if (c.PrivacyBlocked) throw new ArgumentException($"{s.Text()} {c.Name} 已隐私冻结，不能过账");
+        if (c.PrivacyBlocked) throw new ArgumentException(L.T("{0} {1} is frozen for privacy and cannot be posted", s.Text(), c.Name));
         var b = (s == CvSide.Customer ? c.Cust : c.Vend).Blocked;
         var ships = d.Kind == GlKind.SalesShipment
             || d.Kind == GlKind.SalesInvoice && d.Lines.Any(l => l.ItemId != 0 && l.ChargeNo == null && l.ShipmentIleNo == 0
                 && M.ItemById(l.ItemId)?.Type == ItemType.Inventory);
         var stop = b == PartyBlocked.All || s == CvSide.Customer && ships && b is PartyBlocked.Ship or PartyBlocked.Invoice;
-        if (stop) throw new ArgumentException($"{s.Text()} {c.Name} 已冻结（{b.Text()}），不能过账{d.Kind.Text()}");
+        if (stop) throw new ArgumentException(L.T("{0} {1} is frozen ({2}) and cannot be posted{3}", s.Text(), c.Name, b.Text(), d.Kind.Text()));
     }
 
     string? PostCore(GlDoc d, GlDoc? orig)
     {
-        if (d.VatDate != null && d.VatDate != d.Date && !M.Vat.UseVatDate) throw new ArgumentException("总账设置没有开「使用增值税日期」，增值税日期只能等于过账日期");
+        if (d.VatDate != null && d.VatDate != d.Date && !M.Vat.UseVatDate) throw new ArgumentException(L.T("General ledger setup does not have \"Use VAT date\" turned on; the VAT date must equal the posting date"));
         if (d.Lines.Any(l => l.TaxIds.Count > 0)) CheckVatPeriod(d.VatDate ?? d.Date);
         if (!Docs.Contains(d)) Docs.Add(d);
-        var reg = Open($"过账 {d.No}", SourceCodeOf(d));
+        var reg = Open(L.T("Post {0}", d.No), SourceCodeOf(d));
         d.RegisterNo = reg.No;
         _ileFcy.Clear();
         var contact = M.PostingContact(d);
@@ -558,7 +558,7 @@ public partial class GlBook
                 if (l.AccType == LineAccountType.GL) CheckDirectPosting(l.AccountId);
                 if (l.VatPostingType is { } pt && l.TaxIds.Count > 0)
                 {
-                    var lineTaxes = l.TaxIds.Select(id => M.Tax(id) ?? throw new ArgumentException($"找不到税种 #{id}")).ToList();
+                    var lineTaxes = l.TaxIds.Select(id => M.Tax(id) ?? throw new ArgumentException(L.T("Tax #{0} not found", id))).ToList();
                     var dmc = l.Debit - l.Credit;
                     var use = pt == VatEntryType.Sale ? TaxUse.Sale : TaxUse.Purchase;
                     var vres = TaxEngine.ComputeAll(lineTaxes, use, TaxDoc.Invoice, Math.Abs(dmc), 1, amountIncludesTax: true, fullTaxBase: l.VatBaseOnLine);
@@ -583,18 +583,18 @@ public partial class GlBook
                     }
                     if (!vres.FullTax)
                     {
-                        Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), g * (vres.NetAmount + vres.IntoLine), l.Memo, 0, 0, l,
+                        Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? L.T("Manual voucher") : d.Origin), g * (vres.NetAmount + vres.IntoLine), l.Memo, 0, 0, l,
                             vresF == null ? null : g * (vresF.NetAmount + vresF.IntoLine));
                         var ge = Entries.Last()!;
                         ge.GenPostingType = pt; ge.TaxCode = string.Join(", ", vres.Calcs.Select(c => c.Tax.Code)); ge.VatAmount = g * vres.Calcs.Sum(c => c.TaxAmount);
                     }
                     for (var i = 0; i < glDrafts.Count; i++) Gl(d, d.Date, glDrafts[i].Acc, glDrafts[i].Amount, glDrafts[i].Memo, 0, 0, l, glDraftsF?[i].Amount);
-                    for (var i = 0; i < vatDrafts.Count; i++) AddVatEntry(d, "凭证", vatDrafts[i], null, vatDraftsF?[i]);
+                    for (var i = 0; i < vatDrafts.Count; i++) AddVatEntry(d, L.T("Voucher"), vatDrafts[i], null, vatDraftsF?[i]);
                     continue;
                 }
-                if (l.BankAccountId != 0) _bankCtx = (l.BankAccountId, l.BankAmount, d.Origin.StartsWith("收款") || d.Origin.StartsWith("付款") ? "付款" : "");
-                else if (l.BankCode != null) _bankCtx = (Bank(l.BankCode).Id, l.BankAmount, d.Origin.StartsWith("收款") || d.Origin.StartsWith("付款") ? "付款" : "");
-                Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), l.Debit - l.Credit, l.Memo, 0, 0, l, l.AmountFcy);
+                if (l.BankAccountId != 0) _bankCtx = (l.BankAccountId, l.BankAmount, d.Origin.StartsWith("收款") || d.Origin.StartsWith("付款") ? L.T("Payment") : "");
+                else if (l.BankCode != null) _bankCtx = (Bank(l.BankCode).Id, l.BankAmount, d.Origin.StartsWith("收款") || d.Origin.StartsWith("付款") ? L.T("Payment") : "");
+                Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? L.T("Manual voucher") : d.Origin), l.Debit - l.Credit, l.Memo, 0, 0, l, l.AmountFcy);
                 _bankCtx = null;
                 continue;
             }
@@ -604,11 +604,11 @@ public partial class GlBook
                 && l.ReturnReceiptIleNo == 0 && l.ReturnShipmentIleNo == 0)
             {
                 if (d.Kind is not (GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote or GlKind.PurchaseInvoice))
-                    throw new ArgumentException($"{d.Kind.Text()} 不支持总账科目行");
+                    throw new ArgumentException(L.T("{0} does not support G/L account lines", d.Kind.Text()));
                 if (InfoOf(l.AccountId).Type != AccType.Posting)
-                    throw new ArgumentException($"科目 {M.AccLabel(l.AccountId)} 不是过账科目");
+                    throw new ArgumentException(L.T("Account {0} is not a posting account", M.AccLabel(l.AccountId)));
                 CheckDirectPosting(l.AccountId);
-                var accTaxes = l.TaxIds.Select(id => M.Tax(id) ?? throw new ArgumentException($"找不到税种 #{id}")).ToList();
+                var accTaxes = l.TaxIds.Select(id => M.Tax(id) ?? throw new ArgumentException(L.T("Tax #{0} not found", id))).ToList();
                 var qtyEff = l.Qty == 0 ? 1m : Math.Abs(l.Qty);
                 var accAmountF = LineAmount(qtyEff, l.Price, l.LineDiscountPct, DecimalsOf(d.Currency));
                 var accAmount = fcy ? ToLcy(accAmountF, d.Rate) : accAmountF;
@@ -625,12 +625,12 @@ public partial class GlBook
                 decimal? netF = fcy ? accCalcF.NetAmount : null, netNdF = fcy ? accCalcF.NetAmount + accCalcF.IntoLine : null;
 
                 var label = string.IsNullOrWhiteSpace(l.Memo) ? M.AccLabel(l.AccountId) : l.Memo;
-                var cell = new Cell(l.AccountId, $"{d.Kind.Text()}科目行");
+                var cell = new Cell(l.AccountId, L.T("{0} account line", d.Kind.Text()));
                 switch (d.Kind)
                 {
                     case GlKind.SalesCreditMemo:
                     {
-                        if (!accCalc.FullTax) Gl(d, d.Date, cell, accNet, $"{label}（销售贷项）", 0, 0, l, netF);
+                        if (!accCalc.FullTax) Gl(d, d.Date, cell, accNet, L.T("{0} (sales credit)", label), 0, 0, l, netF);
                         var (vat, _) = PostAccountLineTaxes(d, l, label, accCalc, l.AccountId);
                         gross -= accNet + vat;
                         break;
@@ -638,13 +638,13 @@ public partial class GlBook
                     case GlKind.PurchaseCreditMemo:
                     {
                         var (vat, nd) = PostAccountLineTaxes(d, l, label, accCalc, accCalc.FullTax ? 0 : l.AccountId);
-                        if (!accCalc.FullTax) Gl(d, d.Date, cell, -(accNet + nd), $"{label}（采购贷项）", 0, 0, l, -netNdF);
+                        if (!accCalc.FullTax) Gl(d, d.Date, cell, -(accNet + nd), L.T("{0} (purchase credit)", label), 0, 0, l, -netNdF);
                         gross += accNet + vat;
                         break;
                     }
                     case GlKind.SalesDebitNote:
                     {
-                        if (!accCalc.FullTax) Gl(d, d.Date, cell, -accNet, $"{label}（销售借项）", 0, 0, l, -netF);
+                        if (!accCalc.FullTax) Gl(d, d.Date, cell, -accNet, L.T("{0} (sales debit)", label), 0, 0, l, -netF);
                         var (vat, _) = PostAccountLineTaxes(d, l, label, accCalc, l.AccountId);
                         gross += accNet + vat;
                         break;
@@ -653,7 +653,7 @@ public partial class GlBook
                     case GlKind.PurchaseInvoice:
                     {
                         var (vat, nd) = PostAccountLineTaxes(d, l, label, accCalc, accCalc.FullTax ? 0 : l.AccountId);
-                        if (!accCalc.FullTax) Gl(d, d.Date, cell, accNet + nd, $"{label}（{(d.Kind == GlKind.PurchaseInvoice ? "采购" : "采购借项")}）", 0, 0, l, netNdF);
+                        if (!accCalc.FullTax) Gl(d, d.Date, cell, accNet + nd, L.T("{0} ({1})", label, (d.Kind == GlKind.PurchaseInvoice ? L.T("Purchases") : L.T("Purchase debit"))), 0, 0, l, netNdF);
                         gross -= accNet + vat;
                         break;
                     }
@@ -664,7 +664,7 @@ public partial class GlBook
             var charge = l.ChargeNo == null ? null : M.Charge(l.ChargeNo);
             var item = charge != null ? ChargeItem(charge) : M.ItemById(l.ItemId)!;
             if (charge == null) CheckBlocked(item, d.Kind);
-            var taxes = l.TaxIds.Select(id => M.Tax(id) ?? throw new ArgumentException($"找不到税种 #{id}")).ToList();
+            var taxes = l.TaxIds.Select(id => M.Tax(id) ?? throw new ArgumentException(L.T("Tax #{0} not found", id))).ToList();
             // A foreign-currency document: the line amount (and its tax) in the currency, then in LCY at the document's rate.
             var amountF = LineAmount(Math.Abs(l.Qty), l.Price, l.LineDiscountPct, DecimalsOf(d.Currency));
             var amount = fcy ? ToLcy(amountF, d.Rate) : amountF;
@@ -687,7 +687,7 @@ public partial class GlBook
                 {
                     var s = M.Sales(item, contact);
                     l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
-                    if (!calc.FullTax) Gl(d, d.Date, s, -net, $"{item.Name}（销售附加费）", 0, 0, l, NetF(-1));
+                    if (!calc.FullTax) Gl(d, d.Date, s, -net, L.T("{0} (sales additional fee)", item.Name), 0, 0, l, NetF(-1));
                     var (vat, _) = PostLineTaxes(d, l, item, calc, s.Id);
                     gross += net + vat;
                     continue;
@@ -700,7 +700,7 @@ public partial class GlBook
                     continue;
                 }
                 if (d.Kind is not (GlKind.PurchaseInvoice or GlKind.PurchaseDebitNote))
-                    throw new ArgumentException("本原型只在采购发票、采购借项通知单或销售借项通知单上过账商品附加费行");
+                    throw new ArgumentException(L.T("This prototype only posts item charge lines on purchase invoices, purchase debit memos or sales debit memos"));
                 charges.Add((l, charge, PostChargeLine(d, l, item, contact!, calc, net, ref gross)));
                 continue;
             }
@@ -709,36 +709,36 @@ public partial class GlBook
                 // 撤销开票: a credit memo line on the same receipt / shipment entry as the invoice line it reverses.
                 if (ol == null || orig == null || ol.ReceiptIleNo != l.ReceiptIleNo || ol.ShipmentIleNo != l.ShipmentIleNo
                     || (d.Kind == GlKind.PurchaseCreditMemo ? l.ReceiptIleNo == 0 : l.ShipmentIleNo == 0))
-                    throw new ArgumentException("贷项通知单只能在原发票从同一收货 / 发货行开票的行上撤销开票");
+                    throw new ArgumentException(L.T("A credit memo can only reverse invoicing on lines where the original invoice was invoiced from the same receipt / shipment line"));
                 uninvoiced.Add((l, ol, PostUninvoiceLine(d, l, ol, orig, item, calc, net, ref gross)));
                 continue;
             }
             if (l.ReceiptIleNo != 0)
             {
-                if (d.Kind != GlKind.PurchaseInvoice) throw new ArgumentException("只有采购发票能从收货行开票");
+                if (d.Kind != GlKind.PurchaseInvoice) throw new ArgumentException(L.T("Only purchase invoices can be invoiced from receipt lines"));
                 invoiced.Add((l, PostReceiptInvoiceLine(d, l, item, calc, net, ref gross)));
                 continue;
             }
             if (l.ShipmentIleNo != 0)
             {
-                if (d.Kind != GlKind.SalesInvoice) throw new ArgumentException("只有销售发票能从发货行开票");
+                if (d.Kind != GlKind.SalesInvoice) throw new ArgumentException(L.T("Only sales invoices can be invoiced from shipment lines"));
                 invoicedShipments.Add(PostShipmentInvoiceLine(d, l, item, contact!, calc, net, ref gross));
                 continue;
             }
             if (l.ReturnReceiptIleNo != 0)
             {
-                if (d.Kind != GlKind.SalesCreditMemo) throw new ArgumentException("只有销售贷项通知单能从销售退货收货行开贷项");
+                if (d.Kind != GlKind.SalesCreditMemo) throw new ArgumentException(L.T("Only sales credit memos can be created from sales return receipt lines"));
                 creditedReturnReceipts.Add(PostReturnReceiptCreditLine(d, l, item, contact!, ol, orig, calc, net, ref gross));
                 continue;
             }
             if (l.ReturnShipmentIleNo != 0)
             {
-                if (d.Kind != GlKind.PurchaseCreditMemo) throw new ArgumentException("只有采购贷项通知单能从采购退货发货行开贷项");
+                if (d.Kind != GlKind.PurchaseCreditMemo) throw new ArgumentException(L.T("Only purchase credit memos can be created from purchase return shipment lines"));
                 creditedReturnShipments.Add((l, PostReturnShipmentCreditLine(d, l, item, calc, net, ref gross)));
                 continue;
             }
             if (d.Kind is GlKind.PurchaseReceipt or GlKind.SalesShipment or GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment && item.Type != ItemType.Inventory)
-                throw new ArgumentException($"{item.Name} 不是库存商品：收发货与退货收发货单仅处理库存商品");
+                throw new ArgumentException(L.T("{0} is not an inventory item: receipts, shipments and return receipts/shipments only handle inventory items", item.Name));
             if (item.Type != ItemType.Inventory || d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)
             {
                 // 服务 / 非库存，以及借项通知单商品行（仅补差价/附加费，不发生实物库存出入库）
@@ -747,8 +747,8 @@ public partial class GlBook
             }
             if (d.LocationId == 0)
                 throw new Ledgerline.Domain.Platform.ValidationDomainException(M.InvSetup.LocationMandatory
-                    ? $"存货设置开了「必须指定仓库」：单据 {d.No} 包含库存商品 {item.Name}，要写明仓库"
-                    : $"单据 {d.No} 包含库存商品 {item.Name}，必须指定仓库或在存货设置中配置默认仓库");
+                    ? L.T("Inventory setup requires a warehouse: document {0} contains inventory item {1}; specify a warehouse", d.No, item.Name)
+                    : L.T("Document {0} contains inventory item {1}; a warehouse must be specified or a default warehouse set in inventory setup", d.No, item.Name));
             var inv = M.Inventory(item, d.LocationId);
             var ile = new Ile
             {
@@ -773,7 +773,7 @@ public partial class GlBook
                     var s = M.Sales(item, contact); var c = M.Cogs(item, contact);
                     l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source; l.CogsAccountId = AccountId.From(c.Id); l.CogsSource = c.Source;
                     ile.Qty = -l.Qty; ile.OffsetAccountId = AccountId.From(c.Id);
-                    Gl(d, d.Date, s, -net, $"{item.Name} 收入", 0, item.Id, l, NetF(-1));
+                    Gl(d, d.Date, s, -net, L.T("{0} revenue", item.Name), 0, item.Id, l, NetF(-1));
                     var (vat, _) = PostLineTaxes(d, l, item, calc, s.Id);
                     gross += net + vat;
                     break;
@@ -784,7 +784,7 @@ public partial class GlBook
                     {
                         // Revenue, tax and COGS go back exactly where the original line posted them.
                         l.SalesAccountId = ol.SalesAccountId; l.CogsAccountId = ol.CogsAccountId;
-                        l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）"; l.CogsSource = ol.CogsSource + $"（原 {orig.No}）";
+                        l.SalesSource = L.T("{0} (originally {1})", ol.SalesSource, orig!.No); l.CogsSource = L.T("{0} (originally {1})", ol.CogsSource, orig.No);
                         ile.ApplyFromIle = l.ApplyFromIleNo != 0 ? l.ApplyFromIleNo : (ol.ShipmentIleNo != 0 ? ol.ShipmentIleNo : ol.IleNo);
                     }
                     else
@@ -795,7 +795,7 @@ public partial class GlBook
                     }
                     ile.Qty = l.Qty;
                     ile.OffsetAccountId = l.CogsAccountId;
-                    Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l, NetF(1));
+                    Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, L.T("{0} reverse revenue", item.Name), 0, item.Id, l, NetF(1));
                     var (vat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
                     gross -= net + vat;
                     break;
@@ -836,13 +836,13 @@ public partial class GlBook
                     var srcValues = Values.OfIle(src.No).ToList();
                     // A charge assigned and since reversed (冲销 of its invoice) nets to 0 and no longer stops the undo.
                     if (srcValues.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo).Any(g => g.Sum(v => v.Amount) != 0))
-                        throw new ArgumentException($"{orig!.No} 的 {item.Name} 已经分摊过附加费，不能撤销收货");
+                        throw new ArgumentException(L.T("Item charges have already been allocated to {1} of {0}; the receipt cannot be undone", orig!.No, item.Name));
                     var openQty = src.Qty - srcValues.Sum(v => v.InvoicedQty);
                     var undoQty = l.Qty > 0 ? l.Qty : openQty;
-                    if (openQty <= 0) throw new ArgumentException($"{orig!.No} 的 {item.Name} 已全部开票或撤销，没有可撤销的数量");
-                    if (undoQty > openQty) throw new ArgumentException($"{orig!.No} 的 {item.Name} 未开票数量只有 {openQty:0.####}，不能撤销 {undoQty:0.####}");
+                    if (openQty <= 0) throw new ArgumentException(L.T("{1} of {0} has been fully invoiced or undone; there is no quantity to undo", orig!.No, item.Name));
+                    if (undoQty > openQty) throw new ArgumentException(L.T("The uninvoiced quantity of {1} of {0} is only {2:0.####}; cannot undo {3:0.####}", orig!.No, item.Name, openQty, undoQty));
                     var onHand = Iles.Qty(src.ItemId, src.LocationId, src.LotNo, src.SerialNo);
-                    if (onHand < undoQty) throw new ArgumentException($"{item.Name} 在库只有 {onHand:0.####}，不够撤销 {orig!.No} 收的 {undoQty:0.####}");
+                    if (onHand < undoQty) throw new ArgumentException(L.T("Only {1:0.####} of {0} is in stock; not enough to undo {3:0.####} received on {2}", item.Name, onHand, orig!.No, undoQty));
                     var undoneExp = UndoneReceiptExpected(src.No);
                     var expOpen = srcValues.Sum(v => v.ExpectedAmount) + undoneExp.Expected;
                     var revExp = undoQty == openQty ? expOpen : RoundLcy(expOpen * undoQty / openQty);
@@ -875,8 +875,8 @@ public partial class GlBook
                     var invoicedAbs = Math.Abs(srcValues.Sum(v => v.InvoicedQty));
                     var openQty = shippedAbs - invoicedAbs;
                     var undoQty = l.Qty > 0 ? l.Qty : openQty;
-                    if (openQty <= 0) throw new ArgumentException($"{orig!.No} 的 {item.Name} 已全部开票或撤销，没有可撤销的发货数量");
-                    if (undoQty > openQty) throw new ArgumentException($"{orig!.No} 的 {item.Name} 未开票发货数量只有 {openQty:0.####}，不能撤销 {undoQty:0.####}");
+                    if (openQty <= 0) throw new ArgumentException(L.T("{1} of {0} has been fully invoiced or undone; there is no shipped quantity to undo", orig!.No, item.Name));
+                    if (undoQty > openQty) throw new ArgumentException(L.T("The uninvoiced shipped quantity of {1} of {0} is only {2:0.####}; cannot undo {3:0.####}", orig!.No, item.Name, openQty, undoQty));
                     var undoneExp = UndoneShipmentExpected(src.No);
                     var expOpen = srcValues.Sum(v => v.ExpectedAmount) + undoneExp.Expected; // negative on outbound shipment
                     var revExp = undoQty == openQty ? expOpen : RoundLcy(expOpen * undoQty / openQty);
@@ -905,10 +905,10 @@ public partial class GlBook
                     var srcValues = Values.OfIle(src.No).ToList();
                     var openQty = src.Qty - srcValues.Sum(v => v.InvoicedQty);
                     var undoQty = l.Qty > 0 ? l.Qty : openQty;
-                    if (openQty <= 0) throw new ArgumentException($"{orig!.No} 的 {item.Name} 已全部开贷项或撤销，没有可撤销的数量");
-                    if (undoQty > openQty) throw new ArgumentException($"{orig!.No} 的 {item.Name} 未开贷项数量只有 {openQty:0.####}，不能撤销 {undoQty:0.####}");
+                    if (openQty <= 0) throw new ArgumentException(L.T("{1} of {0} has been fully credited or undone; there is no quantity to undo", orig!.No, item.Name));
+                    if (undoQty > openQty) throw new ArgumentException(L.T("The uncredited quantity of {1} of {0} is only {2:0.####}; cannot undo {3:0.####}", orig!.No, item.Name, openQty, undoQty));
                     var onHand = Iles.Qty(src.ItemId, src.LocationId, src.LotNo, src.SerialNo);
-                    if (onHand < undoQty) throw new ArgumentException($"{item.Name} 在库只有 {onHand:0.####}，不够撤销 {orig!.No} 退货收货的 {undoQty:0.####}");
+                    if (onHand < undoQty) throw new ArgumentException(L.T("Only {1:0.####} of {0} is in stock; not enough to undo {3:0.####} of the return receipt {2}", item.Name, onHand, orig!.No, undoQty));
                     var undoneExp = UndoneReturnReceiptExpected(src.No);
                     var expOpen = srcValues.Sum(v => v.ExpectedAmount) + undoneExp.Expected;
                     var revExp = undoQty == openQty ? expOpen : RoundLcy(expOpen * undoQty / openQty);
@@ -940,8 +940,8 @@ public partial class GlBook
                     var creditedAbs = Math.Abs(srcValues.Sum(v => v.InvoicedQty));
                     var openQty = shippedAbs - creditedAbs;
                     var undoQty = l.Qty > 0 ? l.Qty : openQty;
-                    if (openQty <= 0) throw new ArgumentException($"{orig!.No} 的 {item.Name} 已全部开贷项或撤销，没有可撤销的退货发货数量");
-                    if (undoQty > openQty) throw new ArgumentException($"{orig!.No} 的 {item.Name} 未开贷项退货发货数量只有 {openQty:0.####}，不能撤销 {undoQty:0.####}");
+                    if (openQty <= 0) throw new ArgumentException(L.T("{1} of {0} has been fully credited or undone; there is no return shipment quantity to undo", orig!.No, item.Name));
+                    if (undoQty > openQty) throw new ArgumentException(L.T("The uncredited return shipment quantity of {1} of {0} is only {2:0.####}; cannot undo {3:0.####}", orig!.No, item.Name, openQty, undoQty));
                     var undoneExp = UndoneReturnShipmentExpected(src.No);
                     var expOpen = srcValues.Sum(v => v.ExpectedAmount) + undoneExp.Expected; // negative on outbound
                     var revExp = undoQty == openQty ? expOpen : RoundLcy(expOpen * undoQty / openQty);
@@ -993,7 +993,7 @@ public partial class GlBook
         // A purchase invoice with G/L account lines (which may be negative): its total may be 0, never below (payables credit, gross ≤ 0).
         if (d.Kind == GlKind.PurchaseInvoice && (fcy ? grossF : gross) > 0
             && d.Lines.Any(x => x.ItemId == 0 && x.AccountId != 0 && x.ChargeNo == null && x.ReceiptIleNo == 0))
-            throw new ArgumentException($"{d.Kind.Text()} 合计不能小于 0（科目行的负数金额超过了其他行的合计）");
+            throw new ArgumentException(L.T("{0} total cannot be less than 0 (negative account-line amounts exceed the total of the other lines)", d.Kind.Text()));
         if (!fcy && (d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote && M.SalesSetup.InvoiceRounding
                      || d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseCreditMemo or GlKind.PurchaseDebitNote && M.PurchaseSetup.InvoiceRounding))
             gross = InvoiceRounding(d, contact!, gross);
@@ -1025,9 +1025,9 @@ public partial class GlBook
                 var offset = d.Kind is GlKind.PurchaseInvoice or GlKind.Transfer ? 0 : ile.OffsetAccountId;
                 var ve = AddValue(d, ile, d.Date, ile.InvAccountId, offset, stdVal, false);
                 ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty;
-                Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), stdVal, $"{item.Name} 存货（标准成本）", ile.LocationId, item.Id, line);
+                Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), stdVal, L.T("{0} inventory (standard cost)", item.Name), ile.LocationId, item.Id, line);
                 if (offset != 0)
-                    Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -actualInb, $"{item.Name} {(d.Kind == GlKind.Adjustment ? "调整" : "成本")}", ile.LocationId, item.Id, line);
+                    Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -actualInb, $"{item.Name} {(d.Kind == GlKind.Adjustment ? L.T("Adjustment") : L.T("Cost"))}", ile.LocationId, item.Id, line);
                 if (variance != 0)
                 {
                     var varCell = d.Kind == GlKind.ProductionOutput ? M.MfgVariance(item)
@@ -1035,9 +1035,9 @@ public partial class GlBook
                         : M.InventoryVariance(item);
                     var vve = AddValue(d, ile, d.Date, 0, varCell.Id, variance, false);
                     vve.EntryType = ValueEntryType.Variance;
-                    Gl(d, d.Date, varCell, variance, $"{item.Name} 标准成本差异", ile.LocationId, item.Id, line);
+                    Gl(d, d.Date, varCell, variance, L.T("{0} standard cost variance", item.Name), ile.LocationId, item.Id, line);
                 }
-                if (indStd != 0) Gl(d, d.Date, M.OverheadApplied(item, d.Kind == GlKind.PurchaseInvoice ? contact : null), -indStd, $"{item.Name} 已分摊间接费用（{item.IndirectCostPercent:0.##}%）", ile.LocationId, item.Id, line);
+                if (indStd != 0) Gl(d, d.Date, M.OverheadApplied(item, d.Kind == GlKind.PurchaseInvoice ? contact : null), -indStd, L.T("{0} overhead applied ({1:0.##}%)", item.Name, item.IndirectCostPercent), ile.LocationId, item.Id, line);
                 continue;
             }
 
@@ -1053,9 +1053,9 @@ public partial class GlBook
                 // Shipped / received and invoiced at once: the first value entry carries the quantity, invoiced in full.
                 if (first) { ve.IleQty = ile.Qty; ve.InvoicedQty = ile.Qty; first = false; }
                 // A foreign-currency purchase invoice's inventory line is the invoice line's amount in its currency.
-                Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), amount, $"{item.Name} 存货", ile.LocationId, item.Id, line,
+                Gl(d, d.Date, new Cell(acc, InvSource(item, ile, acc)), amount, L.T("{0} inventory", item.Name), ile.LocationId, item.Id, line,
                     ile.FixedAmount != null && _ileFcy.TryGetValue(ile.No, out var invF) ? invF : null);
-                if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {(d.Kind == GlKind.Adjustment ? "调整" : "成本")}", ile.LocationId, item.Id, line);
+                if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {(d.Kind == GlKind.Adjustment ? L.T("Adjustment") : L.T("Cost"))}", ile.LocationId, item.Id, line);
             }
             // 间接成本 (Indirect Cost): a purchase also puts the item's 间接成本 % of its direct cost into inventory, against 已分摊间接费用;
             // so does an assembly / production output, on the cost of what it was made from (blank gen. bus: no vendor).
@@ -1082,10 +1082,10 @@ public partial class GlBook
                 if (srcInd == 0 || src.Qty == 0) continue;
                 var item = M.ItemById(e.ItemId)!;
                 var share = RoundLcy(srcInd * -e.Qty / src.Qty);
-                Gl(d, d.Date, M.OverheadApplied(item, contact), share, $"{item.Name} 退货冲回已分摊间接费用（{src.DocNo}）", e.LocationId, item.Id, d.Lines.FirstOrDefault(x => x.IleNo == e.No));
+                Gl(d, d.Date, M.OverheadApplied(item, contact), share, L.T("{0} return reverses overhead applied ({1})", item.Name, src.DocNo), e.LocationId, item.Id, d.Lines.FirstOrDefault(x => x.IleNo == e.No));
             }
             var diff = Entries.OfRegisterNo(reg.No).Sum(e => e.Debit - e.Credit);
-            if (diff != 0) Gl(d, d.Date, new Cell(newIles[0].OffsetAccountId, "采购退货成本差额"), -diff, "采购退货成本差额");
+            if (diff != 0) Gl(d, d.Date, new Cell(newIles[0].OffsetAccountId, L.T("Purchase return cost difference")), -diff, L.T("Purchase return cost difference"));
         }
         var hook = _hook;
         _hook = null;
@@ -1110,11 +1110,11 @@ public partial class GlBook
         if (diff == 0) return gross;
         var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote;
         var (groups, code, kind, setup) = sale
-            ? (M.CustomerGroups, contact.CustomerGroup, "客户", "销售")
-            : (M.VendorGroups, contact.VendorGroup, "供应商", "采购");
-        var g = groups.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException($"{contact.Name} 没有{kind}过账组");
-        if (g.InvRoundingAccId == 0) throw new ArgumentException($"{kind}过账组 {g.Code} 没有填发票舍入科目（{setup}设置开了「发票舍入」，本单差额 {diff:0.####}）");
-        Gl(d, d.Date, new Cell(g.InvRoundingAccId, $"{kind}过账组 {g.Code} 发票舍入"), -diff, "发票舍入");
+            ? (M.CustomerGroups, contact.CustomerGroup, L.T("Customer"), L.T("Sales"))
+            : (M.VendorGroups, contact.VendorGroup, L.T("Vendor"), L.T("Purchases"));
+        var g = groups.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException(L.T("{0} has no {1} posting group", contact.Name, kind));
+        if (g.InvRoundingAccId == 0) throw new ArgumentException(L.T("{0} posting group {1} has no invoice rounding account ({2} setup has \"Invoice rounding\" on; this document's difference is {3:0.####})", kind, g.Code, setup, diff));
+        Gl(d, d.Date, new Cell(g.InvRoundingAccId, L.T("{0} posting group {1} invoice rounding", kind, g.Code)), -diff, L.T("Invoice rounding"));
         return rounded;
     }
 
@@ -1124,7 +1124,7 @@ public partial class GlBook
     {
         var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote;
         var control = sale ? M.Receivables(contact) : M.Payables(contact);
-        Gl(d, d.Date, control, gross, sale ? "应收" : "应付", fcy: grossF);
+        Gl(d, d.Date, control, gross, sale ? L.T("Receivable") : L.T("Payable"), fcy: grossF);
         var side = sale ? CvSide.Customer : CvSide.Vendor;
         var type = d.Kind switch
         {
@@ -1151,14 +1151,14 @@ public partial class GlBook
             case GlKind.PurchaseInvoice:
             {
                 var (vat, nd) = PostLineTaxes(d, l, item, calc, full ? 0 : M.Purchase(item, contact).Id);
-                if (!full) Gl(d, d.Date, M.Purchase(item, contact), net + nd, $"{item.Name} 采购（{what}）{(nd != 0 ? "，含不可抵扣进项税" : "")}", 0, item.Id, l, NetF(1, true));
+                if (!full) Gl(d, d.Date, M.Purchase(item, contact), net + nd, L.T("{0} purchase ({1}) {2}", item.Name, what, (nd != 0 ? L.T(", including non-deductible input tax") : "")), 0, item.Id, l, NetF(1, true));
                 gross -= net + vat;
                 break;
             }
             case GlKind.PurchaseDebitNote:
             {
                 var (vat, nd) = PostLineTaxes(d, l, item, calc, full ? 0 : M.Purchase(item, contact).Id);
-                if (!full) Gl(d, d.Date, M.Purchase(item, contact), net + nd, $"{item.Name} 采购借项{(nd != 0 ? "，含不可抵扣进项税" : "")}", 0, item.Id, l, NetF(1, true));
+                if (!full) Gl(d, d.Date, M.Purchase(item, contact), net + nd, L.T("{0} purchase debit memo{1}", item.Name, (nd != 0 ? L.T(", including non-deductible input tax") : "")), 0, item.Id, l, NetF(1, true));
                 gross -= net + vat;
                 break;
             }
@@ -1168,7 +1168,7 @@ public partial class GlBook
                 {
                     var s = M.Sales(item, contact);
                     l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
-                    Gl(d, d.Date, s, -net, $"{item.Name} 收入（{what}）", 0, item.Id, l, NetF(-1));
+                    Gl(d, d.Date, s, -net, L.T("{0} revenue ({1})", item.Name, what), 0, item.Id, l, NetF(-1));
                 }
                 var (vat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
                 gross += net + vat;
@@ -1180,7 +1180,7 @@ public partial class GlBook
                 {
                     var s = M.Sales(item, contact);
                     l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
-                    Gl(d, d.Date, s, -net, $"{item.Name} 销售借项", 0, item.Id, l, NetF(-1));
+                    Gl(d, d.Date, s, -net, L.T("{0} sales debit memo", item.Name), 0, item.Id, l, NetF(-1));
                 }
                 var (vat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
                 gross += net + vat;
@@ -1190,14 +1190,14 @@ public partial class GlBook
             {
                 if (ol != null && ol.SalesAccountId != 0)
                 {
-                    l.SalesAccountId = ol.SalesAccountId; l.SalesSource = ol.SalesSource + $"（原 {orig!.No}）";
+                    l.SalesAccountId = ol.SalesAccountId; l.SalesSource = L.T("{0} (originally {1})", ol.SalesSource, orig!.No);
                 }
                 else
                 {
                     var s = M.Sales(item, contact);
                     l.SalesAccountId = AccountId.From(s.Id); l.SalesSource = s.Source;
                 }
-                if (!full) Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, $"{item.Name} 冲收入", 0, item.Id, l, NetF(1));
+                if (!full) Gl(d, d.Date, new Cell(l.SalesAccountId, l.SalesSource), net, L.T("{0} reverse revenue", item.Name), 0, item.Id, l, NetF(1));
                 var (vat, _) = PostLineTaxes(d, l, item, calc, l.SalesAccountId);
                 gross -= net + vat;
                 break;
@@ -1205,12 +1205,12 @@ public partial class GlBook
             case GlKind.PurchaseCreditMemo:
             {
                 var (vat, nd) = PostLineTaxes(d, l, item, calc, full ? 0 : M.Purchase(item, contact).Id);
-                if (!full) Gl(d, d.Date, M.Purchase(item, contact), -(net + nd), $"{item.Name} 冲采购", 0, item.Id, l, NetF(-1, true));
+                if (!full) Gl(d, d.Date, M.Purchase(item, contact), -(net + nd), L.T("{0} reverse purchase", item.Name), 0, item.Id, l, NetF(-1, true));
                 gross += net + vat;
                 break;
             }
             default:
-                throw new ArgumentException($"{item.Name} 是{what}商品，不能做库存调整或调拨");
+                throw new ArgumentException(L.T("{0} is a {1} item and cannot be used in inventory adjustments or transfers", item.Name, what));
         }
     }
 
@@ -1241,14 +1241,14 @@ public partial class GlBook
         var oh = M.OverheadApplied(item, contact);
         var ve = AddValue(d, ile, d.Date, ile.InvAccountId, oh.Id, amount, false);
         ve.EntryType = ValueEntryType.IndirectCost;
-        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), amount, $"{item.Name} 存货（间接成本 {item.IndirectCostPercent:0.##}%{from}）", ile.LocationId, item.Id, line);
-        Gl(d, d.Date, oh, -amount, $"{item.Name} 已分摊间接费用（{item.IndirectCostPercent:0.##}%{from}）", ile.LocationId, item.Id, line);
+        Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), amount, L.T("{0} inventory (overhead {1:0.##}%{2})", item.Name, item.IndirectCostPercent, from), ile.LocationId, item.Id, line);
+        Gl(d, d.Date, oh, -amount, L.T("{0} overhead applied ({1:0.##}%{2})", item.Name, item.IndirectCostPercent, from), ile.LocationId, item.Id, line);
     }
 
     string InvSource(Item item, Ile ile, int acc)
     {
-        try { var c = M.Inventory(item, ile.LocationId); return c.Id == acc ? c.Source : "入库时的存货科目"; }
-        catch (ArgumentException) { return "入库时的存货科目"; }
+        try { var c = M.Inventory(item, ile.LocationId); return c.Id == acc ? c.Source : L.T("Inventory account at receipt"); }
+        catch (ArgumentException) { return L.T("Inventory account at receipt"); }
     }
 
     string OffsetSource(GlDoc d, Ile ile) => d.Kind switch
@@ -1256,8 +1256,8 @@ public partial class GlBook
         GlKind.SalesInvoice => d.Lines.First(l => l.IleNo == ile.No).CogsSource,
         GlKind.SalesCreditMemo => d.Lines.First(l => l.IleNo == ile.No).CogsSource,
         GlKind.SalesReturnReceipt => d.Lines.First(l => l.IleNo == ile.No).CogsSource,
-        GlKind.Adjustment => "② 调整科目",
-        _ => "② 成本科目"
+        GlKind.Adjustment => L.T("② Adjustment account"),
+        _ => L.T("② Cost account")
     };
 
     // ---------- cost ----------
@@ -1383,7 +1383,7 @@ public partial class GlBook
 
         foreach (var id in orderedIds)
         {
-            var item = M.ItemById(id) ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到商品 #{id}");
+            var item = M.ItemById(id) ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException(L.T("Item #{0} not found", id));
             var g = (ItemList(id) ?? []).Where(e => upToDate == null || e.Date <= upToDate.Value).ToList();
             var revals = revalsByItem.GetValueOrDefault(ItemId.From(id)) ?? [];
 
@@ -1402,7 +1402,7 @@ public partial class GlBook
                     ReplayAverage(g, revals, M.InvSetup.AverageCostCalcType, Add, Total, getIle, ResolveInboundFixed);
                     break;
                 default:
-                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"不支持的成本计价方法：{item.Costing}");
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Unsupported costing method: {0}", item.Costing));
             }
         }
         return exp;
@@ -1804,18 +1804,18 @@ public partial class GlBook
         var pending = PendingAdjustments(items);
         if (pending.Count == 0) return 0;
         foreach (var dt in pending.Select(p => p.Date).Distinct()) CheckPeriodOpen(dt);
-        var reg = Open("调整成本", "ADJCOST");
+        var reg = Open(L.T("Adjust cost"), "ADJCOST");
         foreach (var p in pending)
         {
             // Shown as "调整成本 SI-033": the document whose cost this corrects (the run itself is the register).
-            var pseudo = new GlDoc { Id = 0, No = $"调整成本 {p.Ile.DocNo}" };
+            var pseudo = new GlDoc { Id = 0, No = L.T("Adjust cost {0}", p.Ile.DocNo) };
             var item = M.ItemById(p.Ile.ItemId)!;
             AddValue(pseudo, p.Ile, p.Date, p.Acc, p.Ile.OffsetAccountId, p.Diff, true);
-            var memo = $"{item.Name} 调整成本（{p.Ile.DocNo} {p.Ile.Date:MM-dd}）";
-            Gl(pseudo, p.Date, new Cell(p.Acc, "入库时的存货科目"), p.Diff, memo, p.Ile.LocationId, item.Id);
+            var memo = L.T("{0} adjust cost ({1} {2:MM-dd})", item.Name, p.Ile.DocNo, p.Ile.Date);
+            Gl(pseudo, p.Date, new Cell(p.Acc, L.T("Inventory account at receipt")), p.Diff, memo, p.Ile.LocationId, item.Id);
             // Transfer legs have no offset: their two adjustments offset each other.
             if (p.Ile.OffsetAccountId != 0)
-                Gl(pseudo, p.Date, new Cell(p.Ile.OffsetAccountId, "过账时记下的成本/调整科目"), -p.Diff, memo, p.Ile.LocationId, item.Id);
+                Gl(pseudo, p.Date, new Cell(p.Ile.OffsetAccountId, L.T("Cost/adjustment accounts recorded at posting")), -p.Diff, memo, p.Ile.LocationId, item.Id);
         }
         Close();
         return pending.Count;
@@ -1837,9 +1837,9 @@ public partial class GlBook
 
     public GlDoc PartialCreditMemo(GlDoc orig, DateTime date, List<ReturnLineReq>? lines = null)
     {
-        if (!orig.Posted) throw new Ledgerline.Domain.Platform.ValidationDomainException($"{orig.No} 尚未过账");
+        if (!orig.Posted) throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("{0} has not been posted", orig.No));
         if (orig.Kind is not (GlKind.SalesInvoice or GlKind.PurchaseInvoice))
-            throw new Ledgerline.Domain.Platform.ValidationDomainException($"部分退货只适用于已过账的销售发票或采购发票（{orig.No} 是 {orig.Kind.Text()}）");
+            throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Partial return only applies to posted sales or purchase invoices ({0} is {1})", orig.No, orig.Kind.Text()));
 
         var returned = ReturnedQtys(orig);
         var kind = orig.Kind == GlKind.SalesInvoice ? GlKind.SalesCreditMemo : GlKind.PurchaseCreditMemo;
@@ -1854,7 +1854,7 @@ public partial class GlBook
                 var rem = Math.Abs(ol.Qty) - returned.GetValueOrDefault(i);
                 if (rem > 0) picks.Add((i, ol, rem));
             }
-            if (picks.Count == 0) throw new Ledgerline.Domain.Platform.ValidationDomainException($"{orig.No} 的全部行均已退完");
+            if (picks.Count == 0) throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("All lines of {0} have been returned", orig.No));
         }
         else
         {
@@ -1863,17 +1863,17 @@ public partial class GlBook
             {
                 var idx = r.LineNo - 1;
                 if (idx < 0 || idx >= orig.Lines.Count)
-                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"{orig.No} 不存在第 {r.LineNo} 行");
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("{0} does not have line {1}", orig.No, r.LineNo));
                 if (!seen.Add(idx))
-                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"退货请求中第 {r.LineNo} 行重复");
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Line {0} is duplicated in the return request", r.LineNo));
                 var ol = orig.Lines[idx];
                 if (ol.ChargeNo != null)
-                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"第 {r.LineNo} 行是商品附加费（{ol.ChargeNo}），请单独冲销或调整附加费");
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Line {0} is an item charge ({1}); reverse or adjust the item charge separately", r.LineNo, ol.ChargeNo));
                 if (r.Qty <= 0)
-                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"第 {r.LineNo} 行退货数量必须大于 0");
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Line {0}: return quantity must be greater than 0", r.LineNo));
                 var rem = Math.Abs(ol.Qty) - returned.GetValueOrDefault(idx);
                 if (r.Qty > rem)
-                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"第 {r.LineNo} 行最多还能退货 {rem:0.####}，不能退 {r.Qty:0.####}");
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Line {0}: at most {1:0.####} can still be returned, not {2:0.####}", r.LineNo, rem, r.Qty));
                 picks.Add((idx, ol, r.Qty));
             }
         }
@@ -1889,7 +1889,7 @@ public partial class GlBook
             var line = new GlLine
             {
                 ItemId = p.Orig.ItemId, Qty = p.Qty, Price = p.Orig.Price, LineDiscountPct = p.Orig.LineDiscountPct, TaxIds = p.Orig.TaxIds.ToList(),
-                Memo = $"部分退货 {orig.No} 第 {p.Idx + 1} 行", OrigLine = p.Idx,
+                Memo = L.T("Partial return {0} line {1}", orig.No, p.Idx + 1), OrigLine = p.Idx,
                 LotNo = p.Orig.LotNo, SerialNo = p.Orig.SerialNo, Expiry = p.Orig.Expiry,
                 Dept = p.Orig.Dept, Project = p.Orig.Project
             };
@@ -1931,12 +1931,12 @@ public partial class GlBook
             {
                 var idx = p.LineNo - 1;
                 if (idx < 0 || idx >= orig.Lines.Count)
-                    throw new Ledgerline.Domain.Platform.ValidationDomainException($"{orig.No} 不存在第 {p.LineNo} 行");
+                    throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("{0} does not have line {1}", orig.No, p.LineNo));
                 var l = orig.Lines[idx];
                 return new GlLine
                 {
                     ItemId = l.ItemId, Qty = p.Qty, Price = l.Price, LineDiscountPct = l.LineDiscountPct, TaxIds = l.TaxIds.ToList(),
-                    Memo = $"部分撤销 {orig.No} 第 {p.LineNo} 行", OrigLine = idx,
+                    Memo = L.T("Partial reversal {0} line {1}", orig.No, p.LineNo), OrigLine = idx,
                     LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry
                 };
             }).ToList();
@@ -1947,7 +1947,7 @@ public partial class GlBook
             var line = new GlLine
             {
                 ItemId = l.ItemId, Qty = kind == GlKind.Adjustment ? -l.Qty : l.Qty, Price = l.Price, LineDiscountPct = l.LineDiscountPct, TaxIds = l.TaxIds.ToList(),
-                AccountId = l.AccountId, Debit = l.Credit, Credit = l.Debit, Memo = "冲销 " + orig.No, OrigLine = i,
+                AccountId = l.AccountId, Debit = l.Credit, Credit = l.Debit, Memo = L.T("Reverse {0}", orig.No), OrigLine = i,
                 LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry,
                 // A bank line reverses on the same bank account (not the first bank on that G/L account), in the bank's currency.
                 BankAccountId = l.BankAccountId, BankCode = l.BankCode, BankAmount = -l.BankAmount,

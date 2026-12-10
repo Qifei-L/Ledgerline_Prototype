@@ -101,7 +101,7 @@ public partial class BcMaster
     public Ledgerline.Domain.Tables.ITransferOrderTable Transfers { get; set; } = new Ledgerline.Domain.Tables.MemTransferOrderTable();
 
     /// 存货调整 account for an item under a 一般业务过账组 (the blank group gives the same account as InvAdj).
-    public Cell InvAdj(Item i, string genBus) => GenCell(genBus, i.GenProd, g => g.InvAdjAccountId, "存货调整");
+    public Cell InvAdj(Item i, string genBus) => GenCell(genBus, i.GenProd, g => g.InvAdjAccountId, L.T("Inventory adjustment"));
 }
 
 public record InvDocLineReq(string Item, decimal Qty, decimal? UnitCost = null, string? Lot = null, string? Serial = null, DateTime? Expiry = null,
@@ -118,20 +118,20 @@ public static class InvDocOps
         nos.Where(x => x.StartsWith(prefix + "-"))
             .Select(x => int.TryParse(x[(prefix.Length + 1)..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
-    public static string KindText(this InvDocKind k) => k == InvDocKind.Receipt ? "库存收货单" : "库存发货单";
-    public static string StatusText(this InvDocStatus s) => s == InvDocStatus.Open ? "未过账" : "已过账";
+    public static string KindText(this InvDocKind k) => k == InvDocKind.Receipt ? L.T("Inventory receipt") : L.T("Inventory shipment");
+    public static string StatusText(this InvDocStatus s) => s == InvDocStatus.Open ? L.T("Unposted") : L.T("Posted");
     public static string StatusText(this TransferStatus s) => s switch
     {
-        TransferStatus.Open => "未过账",
-        TransferStatus.Shipped => "已发货",
-        _ => "已收货"
+        TransferStatus.Open => L.T("Unposted"),
+        TransferStatus.Shipped => L.T("Shipped"),
+        _ => L.T("Received")
     };
 
     public static InvDocKind ParseKind(string k) => k.Trim().ToLowerInvariant() switch
     {
         "receipt" or "收货" or "收货单" or "库存收货单" => InvDocKind.Receipt,
         "shipment" or "发货" or "发货单" or "库存发货单" => InvDocKind.Shipment,
-        _ => throw new ArgumentException($"单据类型看不懂：{k}（receipt / shipment）")
+        _ => throw new ArgumentException(L.T("Unknown document type: {0} (receipt / shipment)", k))
     };
 
     // ---------- 库存收货单 / 库存发货单 ----------
@@ -143,8 +143,8 @@ public static class InvDocOps
         var kind = ParseKind(r.Kind);
         var loc = m.RequireLocationId(r.Location, kind.KindText());
         var bus = r.GenBus?.Trim() ?? "";
-        if (bus != "" && m.GenBusGroups.All(g => g.Code != bus)) throw new ArgumentException($"找不到一般业务过账组：{bus}");
-        if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
+        if (bus != "" && m.GenBusGroups.All(g => g.Code != bus)) throw new ArgumentException(L.T("Gen. business posting group not found: {0}", bus));
+        if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException(L.T("Reason code not found: {0}", r.ReasonCode));
         var lines = Lines(m, kind, r.Lines ?? []);
 
         InvDoc d;
@@ -159,7 +159,7 @@ public static class InvDocOps
         {
             d = OpenDoc(m, no);
             DraftVersion.Check(d.Version, r.Version);
-            if (d.Kind != kind) throw new ArgumentException($"{d.No} 是{d.Kind.KindText()}，不能改成{kind.KindText()}");
+            if (d.Kind != kind) throw new ArgumentException(L.T("{0} is {1} and cannot be changed to {2}", d.No, d.Kind.KindText(), kind.KindText()));
             before = DraftLog.Snap(m, d);
         }
         d.Date = r.Date.Date;
@@ -183,9 +183,9 @@ public static class InvDocOps
         foreach (var (l, n) in req.Select((l, i) => (l, i + 1)))
         {
             var item = string.IsNullOrWhiteSpace(l.Item) ? null : GlOps.FindItem(m, l.Item);
-            if (item != null && item.Type != ItemType.Inventory) throw new ArgumentException($"第 {n} 行 {item.Name} 不是库存商品");
-            if (l.Qty < 0) throw new ArgumentException($"第 {n} 行数量要大于 0");
-            if (l.UnitCost < 0) throw new ArgumentException($"第 {n} 行单位成本不能是负数");
+            if (item != null && item.Type != ItemType.Inventory) throw new ArgumentException(L.T("Line {0}: {1} is not an inventory item", n, item.Name));
+            if (l.Qty < 0) throw new ArgumentException(L.T("Line {0}: quantity has to be greater than 0", n));
+            if (l.UnitCost < 0) throw new ArgumentException(L.T("Line {0}: unit cost cannot be negative", n));
             var tracking = item?.Tracking ?? TrackingCode.None;
             lines.Add(new InvDocLine
             {
@@ -208,16 +208,16 @@ public static class InvDocOps
     {
         foreach (var (n, itemId, qty) in lines)
         {
-            var item = m.ItemById(itemId) ?? throw new ArgumentException($"第 {n} 行要选商品");
-            if (qty <= 0) throw new ArgumentException($"第 {n} 行数量要大于 0");
-            if (item.Tracking == TrackingCode.Serial && qty != 1) throw new ArgumentException($"第 {n} 行 {item.Name} 按序列号管理，每行数量只能是 1");
+            var item = m.ItemById(itemId) ?? throw new ArgumentException(L.T("Line {0}: select an item", n));
+            if (qty <= 0) throw new ArgumentException(L.T("Line {0}: quantity has to be greater than 0", n));
+            if (item.Tracking == TrackingCode.Serial && qty != 1) throw new ArgumentException(L.T("Line {0}: {1} is tracked by serial no., so the quantity per line can only be 1", n, item.Name));
         }
     }
 
     static InvDoc OpenDoc(BcMaster m, string no)
     {
-        var d = m.InvDocs.ByNo(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        if (d.Status != InvDocStatus.Open) throw new ArgumentException($"{no} 已过账");
+        var d = m.InvDocs.ByNo(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
+        if (d.Status != InvDocStatus.Open) throw new ArgumentException(L.T("{0} is already posted", no));
         return d;
     }
 
@@ -236,15 +236,15 @@ public static class InvDocOps
         var m = gl.M;
         var d = OpenDoc(m, no);
         if (d.CorrectsDocNo is { } fix && !gl.InCorrection) return PostedDocOps.PostCorrection(gl, fix, () => PostDoc(gl, no));
-        if (d.Lines.Count == 0) throw new ArgumentException($"{d.No} 没有行");
+        if (d.Lines.Count == 0) throw new ArgumentException(L.T("{0} has no lines", d.No));
         CheckLines(m, d.Lines.Select(l => (l.LineNo, l.ItemId, l.Qty)));
         var sign = d.Kind == InvDocKind.Receipt ? 1 : -1;
         var lines = d.Lines.Select(l =>
         {
             var item = m.ItemById(l.ItemId)!;
-            if (item.Tracking.UsesLot() && l.LotNo == null) throw new ArgumentException($"第 {l.LineNo} 行 {item.Name} 要填批号");
-            if (item.Tracking == TrackingCode.Serial && l.SerialNo == null) throw new ArgumentException($"第 {l.LineNo} 行 {item.Name} 要填序列号");
-            if (item.Tracking == TrackingCode.LotExpiry && d.Kind == InvDocKind.Receipt && l.Expiry == null) throw new ArgumentException($"第 {l.LineNo} 行 {item.Name} 要填到期日");
+            if (item.Tracking.UsesLot() && l.LotNo == null) throw new ArgumentException(L.T("Line {0}: {1} needs a lot no.", l.LineNo, item.Name));
+            if (item.Tracking == TrackingCode.Serial && l.SerialNo == null) throw new ArgumentException(L.T("Line {0}: {1} needs a serial no.", l.LineNo, item.Name));
+            if (item.Tracking == TrackingCode.LotExpiry && d.Kind == InvDocKind.Receipt && l.Expiry == null) throw new ArgumentException(L.T("Line {0}: {1} needs an expiry date", l.LineNo, item.Name));
             return new LineReq(item.Name, sign * l.Qty, 0, null, null, 0, 0, d.Memo == "" ? null : d.Memo, Dept: l.Dept, Project: l.Project,
                 Lot: l.LotNo, Serial: l.SerialNo, Expiry: l.Expiry,
                 CostAmount: l.UnitCost is decimal c ? c * l.Qty : null,
@@ -264,18 +264,18 @@ public static class InvDocOps
     {
         m.RequireModule(BookModule.Inventory);
         m.RequireInvFeature(InvFeature.MultiLocation);
-        var from = m.RequireLocationId(r.From, "调出仓库").Value;
-        var to = m.RequireLocationId(r.To, "调入仓库").Value;
+        var from = m.RequireLocationId(r.From, L.T("From warehouse")).Value;
+        var to = m.RequireLocationId(r.To, L.T("To warehouse")).Value;
         // 调出、调入暂时相同（正在改仓库）也先存草稿；过账 / 发货前再查（CheckTransfer）。
         var transit = m.InvSetup.InTransitLocationId;
-        if (transit != 0 && (from == transit || to == transit)) throw new ArgumentException($"{m.LocName(transit)} 是在途仓库，不能直接调出或调入");
+        if (transit != 0 && (from == transit || to == transit)) throw new ArgumentException(L.T("{0} is an in-transit warehouse and cannot be used directly for transfers out or in", m.LocName(transit)));
         var lines = new List<TransferLine>();
         foreach (var (l, n) in (r.Lines ?? []).Select((l, i) => (l, i + 1)))
         {
             // Like 收货单 / 发货单: item and quantity may still be missing; checked when it posts.
             var item = string.IsNullOrWhiteSpace(l.Item) ? null : GlOps.FindItem(m, l.Item);
-            if (item != null && item.Type != ItemType.Inventory) throw new ArgumentException($"第 {n} 行 {item.Name} 不是库存商品");
-            if (l.Qty < 0) throw new ArgumentException($"第 {n} 行数量要大于 0");
+            if (item != null && item.Type != ItemType.Inventory) throw new ArgumentException(L.T("Line {0}: {1} is not an inventory item", n, item.Name));
+            if (l.Qty < 0) throw new ArgumentException(L.T("Line {0}: quantity has to be greater than 0", n));
             var tracking = item?.Tracking ?? TrackingCode.None;
             lines.Add(new TransferLine
             {
@@ -286,7 +286,7 @@ public static class InvDocOps
             });
         }
         var reason = Blank(r.ReasonCode);
-        if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException($"找不到原因代码：{reason}");
+        if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException(L.T("Reason code not found: {0}", reason));
 
         TransferDoc t;
         Dictionary<string, string?>? before = null;
@@ -308,18 +308,18 @@ public static class InvDocOps
         t.Memo = r.Memo?.Trim() ?? "";
         t.ReasonCode = reason; t.Dept = Blank(r.Dept); t.Project = Blank(r.Project);
         t.Lines = lines;
-        if (before == null) DraftLog.Created(m, "调拨单", t.No);
-        else { t.Version++; DraftLog.Changed(m, "调拨单", t.No, before, t); }
+        if (before == null) DraftLog.Created(m, L.T("Transfer order"), t.No);
+        else { t.Version++; DraftLog.Changed(m, L.T("Transfer order"), t.No, before, t); }
         return t;
     }
 
     static TransferDoc FindTransfer(BcMaster m, string no) =>
-        m.Transfers.ByNo(no) ?? throw new ArgumentException($"找不到调拨单：{no}");
+        m.Transfers.ByNo(no) ?? throw new ArgumentException(L.T("Transfer order not found: {0}", no));
 
     static TransferDoc OpenTransfer(BcMaster m, string no)
     {
         var t = FindTransfer(m, no);
-        if (t.Status != TransferStatus.Open) throw new ArgumentException($"{no} {t.Status.StatusText()}，不能再改");
+        if (t.Status != TransferStatus.Open) throw new ArgumentException(L.T("{0} {1} and can no longer be changed", no, t.Status.StatusText()));
         return t;
     }
 
@@ -327,26 +327,26 @@ public static class InvDocOps
     {
         var t = OpenTransfer(m, no);
         m.Transfers.Remove(t);
-        DraftLog.Deleted(m, "调拨单", t.No);
+        DraftLog.Deleted(m, L.T("Transfer order"), t.No);
         return t;
     }
 
     /// What a transfer draft may still have wrong while it is typed, checked before 过账 / 发货.
     static void CheckTransfer(BcMaster m, TransferDoc t)
     {
-        if (t.FromLocationId == t.ToLocationId) throw new ArgumentException("调出仓库和调入仓库不能相同");
+        if (t.FromLocationId == t.ToLocationId) throw new ArgumentException(L.T("From warehouse and to warehouse cannot be the same"));
         CheckLines(m, t.Lines.Select(l => (l.LineNo, l.ItemId, l.Qty)));
     }
 
     static GlDoc PostMove(GlBook gl, TransferDoc t, DateTime date, int from, int to, string what)
     {
         var m = gl.M;
-        if (t.Lines.Count == 0) throw new ArgumentException($"{t.No} 没有行");
+        if (t.Lines.Count == 0) throw new ArgumentException(L.T("{0} has no lines", t.No));
         var lines = t.Lines.Select(l =>
         {
             var item = m.ItemById(l.ItemId)!;
-            if (item.Tracking.UsesLot() && l.LotNo == null) throw new ArgumentException($"第 {l.LineNo} 行 {item.Name} 要填批号");
-            if (item.Tracking == TrackingCode.Serial && l.SerialNo == null) throw new ArgumentException($"第 {l.LineNo} 行 {item.Name} 要填序列号");
+            if (item.Tracking.UsesLot() && l.LotNo == null) throw new ArgumentException(L.T("Line {0}: {1} needs a lot no.", l.LineNo, item.Name));
+            if (item.Tracking == TrackingCode.Serial && l.SerialNo == null) throw new ArgumentException(L.T("Line {0}: {1} needs a serial no.", l.LineNo, item.Name));
             return new LineReq(item.Name, l.Qty, 0, null, null, 0, 0, t.Memo == "" ? null : t.Memo, Dept: l.Dept, Project: l.Project, Lot: l.LotNo, Serial: l.SerialNo);
         }).ToList();
         var d = GlOps.Post(gl, new DocReq("transfer", date, null, m.LocName(from), m.LocName(to), lines, Comment: t.Memo == "" ? null : t.Memo,
@@ -361,9 +361,9 @@ public static class InvDocOps
         var m = gl.M;
         var t = OpenTransfer(m, no);
         if (t.CorrectsDocNo is { } fix && !gl.InCorrection) return PostedDocOps.PostCorrection(gl, fix, () => PostTransfer(gl, no));
-        if (m.InvSetup.TransferSteps == 2) throw new ArgumentException("存货设置是两步调拨：先发货，再收货");
+        if (m.InvSetup.TransferSteps == 2) throw new ArgumentException(L.T("Inventory setup uses two-step transfers: ship first, then receive"));
         CheckTransfer(m, t);
-        var d = PostMove(gl, t, t.Date, t.FromLocationId, t.ToLocationId, "调拨单");
+        var d = PostMove(gl, t, t.Date, t.FromLocationId, t.ToLocationId, L.T("Transfer order"));
         t.ShipDocNo = d.No;
         t.ReceiveDocNo = d.No;
         t.ReceiptDate = t.Date;
@@ -377,11 +377,11 @@ public static class InvDocOps
         var m = gl.M;
         var t = OpenTransfer(m, no);
         if (t.CorrectsDocNo is { } fix && !gl.InCorrection) return PostedDocOps.PostCorrection(gl, fix, () => ShipTransfer(gl, no));
-        if (m.InvSetup.TransferSteps != 2) throw new ArgumentException("存货设置是一步调拨：直接过账");
+        if (m.InvSetup.TransferSteps != 2) throw new ArgumentException(L.T("Inventory setup uses one-step transfers: post directly"));
         var transit = m.InvSetup.InTransitLocationId;
-        if (transit == 0 || m.LocationById(transit) == null) throw new ArgumentException("两步调拨要先在存货设置里选在途仓库");
+        if (transit == 0 || m.LocationById(transit) == null) throw new ArgumentException(L.T("Two-step transfers need an in-transit warehouse selected in inventory setup first"));
         CheckTransfer(m, t);
-        var d = PostMove(gl, t, t.Date, t.FromLocationId, transit, "调拨发货");
+        var d = PostMove(gl, t, t.Date, t.FromLocationId, transit, L.T("Transfer shipment"));
         t.InTransitLocationId = transit;
         t.ShipDocNo = d.No;
         t.Status = TransferStatus.Shipped;
@@ -393,9 +393,9 @@ public static class InvDocOps
     {
         var m = gl.M;
         var t = FindTransfer(m, no);
-        if (t.Status != TransferStatus.Shipped) throw new ArgumentException($"{no} {t.Status.StatusText()}，只有已发货的调拨单能收货");
-        if (date.Date < t.Date) throw new ArgumentException($"收货日期不能早于发货日期 {t.Date:yyyy-MM-dd}");
-        var d = PostMove(gl, t, date.Date, t.InTransitLocationId, t.ToLocationId, "调拨收货");
+        if (t.Status != TransferStatus.Shipped) throw new ArgumentException(L.T("{0} {1}: only shipped transfer orders can be received", no, t.Status.StatusText()));
+        if (date.Date < t.Date) throw new ArgumentException(L.T("Receipt date cannot be earlier than the shipment date {0:yyyy-MM-dd}", t.Date));
+        var d = PostMove(gl, t, date.Date, t.InTransitLocationId, t.ToLocationId, L.T("Transfer receipt"));
         t.ReceiveDocNo = d.No;
         t.ReceiptDate = date.Date;
         t.Status = TransferStatus.Received;

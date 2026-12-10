@@ -38,13 +38,13 @@ public partial class GlBook
         {
             null or "invoice" => BillDocType.Invoice,
             "credit" or "creditMemo" => BillDocType.CreditMemo,
-            _ => throw new ArgumentException($"单据类型看不懂：{r.DocType}（invoice / credit）")
+            _ => throw new ArgumentException(L.T("Unknown document type: {0} (invoice / credit)", r.DocType))
         };
         var contact = M.Contacts.ByNameOrCode(r.Contact)
-            ?? throw new ArgumentException($"找不到{side.Text()}：{r.Contact}");
-        if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException($"{contact.Name} 不是客户");
-        if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException($"{contact.Name} 不是供应商");
-        if (r.Lines.Count == 0) throw new ArgumentException("费用单没有行");
+            ?? throw new ArgumentException(L.T("{0} not found: {1}", side.Text(), r.Contact));
+        if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException(L.T("{0} is not a customer", contact.Name));
+        if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException(L.T("{0} is not a vendor", contact.Name));
+        if (r.Lines.Count == 0) throw new ArgumentException(L.T("The expense document has no lines"));
         var cur = r.CurrencyCode ?? contact.Currency;
         if (cur != "") Cur(cur);
         var use = side == CvSide.Customer ? TaxUse.Sale : TaxUse.Purchase;
@@ -78,14 +78,14 @@ public partial class GlBook
         decimal total = 0, totalF = 0;
         foreach (var l in r.Lines)
         {
-            if (l.Amount <= 0) throw new ArgumentException("行金额要大于 0");
+            if (l.Amount <= 0) throw new ArgumentException(L.T("Line amount must be greater than 0"));
             var accId = M.AccByCode(l.Account);
-            if (InfoOf(accId).Type != AccType.Posting) throw new ArgumentException($"{l.Account} 不是过账科目");
+            if (InfoOf(accId).Type != AccType.Posting) throw new ArgumentException(L.T("{0} is not a posting account", l.Account));
             var taxes = (l.Taxes ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => M.TaxByCode(x.Trim())).DistinctBy(t => t.Id).ToList();
             foreach (var t in taxes)
             {
-                if (t.Blocked) throw new ArgumentException($"税种 {t.Code} 已冻结");
-                if (!t.Repartition.Any(x => x.Use == use)) throw new ArgumentException($"税种 {t.Code} 没有{use.Text()}的拆分行");
+                if (t.Blocked) throw new ArgumentException(L.T("Tax {0} is frozen", t.Code));
+                if (!t.Repartition.Any(x => x.Use == use)) throw new ArgumentException(L.T("Tax {0} has no split line for {1}", t.Code, use.Text()));
             }
             var vat = taxes.Where(t => !t.IsWithholding).ToList();
             var amountF = RoundIn(cur, l.Amount);
@@ -126,7 +126,7 @@ public partial class GlBook
                 if (cur == "" && chargedF != 0m)
                 {
                     var back = TaxEngine.ComputeAll(vat, use, TaxDoc.Invoice, gross, 1, amountIncludesTax: true).NetAmount;
-                    if (back != net) throw new ArgumentException($"{l.Account} 这一行的税额算回来差一分（{net:N2} → {back:N2}），请改按含税金额录入");
+                    if (back != net) throw new ArgumentException(L.T("On line {0} the tax amount is off by one cent when recomputed ({1:N2} → {2:N2}); enter amounts including tax instead", l.Account, net, back));
                 }
             }
             var dmc = -s * gross; // the line's side is opposite to receivables / payables
@@ -173,26 +173,26 @@ public partial class GlBook
     /// Cancel a posted bill (BC: Cancel): a credit memo with the same lines, applied to the bill's open entry.
     public GlDoc CancelBill(string no, CancelReq? r) => Atomic(() =>
     {
-        var orig = Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        if (!IsBill(orig) || !orig.Posted) throw new ArgumentException($"{no} 不是已过账的费用单");
-        if (orig.Origin.StartsWith(BillCreditOrigin) || orig.Origin.StartsWith(CustBillCreditOrigin)) throw new ArgumentException($"{no} 本身是贷项");
-        if (CorrectedBy(orig) is { } by) throw new ArgumentException($"{no} 已经被 {by.No} 取消");
+        var orig = Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
+        if (!IsBill(orig) || !orig.Posted) throw new ArgumentException(L.T("{0} is not a posted expense document", no));
+        if (orig.Origin.StartsWith(BillCreditOrigin) || orig.Origin.StartsWith(CustBillCreditOrigin)) throw new ArgumentException(L.T("{0} is itself a credit memo", no));
+        if (CorrectedBy(orig) is { } by) throw new ArgumentException(L.T("{0} has already been cancelled by {1}", no, by.No));
         var side = IsCustomerBill(orig) ? CvSide.Customer : CvSide.Vendor;
         var entry = CvEntries.OfDoc(orig.Id, orig.No, side).FirstOrDefault()
-            ?? throw new ArgumentException($"{no} 没有{side.Text()}分类账分录");
-        if (Math.Abs(entry.Remaining) != Math.Abs(entry.Amount)) throw new ArgumentException($"{no} 已经核销过（剩余 {entry.Remaining:N2}），先冲销核销再取消");
+            ?? throw new ArgumentException(L.T("{0} has no {1} ledger entry", no, side.Text()));
+        if (Math.Abs(entry.Remaining) != Math.Abs(entry.Amount)) throw new ArgumentException(L.T("{0} has already been applied (remaining {1:N2}); reverse the application before cancelling", no, entry.Remaining));
         var contact = M.ContactById(orig.ContactId)!;
         var lines = orig.Lines.Where(l => l.AccType == LineAccountType.GL).Select(l =>
         {
             var lcyAmt = Math.Abs(l.Debit - l.Credit);
             var docAmt = orig.Currency == "" ? lcyAmt : RoundIn(orig.Currency, lcyAmt / orig.Rate);
             return new BillLineReq(
-                M.Code(l.AccountId)!, docAmt, l.TaxIds.Select(id => M.Tax(id)!.Code).ToList(), $"取消 {orig.No}", l.Dept, l.Project,
+                M.Code(l.AccountId)!, docAmt, l.TaxIds.Select(id => M.Tax(id)!.Code).ToList(), L.T("Cancel {0}", orig.No), l.Dept, l.Project,
                 l.VatBaseOnLine is decimal vb ? (orig.Currency == "" ? vb : RoundIn(orig.Currency, vb / orig.Rate)) : null);
         }).ToList();
         var cm = PostBill(new BillReq(side == CvSide.Customer ? "customer" : "vendor", contact.Name, r?.Date ?? orig.Date, lines, "credit",
             AmountsIncludeTax: true, CurrencyCode: orig.Currency, ExternalDocNo: orig.ExtDocNo == "" ? null : orig.ExtDocNo,
-            Description: $"取消 {orig.No}", Dept: orig.Dept, Project: orig.Project, ReasonCode: r?.ReasonCode, CurrencyRate: orig.EnteredRate, Salesperson: orig.Salesperson, ShipTo: orig.ShipTo, BillTo: orig.BillTo,
+            Description: L.T("Cancel {0}", orig.No), Dept: orig.Dept, Project: orig.Project, ReasonCode: r?.ReasonCode, CurrencyRate: orig.EnteredRate, Salesperson: orig.Salesperson, ShipTo: orig.ShipTo, BillTo: orig.BillTo,
             ParallelRates: orig.ParallelRates, PartyGroup: orig.PartyGroup));
         cm.AppliesToDocId = DocId.From(orig.Id);
         var e = CvEntries.OfDoc(cm.Id, cm.No, side).First();
@@ -204,14 +204,14 @@ public partial class GlBook
     /// to its customer / vendor ledger entry while it is open. Amounts, accounts and dates that posted never change.
     public GlDoc UpdateDocument(string no, UpdateDocReq r)
     {
-        var d = Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        if (!d.Posted) throw new ArgumentException($"{no} 还没过账");
+        var d = Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
+        if (!d.Posted) throw new ArgumentException(L.T("{0} is not posted yet", no));
         var entries = CvEntries.OfDoc(d.Id, d.No).ToList();
-        if (entries.Count == 0) throw new ArgumentException($"{no} 不是发票或费用单，没有可更新的字段");
+        if (entries.Count == 0) throw new ArgumentException(L.T("{0} is not an invoice or expense document: no fields to update", no));
         if ((r.DueDate != null || r.PmtDiscountDate != null) && entries.Any(e => !e.Open))
-            throw new ArgumentException($"{no} 已经结清，到期日和折扣日期不能再改");
-        if (r.PmtDiscountDate is { } pd && pd < (d.DocumentDate ?? d.Date)) throw new ArgumentException("付款折扣日期早于单据日期");
-        if (r.DueDate is { } due && due < (d.DocumentDate ?? d.Date)) throw new ArgumentException("到期日早于单据日期");
+            throw new ArgumentException(L.T("{0} is already settled: due date and discount date can no longer be changed", no));
+        if (r.PmtDiscountDate is { } pd && pd < (d.DocumentDate ?? d.Date)) throw new ArgumentException(L.T("Payment discount date is before the document date"));
+        if (r.DueDate is { } due && due < (d.DocumentDate ?? d.Date)) throw new ArgumentException(L.T("Due date is before the document date"));
         if (r.ExternalDocNo != null) { d.ExtDocNo = r.ExternalDocNo; foreach (var e in entries) e.ExtDocNo = r.ExternalDocNo; }
         if (r.DueDate is { } dd) { d.DueDate = dd; foreach (var e in entries) e.DueDate = dd; }
         if (r.PmtDiscountDate is { } p) { d.PmtDiscDate = p; foreach (var e in entries) e.PmtDiscDate = p; }
@@ -227,9 +227,9 @@ public static class BillOps
     public static (GlDoc CreditMemo, DocReq NewInvoice) Correct(GlBook gl, string no, CancelReq? r)
     {
         var m = gl.M;
-        var orig = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        if (orig.Kind is not (GlKind.SalesInvoice or GlKind.PurchaseInvoice)) throw new ArgumentException($"{no} 不是销售或采购发票");
-        if (orig.Lines.Any(l => l.ChargeNo != null)) throw new ArgumentException($"{no} 有附加费行：本原型不更正这种发票");
+        var orig = gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
+        if (orig.Kind is not (GlKind.SalesInvoice or GlKind.PurchaseInvoice)) throw new ArgumentException(L.T("{0} is not a sales or purchase invoice", no));
+        if (orig.Lines.Any(l => l.ChargeNo != null)) throw new ArgumentException(L.T("{0} has item charge lines: this prototype does not correct such invoices", no));
         var cm = GlOps.Reverse(gl, no, new ReverseReq(r?.Date, null, r?.ReasonCode));
         var draft = new DocReq(orig.Kind == GlKind.SalesInvoice ? "sale" : "purchase", r?.Date ?? orig.Date,
             m.ContactById(orig.ContactId)?.Name, m.LocName(orig.LocationId), null,

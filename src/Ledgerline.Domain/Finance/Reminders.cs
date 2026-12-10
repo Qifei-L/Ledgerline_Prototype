@@ -61,7 +61,7 @@ public partial class GlBook
         var made = new List<ReminderDoc>();
         foreach (var c in M.Contacts.ScanAll().Where(c => c.IsCustomer && c.ReminderTerms != "" && (r.Customer == null || c.Name == r.Customer)))
         {
-            var t = M.ReminderTermsList.FirstOrDefault(x => x.Code == c.ReminderTerms) ?? throw new ArgumentException($"找不到催款条件：{c.ReminderTerms}");
+            var t = M.ReminderTermsList.FirstOrDefault(x => x.Code == c.ReminderTerms) ?? throw new ArgumentException(L.T("Reminder terms not found: {0}", c.ReminderTerms));
             if (Reminders.AnyUnissuedOf(c.Id)) continue;
             foreach (var g in CvEntries.OfParty(CvSide.Customer, c.Id).Where(e => e.Open && e.Remaining > 0 && e.DocType == CvDocType.Invoice && e.Date <= r.Date)
                          .GroupBy(e => e.Currency))
@@ -87,13 +87,13 @@ public partial class GlBook
                 foreach (var (e, lv) in lines.OrderBy(x => x.E.DueDate))
                     doc.Lines.Add(new ReminderLine
                     {
-                        Type = "客户分类账分录", EntryNo = e.No, DocNo = e.DocNo, DocType = e.DocType, DueDate = e.DueDate, OriginalAmount = e.Amount,
-                        RemainingAmount = e.Remaining, Days = (r.Date - e.DueDate).Days, Description = $"{e.Description}（第 {lv} 次催款）"
+                        Type = L.T("Customer ledger entry"), EntryNo = e.No, DocNo = e.DocNo, DocType = e.DocType, DueDate = e.DueDate, OriginalAmount = e.Amount,
+                        RemainingAmount = e.Remaining, Days = (r.Date - e.DueDate).Days, Description = L.T("{0} (reminder no. {1})", e.Description, lv)
                     });
                 var fee = g.Key == "" ? lvl.AdditionalFee : RoundIn(g.Key, lvl.AdditionalFee / RateAt(g.Key, r.Date));
-                if (fee != 0) doc.Lines.Add(new ReminderLine { Type = "附加费", Amount = fee, Description = $"催款附加费（第 {level} 级）" });
+                if (fee != 0) doc.Lines.Add(new ReminderLine { Type = L.T("Additional fee"), Amount = fee, Description = L.T("Reminder fee (level {0})", level) });
                 Reminders.Add(doc);
-                DraftLog.Created(M, "催款单", doc.No);
+                DraftLog.Created(M, L.T("Reminder"), doc.No);
                 made.Add(doc);
             }
         }
@@ -107,7 +107,7 @@ public partial class GlBook
         var made = new List<ReminderDoc>();
         foreach (var c in M.Contacts.ScanAll().Where(c => c.IsCustomer && c.FinChargeTerms != "" && (r.Customer == null || c.Name == r.Customer)))
         {
-            var t = M.FinChargeTermsList.FirstOrDefault(x => x.Code == c.FinChargeTerms) ?? throw new ArgumentException($"找不到财务费用条件：{c.FinChargeTerms}");
+            var t = M.FinChargeTermsList.FirstOrDefault(x => x.Code == c.FinChargeTerms) ?? throw new ArgumentException(L.T("Finance charge terms not found: {0}", c.FinChargeTerms));
             if (FinChargeMemos.AnyUnissuedOf(c.Id)) continue;
             foreach (var g in CvEntries.OfParty(CvSide.Customer, c.Id).Where(e => e.Open && e.Remaining > 0 && e.DocType == CvDocType.Invoice && e.Date <= r.Date)
                          .GroupBy(e => e.Currency))
@@ -127,18 +127,18 @@ public partial class GlBook
                     if (interest == 0) continue;
                     doc.Lines.Add(new ReminderLine
                     {
-                        Type = "利息", EntryNo = e.No, DocNo = e.DocNo, DocType = e.DocType, DueDate = e.DueDate, OriginalAmount = e.Amount, RemainingAmount = e.Remaining,
+                        Type = L.T("Interest"), EntryNo = e.No, DocNo = e.DocNo, DocType = e.DocType, DueDate = e.DueDate, OriginalAmount = e.Amount, RemainingAmount = e.Remaining,
                         Amount = interest, Days = days,
-                        Description = $"{e.DocNo} 逾期 {days} 天：{e.Remaining:N2} × {t.InterestRatePct}% × {days} ÷ {t.InterestPeriodDays}"
+                        Description = L.T("{0} overdue {1} days: {2:N2} × {3}% × {4} ÷ {5}", e.DocNo, days, e.Remaining, t.InterestRatePct, days, t.InterestPeriodDays)
                     });
                 }
                 if (doc.Lines.Count == 0) continue;
                 var fee = g.Key == "" ? t.AdditionalFee : RoundIn(g.Key, t.AdditionalFee / RateAt(g.Key, r.Date));
-                if (fee != 0) doc.Lines.Add(new ReminderLine { Type = "附加费", Amount = fee, Description = "财务费用附加费" });
+                if (fee != 0) doc.Lines.Add(new ReminderLine { Type = L.T("Additional fee"), Amount = fee, Description = L.T("Finance charge fee") });
                 var min = g.Key == "" ? t.MinimumAmount : RoundIn(g.Key, t.MinimumAmount / RateAt(g.Key, r.Date));
                 if (doc.Total < min) continue;
                 FinChargeMemos.Add(doc);
-                DraftLog.Created(M, "财务费用通知单", doc.No);
+                DraftLog.Created(M, L.T("Finance charge memo"), doc.No);
                 made.Add(doc);
             }
         }
@@ -147,14 +147,14 @@ public partial class GlBook
 
     public ReminderDoc ReminderDocOf(string no) =>
         Reminders.ByNoOrIssuedNo(no) ?? FinChargeMemos.ByNoOrIssuedNo(no)
-        ?? throw new ArgumentException($"找不到催款单 / 财务费用通知单：{no}");
+        ?? throw new ArgumentException(L.T("Reminder / finance charge memo not found: {0}", no));
 
     /// 发出 (Issue): fee / interest to the customer (a ledger entry of type 催款单 / 财务费用通知单) and the posting group's account;
     /// the reminded invoices move up a level.
     public ReminderDoc Issue(string no, IssueReq? r) => Atomic(() =>
     {
         var doc = ReminderDocOf(no);
-        if (doc.Issued) throw new ArgumentException($"{no} 已经发出（{doc.IssuedNo}）");
+        if (doc.Issued) throw new ArgumentException(L.T("{0} has already been issued ({1})", no, doc.IssuedNo));
         var c = M.ContactById(doc.ContactId)!;
         var date = r?.PostingDate ?? doc.PostingDate;
         CheckPeriodOpen(date);
@@ -163,14 +163,14 @@ public partial class GlBook
         var total = doc.Total;
         if (total != 0)
         {
-            var group = M.CustomerGroups.FirstOrDefault(g => g.Code == c.CustomerGroup) ?? throw new ArgumentException($"{c.Name} 没有客户过账组");
+            var group = M.CustomerGroups.FirstOrDefault(g => g.Code == c.CustomerGroup) ?? throw new ArgumentException(L.T("{0} has no customer posting group", c.Name));
             var interest = doc.Lines.Where(l => l.Type == "利息").Sum(l => l.Amount);
             var fee = total - interest;
-            if (interest != 0 && group.InterestAccId == 0) throw new ArgumentException($"客户过账组 {group.Code} 没有填利息科目");
-            if (fee != 0 && group.AddFeeAccId == 0) throw new ArgumentException($"客户过账组 {group.Code} 没有填附加费科目");
+            if (interest != 0 && group.InterestAccId == 0) throw new ArgumentException(L.T("Customer posting group {0} has no interest account", group.Code));
+            if (fee != 0 && group.AddFeeAccId == 0) throw new ArgumentException(L.T("Customer posting group {0} has no additional fee account", group.Code));
             var d = NewDoc(GlKind.Journal, date);
             d.No = issuedNo; d.ContactId = ContactId.From(c.Id); d.Currency = doc.Currency; d.Rate = RateAt(doc.Currency, date);
-            d.Origin = doc.FinCharge ? $"财务费用通知单 {doc.No}" : $"催款单 {doc.No}";
+            d.Origin = doc.FinCharge ? L.T("Finance charge memo {0}", doc.No) : L.T("Reminder {0}", doc.No);
             var control = M.Receivables(c);
             var lcy = ToLcy(total, d.Rate);
             var interestLcy = ToLcy(interest, d.Rate);
@@ -178,8 +178,8 @@ public partial class GlBook
             var fcy = d.Currency != "";
             d.Lines.Add(J(control.Id, lcy, d.Origin));
             if (fcy) d.Lines[^1].AmountFcy = total;
-            if (interestLcy != 0) { d.Lines.Add(J(group.InterestAccId, -interestLcy, $"{d.Origin} 利息")); if (fcy) d.Lines[^1].AmountFcy = -interest; }
-            if (lcy - interestLcy != 0) { d.Lines.Add(J(group.AddFeeAccId, -(lcy - interestLcy), $"{d.Origin} 附加费")); if (fcy) d.Lines[^1].AmountFcy = -(total - interest); }
+            if (interestLcy != 0) { d.Lines.Add(J(group.InterestAccId, -interestLcy, L.T("{0} interest", d.Origin))); if (fcy) d.Lines[^1].AmountFcy = -interest; }
+            if (lcy - interestLcy != 0) { d.Lines.Add(J(group.AddFeeAccId, -(lcy - interestLcy), L.T("{0} additional fee", d.Origin))); if (fcy) d.Lines[^1].AmountFcy = -(total - interest); }
             var type = doc.FinCharge ? CvDocType.FinanceChargeMemo : CvDocType.Reminder;
             _hook = x =>
             {
@@ -205,19 +205,19 @@ public partial class GlBook
     public GlRegister ReverseIssued(string issuedNo, string? reason = null)
     {
         var doc = Reminders.ByIssuedNo(issuedNo) ?? FinChargeMemos.ByIssuedNo(issuedNo)
-            ?? throw new ArgumentException($"找不到已发出的催款单 / 财务费用通知单：{issuedNo}");
-        var d = Doc(issuedNo) ?? throw new ArgumentException($"{issuedNo} 没有过账（金额为 0），没有可冲销的分录");
-        var what = doc.FinCharge ? "财务费用通知单" : "催款单";
+            ?? throw new ArgumentException(L.T("Issued reminder / finance charge memo not found: {0}", issuedNo));
+        var d = Doc(issuedNo) ?? throw new ArgumentException(L.T("{0} was not posted (amount 0); there is no entry to reverse", issuedNo));
+        var what = doc.FinCharge ? L.T("Finance charge memo") : L.T("Reminder");
         var list = doc.FinCharge ? FinChargeMemos : Reminders;
         var entryNos = doc.Lines.Where(l => l.EntryNo != 0).Select(l => l.EntryNo).ToHashSet();
         bool Reversed(ReminderDoc x) => Doc(x.IssuedNo) is { } xd && EntriesReversed(xd);
         if (list.IssuedAfter(doc).FirstOrDefault(x => !Reversed(x)
                 && x.Lines.Any(l => entryNos.Contains(l.EntryNo))) is { } later)
-            throw new ArgumentException($"后面还有{what} {later.IssuedNo} 催过同样的发票：先冲销它");
+            throw new ArgumentException(L.T("A later {0} {1} reminds the same invoice: reverse it first", what, later.IssuedNo));
         var mine = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         return Atomic(() =>
         {
-            var reg = ReverseEntries(mine, $"冲销 {issuedNo}", CorrectionDefault, reason);
+            var reg = ReverseEntries(mine, L.T("Reverse {0}", issuedNo), CorrectionDefault, reason);
             foreach (var no in entryNos)
             {
                 var e = Cv(CvSide.Customer, no);

@@ -90,25 +90,25 @@ public static class FrText
 {
     public static string Text(this FrTotalingType t) => t switch
     {
-        FrTotalingType.PostingAccounts => "过账科目", FrTotalingType.TotalAccounts => "合计科目",
-        FrTotalingType.Formula => "公式", _ => "设为百分比基数"
+        FrTotalingType.PostingAccounts => L.T("Posting account"), FrTotalingType.TotalAccounts => L.T("Total account"),
+        FrTotalingType.Formula => L.T("Formula"), _ => L.T("Set as percentage base")
     };
-    public static string Text(this FrRowType t) => t switch { FrRowType.NetChange => "净变动", FrRowType.BalanceAtDate => "截至日余额", _ => "期初余额" };
-    public static string Text(this FrAmountType t) => t switch { FrAmountType.Net => "净额", FrAmountType.Debit => "借方", _ => "贷方" };
+    public static string Text(this FrRowType t) => t switch { FrRowType.NetChange => L.T("Net change"), FrRowType.BalanceAtDate => L.T("Balance at date"), _ => L.T("Beginning balance") };
+    public static string Text(this FrAmountType t) => t switch { FrAmountType.Net => L.T("Net amount"), FrAmountType.Debit => L.T("Debit"), _ => L.T("Credit") };
     public static string Text(this FrRowShow t) => t switch
     {
-        FrRowShow.Yes => "是", FrRowShow.No => "否", FrRowShow.IfAnyColumnNotZero => "任一列非零时",
-        FrRowShow.WhenPositiveBalance => "为正时", _ => "为负时"
+        FrRowShow.Yes => L.T("Yes"), FrRowShow.No => L.T("No"), FrRowShow.IfAnyColumnNotZero => L.T("When any column is non-zero"),
+        FrRowShow.WhenPositiveBalance => L.T("When positive"), _ => L.T("When negative")
     };
     public static string Text(this FrColumnType t) => t switch
     {
-        FrColumnType.Formula => "公式", FrColumnType.NetChange => "净变动", FrColumnType.BalanceAtDate => "截至日余额",
-        FrColumnType.BeginningBalance => "期初余额", FrColumnType.YearToDate => "本年累计", FrColumnType.RestOfFiscalYear => "本年剩余",
-        _ => "整个会计年度"
+        FrColumnType.Formula => L.T("Formula"), FrColumnType.NetChange => L.T("Net change"), FrColumnType.BalanceAtDate => L.T("Balance at date"),
+        FrColumnType.BeginningBalance => L.T("Beginning balance"), FrColumnType.YearToDate => L.T("Year to date"), FrColumnType.RestOfFiscalYear => L.T("Rest of year"),
+        _ => L.T("Whole fiscal year")
     };
-    public static string Text(this FrLedgerType t) => t == FrLedgerType.Entries ? "总账分录" : "预算分录";
-    public static string Text(this FrColShow t) => t switch { FrColShow.Always => "总是", FrColShow.Never => "从不", FrColShow.WhenPositive => "为正时", _ => "为负时" };
-    public static string Text(this FrRounding t) => t switch { FrRounding.None => "无", FrRounding.One => "1", FrRounding.Thousand => "1000", _ => "1000000" };
+    public static string Text(this FrLedgerType t) => t == FrLedgerType.Entries ? L.T("G/L entries") : L.T("Budget entries");
+    public static string Text(this FrColShow t) => t switch { FrColShow.Always => L.T("Show always"), FrColShow.Never => L.T("Never"), FrColShow.WhenPositive => L.T("When positive"), _ => L.T("When negative") };
+    public static string Text(this FrRounding t) => t switch { FrRounding.None => L.T("None"), FrRounding.One => "1", FrRounding.Thousand => "1000", _ => "1000000" };
 
     /// Reads an enum from its English name (any case, "-" / "_" / spaces ignored) or its Chinese text.
     public static T Parse<T>(string? s, T dflt, Func<T, string> text) where T : struct, Enum
@@ -118,7 +118,7 @@ public static class FrText
         foreach (var v in Enum.GetValues<T>())
             if (v.ToString().Equals(key, StringComparison.OrdinalIgnoreCase) || text(v) == s.Trim()) return v;
         if (typeof(T) == typeof(FrRounding) && s.Trim() is "1000000" or "1,000,000") return (T)(object)FrRounding.Million;
-        throw new ArgumentException($"看不懂「{s}」（可用：{string.Join(" / ", Enum.GetValues<T>().Select(v => $"{v} {text(v)}"))}）");
+        throw new ArgumentException(L.T("Cannot understand \"{0}\" (available: {1})", s, string.Join(" / ", Enum.GetValues<T>().Select(v => $"{v} {text(v)}"))));
     }
 }
 
@@ -137,7 +137,7 @@ public record FrRange(DateTime From, DateTime To, bool ToC)
         ? e.Date >= From && (e.Date < To || (e.Date == To && ToC))
         : e.Date >= From && e.Date <= To;
     public bool Has(DateTime d) => d >= From && d <= To;
-    public string Text => IsEmpty ? "（空区间）" : $"{(From == DateTime.MinValue ? "最早" : From.ToString("yyyy-MM-dd"))} ~ {(ToC ? "C" : "")}{To:yyyy-MM-dd}";
+    public string Text => IsEmpty ? L.T("(empty range)") : $"{(From == DateTime.MinValue ? L.T("Earliest") : From.ToString("yyyy-MM-dd"))} ~ {(ToC ? "C" : "")}{To:yyyy-MM-dd}";
 }
 
 public class FrCell
@@ -187,16 +187,16 @@ public class FrCalc
         Report = report;
         Filters = f;
         var par = f.Currency is { } cur && cur != "" && cur != gl.Company.Currency
-            ? gl.M.ParallelCurrencies.FirstOrDefault(p => p.Currency == cur) ?? throw new ArgumentException($"没有平行币种：{cur}")
+            ? gl.M.ParallelCurrencies.FirstOrDefault(p => p.Currency == cur) ?? throw new ArgumentException(L.T("No parallel currency: {0}", cur))
             : null;
         _slot = par?.Slot;
         Decimals = par?.Decimals ?? gl.M.Company.AmountDecimals;
-        Rows = gl.M.FinRowDefs.FirstOrDefault(r => r.Name == report.RowDefinition) ?? throw new ArgumentException($"没有行定义：{report.RowDefinition}");
-        Cols = gl.M.FinColDefs.FirstOrDefault(c => c.Name == report.ColumnDefinition) ?? throw new ArgumentException($"没有列定义：{report.ColumnDefinition}");
+        Rows = gl.M.FinRowDefs.FirstOrDefault(r => r.Name == report.RowDefinition) ?? throw new ArgumentException(L.T("No row definition: {0}", report.RowDefinition));
+        Cols = gl.M.FinColDefs.FirstOrDefault(c => c.Name == report.ColumnDefinition) ?? throw new ArgumentException(L.T("No column definition: {0}", report.ColumnDefinition));
     }
 
     public static FrCalc For(GlBook gl, string report, FrFilters f) =>
-        new(gl, gl.M.FinReports.FirstOrDefault(r => r.Name == report) ?? throw new ArgumentException($"没有财务报表：{report}"), f);
+        new(gl, gl.M.FinReports.FirstOrDefault(r => r.Name == report) ?? throw new ArgumentException(L.T("No financial report: {0}", report)), f);
 
     // ---------- the cell ----------
 
@@ -222,7 +222,7 @@ public class FrCalc
         var colSign = col.ShowOppositeSign ? -1 : 1;
         if (col.ColumnType == FrColumnType.Formula)
         {
-            if (!Enter(r, c, true)) throw new FrError("循环引用");
+            if (!Enter(r, c, true)) throw new FrError(L.T("Circular reference"));
             try { return colSign * Eval(col.Formula, t => ColRefs(t).Count > 0, id => ColRefs(id).Select(j => Cell(r, j)).Sum(x => x.Error != null ? throw new FrError(x.Error) : x.Value ?? 0)); }
             finally { _busy.Remove((r, c, true)); }
         }
@@ -235,7 +235,7 @@ public class FrCalc
         if (_rowVals.TryGetValue((r, c), out var v)) return v;
         var row = Rows.Lines[r];
         var sign = row.ShowOppositeSign ? -1 : 1;
-        if (!Enter(r, c, false)) throw new FrError("循环引用");
+        if (!Enter(r, c, false)) throw new FrError(L.T("Circular reference"));
         try
         {
             v = row.TotalingType switch
@@ -258,9 +258,9 @@ public class FrCalc
         var (expr, pct) = SplitPercent(row.Totaling);
         var v = Eval(expr, t => RowRefs(t).Count > 0, id => RowRefs(id).Sum(i => RowValue(i, c)));
         if (!pct || row.TotalingType == FrTotalingType.SetBaseForPercent) return v;
-        var b = BaseRow(r) ?? throw new FrError("上面没有「设为百分比基数」行");
+        var b = BaseRow(r) ?? throw new FrError(L.T("There is no \"Set as percentage base\" row above"));
         var bv = RowValue(b, c);
-        if (bv == 0) throw new FrError("除以零");
+        if (bv == 0) throw new FrError(L.T("Division by zero"));
         return v / bv * 100;
     }
 
@@ -319,7 +319,7 @@ public class FrCalc
             {
                 var op = toks[pos++]; var t = Power();
                 if (op == "*") v *= t;
-                else { if (t == 0) throw new FrError("除以零"); v /= t; }
+                else { if (t == 0) throw new FrError(L.T("Division by zero")); v /= t; }
             }
             return v;
         }
@@ -333,22 +333,22 @@ public class FrCalc
         {
             if (pos < toks.Count && toks[pos] == "-") { pos++; return -Unary(); }
             if (pos < toks.Count && toks[pos] == "+") { pos++; return Unary(); }
-            if (pos >= toks.Count) throw new FrError($"公式不完整：{expr}");
+            if (pos >= toks.Count) throw new FrError(L.T("Incomplete formula: {0}", expr));
             var t = toks[pos++];
             if (t == "(")
             {
                 var v = Expr();
-                if (pos >= toks.Count || toks[pos++] != ")") throw new FrError($"括号不配对：{expr}");
+                if (pos >= toks.Count || toks[pos++] != ")") throw new FrError(L.T("Unbalanced parentheses: {0}", expr));
                 return v;
             }
-            if (t is ")" or "*" or "/" or "^") throw new FrError($"公式看不懂：{expr}");
+            if (t is ")" or "*" or "/" or "^") throw new FrError(L.T("Cannot understand the formula: {0}", expr));
             if (isKnown(t)) return refValue(t);
             if (decimal.TryParse(t, NumberStyles.Number, CultureInfo.InvariantCulture, out var n)) return n;
-            throw new FrError($"找不到行/列「{t}」");
+            throw new FrError(L.T("Row/column \"{0}\" not found", t));
         }
         if (toks.Count == 0) return 0;
         var result = Expr();
-        if (pos != toks.Count) throw new FrError($"公式看不懂：{expr}");
+        if (pos != toks.Count) throw new FrError(L.T("Cannot understand the formula: {0}", expr));
         return result;
     }
 
@@ -403,7 +403,7 @@ public class FrCalc
     {
         var s = f.Replace(" ", "").ToUpperInvariant();
         var ms = Regex.Matches(s, @"([+-]?\d*)([DWMQY])");
-        if (ms.Count == 0 || string.Concat(ms.Select(m => m.Value)) != s) throw new FrError($"日期公式看不懂：{f}（例：-1Y、-3M、-1Y+1D）");
+        if (ms.Count == 0 || string.Concat(ms.Select(m => m.Value)) != s) throw new FrError(L.T("Cannot understand the date formula: {0} (examples: -1Y, -3M, -1Y+1D)", f));
         foreach (Match m in ms)
         {
             var n = m.Groups[1].Value is "" or "+" ? 1 : m.Groups[1].Value == "-" ? -1 : int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
@@ -420,7 +420,7 @@ public class FrCalc
     public static (DateTime, DateTime) PeriodFormula(string f, DateTime from, DateTime to)
     {
         var m = Regex.Match(f.Replace(" ", "").ToUpperInvariant(), @"^([+-]?\d*)P$");
-        if (!m.Success) throw new FrError($"期间公式看不懂：{f}（例：-1P、+1P）");
+        if (!m.Success) throw new FrError(L.T("Cannot understand the period formula: {0} (examples: -1P, +1P)", f));
         var n = m.Groups[1].Value is "" or "+" ? 1 : m.Groups[1].Value == "-" ? -1 : int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
         var whole = from.Day == 1 && to.AddDays(1).Day == 1;
         if (!whole) return (from.AddMonths(n), to.AddMonths(n));
@@ -501,7 +501,7 @@ public class FrCalc
         if (range.IsEmpty || accs.Count == 0) return list;
         if (col.LedgerEntryType == FrLedgerType.BudgetEntries)
         {
-            if (_slot != null) throw new FrError("预算只有本位币金额，按平行币种出报表时这一列算不了");
+            if (_slot != null) throw new FrError(L.T("Budgets only have local-currency amounts; this column cannot be calculated when the report is run in a parallel currency"));
             foreach (var b in _gl.Budget.Where(b => accs.ContainsKey(b.AccountId) && range.Has(b.Month) && BudgetDims(row, col, b)).OrderBy(b => b.Month).ThenBy(b => _gl.M.Acc(b.AccountId)?.Code))
             {
                 var g = BudgetGl(b);
@@ -564,14 +564,14 @@ public class FrCalc
     {
         var row = Rows.Lines[r]; var col = Cols.Lines[c];
         var d = new FrDrill { Cell = Cell(r, c) };
-        d.Filters.Add(("行", $"{row.RowNo} {row.Description}".Trim()));
-        d.Filters.Add(("列", $"{col.ColumnNo} {col.Header}".Trim()));
-        if (_slot != null) d.Filters.Add(("币种", $"{Filters.Currency}（平行币种）"));
+        d.Filters.Add((L.T("Row"), $"{row.RowNo} {row.Description}".Trim()));
+        d.Filters.Add((L.T("Column"), $"{col.ColumnNo} {col.Header}".Trim()));
+        if (_slot != null) d.Filters.Add((L.T("Currency"), L.T("{0} (parallel currency)", Filters.Currency)));
         if (IsHeading(row)) return d;
         if (col.ColumnType == FrColumnType.Formula)
         {
             d.Kind = "formula";
-            d.Formula = $"列公式 {col.Formula}" + (col.ShowOppositeSign ? "，列显示相反符号" : "");
+            d.Formula = L.T("Column formula {0}{1}", col.Formula, (col.ShowOppositeSign ? L.T(", column shows the opposite sign") : ""));
             foreach (var w in Words(col.Formula)) foreach (var j in ColRefs(w))
             {
                 var refCell = Cell(r, j);
@@ -583,9 +583,8 @@ public class FrCalc
         {
             d.Kind = "formula";
             var (expr, pct) = SplitPercent(row.Totaling);
-            d.Formula = $"行公式 {row.Totaling}" + (pct && row.TotalingType == FrTotalingType.Formula && BaseRow(r) is int b
-                ? $"（末尾 % = 除以百分比基数行 {Rows.Lines[b].RowNo}「{Rows.Lines[b].Description}」再 × 100）" : "")
-                + (row.ShowOppositeSign ? "，行显示相反符号" : "") + (col.ShowOppositeSign ? "，列显示相反符号" : "");
+            d.Formula = L.T("Row formula {0}{1}{2}{3}", row.Totaling, (pct && row.TotalingType == FrTotalingType.Formula && BaseRow(r) is int b
+                ? L.T("(a trailing % = divide by the percentage base row {0} \"{1}\" then × 100)", Rows.Lines[b].RowNo, Rows.Lines[b].Description) : ""), (row.ShowOppositeSign ? L.T(", row shows the opposite sign") : ""), (col.ShowOppositeSign ? L.T(", column shows the opposite sign") : ""));
             foreach (var w in Words(expr)) foreach (var i in RowRefs(w))
             {
                 var (val, err) = EvalRowRef(i, c);
@@ -595,28 +594,28 @@ public class FrCalc
                 foreach (var w in Words(Rows.Lines[br].Totaling)) foreach (var i in RowRefs(w))
                 {
                     var (val, err) = EvalRowRef(i, c);
-                    d.Refs.Add(new($"基数：{Rows.Lines[i].RowNo} {Rows.Lines[i].Description}", val, i, c, err));
+                    d.Refs.Add(new(L.T("Base: {0} {1}", Rows.Lines[i].RowNo, Rows.Lines[i].Description), val, i, c, err));
                 }
             return d;
         }
         var budget = col.LedgerEntryType == FrLedgerType.BudgetEntries;
         d.Kind = budget ? "budget" : "entries";
         var range = CellRange(r, c);
-        d.Filters.Add(("分类账", col.LedgerEntryType.Text()));
+        d.Filters.Add((L.T("Ledger"), col.LedgerEntryType.Text()));
         if (row.TotalingType == FrTotalingType.TotalAccounts)
-            d.Filters.Add(("合计科目", $"{row.Totaling} → {string.Join("、", TotalAccounts(row).Select(a => $"{a.Code}（{_gl.InfoOf(a.Id).Totaling} 的过账科目）"))}"));
-        else d.Filters.Add(("科目", row.Totaling));
-        d.Filters.Add(("日期", range.Text + DateNote(r, c)));
-        d.Filters.Add(("金额类型", AmountType(r, c).Text() + (row.AmountType != FrAmountType.Net ? "（行）" : col.AmountType != FrAmountType.Net ? "（列）" : "")));
-        foreach (var (label, f) in new[] { ("部门（行）", row.Dim1Totaling), ("部门（列）", col.Dim1Totaling), ("部门（报表）", Filters.Dept ?? ""),
-                                           ("项目（行）", row.Dim2Totaling), ("项目（列）", col.Dim2Totaling), ("项目（报表）", Filters.Project ?? "") })
+            d.Filters.Add((L.T("Total account"), $"{row.Totaling} → {string.Join(L.T(" / "), TotalAccounts(row).Select(a => L.T("{0} (posting accounts of {1})", a.Code, _gl.InfoOf(a.Id).Totaling)))}"));
+        else d.Filters.Add((L.T("Account"), row.Totaling));
+        d.Filters.Add((L.T("Date"), range.Text + DateNote(r, c)));
+        d.Filters.Add((L.T("Amount type"), AmountType(r, c).Text() + (row.AmountType != FrAmountType.Net ? L.T("(row)") : col.AmountType != FrAmountType.Net ? L.T("(column)") : "")));
+        foreach (var (label, f) in new[] { (L.T("Department (row)"), row.Dim1Totaling), (L.T("Department (column)"), col.Dim1Totaling), (L.T("Department (report)"), Filters.Dept ?? ""),
+                                           (L.T("Project (row)"), row.Dim2Totaling), (L.T("Project (column)"), col.Dim2Totaling), (L.T("Project (report)"), Filters.Project ?? "") })
             if (!string.IsNullOrWhiteSpace(f)) d.Filters.Add((label, f));
-        if (budget) d.Filters.Add(("预算部门", AnyDeptFilter(row, col) ? "按部门分的预算行" : "全公司预算行（不含部门细分）"));
+        if (budget) d.Filters.Add((L.T("Budget department"), AnyDeptFilter(row, col) ? L.T("Budget lines by department") : L.T("Company-wide budget lines (no department breakdown)")));
         if (row.ShowOppositeSign || col.ShowOppositeSign)
-            d.Filters.Add(("符号", string.Join("，", new[] { row.ShowOppositeSign ? "行显示相反符号" : null, col.ShowOppositeSign ? "列显示相反符号" : null }.Where(x => x != null))));
+            d.Filters.Add((L.T("Sign"), string.Join(L.T(","), new[] { row.ShowOppositeSign ? L.T("Row shows the opposite sign") : null, col.ShowOppositeSign ? L.T("Column shows the opposite sign") : null }.Where(x => x != null))));
         var sign = (row.ShowOppositeSign ? -1 : 1) * (col.ShowOppositeSign ? -1 : 1);
         d.Lines.AddRange(Lines(r, c).Select(l => l with { Amount = sign * l.Amount }));
-        if (!budget) d.Filters.Insert(d.Filters.FindIndex(f => f.Label == "日期") + 1, ("结转分录", ClosingNote(range, d.Lines)));
+        if (!budget) d.Filters.Insert(d.Filters.FindIndex(f => f.Label == "日期") + 1, (L.T("Closing entries"), ClosingNote(range, d.Lines)));
         return d;
     }
 
@@ -630,11 +629,11 @@ public class FrCalc
     string DateNote(int r, int c)
     {
         var row = Rows.Lines[r]; var col = Cols.Lines[c];
-        var parts = new List<string> { $"列类型 {col.ColumnType.Text()}" };
-        if (col.ComparisonDateFormula.Trim() != "") parts.Add($"比较日期公式 {col.ComparisonDateFormula}");
-        if (col.ComparisonPeriodFormula.Trim() != "") parts.Add($"比较期间公式 {col.ComparisonPeriodFormula}");
-        if (row.RowType != FrRowType.NetChange) parts.Add($"行类型 {row.RowType.Text()}");
-        return $"（{string.Join("，", parts)}）";
+        var parts = new List<string> { L.T("Column type {0}", col.ColumnType.Text()) };
+        if (col.ComparisonDateFormula.Trim() != "") parts.Add(L.T("Comparison date formula {0}", col.ComparisonDateFormula));
+        if (col.ComparisonPeriodFormula.Trim() != "") parts.Add(L.T("Comparison period formula {0}", col.ComparisonPeriodFormula));
+        if (row.RowType != FrRowType.NetChange) parts.Add(L.T("Row type {0}", row.RowType.Text()));
+        return L.T("({0})", string.Join(L.T(","), parts));
     }
 
     /// Which closing entries (C dates) the cell holds, and whether the one on the end date was left out.
@@ -642,8 +641,8 @@ public class FrCalc
     {
         if (r.IsEmpty) return "—";
         var inside = lines.Where(l => l.Entry!.Closing).Select(l => l.Entry!.Date).Distinct().Order().ToList();
-        var text = inside.Count == 0 ? "不含结转分录" : "含 " + string.Join("、", inside.Select(x => $"C{x:yyyy-MM-dd}"));
-        if (!r.ToC && _gl.Entries.AnyClosingOn(r.To)) text += $"；不含 C{r.To:yyyy-MM-dd}（日期筛选没写到 C 日期）";
+        var text = inside.Count == 0 ? L.T("Excluding closing entries") : L.T("Including {0}", string.Join(L.T(" / "), inside.Select(x => $"C{x:yyyy-MM-dd}")));
+        if (!r.ToC && _gl.Entries.AnyClosingOn(r.To)) text += L.T("; excluding C{0:yyyy-MM-dd} (the date filter does not reach the C date)", r.To);
         return text;
     }
 }
@@ -686,68 +685,68 @@ public static class FinReports
         m.FinRowDefs.RemoveAll(d => d.Name == "资产负债表");
         m.FinRowDefs.Add(new FrRowDef
         {
-            Name = "资产负债表", Description = "资产负债表（中国格式，按科目编码前缀取数）",
+            Name = L.T("Balance sheet"), Description = L.T("Balance sheet (China format, taken by account code prefix)"),
             Lines =
             [
-                new() { RowNo = "A", Description = "资产", TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
-                Acc("A10", "货币资金", "1001*|1002*|1012*", indent: 1),
-                Opt("A20", "交易性金融资产", "1101*"),
-                Opt("A30", "应收票据", "1121*"),
-                Opt("A40", "应收账款", "1122*|1231*"),
-                Opt("A50", "预付账款", "1123*"),
-                Opt("A60", "其他应收款", "1131*|1132*|1221*"),
-                Opt("A70", "存货", "14*|5*"),
-                Rest("A80", "其他流动资产", "A100-A10-A20-A30-A40-A50-A60-A70"),
-                Sum("A100", "流动资产合计", "10*|11*|12*|13*|14*|19*|5*"),
-                Opt("A110", "长期股权投资", "15*"),
-                Opt("A120", "固定资产", "1601*|1602*|1603*"),
-                Opt("A130", "在建工程", "1604*|1605*"),
-                Opt("A140", "固定资产清理", "1606*"),
-                Opt("A150", "无形资产", "1701*|1702*|1703*|1711*"),
-                Opt("A160", "长期待摊费用", "1801*"),
-                Rest("A170", "其他非流动资产", "A180-A110-A120-A130-A140-A150-A160"),
-                Sum("A180", "非流动资产合计", "15*|16*|17*|18*"),
-                new() { RowNo = "A190", Description = "资产总计", TotalingType = FrTotalingType.Formula, Totaling = "A100+A180", Bold = true, DoubleUnderline = true },
-                new() { RowNo = "L", Description = "负债和所有者权益", TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
-                Opt("L10", "短期借款", "2001*", opp: true),
-                Opt("L20", "应付票据", "2201*", opp: true),
-                Opt("L30", "应付账款", "2202*", opp: true),
-                Opt("L40", "预收账款", "2203*", opp: true),
-                Opt("L50", "应付职工薪酬", "2211*", opp: true),
-                Opt("L60", "应交税费", "2221*", opp: true),
-                Opt("L70", "其他应付款", "2231*|2232*|2241*", opp: true),
-                Rest("L80", "其他流动负债", "L100-L10-L20-L30-L40-L50-L60-L70"),
-                Sum("L100", "流动负债合计", "20*|21*|22*|23*|24*|3*", opp: true),
-                Opt("L110", "长期借款", "2501*", opp: true),
-                Opt("L120", "应付债券", "2502*", opp: true),
-                Opt("L130", "长期应付款", "2701*|2702*", opp: true),
-                Rest("L140", "其他非流动负债", "L150-L110-L120-L130"),
-                Sum("L150", "非流动负债合计", "25*|26*|27*|28*|29*", opp: true),
-                F("L160", "负债合计", "L100+L150"),
-                Opt("E10", "实收资本", "4001*", opp: true),
-                Opt("E20", "资本公积", "4002*", opp: true),
-                Opt("E30", "盈余公积", "4101*", opp: true),
-                Acc("E40", "未分配利润（含本年未结转损益）", "4103*|4104*|6*", opp: true, indent: 1),
-                Rest("E50", "其他权益", "E60-E10-E20-E30-E40"),
-                Sum("E60", "所有者权益合计", "4*|6*", opp: true),
-                new() { RowNo = "E70", Description = "负债和所有者权益总计", TotalingType = FrTotalingType.Formula, Totaling = "L160+E60", Bold = true, DoubleUnderline = true },
-                new() { RowNo = "E80", Description = "核对：资产总计 − 负债和所有者权益总计（应为 0）", TotalingType = FrTotalingType.Formula, Totaling = "A190-E70", Italic = true },
+                new() { RowNo = "A", Description = L.T("Assets"), TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
+                Acc("A10", L.T("Cash and cash equivalents"), "1001*|1002*|1012*", indent: 1),
+                Opt("A20", L.T("Trading financial assets"), "1101*"),
+                Opt("A30", L.T("Notes receivable"), "1121*"),
+                Opt("A40", L.T("Accounts receivable"), "1122*|1231*"),
+                Opt("A50", L.T("Prepayments"), "1123*"),
+                Opt("A60", L.T("Other receivables"), "1131*|1132*|1221*"),
+                Opt("A70", L.T("Inventory"), "14*|5*"),
+                Rest("A80", L.T("Other current assets"), "A100-A10-A20-A30-A40-A50-A60-A70"),
+                Sum("A100", L.T("Total current assets"), "10*|11*|12*|13*|14*|19*|5*"),
+                Opt("A110", L.T("Long-term equity investments"), "15*"),
+                Opt("A120", L.T("Fixed assets"), "1601*|1602*|1603*"),
+                Opt("A130", L.T("Construction in progress"), "1604*|1605*"),
+                Opt("A140", L.T("Fixed assets pending disposal"), "1606*"),
+                Opt("A150", L.T("Intangible assets"), "1701*|1702*|1703*|1711*"),
+                Opt("A160", L.T("Long-term prepaid expenses"), "1801*"),
+                Rest("A170", L.T("Other non-current assets"), "A180-A110-A120-A130-A140-A150-A160"),
+                Sum("A180", L.T("Total non-current assets"), "15*|16*|17*|18*"),
+                new() { RowNo = "A190", Description = L.T("Total assets"), TotalingType = FrTotalingType.Formula, Totaling = "A100+A180", Bold = true, DoubleUnderline = true },
+                new() { RowNo = "L", Description = L.T("Liabilities and owner's equity"), TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
+                Opt("L10", L.T("Short-term borrowings"), "2001*", opp: true),
+                Opt("L20", L.T("Notes payable"), "2201*", opp: true),
+                Opt("L30", L.T("Accounts payable"), "2202*", opp: true),
+                Opt("L40", L.T("Advances from customers"), "2203*", opp: true),
+                Opt("L50", L.T("Employee compensation payable"), "2211*", opp: true),
+                Opt("L60", L.T("Taxes payable"), "2221*", opp: true),
+                Opt("L70", L.T("Other payables"), "2231*|2232*|2241*", opp: true),
+                Rest("L80", L.T("Other current liabilities"), "L100-L10-L20-L30-L40-L50-L60-L70"),
+                Sum("L100", L.T("Total current liabilities"), "20*|21*|22*|23*|24*|3*", opp: true),
+                Opt("L110", L.T("Long-term borrowings"), "2501*", opp: true),
+                Opt("L120", L.T("Bonds payable"), "2502*", opp: true),
+                Opt("L130", L.T("Long-term payables"), "2701*|2702*", opp: true),
+                Rest("L140", L.T("Other non-current liabilities"), "L150-L110-L120-L130"),
+                Sum("L150", L.T("Total non-current liabilities"), "25*|26*|27*|28*|29*", opp: true),
+                F("L160", L.T("Total liabilities"), "L100+L150"),
+                Opt("E10", L.T("Paid-in capital"), "4001*", opp: true),
+                Opt("E20", L.T("Capital reserve"), "4002*", opp: true),
+                Opt("E30", L.T("Surplus reserve"), "4101*", opp: true),
+                Acc("E40", L.T("Retained earnings (including unclosed profit and loss for the year)"), "4103*|4104*|6*", opp: true, indent: 1),
+                Rest("E50", L.T("Other equity"), "E60-E10-E20-E30-E40"),
+                Sum("E60", L.T("Total owner's equity"), "4*|6*", opp: true),
+                new() { RowNo = "E70", Description = L.T("Total liabilities and owner's equity"), TotalingType = FrTotalingType.Formula, Totaling = "L160+E60", Bold = true, DoubleUnderline = true },
+                new() { RowNo = "E80", Description = L.T("Check: total assets − total liabilities and owner's equity (should be 0)"), TotalingType = FrTotalingType.Formula, Totaling = "A190-E70", Italic = true },
             ]
         });
         m.FinColDefs.RemoveAll(d => d.Name == "期末-年初");
         m.FinColDefs.Add(new FrColDef
         {
-            Name = "期末-年初", Description = "期末余额、年初余额（资产负债表用）",
+            Name = L.T("Closing − opening"), Description = L.T("Closing balance, opening balance (for the balance sheet)"),
             Lines =
             [
-                new() { ColumnNo = "C1", Header = "期末余额", ColumnType = FrColumnType.BalanceAtDate },
-                new() { ColumnNo = "C2", Header = "本年发生", ColumnType = FrColumnType.YearToDate, Show = FrColShow.Never },
-                new() { ColumnNo = "C3", Header = "年初余额", ColumnType = FrColumnType.Formula, Formula = "C1-C2" },
+                new() { ColumnNo = "C1", Header = L.T("Closing balance"), ColumnType = FrColumnType.BalanceAtDate },
+                new() { ColumnNo = "C2", Header = L.T("Incurred this year"), ColumnType = FrColumnType.YearToDate, Show = FrColShow.Never },
+                new() { ColumnNo = "C3", Header = L.T("Opening balance"), ColumnType = FrColumnType.Formula, Formula = "C1-C2" },
             ]
         });
         m.FinReports.Insert(0, new FinancialReport
         {
-            Name = "资产负债表", Description = "资产负债表：期末余额 | 年初余额", RowDefinition = "资产负债表", ColumnDefinition = "期末-年初", DateFilter = "本月"
+            Name = L.T("Balance sheet"), Description = L.T("Balance sheet: closing balance | opening balance"), RowDefinition = L.T("Balance sheet"), ColumnDefinition = L.T("Closing − opening"), DateFilter = L.T("This month")
         });
     }
 
@@ -758,48 +757,48 @@ public static class FinReports
         m.FinRowDefs.RemoveAll(d => d.Name == "现金流量表");
         m.FinRowDefs.Add(new FrRowDef
         {
-            Name = "现金流量表", Description = "现金流量表（间接法，中国格式，按科目编码前缀取数）",
+            Name = L.T("Cash flow statement"), Description = L.T("Cash flow statement (indirect method, China format, taken by account code prefix)"),
             Lines =
             [
-                new() { RowNo = "O", Description = "一、经营活动产生的现金流量", TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
-                Acc("O10", "净利润", "6*", opp: true, indent: 1),
-                Opt("O20", "加：计提的减值准备", "1231*|1471*|1603*|1703*", opp: true),
-                Opt("O30", "固定资产折旧、无形资产和长期待摊费用摊销", "1602*|1702*|1801*", opp: true),
-                Acc("O40", "存货的减少（增加以“－”号填列）", "140*|141*|5*", opp: true, indent: 1),
-                Acc("O50", "经营性应收项目的减少（增加以“－”号填列）", "1121*|1122*|1123*|1131*|1132*|1221*", opp: true, indent: 1),
-                Acc("O60", "经营性应付项目的增加（减少以“－”号填列）", "2201*|2202*|2203*|2211*|2221*|2231*|2241*", opp: true, indent: 1),
-                Rest("O70", "其他", "X10-X20-O20-O30-O40-O50-O60-I10-I20-F10-F20-F30"),
-                F("O80", "经营活动产生的现金流量净额", "O10+O20+O30+O40+O50+O60+O70"),
-                new() { RowNo = "I", Description = "二、投资活动产生的现金流量", TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
-                Opt("I10", "购建和处置固定资产、无形资产等长期资产", "1601*|1604*|1605*|1606*|1701*|1711*", opp: true),
-                Opt("I20", "投资支付和收回", "1101*|15*", opp: true),
-                F("I80", "投资活动产生的现金流量净额", "I10+I20"),
-                new() { RowNo = "F", Description = "三、筹资活动产生的现金流量", TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
-                Opt("F10", "借款的取得和偿还", "2001*|25*|2701*", opp: true),
-                Opt("F20", "吸收投资", "4001*|4002*", opp: true),
-                Opt("F30", "分配利润", "4101*|4103*|4104*|2232*", opp: true),
-                F("F80", "筹资活动产生的现金流量净额", "F10+F20+F30"),
-                F("N10", "四、现金净增加额", "O80+I80+F80"),
-                new() { RowNo = "N20", Description = "加：期初现金余额", TotalingType = FrTotalingType.PostingAccounts, Totaling = "1001*|1002*|1012*", RowType = FrRowType.BeginningBalance, Indentation = 1 },
-                new() { RowNo = "N30", Description = "五、期末现金余额", TotalingType = FrTotalingType.Formula, Totaling = "N10+N20", Bold = true, DoubleUnderline = true },
-                new() { RowNo = "N40", Description = "核对：账上期末现金", TotalingType = FrTotalingType.PostingAccounts, Totaling = "1001*|1002*|1012*", RowType = FrRowType.BalanceAtDate, Italic = true },
-                Hidden("X10", "全部资产负债科目变动（取反）", "1*|2*|3*|4*|5*", opp: true),
-                Hidden("X20", "现金变动（取反）", "1001*|1002*|1012*", opp: true),
+                new() { RowNo = "O", Description = L.T("I. Cash flows from operating activities"), TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
+                Acc("O10", L.T("Net profit"), "6*", opp: true, indent: 1),
+                Opt("O20", L.T("Add: impairment provisions"), "1231*|1471*|1603*|1703*", opp: true),
+                Opt("O30", L.T("Depreciation of fixed assets and amortization of intangible assets and long-term prepaid expenses"), "1602*|1702*|1801*", opp: true),
+                Acc("O40", L.T("Decrease in inventories (increase marked \"-\")"), "140*|141*|5*", opp: true, indent: 1),
+                Acc("O50", L.T("Decrease in operating receivables (increase marked \"-\")"), "1121*|1122*|1123*|1131*|1132*|1221*", opp: true, indent: 1),
+                Acc("O60", L.T("Increase in operating payables (decrease marked \"-\")"), "2201*|2202*|2203*|2211*|2221*|2231*|2241*", opp: true, indent: 1),
+                Rest("O70", L.T("Other"), "X10-X20-O20-O30-O40-O50-O60-I10-I20-F10-F20-F30"),
+                F("O80", L.T("Net cash flows from operating activities"), "O10+O20+O30+O40+O50+O60+O70"),
+                new() { RowNo = "I", Description = L.T("II. Cash flows from investing activities"), TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
+                Opt("I10", L.T("Acquisition and disposal of fixed assets, intangible assets and other long-term assets"), "1601*|1604*|1605*|1606*|1701*|1711*", opp: true),
+                Opt("I20", L.T("Investment payments and recoveries"), "1101*|15*", opp: true),
+                F("I80", L.T("Net cash flows from investing activities"), "I10+I20"),
+                new() { RowNo = "F", Description = L.T("III. Cash flows from financing activities"), TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
+                Opt("F10", L.T("Borrowings obtained and repaid"), "2001*|25*|2701*", opp: true),
+                Opt("F20", L.T("Investments received"), "4001*|4002*", opp: true),
+                Opt("F30", L.T("Profit distributed"), "4101*|4103*|4104*|2232*", opp: true),
+                F("F80", L.T("Net cash flows from financing activities"), "F10+F20+F30"),
+                F("N10", L.T("IV. Net increase in cash"), "O80+I80+F80"),
+                new() { RowNo = "N20", Description = L.T("Add: opening cash balance"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "1001*|1002*|1012*", RowType = FrRowType.BeginningBalance, Indentation = 1 },
+                new() { RowNo = "N30", Description = L.T("V. Closing cash balance"), TotalingType = FrTotalingType.Formula, Totaling = "N10+N20", Bold = true, DoubleUnderline = true },
+                new() { RowNo = "N40", Description = L.T("Check: closing cash in the books"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "1001*|1002*|1012*", RowType = FrRowType.BalanceAtDate, Italic = true },
+                Hidden("X10", L.T("Changes in all balance sheet accounts (negated)"), "1*|2*|3*|4*|5*", opp: true),
+                Hidden("X20", L.T("Changes in cash (negated)"), "1001*|1002*|1012*", opp: true),
             ]
         });
         m.FinColDefs.RemoveAll(d => d.Name == "本期-本年累计");
         m.FinColDefs.Add(new FrColDef
         {
-            Name = "本期-本年累计", Description = "本期、本年累计（现金流量表用）",
+            Name = L.T("This period - year to date"), Description = L.T("This period, year to date (for the cash flow statement)"),
             Lines =
             [
-                new() { ColumnNo = "C1", Header = "本期", ColumnType = FrColumnType.NetChange },
-                new() { ColumnNo = "C2", Header = "本年累计", ColumnType = FrColumnType.YearToDate },
+                new() { ColumnNo = "C1", Header = L.T("This period"), ColumnType = FrColumnType.NetChange },
+                new() { ColumnNo = "C2", Header = L.T("Year to date"), ColumnType = FrColumnType.YearToDate },
             ]
         });
         m.FinReports.Add(new FinancialReport
         {
-            Name = "现金流量表", Description = "现金流量表（间接法）：本期 | 本年累计", RowDefinition = "现金流量表", ColumnDefinition = "本期-本年累计", DateFilter = "本月"
+            Name = L.T("Cash flow statement"), Description = L.T("Cash flow statement (indirect method): this period | year to date"), RowDefinition = L.T("Cash flow statement"), ColumnDefinition = L.T("This period - year to date"), DateFilter = L.T("This month")
         });
     }
 
@@ -809,32 +808,32 @@ public static class FinReports
         m.FinRowDefs.RemoveAll(d => d.Name == "所有者权益变动表");
         m.FinRowDefs.Add(new FrRowDef
         {
-            Name = "所有者权益变动表", Description = "所有者权益变动表（按科目编码前缀取数）",
+            Name = L.T("Statement of changes in owner's equity"), Description = L.T("Statement of changes in owner's equity (taken by account code prefix)"),
             Lines =
             [
-                Opt("E10", "实收资本", "4001*", opp: true, indent: 0),
-                Opt("E20", "资本公积", "4002*", opp: true, indent: 0),
-                Opt("E30", "盈余公积", "4101*", opp: true, indent: 0),
-                Acc("E40", "未分配利润（含本年未结转损益）", "4103*|4104*|6*", opp: true),
-                Opt("E45", "其中：本年净利润", "6*", opp: true, indent: 1),
-                Rest("E50", "其他权益", "E60-E10-E20-E30-E40", indent: 0),
-                new() { RowNo = "E60", Description = "所有者权益合计", TotalingType = FrTotalingType.PostingAccounts, Totaling = "4*|6*", ShowOppositeSign = true, Bold = true, DoubleUnderline = true },
+                Opt("E10", L.T("Paid-in capital"), "4001*", opp: true, indent: 0),
+                Opt("E20", L.T("Capital reserve"), "4002*", opp: true, indent: 0),
+                Opt("E30", L.T("Surplus reserve"), "4101*", opp: true, indent: 0),
+                Acc("E40", L.T("Retained earnings (including unclosed profit and loss for the year)"), "4103*|4104*|6*", opp: true),
+                Opt("E45", L.T("Of which: net profit for the year"), "6*", opp: true, indent: 1),
+                Rest("E50", L.T("Other equity"), "E60-E10-E20-E30-E40", indent: 0),
+                new() { RowNo = "E60", Description = L.T("Total owner's equity"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "4*|6*", ShowOppositeSign = true, Bold = true, DoubleUnderline = true },
             ]
         });
         m.FinColDefs.RemoveAll(d => d.Name == "年初-增减-期末");
         m.FinColDefs.Add(new FrColDef
         {
-            Name = "年初-增减-期末", Description = "年初余额、本年增减、期末余额（所有者权益变动表用）",
+            Name = L.T("Opening - change - closing"), Description = L.T("Opening balance, change for the year, closing balance (for the statement of changes in owner's equity)"),
             Lines =
             [
-                new() { ColumnNo = "C1", Header = "年初余额", ColumnType = FrColumnType.Formula, Formula = "C3-C2" },
-                new() { ColumnNo = "C2", Header = "本年增减", ColumnType = FrColumnType.YearToDate },
-                new() { ColumnNo = "C3", Header = "期末余额", ColumnType = FrColumnType.BalanceAtDate },
+                new() { ColumnNo = "C1", Header = L.T("Opening balance"), ColumnType = FrColumnType.Formula, Formula = "C3-C2" },
+                new() { ColumnNo = "C2", Header = L.T("Change for the year"), ColumnType = FrColumnType.YearToDate },
+                new() { ColumnNo = "C3", Header = L.T("Closing balance"), ColumnType = FrColumnType.BalanceAtDate },
             ]
         });
         m.FinReports.Add(new FinancialReport
         {
-            Name = "所有者权益变动表", Description = "所有者权益变动表：年初余额 | 本年增减 | 期末余额", RowDefinition = "所有者权益变动表", ColumnDefinition = "年初-增减-期末", DateFilter = "本年"
+            Name = L.T("Statement of changes in owner's equity"), Description = L.T("Statement of changes in owner's equity: opening balance | change for the year | closing balance"), RowDefinition = L.T("Statement of changes in owner's equity"), ColumnDefinition = L.T("Opening - change - closing"), DateFilter = L.T("This year")
         });
     }
 
@@ -844,47 +843,47 @@ public static class FinReports
         m.FinColDefs.RemoveAll(d => d.Name == "本期-累计-预算");
         m.FinRowDefs.Add(new FrRowDef
         {
-            Name = "利润表", Description = "利润表（中国格式，按科目编码前缀取数）",
+            Name = L.T("Income statement"), Description = L.T("Income statement (China format, taken by account code prefix)"),
             Lines =
             [
-                Acc("R10", "一、营业收入", "6001*|6051", opp: true),
-                Acc("R20", "减：营业成本", "6401*|6402*", indent: 1),
-                Acc("R30", "税金及附加", "6403*", indent: 1),
-                Acc("R40", "销售费用", "6601*", indent: 1),
-                Acc("R50", "管理费用", "6602*", indent: 1),
-                new() { RowNo = "R55", Description = "其中：分摊给销售部的管理费用", TotalingType = FrTotalingType.PostingAccounts, Totaling = "6602*",
-                        Dim1Totaling = "销售部", Italic = true, Indentation = 2, Show = FrRowShow.IfAnyColumnNotZero },
-                Acc("R60", "财务费用", "6603*", indent: 1),
-                new() { RowNo = "R65", Description = "其中：汇兑损益", TotalingType = FrTotalingType.PostingAccounts, Totaling = "660302|660303",
+                Acc("R10", L.T("I. Operating revenue"), "6001*|6051", opp: true),
+                Acc("R20", L.T("Less: operating costs"), "6401*|6402*", indent: 1),
+                Acc("R30", L.T("Taxes and surcharges"), "6403*", indent: 1),
+                Acc("R40", L.T("Selling expenses"), "6601*", indent: 1),
+                Acc("R50", L.T("Administrative expenses"), "6602*", indent: 1),
+                new() { RowNo = "R55", Description = L.T("Of which: administrative expenses allocated to the sales department"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "6602*",
+                        Dim1Totaling = L.T("Sales department"), Italic = true, Indentation = 2, Show = FrRowShow.IfAnyColumnNotZero },
+                Acc("R60", L.T("Finance costs"), "6603*", indent: 1),
+                new() { RowNo = "R65", Description = L.T("Of which: exchange gains and losses"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "660302|660303",
                         Italic = true, Indentation = 2, Show = FrRowShow.IfAnyColumnNotZero },
-                F("R70", "二、营业利润", "R10-R20-R30-R40-R50-R60"),
-                Acc("R80", "加：营业外收入", "6301*", opp: true, indent: 1),
-                Acc("R90", "减：营业外支出", "6711*", indent: 1),
-                F("R100", "三、利润总额", "R70+R80-R90"),
-                Acc("R110", "减：所得税费用", "6801*", indent: 1),
-                new() { RowNo = "R120", Description = "四、净利润", TotalingType = FrTotalingType.Formula, Totaling = "R100-R110", Bold = true, DoubleUnderline = true },
-                new() { RowNo = "R130", Description = "百分比基数：营业收入", TotalingType = FrTotalingType.SetBaseForPercent, Totaling = "R10", Show = FrRowShow.No },
-                new() { RowNo = "R140", Description = "毛利率 %", TotalingType = FrTotalingType.Formula, Totaling = "R10-R20%", Italic = true },
-                new() { RowNo = "R150", Description = "核对：科目表 6999 损益合计（合计科目，取反）", TotalingType = FrTotalingType.TotalAccounts, Totaling = "6999",
+                F("R70", L.T("II. Operating profit"), "R10-R20-R30-R40-R50-R60"),
+                Acc("R80", L.T("Add: non-operating income"), "6301*", opp: true, indent: 1),
+                Acc("R90", L.T("Less: non-operating expenses"), "6711*", indent: 1),
+                F("R100", L.T("III. Total profit"), "R70+R80-R90"),
+                Acc("R110", L.T("Less: income tax expense"), "6801*", indent: 1),
+                new() { RowNo = "R120", Description = L.T("IV. Net profit"), TotalingType = FrTotalingType.Formula, Totaling = "R100-R110", Bold = true, DoubleUnderline = true },
+                new() { RowNo = "R130", Description = L.T("Percentage base: operating revenue"), TotalingType = FrTotalingType.SetBaseForPercent, Totaling = "R10", Show = FrRowShow.No },
+                new() { RowNo = "R140", Description = L.T("Gross margin %"), TotalingType = FrTotalingType.Formula, Totaling = "R10-R20%", Italic = true },
+                new() { RowNo = "R150", Description = L.T("Check: chart of accounts 6999 total profit and loss (total account, negated)"), TotalingType = FrTotalingType.TotalAccounts, Totaling = "6999",
                         ShowOppositeSign = true, Italic = true },
             ]
         });
         m.FinColDefs.Add(new FrColDef
         {
-            Name = "本期-累计-预算", Description = "本期、本年累计、上年同期、本期预算和差异",
+            Name = L.T("This period - cumulative - budget"), Description = L.T("This period, year to date, same period last year, budget for the period and variance"),
             Lines =
             [
-                new() { ColumnNo = "C1", Header = "本期", ColumnType = FrColumnType.NetChange },
-                new() { ColumnNo = "C2", Header = "本年累计", ColumnType = FrColumnType.YearToDate },
-                new() { ColumnNo = "C3", Header = "上年同期", ColumnType = FrColumnType.NetChange, ComparisonDateFormula = "-1Y" },
-                new() { ColumnNo = "C4", Header = "本期预算", ColumnType = FrColumnType.NetChange, LedgerEntryType = FrLedgerType.BudgetEntries },
-                new() { ColumnNo = "C5", Header = "预算差异", ColumnType = FrColumnType.Formula, Formula = "C1-C4" },
-                new() { ColumnNo = "C6", Header = "差异 %", ColumnType = FrColumnType.Formula, Formula = "C5/C4*100" },
+                new() { ColumnNo = "C1", Header = L.T("This period"), ColumnType = FrColumnType.NetChange },
+                new() { ColumnNo = "C2", Header = L.T("Year to date"), ColumnType = FrColumnType.YearToDate },
+                new() { ColumnNo = "C3", Header = L.T("Same period last year"), ColumnType = FrColumnType.NetChange, ComparisonDateFormula = "-1Y" },
+                new() { ColumnNo = "C4", Header = L.T("Budget for the period"), ColumnType = FrColumnType.NetChange, LedgerEntryType = FrLedgerType.BudgetEntries },
+                new() { ColumnNo = "C5", Header = L.T("Budget variance"), ColumnType = FrColumnType.Formula, Formula = "C1-C4" },
+                new() { ColumnNo = "C6", Header = L.T("Variance %"), ColumnType = FrColumnType.Formula, Formula = "C5/C4*100" },
             ]
         });
         m.FinReports.Add(new FinancialReport
         {
-            Name = "利润表", Description = "利润表：本期 | 本年累计 | 上年同期 | 预算 | 差异", RowDefinition = "利润表", ColumnDefinition = "本期-累计-预算", DateFilter = "本月"
+            Name = L.T("Income statement"), Description = L.T("Income statement: this period | year to date | same period last year | budget | variance"), RowDefinition = L.T("Income statement"), ColumnDefinition = L.T("This period - cumulative - budget"), DateFilter = L.T("This month")
         });
     }
 
@@ -903,7 +902,7 @@ public static class FinReports
         }
         var p = f.Split("..");
         if (p.Length == 2 && DateTime.TryParse(p[0], CultureInfo.InvariantCulture, out var a) && DateTime.TryParse(p[1], CultureInfo.InvariantCulture, out var b)) return (a, b);
-        throw new ArgumentException($"日期筛选看不懂：{f}（本月 / 上月 / 本季 / 本年 / 上年 / 2026-01-01..2026-12-31）");
+        throw new ArgumentException(L.T("Cannot understand the date filter: {0} (this month / last month / this quarter / this year / last year / 2026-01-01..2026-12-31)", f));
     }
 
     // ---------- API operations ----------
@@ -915,7 +914,7 @@ public static class FinReports
         if (d == null) m.FinRowDefs.Add(d = new FrRowDef { Name = name });
         if (description != null) d.Description = description;
         d.Lines = lines;
-        m.Log("行定义", name, "行", isNew ? null : "（旧）", $"{lines.Count} 行", isNew ? "新增" : "修改");
+        m.Log(L.T("Row definition"), name, L.T("Row"), isNew ? null : L.T("(old)"), L.T("{0} rows", lines.Count), isNew ? L.T("Created") : L.T("Changed"));
         return d;
     }
 
@@ -926,23 +925,23 @@ public static class FinReports
         if (d == null) m.FinColDefs.Add(d = new FrColDef { Name = name });
         if (description != null) d.Description = description;
         d.Lines = lines;
-        m.Log("列定义", name, "列", isNew ? null : "（旧）", $"{lines.Count} 列", isNew ? "新增" : "修改");
+        m.Log(L.T("Column definition"), name, L.T("Column"), isNew ? null : L.T("(old)"), L.T("{0} columns", lines.Count), isNew ? L.T("Created") : L.T("Changed"));
         return d;
     }
 
     public static FinancialReport PutReport(BcMaster m, string name, string? description, string rowDef, string colDef, string? dateFilter, string? dept, string? project)
     {
-        if (m.FinRowDefs.All(x => x.Name != rowDef)) throw new ArgumentException($"没有行定义：{rowDef}");
-        if (m.FinColDefs.All(x => x.Name != colDef)) throw new ArgumentException($"没有列定义：{colDef}");
+        if (m.FinRowDefs.All(x => x.Name != rowDef)) throw new ArgumentException(L.T("No row definition: {0}", rowDef));
+        if (m.FinColDefs.All(x => x.Name != colDef)) throw new ArgumentException(L.T("No column definition: {0}", colDef));
         if (dateFilter != null) DateFilter(dateFilter, (m.Clock ?? DateTime.UtcNow).Date);
         var r = m.FinReports.FirstOrDefault(x => x.Name == name);
-        if (r == null) { m.FinReports.Add(r = new FinancialReport { Name = name }); m.Log("财务报表", name, "名称", null, name, "新增"); }
+        if (r == null) { m.FinReports.Add(r = new FinancialReport { Name = name }); m.Log(L.T("Financial reports"), name, L.T("Name"), null, name, L.T("Created")); }
         if (description != null) r.Description = description;
-        m.Log("财务报表", name, "行定义", r.RowDefinition == "" ? null : r.RowDefinition, rowDef); r.RowDefinition = rowDef;
-        m.Log("财务报表", name, "列定义", r.ColumnDefinition == "" ? null : r.ColumnDefinition, colDef); r.ColumnDefinition = colDef;
-        if (dateFilter != null) { m.Log("财务报表", name, "日期筛选", r.DateFilter, dateFilter); r.DateFilter = dateFilter; }
-        if (dept != null) { m.Log("财务报表", name, "部门筛选", r.DeptFilter, dept); r.DeptFilter = dept; }
-        if (project != null) { m.Log("财务报表", name, "项目筛选", r.ProjectFilter, project); r.ProjectFilter = project; }
+        m.Log(L.T("Financial reports"), name, L.T("Row definition"), r.RowDefinition == "" ? null : r.RowDefinition, rowDef); r.RowDefinition = rowDef;
+        m.Log(L.T("Financial reports"), name, L.T("Column definition"), r.ColumnDefinition == "" ? null : r.ColumnDefinition, colDef); r.ColumnDefinition = colDef;
+        if (dateFilter != null) { m.Log(L.T("Financial reports"), name, L.T("Date filter"), r.DateFilter, dateFilter); r.DateFilter = dateFilter; }
+        if (dept != null) { m.Log(L.T("Financial reports"), name, L.T("Department filter"), r.DeptFilter, dept); r.DeptFilter = dept; }
+        if (project != null) { m.Log(L.T("Financial reports"), name, L.T("Project filter"), r.ProjectFilter, project); r.ProjectFilter = project; }
         return r;
     }
 
@@ -950,9 +949,9 @@ public static class FinReports
     /// row and column definitions (named after the new report) so they can be changed without touching the original.
     public static FinancialReport CopyReport(BcMaster m, string from, string to, bool copyDefinitions)
     {
-        var src = m.FinReports.FirstOrDefault(x => x.Name == from) ?? throw new ArgumentException($"没有财务报表：{from}");
-        if (string.IsNullOrWhiteSpace(to)) throw new ArgumentException("新报表名称不能为空");
-        if (m.FinReports.Any(x => x.Name == to)) throw new ArgumentException($"已经有财务报表：{to}");
+        var src = m.FinReports.FirstOrDefault(x => x.Name == from) ?? throw new ArgumentException(L.T("No financial report: {0}", from));
+        if (string.IsNullOrWhiteSpace(to)) throw new ArgumentException(L.T("The new report name cannot be empty"));
+        if (m.FinReports.Any(x => x.Name == to)) throw new ArgumentException(L.T("Financial report already exists: {0}", to));
         var (rowDef, colDef) = (src.RowDefinition, src.ColumnDefinition);
         if (copyDefinitions)
         {
@@ -965,27 +964,27 @@ public static class FinReports
             DateFilter = src.DateFilter, DeptFilter = src.DeptFilter, ProjectFilter = src.ProjectFilter
         };
         m.FinReports.Add(r);
-        m.Log("财务报表", to, "复制自", null, from, "新增");
+        m.Log(L.T("Financial reports"), to, L.T("Copied from"), null, from, L.T("Created"));
         return r;
     }
 
     public static FrRowDef CopyRowDef(BcMaster m, string from, string to)
     {
-        var src = m.FinRowDefs.FirstOrDefault(x => x.Name == from) ?? throw new ArgumentException($"没有行定义：{from}");
-        if (m.FinRowDefs.Any(x => x.Name == to)) throw new ArgumentException($"已经有行定义：{to}");
+        var src = m.FinRowDefs.FirstOrDefault(x => x.Name == from) ?? throw new ArgumentException(L.T("No row definition: {0}", from));
+        if (m.FinRowDefs.Any(x => x.Name == to)) throw new ArgumentException(L.T("Row definition already exists: {0}", to));
         var d = new FrRowDef { Name = to, Description = src.Description, Lines = src.Lines.Select(l => (FrRowLine)Clone(l)).ToList() };
         m.FinRowDefs.Add(d);
-        m.Log("行定义", to, "复制自", null, from, "新增");
+        m.Log(L.T("Row definition"), to, L.T("Copied from"), null, from, L.T("Created"));
         return d;
     }
 
     public static FrColDef CopyColDef(BcMaster m, string from, string to)
     {
-        var src = m.FinColDefs.FirstOrDefault(x => x.Name == from) ?? throw new ArgumentException($"没有列定义：{from}");
-        if (m.FinColDefs.Any(x => x.Name == to)) throw new ArgumentException($"已经有列定义：{to}");
+        var src = m.FinColDefs.FirstOrDefault(x => x.Name == from) ?? throw new ArgumentException(L.T("No column definition: {0}", from));
+        if (m.FinColDefs.Any(x => x.Name == to)) throw new ArgumentException(L.T("Column definition already exists: {0}", to));
         var d = new FrColDef { Name = to, Description = src.Description, Lines = src.Lines.Select(l => (FrColLine)Clone(l)).ToList() };
         m.FinColDefs.Add(d);
-        m.Log("列定义", to, "复制自", null, from, "新增");
+        m.Log(L.T("Column definition"), to, L.T("Copied from"), null, from, L.T("Created"));
         return d;
     }
 

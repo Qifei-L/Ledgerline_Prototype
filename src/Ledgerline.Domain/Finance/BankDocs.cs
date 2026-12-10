@@ -139,9 +139,9 @@ public record BankTransferReq(string FromBank, string ToBank, DateTime Date, dec
 
 public static class BankDocOps
 {
-    const string ReceiptTable = "收款单";
-    const string PaymentTable = "付款单";
-    const string TransferTable = "转账单";
+    static string ReceiptTable => L.T("Receipt voucher");
+    static string PaymentTable => L.T("Payment voucher");
+    static string TransferTable => L.T("Transfer voucher");
     const string ReceiptPrefix = "BR";
     const string PaymentPrefix = "BP";
     const string TransferPrefix = "BT";
@@ -150,7 +150,7 @@ public static class BankDocOps
         nos.Where(x => x.StartsWith(prefix + "-"))
             .Select(x => int.TryParse(x[(prefix.Length + 1)..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
-    public static string StatusText(this BankDocStatus s) => s == BankDocStatus.Open ? "未过账" : "已过账";
+    public static string StatusText(this BankDocStatus s) => s == BankDocStatus.Open ? L.T("Unposted") : L.T("Posted");
     public static string TableOf(PaymentDirection d) => d == PaymentDirection.Receipt ? ReceiptTable : PaymentTable;
     public static CvSide SideOf(PaymentDirection d) => d == PaymentDirection.Receipt ? CvSide.Customer : CvSide.Vendor;
 
@@ -162,18 +162,18 @@ public static class BankDocOps
 
     static void CheckReason(BcMaster m, string? code)
     {
-        if (code != null && m.ReasonCodes.All(x => x.Code != code)) throw new ArgumentException($"找不到原因代码：{code}");
+        if (code != null && m.ReasonCodes.All(x => x.Code != code)) throw new ArgumentException(L.T("Reason code not found: {0}", code));
     }
 
     static BankAccount? BankOf(BcMaster m, string? code) =>
         Blank(code) is not { } c ? null
-            : m.BankAccounts.FirstOrDefault(b => b.Code == c) ?? throw new ArgumentException($"找不到银行账户：{c}");
+            : m.BankAccounts.FirstOrDefault(b => b.Code == c) ?? throw new ArgumentException(L.T("Bank account not found: {0}", c));
 
     // ---------- 收款单 / 付款单 ----------
 
     public static string KindText(this PaymentLineKind k) => k switch
     {
-        PaymentLineKind.Customer => "客户", PaymentLineKind.Vendor => "供应商", _ => "科目"
+        PaymentLineKind.Customer => L.T("Customer"), PaymentLineKind.Vendor => L.T("Vendor"), _ => L.T("Account")
     };
 
     /// The value the API uses for a line type.
@@ -192,7 +192,7 @@ public static class BankDocOps
         "customer" or "客户" => PaymentLineKind.Customer,
         "vendor" or "供应商" => PaymentLineKind.Vendor,
         "account" or "科目" => PaymentLineKind.Account,
-        var t => throw new ArgumentException($"行类型只能是客户、供应商或科目：{t}")
+        var t => throw new ArgumentException(L.T("Line type can only be customer, vendor or account: {0}", t))
     };
 
     /// The draft's lines. A draft saved before 收付款单 had lines reads as one line with its party, amount, 部门 and 项目.
@@ -214,8 +214,8 @@ public static class BankDocOps
         {
             var kind = KindOf(l, dir);
             if (kind != PaymentLineKind.Account && kind != party)
-                throw new ArgumentException($"第 {n} 行：{TableOf(dir)}的行只能是{party.KindText()}或科目");
-            if (l.Amount is < 0) throw new ArgumentException($"第 {n} 行金额不能是负数");
+                throw new ArgumentException(L.T("Line {0}: lines of a {1} can only be {2} or account", n, TableOf(dir), party.KindText()));
+            if (l.Amount is < 0) throw new ArgumentException(L.T("Line {0}: amount cannot be negative", n));
             var line = new PaymentLine
             {
                 LineNo = n, Kind = kind, Amount = l.Amount ?? 0, Description = l.Description?.Trim() ?? "",
@@ -227,22 +227,22 @@ public static class BankDocOps
                 if (Blank(l.Account) is { } acc) line.AccountId = m.AccByCode(acc);
                 (line.DeferralCode, line.DeferralStart, line.DeferralPeriods) = DeferralOps.LineChoice(m, l.Deferral, l.DeferralStart, l.DeferralPeriods, n);
             }
-            else if (Blank(l.Deferral) != null) throw new ArgumentException($"第 {n} 行：只有科目行能递延");
+            else if (Blank(l.Deferral) != null) throw new ArgumentException(L.T("Line {0}: only account lines can be deferred", n));
             else if (Blank(l.Contact) is { } cn)
             {
                 var c = m.Contacts.ByCode(cn) ?? m.Contacts.ByName(cn)
-                    ?? throw new ArgumentException($"第 {n} 行找不到{kind.KindText()}：{cn}");
-                if (kind == PaymentLineKind.Customer && !c.IsCustomer) throw new ArgumentException($"第 {n} 行：{c.Name} 不是客户");
-                if (kind == PaymentLineKind.Vendor && !c.IsVendor) throw new ArgumentException($"第 {n} 行：{c.Name} 不是供应商");
+                    ?? throw new ArgumentException(L.T("Line {0}: {1} not found: {2}", n, kind.KindText(), cn));
+                if (kind == PaymentLineKind.Customer && !c.IsCustomer) throw new ArgumentException(L.T("Line {0}: {1} is not a customer", n, c.Name));
+                if (kind == PaymentLineKind.Vendor && !c.IsVendor) throw new ArgumentException(L.T("Line {0}: {1} is not a vendor", n, c.Name));
                 line.ContactId = c.Id;
             }
             // 核销到: kept as chosen; whether each entry is this party's, open and in the document's currency is checked when
             // it posts (the application engine). Here only what makes the choice itself unreadable.
             foreach (var a in l.AppliesTo ?? [])
             {
-                if (kind == PaymentLineKind.Account) throw new ArgumentException($"第 {n} 行：科目行不能核销");
-                if (a.Amount is < 0) throw new ArgumentException($"第 {n} 行核销分录 #{a.EntryNo} 的金额不能是负数");
-                if (line.Applies.Any(x => x.EntryNo == a.EntryNo)) throw new ArgumentException($"第 {n} 行核销分录 #{a.EntryNo} 选了两次");
+                if (kind == PaymentLineKind.Account) throw new ArgumentException(L.T("Line {0}: account lines cannot be applied", n));
+                if (a.Amount is < 0) throw new ArgumentException(L.T("Line {0}: amount of application entry #{1} cannot be negative", n, a.EntryNo));
+                if (line.Applies.Any(x => x.EntryNo == a.EntryNo)) throw new ArgumentException(L.T("Line {0}: application entry #{1} selected twice", n, a.EntryNo));
                 line.Applies.Add(new PaymentApply { EntryNo = a.EntryNo, Amount = a.Amount });
             }
             lines.Add(line);
@@ -262,7 +262,7 @@ public static class BankDocOps
         var party = lines.FirstOrDefault(l => l.ContactId != 0) is { } pl ? m.ContactById(pl.ContactId) : null;
         var cur = r.Currency != null ? r.Currency.Trim()
             : bank is { Currency.Length: > 0 } ? bank.Currency : party?.Currency ?? "";
-        if (cur != "" && m.Currencies.All(x => x.Code != cur)) throw new ArgumentException($"找不到币种：{cur}");
+        if (cur != "" && m.Currencies.All(x => x.Code != cur)) throw new ArgumentException(L.T("Currency not found: {0}", cur));
 
         PaymentDoc d;
         Dictionary<string, string?>? before = null;
@@ -276,7 +276,7 @@ public static class BankDocOps
         {
             d = OpenPayment(m, no);
             DraftVersion.Check(d.Version, r.Version);
-            if (d.Direction != dir) throw new ArgumentException($"{no} 是{TableOf(d.Direction)}");
+            if (d.Direction != dir) throw new ArgumentException(L.T("{0} is {1}", no, TableOf(d.Direction)));
             before = DraftLog.Snap(m, d);
         }
         d.Date = r.Date.Date;
@@ -297,8 +297,8 @@ public static class BankDocOps
 
     static PaymentDoc OpenPayment(BcMaster m, string no)
     {
-        var d = m.PaymentDocs.ByNo(no) ?? throw new ArgumentException($"找不到收付款单：{no}");
-        if (d.Status != BankDocStatus.Open) throw new ArgumentException($"{no} 已过账");
+        var d = m.PaymentDocs.ByNo(no) ?? throw new ArgumentException(L.T("Payment/receipt document not found: {0}", no));
+        if (d.Status != BankDocStatus.Open) throw new ArgumentException(L.T("{0} is already posted", no));
         return d;
     }
 
@@ -316,26 +316,26 @@ public static class BankDocOps
     public static PaymentVoucherReq PaymentReq(BcMaster m, string no)
     {
         var d = OpenPayment(m, no);
-        if (d.BankAccountId == 0) throw new ArgumentException("要选银行账户");
-        var b = m.BankById(d.BankAccountId) ?? throw new ArgumentException($"找不到银行账户 #{d.BankAccountId}");
+        if (d.BankAccountId == 0) throw new ArgumentException(L.T("Select a bank account"));
+        var b = m.BankById(d.BankAccountId) ?? throw new ArgumentException(L.T("Bank account #{0} not found", d.BankAccountId));
         var lines = LinesOf(d);
-        if (lines.Count == 0) throw new ArgumentException("至少要有一行");
+        if (lines.Count == 0) throw new ArgumentException(L.T("At least one line is required"));
         var req = new List<PaymentVoucherLine>();
         foreach (var (l, n) in lines.Select((l, i) => (l, i + 1)))
         {
             string code;
             if (l.Kind == PaymentLineKind.Account)
             {
-                if (l.AccountId == 0) throw new ArgumentException($"第 {n} 行要选科目");
-                code = m.Code(l.AccountId) ?? throw new ArgumentException($"第 {n} 行找不到科目 #{l.AccountId}");
+                if (l.AccountId == 0) throw new ArgumentException(L.T("Line {0}: select an account", n));
+                code = m.Code(l.AccountId) ?? throw new ArgumentException(L.T("Line {0}: account #{1} not found", n, l.AccountId));
             }
             else
             {
-                if (l.ContactId == 0) throw new ArgumentException($"第 {n} 行要选{l.Kind.KindText()}");
-                var c = m.ContactById(l.ContactId) ?? throw new ArgumentException($"第 {n} 行找不到{l.Kind.KindText()} #{l.ContactId}");
+                if (l.ContactId == 0) throw new ArgumentException(L.T("Line {0}: select a {1}", n, l.Kind.KindText()));
+                var c = m.ContactById(l.ContactId) ?? throw new ArgumentException(L.T("Line {0}: {1} #{2} not found", n, l.Kind.KindText(), l.ContactId));
                 code = c.Code != "" ? c.Code : c.Name;
             }
-            if (l.Amount <= 0) throw new ArgumentException($"第 {n} 行金额要大于 0");
+            if (l.Amount <= 0) throw new ArgumentException(L.T("Line {0}: amount has to be greater than 0", n));
             CvSide? side = l.Kind switch { PaymentLineKind.Customer => CvSide.Customer, PaymentLineKind.Vendor => CvSide.Vendor, _ => null };
             req.Add(new PaymentVoucherLine(side, code, l.Amount, l.Description == "" ? null : l.Description, l.Dept, l.Project,
                 l.Applies.Count == 0 ? null : l.Applies.Select(a => new ApplyEntryReq(a.EntryNo, a.Amount)).ToList()));
@@ -381,7 +381,7 @@ public static class BankDocOps
         CheckReason(m, reason);
         var from = BankOf(m, r.FromBank);
         var to = BankOf(m, r.ToBank);
-        if (r.Amount is < 0 || r.AmountIn is < 0) throw new ArgumentException("金额不能是负数");
+        if (r.Amount is < 0 || r.AmountIn is < 0) throw new ArgumentException(L.T("Amount cannot be negative"));
 
         BankTransferDoc d;
         Dictionary<string, string?>? before = null;
@@ -414,8 +414,8 @@ public static class BankDocOps
 
     static BankTransferDoc OpenTransfer(BcMaster m, string no)
     {
-        var d = m.TransferDocs.ByNo(no) ?? throw new ArgumentException($"找不到转账单：{no}");
-        if (d.Status != BankDocStatus.Open) throw new ArgumentException($"{no} 已过账");
+        var d = m.TransferDocs.ByNo(no) ?? throw new ArgumentException(L.T("Transfer voucher not found: {0}", no));
+        if (d.Status != BankDocStatus.Open) throw new ArgumentException(L.T("{0} is already posted", no));
         return d;
     }
 
@@ -431,10 +431,10 @@ public static class BankDocOps
     public static BankTransferReq TransferReq(BcMaster m, string no)
     {
         var d = OpenTransfer(m, no);
-        if (d.FromBankAccountId == 0) throw new ArgumentException("要选转出银行账户");
-        if (d.ToBankAccountId == 0) throw new ArgumentException("要选转入银行账户");
-        var from = m.BankById(d.FromBankAccountId) ?? throw new ArgumentException($"找不到银行账户 #{d.FromBankAccountId}");
-        var to = m.BankById(d.ToBankAccountId) ?? throw new ArgumentException($"找不到银行账户 #{d.ToBankAccountId}");
+        if (d.FromBankAccountId == 0) throw new ArgumentException(L.T("Select the bank account to transfer from"));
+        if (d.ToBankAccountId == 0) throw new ArgumentException(L.T("Select the bank account to transfer to"));
+        var from = m.BankById(d.FromBankAccountId) ?? throw new ArgumentException(L.T("Bank account #{0} not found", d.FromBankAccountId));
+        var to = m.BankById(d.ToBankAccountId) ?? throw new ArgumentException(L.T("Bank account #{0} not found", d.ToBankAccountId));
         return new BankTransferReq(from.Code, to.Code, d.Date, d.Amount, d.AmountIn, d.Description == "" ? null : d.Description,
             ReasonCode: d.ReasonCode, Dept: d.Dept, Project: d.Project, DocumentDate: d.DocumentDate);
     }
@@ -462,30 +462,30 @@ public partial class GlBook
     /// accounts (the accounts its currency card names, the same the customer / vendor applications use).
     public GlDoc PostBankTransfer(BankTransferReq r) => Atomic(() =>
     {
-        if (r.Amount <= 0) throw new ArgumentException("转出金额必须大于 0");
+        if (r.Amount <= 0) throw new ArgumentException(L.T("Amount transferred out must be greater than 0"));
         var from = Bank(r.FromBank);
         var to = Bank(r.ToBank);
-        if (from.Id == to.Id) throw new ArgumentException("转出和转入不能是同一个银行账户");
-        if (r.ReasonCode != null && M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
-        if (from.Currency != "" && RateRow(from.Currency, r.Date) == null) throw new ArgumentException($"币种 {from.Currency} 在 {r.Date:yyyy-MM-dd} 没有汇率");
+        if (from.Id == to.Id) throw new ArgumentException(L.T("Source and destination cannot be the same bank account"));
+        if (r.ReasonCode != null && M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException(L.T("Reason code not found: {0}", r.ReasonCode));
+        if (from.Currency != "" && RateRow(from.Currency, r.Date) == null) throw new ArgumentException(L.T("Currency {0} has no exchange rate on {1:yyyy-MM-dd}", from.Currency, r.Date));
 
         var outAmt = RoundIn(from.Currency, r.Amount);
         decimal inAmt;
         if (from.Currency == to.Currency)
         {
-            if (r.AmountIn is { } same && RoundIn(to.Currency, same) != outAmt) throw new ArgumentException("两个账户币种相同，转入金额要等于转出金额");
+            if (r.AmountIn is { } same && RoundIn(to.Currency, same) != outAmt) throw new ArgumentException(L.T("Both accounts have the same currency: the amount in must equal the amount out"));
             inAmt = outAmt;
         }
         else
         {
             if (r.AmountIn is not { } given || given <= 0)
-                throw new ArgumentException($"{from.Code}（{Show(from.Currency)}）和 {to.Code}（{Show(to.Currency)}）币种不同，要填转入金额");
+                throw new ArgumentException(L.T("{0} ({1}) and {2} ({3}) are in different currencies: enter the amount in", from.Code, Show(from.Currency), to.Code, Show(to.Currency)));
             inAmt = RoundIn(to.Currency, given);
         }
 
         var d = NewDoc(GlKind.Journal, r.Date);
         if (r.DocNo != null) d.No = r.DocNo;
-        d.Origin = "转账单";
+        d.Origin = L.T("Transfer voucher");
         d.DocumentDate = DocDate(r.DocumentDate, r.Date);
         d.Dept = r.Dept;
         d.Project = r.Project;
@@ -494,7 +494,7 @@ public partial class GlBook
         var outLcy = ToLcy(outAmt, RateAt(from.Currency, r.Date));
         var inLcy = to.Currency == "" ? inAmt : outLcy;
         var diff = inLcy - outLcy;   // > 0 gain, < 0 loss (only when an LCY account receives foreign money)
-        var memo = r.Description ?? $"转账 {from.Code} → {to.Code}";
+        var memo = r.Description ?? L.T("Transfer {0} → {1}", from.Code, to.Code);
 
         d.Lines.Add(new GlLine
         {
@@ -518,7 +518,7 @@ public partial class GlBook
             d.Lines.Add(new GlLine
             {
                 AccountId = AccountId.From(acc), Debit = diff < 0 ? -diff : 0, Credit = diff > 0 ? diff : 0,
-                Memo = $"{memo}（汇兑{(diff > 0 ? "收益" : "损失")}）", Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode
+                Memo = L.T("{0} (exchange {1})", memo, (diff > 0 ? L.T("gain") : L.T("loss"))), Dept = r.Dept, Project = r.Project, ReasonCode = r.ReasonCode
             });
         }
         if (Post(d) is { } err) throw new ArgumentException(err);

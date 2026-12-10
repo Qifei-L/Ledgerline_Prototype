@@ -55,7 +55,7 @@ public record ApplicationDocUnapplyReq(DateTime? Date = null);
 
 public static class ApplicationDocOps
 {
-    const string Table = "核销单";
+    static string Table => L.T("Application document");
     const string Prefix = "AL";
 
     static int NextNo(IEnumerable<string> nos, string prefix) =>
@@ -64,18 +64,18 @@ public static class ApplicationDocOps
 
     public static string StatusText(this ApplicationDocStatus s) => s switch
     {
-        ApplicationDocStatus.Open => "未过账", ApplicationDocStatus.Posted => "已过账", _ => "已冲销"
+        ApplicationDocStatus.Open => L.T("Unposted"), ApplicationDocStatus.Posted => L.T("Posted"), _ => L.T("Reversed")
     };
 
     static string SideKey(CvSide s) => s == CvSide.Customer ? "customer" : "vendor";
 
     public static ApplicationDoc Find(BcMaster m, string no) =>
-        m.ApplicationDocs.ByNo(no) ?? throw new ArgumentException($"找不到核销单：{no}");
+        m.ApplicationDocs.ByNo(no) ?? throw new ArgumentException(L.T("Application not found: {0}", no));
 
     static ApplicationDoc OpenDoc(BcMaster m, string no)
     {
         var d = Find(m, no);
-        if (d.Status != ApplicationDocStatus.Open) throw new ArgumentException($"{no} 已过账");
+        if (d.Status != ApplicationDocStatus.Open) throw new ArgumentException(L.T("{0} is already posted", no));
         return d;
     }
 
@@ -85,13 +85,13 @@ public static class ApplicationDocOps
     public static ApplicationDoc Save(BcMaster m, string? no, ApplicationDocReq r)
     {
         var side = CvText.ParseSide(r.Side);
-        var contact = r.ContactId is int cid && cid != 0 ? m.ContactById(cid) ?? throw new ArgumentException($"找不到往来方 #{cid}") : null;
+        var contact = r.ContactId is int cid && cid != 0 ? m.ContactById(cid) ?? throw new ArgumentException(L.T("Customer/vendor #{0} not found", cid)) : null;
         if (contact != null && !(side == CvSide.Customer ? contact.IsCustomer : contact.IsVendor))
-            throw new ArgumentException($"{contact.Name} 不是{side.Text()}");
+            throw new ArgumentException(L.T("{0} is not a {1}", contact.Name, side.Text()));
         var lines = new List<ApplicationDocLine>();
         foreach (var (l, n) in (r.Lines ?? []).Select((l, i) => (l, i + 1)))
         {
-            if (l.Amount < 0) throw new ArgumentException($"第 {n} 行核销金额不能是负数");
+            if (l.Amount < 0) throw new ArgumentException(L.T("Line {0}: application amount cannot be negative", n));
             lines.Add(new ApplicationDocLine { LineNo = n, EntryNo = l.EntryNo, Amount = l.Amount });
         }
 
@@ -106,7 +106,7 @@ public static class ApplicationDocOps
         {
             d = OpenDoc(m, no);
             DraftVersion.Check(d.Version, r.Version);
-            if (d.Side != side) throw new ArgumentException($"{d.No} 是{d.Side.Text()}核销单");
+            if (d.Side != side) throw new ArgumentException(L.T("{0} is a {1} application", d.No, d.Side.Text()));
             before = DraftLog.Snap(m, d);
         }
         d.ContactId = contact?.Id ?? 0;
@@ -134,18 +134,18 @@ public static class ApplicationDocOps
     {
         var m = gl.M;
         var d = OpenDoc(m, no);
-        if (d.ContactId == 0) throw new ArgumentException($"要选{d.Side.Text()}");
-        if (d.EntryNo == 0) throw new ArgumentException("要选核销分录");
+        if (d.ContactId == 0) throw new ArgumentException(L.T("Select a {0}", d.Side.Text()));
+        if (d.EntryNo == 0) throw new ArgumentException(L.T("Select the entry to apply"));
         var applying = gl.Cv(d.Side, d.EntryNo);
         if (applying.ContactId != d.ContactId)
-            throw new ArgumentException($"核销分录 #{applying.No} 不是{m.ContactById(d.ContactId)?.Name ?? $"#{d.ContactId}"}的");
+            throw new ArgumentException(L.T("Entry #{0} is not a {1} entry", applying.No, m.ContactById(d.ContactId)?.Name ?? $"#{d.ContactId}"));
         var lines = d.Lines.Where(l => l.EntryNo != 0).ToList();
-        if (lines.Count == 0) throw new ArgumentException("要选至少一条要核销的分录");
+        if (lines.Count == 0) throw new ArgumentException(L.T("Select at least one entry to apply"));
         foreach (var l in lines)
         {
-            if (l.EntryNo == d.EntryNo) throw new ArgumentException($"第 {l.LineNo} 行就是核销分录本身");
-            if (lines.Any(x => x != l && x.EntryNo == l.EntryNo)) throw new ArgumentException($"分录 #{l.EntryNo} 选了不止一次");
-            if (l.Amount < 0) throw new ArgumentException($"第 {l.LineNo} 行核销金额不能是负数");
+            if (l.EntryNo == d.EntryNo) throw new ArgumentException(L.T("Line {0} is the application entry itself", l.LineNo));
+            if (lines.Any(x => x != l && x.EntryNo == l.EntryNo)) throw new ArgumentException(L.T("Entry #{0} was selected more than once", l.EntryNo));
+            if (l.Amount < 0) throw new ArgumentException(L.T("Line {0}: application amount cannot be negative", l.LineNo));
         }
         return new ApplyReq(SideKey(d.Side), d.EntryNo, lines.Select(l => new ApplyEntryReq(l.EntryNo, l.Amount)).ToList(), d.Date,
             d.Memo == "" ? null : d.Memo);
@@ -168,15 +168,15 @@ public static class ApplicationDocOps
     public static (CvSide Side, int EntryNo) UnapplyTarget(GlBook gl, string no)
     {
         var d = Find(gl.M, no);
-        if (d.Status == ApplicationDocStatus.Open) throw new ArgumentException($"{no} 还没过账");
-        if (d.Status == ApplicationDocStatus.Unapplied) throw new ArgumentException($"{no} 已冲销");
+        if (d.Status == ApplicationDocStatus.Open) throw new ArgumentException(L.T("{0} is not posted yet", no));
+        if (d.Status == ApplicationDocStatus.Unapplied) throw new ArgumentException(L.T("{0} is reversed", no));
         var dtl = gl.DtlEntries.OfApplication(d.Side, d.ApplicationNo).Where(x => x.Type == DtlType.Application && !x.Unapplied).ToList();
-        if (dtl.Count == 0) throw new ArgumentException($"{no} 的核销已经撤销过了");
+        if (dtl.Count == 0) throw new ArgumentException(L.T("The application of {0} has already been unapplied", no));
         var took = d.Lines.Select(l => l.EntryNo).Prepend(d.EntryNo).First(n => dtl.Any(x => x.EntryNo == n));
         var e = gl.Cv(d.Side, took);
         var latest = gl.LatestApplication(e);
         if (latest != d.ApplicationNo)
-            throw new ArgumentException($"分录 #{e.No} 之后又核销过（{ByApplication(gl.M, d.Side, latest)?.No ?? $"核销 #{latest}"}），要先撤销后来的那次");
+            throw new ArgumentException(L.T("Entry #{0} was applied again afterwards ({1}); unapply the later one first", e.No, ByApplication(gl.M, d.Side, latest)?.No ?? L.T("Application #{0}", latest)));
         return (d.Side, took);
     }
 

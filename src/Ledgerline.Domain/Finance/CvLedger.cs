@@ -21,16 +21,16 @@ public enum DtlType { InitialEntry, Application, UnrealizedLoss, UnrealizedGain,
 
 public static class CvText
 {
-    public static string Text(this CvSide s) => s == CvSide.Customer ? "客户" : "供应商";
+    public static string Text(this CvSide s) => s == CvSide.Customer ? L.T("Customer") : L.T("Vendor");
     public static string Text(this CvDocType t) => t switch
     {
-        CvDocType.Payment => "付款", CvDocType.Invoice => "发票", CvDocType.CreditMemo => "贷项通知单", CvDocType.DebitNote => "借项通知单",
-        CvDocType.FinanceChargeMemo => "财务费用通知单", CvDocType.Reminder => "催款单", CvDocType.Refund => "退款", _ => ""
+        CvDocType.Payment => L.T("Payment"), CvDocType.Invoice => L.T("Invoice"), CvDocType.CreditMemo => L.T("Credit memo"), CvDocType.DebitNote => L.T("Debit memo"),
+        CvDocType.FinanceChargeMemo => L.T("Finance charge memo"), CvDocType.Reminder => L.T("Reminder"), CvDocType.Refund => L.T("Refund"), _ => ""
     };
     public static string Text(this DtlType t) => t switch
     {
-        DtlType.InitialEntry => "初始分录", DtlType.Application => "核销", DtlType.UnrealizedLoss => "未实现损失", DtlType.UnrealizedGain => "未实现收益",
-        DtlType.RealizedLoss => "已实现损失", DtlType.RealizedGain => "已实现收益", DtlType.PaymentDiscount => "付款折扣", _ => "付款容差"
+        DtlType.InitialEntry => L.T("Initial entry"), DtlType.Application => L.T("Application"), DtlType.UnrealizedLoss => L.T("Unrealized loss"), DtlType.UnrealizedGain => L.T("Unrealized gain"),
+        DtlType.RealizedLoss => L.T("Realized loss"), DtlType.RealizedGain => L.T("Realized gain"), DtlType.PaymentDiscount => L.T("Payment discount"), _ => L.T("Payment tolerance")
     };
     public static CvDocType ParseDocType(string? s) => s switch
     {
@@ -38,12 +38,12 @@ public static class CvText
         "payment" or "付款" => CvDocType.Payment, "invoice" or "发票" => CvDocType.Invoice,
         "credit-memo" or "贷项" or "贷项通知单" => CvDocType.CreditMemo, "debit-note" or "借项" or "借项通知单" => CvDocType.DebitNote, "refund" or "退款" => CvDocType.Refund,
         "finance-charge-memo" or "财务费用通知单" => CvDocType.FinanceChargeMemo, "reminder" or "催款单" => CvDocType.Reminder,
-        _ => throw new ArgumentException($"凭证类型看不懂：{s}（payment / invoice / credit-memo / debit-note / refund）")
+        _ => throw new ArgumentException(L.T("Unknown document type: {0} (payment / invoice / credit-memo / debit-note / refund)", s))
     };
     public static CvSide ParseSide(string? s) => s switch
     {
         "customer" or "客户" => CvSide.Customer, "vendor" or "供应商" => CvSide.Vendor,
-        _ => throw new ArgumentException($"看不懂：{s}（customer / vendor）")
+        _ => throw new ArgumentException(L.T("Unknown value: {0} (customer / vendor)", s))
     };
 }
 
@@ -216,7 +216,7 @@ public partial class GlBook
     public List<DtlEntry> DtlOf(CvEntry e) => DtlEntries.OfEntry(e.Side, e.No);
 
     public CvEntry Cv(CvSide side, int no) => CvEntries.Find(side, no)
-        ?? throw new ArgumentException($"没有{side.Text()}分类账分录 #{no}");
+        ?? throw new ArgumentException(L.T("No {0} ledger entry #{1}", side.Text(), no));
 
     public IEnumerable<CvEntry> CvOf(CvSide side) => CvEntries.OfSide(side);
 
@@ -239,25 +239,25 @@ public partial class GlBook
     }
 
     PartyGroup GroupOf(CvEntry e) => (e.Side == CvSide.Customer ? M.CustomerGroups : M.VendorGroups).FirstOrDefault(g => g.Code == e.PostingGroup)
-        ?? throw new ArgumentException($"找不到{e.Side.Text()}过账组：{e.PostingGroup}");
+        ?? throw new ArgumentException(L.T("{0} posting group not found: {1}", e.Side.Text(), e.PostingGroup));
 
     int GroupAcc(CvEntry e, decimal offsetDmc, Func<PartyGroup, int> debit, Func<PartyGroup, int> credit, string what)
     {
         var g = GroupOf(e);
         var id = offsetDmc > 0 ? debit(g) : credit(g);
-        if (id == 0) throw new ArgumentException($"{e.Side.Text()}过账组 {g.Code} 没有填{what}{(offsetDmc > 0 ? "借方" : "贷方")}科目");
+        if (id == 0) throw new ArgumentException(L.T("{0} posting group {1} has no {2}{3} account", e.Side.Text(), g.Code, what, (offsetDmc > 0 ? L.T("Debit") : L.T("Credit"))));
         return id;
     }
 
     int GainAcc(string currency, bool realized, bool gain)
     {
-        var c = Cur(currency) ?? throw new ArgumentException("本位币分录没有汇兑损益");
+        var c = Cur(currency) ?? throw new ArgumentException(L.T("Local-currency entries have no exchange gain or loss"));
         var id = (realized, gain) switch
         {
             (true, true) => c.RealizedGainsAccId, (true, false) => c.RealizedLossesAccId,
             (false, true) => c.UnrealizedGainsAccId, _ => c.UnrealizedLossesAccId
         };
-        if (id == 0) throw new ArgumentException($"币种 {c.Code} 没有填{(realized ? "已实现" : "未实现")}{(gain ? "收益" : "损失")}科目");
+        if (id == 0) throw new ArgumentException(L.T("Currency {0} has no {1}{2} account", c.Code, (realized ? L.T("Realized") : L.T("Unrealized")), (gain ? L.T("gain") : L.T("loss"))));
         return id;
     }
 
@@ -266,12 +266,12 @@ public partial class GlBook
     /// (credit memos, payments and refunds still post). Vendor 全部: nothing posts; 付款: no payment. 隐私冻结 stops everything.
     void CheckPartyBlocked(CvSide side, Contact c, CvDocType type)
     {
-        if (c.PrivacyBlocked) throw new ArgumentException($"{side.Text()} {c.Name} 已隐私冻结，不能过账");
+        if (c.PrivacyBlocked) throw new ArgumentException(L.T("{0} {1} is frozen for privacy and cannot be posted", side.Text(), c.Name));
         var b = (side == CvSide.Customer ? c.Cust : c.Vend).Blocked;
         var stop = b == PartyBlocked.All
             || side == CvSide.Customer && b == PartyBlocked.Invoice && type is CvDocType.Invoice or CvDocType.DebitNote
             || side == CvSide.Vendor && b == PartyBlocked.Payment && type == CvDocType.Payment;
-        if (stop) throw new ArgumentException($"{side.Text()} {c.Name} 已冻结（{b.Text()}），不能过账{type.Text()}");
+        if (stop) throw new ArgumentException(L.T("{0} {1} is frozen ({2}) and cannot be posted{3}", side.Text(), c.Name, b.Text(), type.Text()));
     }
 
     /// A new ledger entry and its initial detailed entry. Discount and tolerance come from the document's payment terms.
@@ -327,7 +327,7 @@ public partial class GlBook
         if (lcy == 0 && par == null) return;
         var keep = d.ContactId;
         d.ContactId = ContactId.From(e.ContactId);
-        var control = new Cell(e.AccountId, $"{e.Side.Text()}过账组 {e.PostingGroup}");
+        var control = new Cell(e.AccountId, L.T("{0} posting group {1}", e.Side.Text(), e.PostingGroup));
         if (lcy != 0)
         {
             _parExact = par ?? new();
@@ -355,10 +355,10 @@ public partial class GlBook
         var all = targets.Select(t => t.Entry).Append(applying).Distinct().ToList();
         foreach (var e in all)
         {
-            if (e.Side != applying.Side || e.ContactId != applying.ContactId) throw new ArgumentException($"分录 #{e.No} 不是同一个{applying.Side.Text()}的");
-            if (e.Currency != applying.Currency) throw new ArgumentException($"分录 #{e.No} 的币种 {Show(e.Currency)} 和 #{applying.No} 的 {Show(applying.Currency)} 不同（不支持跨币种核销）");
-            if (!e.Open) throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No}（{e.DocNo}）已经结清");
-            if (e.Date > date) throw new ArgumentException($"核销日期 {date:yyyy-MM-dd} 早于分录 #{e.No} 的过账日期 {e.Date:yyyy-MM-dd}");
+            if (e.Side != applying.Side || e.ContactId != applying.ContactId) throw new ArgumentException(L.T("Entry #{0} does not belong to the same {1}", e.No, applying.Side.Text()));
+            if (e.Currency != applying.Currency) throw new ArgumentException(L.T("Currency {1} of entry #{0} differs from {3} of #{2} (applying across currencies is not supported)", e.No, Show(e.Currency), applying.No, Show(applying.Currency)));
+            if (!e.Open) throw new ArgumentException(L.T("{0} ledger entry #{1} ({2}) is already settled", e.Side.Text(), e.No, e.DocNo));
+            if (e.Date > date) throw new ArgumentException(L.T("Application date {0:yyyy-MM-dd} is before the posting date {2:yyyy-MM-dd} of entry #{1}", date, e.No, e.Date));
         }
         var left = targets.Where(t => t.Max != null).ToDictionary(t => t.Entry.No, t => t.Max!.Value);
         var sign = Math.Sign(applying.Remaining);
@@ -380,11 +380,11 @@ public partial class GlBook
                 if (n == applying) total += a;
                 else if (o == applying) total += a + x;
             }
-        if (total == 0 && !DtlEntries.AnyOfApplication(appNo)) throw new ArgumentException("没有可以核销的金额（方向相反、未结清的分录才能互相核销）");
+        if (total == 0 && !DtlEntries.AnyOfApplication(appNo)) throw new ArgumentException(L.T("There is nothing to apply (only open entries in opposite directions can be applied to each other)"));
         return total;
     }
 
-    static string Show(string cur) => cur == "" ? "本位币" : cur;
+    static string Show(string cur) => cur == "" ? L.T("Local currency") : cur;
 
     /// One application between N (the paying side) and O (the paid side). Returns what N gave and what O let go (discount, tolerance).
     (decimal A, decimal X) ApplyPair(GlDoc d, CvEntry n, CvEntry o, decimal avail, decimal? cap, DateTime date, int appNo)
@@ -452,8 +452,8 @@ public partial class GlBook
         {
             var (t, f, l) = extras[i];
             var acc = t == DtlType.PaymentDiscount
-                ? GroupAcc(o, -l, g => g.PmtDiscDebitAccId, g => g.PmtDiscCreditAccId, "付款折扣")
-                : GroupAcc(o, -l, g => g.PmtTolDebitAccId, g => g.PmtTolCreditAccId, "付款容差");
+                ? GroupAcc(o, -l, g => g.PmtDiscDebitAccId, g => g.PmtDiscCreditAccId, L.T("Payment discount"))
+                : GroupAcc(o, -l, g => g.PmtTolDebitAccId, g => g.PmtTolCreditAccId, L.T("Payment tolerance"));
             AddDtl(o, t, date, -sO * f, l, docNo, dt, n.No, appNo, acc, extrasP[i]);
             DtlGl(d, date, o, l, acc, $"{t.Text()} {o.DocNo}", extrasP[i]);
         }
@@ -461,7 +461,7 @@ public partial class GlBook
         {
             var acc = GainAcc(n.Currency, true, realized > 0);
             AddDtl(n, realized > 0 ? DtlType.RealizedGain : DtlType.RealizedLoss, date, 0, realized, docNo, dt, o.No, appNo, acc);
-            DtlGl(d, date, n, realized, acc, $"已实现汇兑{(realized > 0 ? "收益" : "损失")} {n.DocNo}↔{o.DocNo}");
+            DtlGl(d, date, n, realized, acc, L.T("Realized exchange {0} {1}↔{2}", (realized > 0 ? L.T("gain") : L.T("loss")), n.DocNo, o.DocNo));
         }
         foreach (var (s, v) in realizedP.Where(kv => kv.Value != 0))
         {
@@ -470,7 +470,7 @@ public partial class GlBook
             var acc = GainAcc(n.Currency == "" ? p.Currency : n.Currency, true, v > 0);
             var par = new Dictionary<int, decimal> { [s] = v };
             AddDtl(n, v > 0 ? DtlType.RealizedGain : DtlType.RealizedLoss, date, 0, 0, docNo, dt, o.No, appNo, acc, par);
-            DtlGl(d, date, n, 0, acc, $"平行币种 {p.Currency} 已实现汇兑{(v > 0 ? "收益" : "损失")} {n.DocNo}↔{o.DocNo}", par);
+            DtlGl(d, date, n, 0, acc, L.T("Parallel currency {0} realized exchange {1} {2}↔{3}", p.Currency, (v > 0 ? L.T("gain") : L.T("loss")), n.DocNo, o.DocNo), par);
         }
 
         // 5. Unrealized VAT of either document is realized in proportion (BC: 未实现增值税 on partial payments).
@@ -489,7 +489,7 @@ public partial class GlBook
     {
         var acc = GainAcc(e.Currency, false, wasGain);
         AddDtl(e, wasGain ? DtlType.UnrealizedGain : DtlType.UnrealizedLoss, date, 0, lcy, d.No, other.DocType, other.No, appNo, acc);
-        DtlGl(d, date, e, lcy, acc, $"冲回未实现汇兑{(wasGain ? "收益" : "损失")} {e.DocNo}");
+        DtlGl(d, date, e, lcy, acc, L.T("Reverse unrealized exchange {0} {1}", (wasGain ? L.T("gain") : L.T("loss")), e.DocNo));
     }
 
     void CloseIfZero(CvEntry e, CvEntry by, DateTime date, decimal amount)
@@ -516,12 +516,12 @@ public partial class GlBook
             if (Math.Abs(bas) > Math.Abs(u.RemainingUnrealizedBase)) bas = u.RemainingUnrealizedBase;
             if (amt == 0 && bas == 0) continue;
             var keep = d.ContactId; d.ContactId = ContactId.From(e.ContactId);
-            Gl(d, date, new Cell(u.RealAccountId, "实现增值税"), amt, $"实现增值税（分录 #{u.No} {u.DocNo}）");
-            Gl(d, date, new Cell(u.AccountId, "未实现增值税"), -amt, $"转出未实现增值税（分录 #{u.No} {u.DocNo}）");
+            Gl(d, date, new Cell(u.RealAccountId, L.T("Realize VAT")), amt, L.T("Realize VAT (entry #{0} {1})", u.No, u.DocNo));
+            Gl(d, date, new Cell(u.AccountId, L.T("Unrealized VAT")), -amt, L.T("Transfer out unrealized VAT (entry #{0} {1})", u.No, u.DocNo));
             d.ContactId = keep;
             Touch(u);
             u.RemainingUnrealizedAmount -= amt; u.RemainingUnrealizedBase -= bas;
-            AddVatEntry(d, "收付款", new VatDraft(u.Type, M.Tax(u.TaxId)!, bas, u.RealNonDeductible ? 0 : amt, u.RealNonDeductible ? amt : 0,
+            AddVatEntry(d, L.T("Receipts and payments"), new VatDraft(u.Type, M.Tax(u.TaxId)!, bas, u.RealNonDeductible ? 0 : amt, u.RealNonDeductible ? amt : 0,
                 u.RealAccountId, u.RepIndex, u.Tags), date);
             var r = VatEntries.Last()!;
             r.UnrealizedEntryNo = u.No; r.ContactId = u.ContactId; r.VatRegNo = u.VatRegNo; r.CvApplicationNo = appNo;
@@ -535,10 +535,10 @@ public partial class GlBook
         var side = CvText.ParseSide(r.Side);
         var applying = Cv(side, r.EntryNo);
         var targets = r.Entries.Where(x => x.EntryNo != r.EntryNo).Select(x => new ApplyTarget(Cv(side, x.EntryNo), x.Amount)).ToList();
-        if (targets.Count == 0) throw new ArgumentException("要选至少一条要核销的分录");
+        if (targets.Count == 0) throw new ArgumentException(L.T("Select at least one entry to apply"));
         var date = r.Date ?? targets.Select(t => t.Entry.Date).Append(applying.Date).Max();
         CheckPeriodOpen(date);
-        Open($"核销{side.Text()}分录 #{applying.No} {applying.DocNo}{(string.IsNullOrWhiteSpace(r.Memo) ? "" : $"：{r.Memo.Trim()}")}",
+        Open(L.T("Apply {0} entry #{1} {2}{3}", side.Text(), applying.No, applying.DocNo, (string.IsNullOrWhiteSpace(r.Memo) ? "" : L.T(": {0}", r.Memo.Trim()))),
             side == CvSide.Customer ? "SALESAPPL" : "PURCHAPPL");
         var d = new GlDoc { Id = 0, No = applying.DocNo, Date = date, ContactId = ContactId.From(applying.ContactId), Kind = GlKind.Journal };
         var app = NextApplicationNo();
@@ -555,22 +555,22 @@ public partial class GlBook
     {
         var e0 = Cv(side, entryNo);
         var app = LatestApplication(e0);
-        if (app == 0) throw new ArgumentException($"{side.Text()}分类账分录 #{entryNo} 没有可撤销的核销");
+        if (app == 0) throw new ArgumentException(L.T("{0} ledger entry #{1} has no application to unapply", side.Text(), entryNo));
         var dtl = DtlEntries.OfApplication(side, app).Where(x => !x.Unapplied).ToList();
         var entries = dtl.Select(x => x.EntryNo).Distinct().Select(no => Cv(side, no)).ToList();
         var last = dtl.Max(x => x.No);
         foreach (var e in entries)
         {
             if (DtlOf(e).FirstOrDefault(x => x.ApplicationNo > app && x.Type == DtlType.Application && !x.Unapplied) is { } later)
-                throw new ArgumentException($"分录 #{e.No} 之后又核销过（核销 #{later.ApplicationNo}），要先撤销后来的那次");
+                throw new ArgumentException(L.T("Entry #{0} was applied again afterwards (application #{1}); unapply the later one first", e.No, later.ApplicationNo));
             if (DtlOf(e).Any(x => x.No > last && x.ApplicationNo == 0 && x.Type is DtlType.UnrealizedGain or DtlType.UnrealizedLoss))
-                throw new ArgumentException($"分录 #{e.No} 在这次核销之后做过外币重估，不能撤销这次核销");
-            if (e.Reversed) throw new ArgumentException($"分录 #{e.No} 已冲销");
+                throw new ArgumentException(L.T("Entry #{0} was revalued in foreign currency after this application; this application cannot be unapplied", e.No));
+            if (e.Reversed) throw new ArgumentException(L.T("Entry #{0} is reversed", e.No));
         }
         var date = r?.Date ?? dtl.Max(x => x.Date);
-        if (date < dtl.Max(x => x.Date)) throw new ArgumentException("撤销日期不能早于核销日期");
+        if (date < dtl.Max(x => x.Date)) throw new ArgumentException(L.T("Unapply date cannot be earlier than the application date"));
         CheckPeriodOpen(date);
-        Open($"冲销核销 #{app}（{side.Text()}）", side == CvSide.Customer ? "UNAPPSALES" : "UNAPPPURCH");
+        Open(L.T("Reverse application #{0} ({1})", app, side.Text()), side == CvSide.Customer ? "UNAPPSALES" : "UNAPPPURCH");
         var d = new GlDoc { Id = 0, No = dtl[0].DocNo, Date = date, ContactId = ContactId.From(e0.ContactId), Kind = GlKind.Journal };
         foreach (var x in dtl.AsEnumerable().Reverse())
         {
@@ -578,17 +578,17 @@ public partial class GlBook
             var back = AddDtl(e, x.Type, date, -x.Amount, -x.AmountLcy, d.No, x.DocType, x.AppliedEntryNo, app, x.OffsetAccountId, Neg(x.Parallel));
             back.Unapplied = true; back.UnappliedByNo = back.No;
             Touch(x); x.Unapplied = true; x.UnappliedByNo = back.No;
-            if (x.OffsetAccountId != 0) DtlGl(d, date, e, -x.AmountLcy, x.OffsetAccountId, $"冲销核销：{x.Type.Text()} {e.DocNo}", Neg(x.Parallel));
+            if (x.OffsetAccountId != 0) DtlGl(d, date, e, -x.AmountLcy, x.OffsetAccountId, L.T("Reverse application: {0} {1}", x.Type.Text(), e.DocNo), Neg(x.Parallel));
             if (x.RemPmtDiscBefore is { } before) { Touch(e); e.RemPmtDiscPossible = before; }
         }
         foreach (var v in VatEntries.OfCvApplication(app).Where(v => !v.Reversed).ToList())
         {
-            if (v.Closed) throw new ArgumentException($"核销时实现的增值税分录 #{v.No} 已经结算，不能冲销核销");
+            if (v.Closed) throw new ArgumentException(L.T("VAT entry #{0} realized by the application is already settled; the application cannot be reversed", v.No));
             CheckVatPeriod(date);
             var u = VatEntries.Get(v.UnrealizedEntryNo);
             var amt = v.Amount + v.NonDeductible;
-            Gl(d, date, new Cell(v.AccountId, "撤销实现增值税"), -amt, $"撤销实现增值税（分录 #{u.No}）");
-            Gl(d, date, new Cell(u.AccountId, "未实现增值税"), amt, $"转回未实现增值税（分录 #{u.No}）");
+            Gl(d, date, new Cell(v.AccountId, L.T("Reverse realized VAT")), -amt, L.T("Reverse realized VAT (entry #{0})", u.No));
+            Gl(d, date, new Cell(u.AccountId, L.T("Unrealized VAT")), amt, L.T("Transfer back unrealized VAT (entry #{0})", u.No));
             var rv = v.Copy();
             rv.No = VatEntries.NextNo; rv.Base = -v.Base; rv.Amount = -v.Amount; rv.NonDeductible = -v.NonDeductible; rv.PostingDate = date; rv.VatDate = date;
             NegateFcyAndPar(rv);
@@ -621,11 +621,11 @@ public partial class GlBook
     void CheckCvReversible(HashSet<int> txns)
     {
         foreach (var e in CvEntries.OfTransactions(txns))
-            if (e.Reversed) throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No} 已冲销");
+            if (e.Reversed) throw new ArgumentException(L.T("{0} ledger entry #{1} is reversed", e.Side.Text(), e.No));
             else if (DtlOf(e).Any(x => x.Type != DtlType.InitialEntry && !x.Unapplied && x.ApplicationNo != 0 || x.Type is DtlType.UnrealizedGain or DtlType.UnrealizedLoss && x.ApplicationNo == 0))
-                throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No}（{e.DocNo}）已核销或调整过汇率：先冲销核销再冲销");
+                throw new ArgumentException(L.T("{0} ledger entry #{1} ({2}) has been applied or had its rate adjusted: reverse the application before reversing", e.Side.Text(), e.No, e.DocNo));
         foreach (var b in BankEntries.OfTransactions(txns))
-            if (b.StatementStatus == BankStmtStatus.Closed) throw new ArgumentException($"银行分类账分录 #{b.No} 已对账（对账单 {b.StatementNo}），不能冲销");
+            if (b.StatementStatus == BankStmtStatus.Closed) throw new ArgumentException(L.T("Bank ledger entry #{0} is reconciled (statement {1}) and cannot be reversed", b.No, b.StatementNo));
     }
 
     void ReverseCv(HashSet<int> txns, DateTime? onDate = null)
@@ -635,7 +635,7 @@ public partial class GlBook
             var r = new CvEntry
             {
                 No = CvEntries.NextNo(e.Side), Side = e.Side, ContactId = e.ContactId, Date = onDate ?? e.Date, DocType = e.DocType, DocNo = e.DocNo,
-                DocId = e.DocId, Description = "冲销 " + e.Description, Currency = e.Currency, Rate = e.Rate, AdjustedRate = e.Rate, Amount = -e.Amount,
+                DocId = e.DocId, Description = L.T("Reverse {0}", e.Description), Currency = e.Currency, Rate = e.Rate, AdjustedRate = e.Rate, Amount = -e.Amount,
                 AmountLcy = -e.AmountLcy, DueDate = e.DueDate, AccountId = e.AccountId, PostingGroup = e.PostingGroup, TransactionNo = _txn,
                 RegisterNo = _reg!.No, Reversed = true, ReversalOfNo = e.No
             };
@@ -693,7 +693,7 @@ public partial class GlBook
     /// discounts, tolerance), closing balance and what is overdue at the end.
     public List<Statement> Statements(CvSide side, int contactId, DateTime from, DateTime to)
     {
-        var c = M.ContactById(contactId) ?? throw new ArgumentException("找不到往来方");
+        var c = M.ContactById(contactId) ?? throw new ArgumentException(L.T("Customer/vendor not found"));
         var list = new List<Statement>();
         foreach (var g in CvEntries.OfParty(side, contactId).GroupBy(e => e.Currency).OrderBy(g => g.Key))
         {
@@ -705,7 +705,7 @@ public partial class GlBook
             {
                 bal += x.Amount;
                 var e = g.First(y => y.No == x.EntryNo);
-                var what = x.Type == DtlType.InitialEntry ? e.DocType.Text() : x.Type.Text() + (x.Unapplied ? "（撤销）" : "");
+                var what = x.Type == DtlType.InitialEntry ? e.DocType.Text() : x.Type.Text() + (x.Unapplied ? L.T("(unapplied)") : "");
                 lines.Add(new StatementLine(x.Date, what, x.Type == DtlType.InitialEntry ? e.DocNo : x.DocNo,
                     x.Type == DtlType.InitialEntry ? e.Description : $"{e.DocNo}", x.Type == DtlType.InitialEntry && e.DocType != CvDocType.Payment ? e.DueDate : null, x.Amount, bal));
             }

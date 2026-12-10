@@ -146,9 +146,9 @@ public static class InvoiceDraftOps
         d.InvoiceDiscountPct == 0 ? 0 : d.Lines.Where(l => l.LineType != "Account")
             .Sum(l => l.Amount - GlBook.LineAmount(l.Qty, l.UnitPrice, EffectiveDiscPct(d, l), gl.DecimalsOf(d.Currency)));
 
-    public static string InvoiceText(OrderSide s) => s == OrderSide.Sales ? "销售发票" : "采购发票";
+    public static string InvoiceText(OrderSide s) => s == OrderSide.Sales ? L.T("Sales invoice") : L.T("Purchase invoice");
     public static string DraftPrefix(OrderSide s) => s == OrderSide.Sales ? "SID" : "PID";
-    public static string StatusText(this InvoiceDraftStatus s) => s == InvoiceDraftStatus.Open ? "未过账" : "已过账";
+    public static string StatusText(this InvoiceDraftStatus s) => s == InvoiceDraftStatus.Open ? L.T("Unposted") : L.T("Posted");
 
     static string Table(OrderSide s) => InvoiceText(s);
 
@@ -159,12 +159,12 @@ public static class InvoiceDraftOps
 
     public static InvoiceDraft Draft(BcMaster m, string no) =>
         m.InvoiceDrafts.ByNo(no, true)
-        ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到发票草稿：{no}");
+        ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException(L.T("Invoice draft not found: {0}", no));
 
     static InvoiceDraft OpenDraft(BcMaster m, string no)
     {
         var d = Draft(m, no);
-        if (d.Status != InvoiceDraftStatus.Open) throw new ArgumentException($"{d.No} 已过账");
+        if (d.Status != InvoiceDraftStatus.Open) throw new ArgumentException(L.T("{0} is already posted", d.No));
         return d;
     }
 
@@ -181,24 +181,24 @@ public static class InvoiceDraftOps
         {
             d = OpenDraft(m, no);
             DraftVersion.Check(d.Version, r.Version);
-            if (d.Side != side) throw new ArgumentException($"{d.No} 是{Table(d.Side)}");
+            if (d.Side != side) throw new ArgumentException(L.T("{0} is {1}", d.No, Table(d.Side)));
         }
         m.CheckCurrency(r.CurrencyCode, Table(side));
         Contact? c = null;
         if (!string.IsNullOrWhiteSpace(r.Contact))
         {
-            c = GlOps.NamedContact(m.Contacts, r.Contact.Trim(), side == OrderSide.Sales ? "客户" : "供应商");
-            if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
-            if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
+            c = GlOps.NamedContact(m.Contacts, r.Contact.Trim(), side == OrderSide.Sales ? L.T("Customer") : L.T("Vendor"));
+            if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException(L.T("{0} is not a customer", c.Name));
+            if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException(L.T("{0} is not a vendor", c.Name));
         }
         var contactId = c?.Id ?? 0;
         var currency = r.CurrencyCode ?? c?.Currency ?? "";
         if (currency != "") gl.Cur(currency);
         var date = (r.Date ?? gl.Today()).Date;
-        var locationId = string.IsNullOrWhiteSpace(r.Location) ? m.DefaultLocationForNew : m.RequireLocationId(r.Location, $"{Table(side)}保存").Value;
+        var locationId = string.IsNullOrWhiteSpace(r.Location) ? m.DefaultLocationForNew : m.RequireLocationId(r.Location, L.T("{0} saved", Table(side))).Value;
         var decimals = gl.DecimalsOf(currency);
         var reason = string.IsNullOrWhiteSpace(r.ReasonCode) ? null : r.ReasonCode.Trim();
-        if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException($"找不到原因代码：{reason}");
+        if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException(L.T("Reason code not found: {0}", reason));
         var terms = string.IsNullOrWhiteSpace(r.PaymentTermsCode) ? null : r.PaymentTermsCode.Trim();
         if (terms != null) gl.Terms(terms);
         // 付款方式、运输方式、承运商：填了的要是设置里有的代码。
@@ -206,25 +206,25 @@ public static class InvoiceDraftOps
         {
             if (string.IsNullOrWhiteSpace(code)) return null;
             var v = code.Trim();
-            return list.Any(x => key(x) == v) ? v : throw new ArgumentException($"找不到{what}：{v}");
+            return list.Any(x => key(x) == v) ? v : throw new ArgumentException(L.T("{0} not found: {1}", what, v));
         }
-        var payMethod = Pick(r.PaymentMethodCode, m.PaymentMethods, x => x.Code, "付款方式");
-        var shipMethod = Pick(r.ShipmentMethodCode, m.ShipmentMethods, x => x.Code, "运输方式");
-        var agent = Pick(r.ShippingAgentCode, m.ShippingAgents, x => x.Code, "承运商");
-        if (r.InvoiceDiscountPct is < 0 or > 100) throw new ArgumentException("整单折扣 % 要在 0 到 100 之间");
+        var payMethod = Pick(r.PaymentMethodCode, m.PaymentMethods, x => x.Code, L.T("Payment method"));
+        var shipMethod = Pick(r.ShipmentMethodCode, m.ShipmentMethods, x => x.Code, L.T("Shipment method"));
+        var agent = Pick(r.ShippingAgentCode, m.ShippingAgents, x => x.Code, L.T("Carrier"));
+        if (r.InvoiceDiscountPct is < 0 or > 100) throw new ArgumentException(L.T("Invoice discount % must be between 0 and 100"));
 
         var lines = new List<InvoiceDraftLine>();
         foreach (var (l, n) in (r.Lines ?? []).Select((l, i) => (l, i + 1)))
         {
             var type = LineType(l);
-            if (type == "Charge" && side == OrderSide.Sales) throw new ArgumentException($"第 {n} 行：销售发票不能有附加费行");
-            if (l.Qty is < 0) throw new ArgumentException($"第 {n} 行数量不能小于 0");
-            if (l.UnitPrice is < 0) throw new ArgumentException($"第 {n} 行单价不能小于 0");
+            if (type == "Charge" && side == OrderSide.Sales) throw new ArgumentException(L.T("Line {0}: sales invoices cannot have item charge lines", n));
+            if (l.Qty is < 0) throw new ArgumentException(L.T("Line {0}: quantity cannot be less than 0", n));
+            if (l.UnitPrice is < 0) throw new ArgumentException(L.T("Line {0}: unit price cannot be less than 0", n));
             var taxIds = new List<int>();
             foreach (var code in (l.Taxes ?? []).Where(x => !string.IsNullOrWhiteSpace(x)))
             {
                 var t = m.TaxByCode(code.Trim());
-                if (t.Blocked) throw new ArgumentException($"税种 {t.Code} 已冻结");
+                if (t.Blocked) throw new ArgumentException(L.T("Tax {0} is frozen", t.Code));
                 if (!taxIds.Contains(t.Id)) taxIds.Add(t.Id);
             }
             var line = new InvoiceDraftLine
@@ -256,8 +256,8 @@ public static class InvoiceDraftOps
                 {
                     foreach (var a in l.Assignments ?? [])
                     {
-                        if (gl.Iles.Find(a.Entry) == null) throw new ArgumentException($"第 {n} 行：没有商品分类账分录 {a.Entry}");
-                        if (a.Qty < 0) throw new ArgumentException($"第 {n} 行：分摊数量不能小于 0");
+                        if (gl.Iles.Find(a.Entry) == null) throw new ArgumentException(L.T("Line {0}: no item ledger entry {1}", n, a.Entry));
+                        if (a.Qty < 0) throw new ArgumentException(L.T("Line {0}: assigned quantity cannot be less than 0", n));
                     }
                     line.Assignments = (l.Assignments ?? []).Where(a => a.Qty != 0).ToList();
                     line.AssignToDocs = [];
@@ -280,7 +280,7 @@ public static class InvoiceDraftOps
             {
                 var item = string.IsNullOrWhiteSpace(l.Item) ? null : GlOps.FindItem(m, l.Item.Trim());
                 var old = d?.Lines.FirstOrDefault(x => x.LineNo == n && x.LineType == "Item");
-                if (item != null && item.Blocked && old?.ItemId != item.Id) throw new ArgumentException($"商品 {item.Name} 已冻结");
+                if (item != null && item.Blocked && old?.ItemId != item.Id) throw new ArgumentException(L.T("Item {0} is blocked", item.Name));
                 line.ItemId = item?.Id ?? 0;
                 line.Qty = l.Qty ?? 0;
                 line.UnitPrice = l.UnitPrice
@@ -339,8 +339,8 @@ public static class InvoiceDraftOps
         var kind = side == OrderSide.Purchase ? GlKind.PurchaseReceipt : GlKind.SalesShipment;
         var doc = gl.Doc(no);
         if (doc == null || !doc.Posted || doc.Kind != kind)
-            throw new ArgumentException($"{no} 不是已过账的{(side == OrderSide.Purchase ? "采购收货单" : "销售发货单")}");
-        var line = doc.Lines.ElementAtOrDefault(lineNo - 1) ?? throw new ArgumentException($"{doc.No} 没有第 {lineNo} 行");
+            throw new ArgumentException(L.T("{0} is not a posted {1}", no, (side == OrderSide.Purchase ? L.T("Purchase receipt note") : L.T("Sales shipment note"))));
+        var line = doc.Lines.ElementAtOrDefault(lineNo - 1) ?? throw new ArgumentException(L.T("{0} has no line {1}", doc.No, lineNo));
         return (doc, line);
     }
 
@@ -376,7 +376,7 @@ public static class InvoiceDraftOps
                 "item" or "商品" => "Item",
                 "account" or "gl" or "g/l" or "科目" or "总账科目" => "Account",
                 "charge" or "itemcharge" or "item-charge" or "附加费" or "商品附加费" => "Charge",
-                _ => throw new ArgumentException($"行类型看不懂：{l.LineType}（Item / Account / Charge）")
+                _ => throw new ArgumentException(L.T("Unknown line type: {0} (Item / Account / Charge)", l.LineType))
             };
         if (!string.IsNullOrWhiteSpace(l.Charge) && string.IsNullOrWhiteSpace(l.Item)) return "Charge";
         return !string.IsNullOrWhiteSpace(l.Account) && string.IsNullOrWhiteSpace(l.Item) ? "Account" : "Item";
@@ -421,38 +421,38 @@ public static class InvoiceDraftOps
     public static (DocReq? Doc, BillReq? Bill) PostRequest(BcMaster m, string no)
     {
         var d = OpenDraft(m, no);
-        var who = d.Side == OrderSide.Sales ? "客户" : "供应商";
-        var c = m.ContactById(d.ContactId) ?? throw new ArgumentException($"{d.No} 要选{who}");
-        if (d.Lines.Count == 0) throw new ArgumentException($"{d.No} 没有行");
+        var who = d.Side == OrderSide.Sales ? L.T("Customer") : L.T("Vendor");
+        var c = m.ContactById(d.ContactId) ?? throw new ArgumentException(L.T("{0}: select {1}", d.No, who));
+        if (d.Lines.Count == 0) throw new ArgumentException(L.T("{0} has no lines", d.No));
         var purchase = d.Side == OrderSide.Purchase;
         var items = d.Lines.Where(l => l.LineType is "Item" or "Charge").ToList();
         var accounts = d.Lines.Where(l => l.LineType == "Account").ToList();
         if (!purchase && items.Count > 0 && accounts.Count > 0)
-            throw new ArgumentException($"{d.No} 同时有科目行和商品行：销售发票的科目行要单独开一张发票");
+            throw new ArgumentException(L.T("{0} has both account lines and item lines: account lines of a sales invoice need an invoice of their own", d.No));
         var ext = d.ExtDocNo == "" ? null : d.ExtDocNo;
         if (items.Count > 0 || purchase && accounts.Any(l => l.Amount < 0))
         {
             var lines = new List<LineReq>();
             foreach (var l in d.Lines)
             {
-                List<string> Taxes() => l.TaxIds.Select(id => m.Tax(id)?.Code ?? throw new ArgumentException($"第 {l.LineNo} 行的税种已不存在")).ToList();
+                List<string> Taxes() => l.TaxIds.Select(id => m.Tax(id)?.Code ?? throw new ArgumentException(L.T("Line {0}: the tax type no longer exists", l.LineNo))).ToList();
                 if (l.LineType == "Account")
                 {
                     // 采购发票上的科目行（只有采购走到这里）：会计选的科目、金额（可以是负数）、税、部门 / 项目、说明。
                     var accId = LineAccountId(m, d, l);
-                    if (accId == 0) throw new ArgumentException($"第 {l.LineNo} 行要选科目");
-                    var code = m.Code(accId) ?? throw new ArgumentException($"第 {l.LineNo} 行的科目已不存在");
-                    if (l.Amount == 0) throw new ArgumentException($"第 {l.LineNo} 行金额不能为 0");
+                    if (accId == 0) throw new ArgumentException(L.T("Line {0}: select an account", l.LineNo));
+                    var code = m.Code(accId) ?? throw new ArgumentException(L.T("Line {0}: the account no longer exists", l.LineNo));
+                    if (l.Amount == 0) throw new ArgumentException(L.T("Line {0}: amount cannot be 0", l.LineNo));
                     lines.Add(new LineReq(null, 1, l.Amount, null, code, 0, 0, l.Description == "" ? null : l.Description,
                         Dept: l.Dept, Project: l.Project, Taxes: Taxes(), VatBaseAmount: l.VatBaseAmount));
                     continue;
                 }
                 if (l.LineType == "Charge")
                 {
-                    if (d.Side == OrderSide.Sales) throw new ArgumentException($"第 {l.LineNo} 行：销售发票不能有附加费行");
-                    if (string.IsNullOrEmpty(l.ChargeNo)) throw new ArgumentException($"第 {l.LineNo} 行要选商品附加费");
+                    if (d.Side == OrderSide.Sales) throw new ArgumentException(L.T("Line {0}: sales invoices cannot have item charge lines", l.LineNo));
+                    if (string.IsNullOrEmpty(l.ChargeNo)) throw new ArgumentException(L.T("Line {0}: select an item charge", l.LineNo));
                     var manual = l.AssignMethod == ChargeAssignMethod.Manual;
-                    if (manual && l.Assignments.Count == 0) throw new ArgumentException($"第 {l.LineNo} 行是逐条分摊：要给每条入库分录填分摊数量");
+                    if (manual && l.Assignments.Count == 0) throw new ArgumentException(L.T("Line {0} is assigned entry by entry: give an assigned quantity for every inbound entry", l.LineNo));
                     lines.Add(new LineReq(null, l.Qty, l.UnitPrice, null, null, 0, 0, l.Description == "" ? null : l.Description,
                         Dept: l.Dept, Project: l.Project, Taxes: Taxes(),
                         Charge: l.ChargeNo, AssignMethod: manual ? ChargeAssignMethod.None : l.AssignMethod,
@@ -460,14 +460,14 @@ public static class InvoiceDraftOps
                         Assignments: manual ? l.Assignments.ToList() : null, LineDiscountPct: EffectiveDiscPct(d, l)));
                     continue;
                 }
-                var item = m.ItemById(l.ItemId) ?? throw new ArgumentException($"第 {l.LineNo} 行要选商品");
-                if (l.Qty <= 0) throw new ArgumentException($"第 {l.LineNo} 行 {item.Name} 的数量要大于 0");
-                if (l.UnitPrice <= 0) throw new ArgumentException($"第 {l.LineNo} 行 {item.Name} 的单价要大于 0");
+                var item = m.ItemById(l.ItemId) ?? throw new ArgumentException(L.T("Line {0}: select an item", l.LineNo));
+                if (l.Qty <= 0) throw new ArgumentException(L.T("Line {0}: quantity of {1} must be greater than 0", l.LineNo, item.Name));
+                if (l.UnitPrice <= 0) throw new ArgumentException(L.T("Line {0}: unit price of {1} must be greater than 0", l.LineNo, item.Name));
                 if (l.SourceDocNo != null)
                 {
                     // 从收货 / 发货行开票：GlOps.Post 引用来源行（不再出入库），还剩多少没开票由它查。
                     var purchase2 = d.Side == OrderSide.Purchase;
-                    if (purchase2 && l.VatBaseAmount != null) throw new ArgumentException($"第 {l.LineNo} 行是从收货单带入的：不能另填税基");
+                    if (purchase2 && l.VatBaseAmount != null) throw new ArgumentException(L.T("Line {0} was brought in from a receipt: a tax base cannot be entered separately", l.LineNo));
                     lines.Add(new LineReq(item.Name, l.Qty, l.UnitPrice, null, null, 0, 0, l.Description == "" ? null : l.Description,
                         Dept: l.Dept, Project: l.Project, Taxes: Taxes(),
                         ReceiptNo: purchase2 ? l.SourceDocNo : null, ReceiptLine: purchase2 ? l.SourceLineNo ?? 1 : null,
@@ -486,22 +486,22 @@ public static class InvoiceDraftOps
                 ParallelRates: d.ParallelRates, GenBus: d.GenBus, PartyGroup: d.PartyGroup), null);
         }
         if (d.InvoiceDiscountPct != 0)
-            throw new ArgumentException($"{d.No} 只有科目行：整单折扣只对商品行、附加费行算，请去掉整单折扣");
+            throw new ArgumentException(L.T("{0} has only account lines: the invoice discount applies only to item lines and item charge lines; remove the invoice discount", d.No));
         // 只有科目行的发票过账成费用发票 / 费用账单：它按往来方卡片上的付款条件、不带增值税日期（PostBill 不收这两项）。
         if (d.PaymentTerms != null && d.PaymentTerms != c.PaymentTerms)
-            throw new ArgumentException($"{d.No} 只有科目行：这种发票按{who}卡片上的付款条件（{(c.PaymentTerms == "" ? "无" : c.PaymentTerms)}）过账，不能另选付款条件；要改期限请填到期日");
+            throw new ArgumentException(L.T("{0} has only account lines: this kind of invoice is posted with the payment terms on the {1} card ({2}); other payment terms cannot be chosen; to change the term, enter a due date", d.No, who, (c.PaymentTerms == "" ? L.T("None") : c.PaymentTerms)));
         if (d.VatDate != null && d.VatDate != d.Date)
-            throw new ArgumentException($"{d.No} 只有科目行：这种发票过账时增值税日期就是过账日期，不能另填");
+            throw new ArgumentException(L.T("{0} has only account lines: the VAT date of this kind of invoice is the posting date and cannot be entered separately", d.No));
         var bill = new List<BillLineReq>();
         foreach (var l in accounts)
         {
             var accId = LineAccountId(m, d, l);
-            if (accId == 0) throw new ArgumentException($"第 {l.LineNo} 行要选科目");
-            var code = m.Code(accId) ?? throw new ArgumentException($"第 {l.LineNo} 行的科目已不存在");
-            if (l.Amount <= 0) throw new ArgumentException($"第 {l.LineNo} 行金额要大于 0");
-            if (d.PricesIncludeTax) GlBook.CheckIncludedTaxes(l.TaxIds.Select(id => m.Tax(id) ?? throw new ArgumentException($"第 {l.LineNo} 行的税种已不存在")));
+            if (accId == 0) throw new ArgumentException(L.T("Line {0}: select an account", l.LineNo));
+            var code = m.Code(accId) ?? throw new ArgumentException(L.T("Line {0}: the account no longer exists", l.LineNo));
+            if (l.Amount <= 0) throw new ArgumentException(L.T("Line {0}: amount has to be greater than 0", l.LineNo));
+            if (d.PricesIncludeTax) GlBook.CheckIncludedTaxes(l.TaxIds.Select(id => m.Tax(id) ?? throw new ArgumentException(L.T("Line {0}: the tax type no longer exists", l.LineNo))));
             bill.Add(new BillLineReq(code, l.Amount,
-                l.TaxIds.Select(id => m.Tax(id)?.Code ?? throw new ArgumentException($"第 {l.LineNo} 行的税种已不存在")).ToList(),
+                l.TaxIds.Select(id => m.Tax(id)?.Code ?? throw new ArgumentException(L.T("Line {0}: the tax type no longer exists", l.LineNo))).ToList(),
                 l.Description == "" ? null : l.Description, l.Dept, l.Project, l.VatBaseAmount));
         }
         return (null, new BillReq(d.Side == OrderSide.Sales ? "customer" : "vendor", c.Name, d.Date, bill, "invoice",
@@ -518,7 +518,7 @@ public static class InvoiceDraftOps
         var d = OpenDraft(m, no);
         if (d.CorrectsDocNo is { } fix && !gl.InCorrection) return PostedDocOps.PostCorrection(gl, fix, () => PostDraft(gl, no, asBill));
         var (doc, bill) = PostRequest(m, no);
-        if ((bill != null) != asBill) throw new ArgumentException($"{d.No} 刚被改过，请重新过账");
+        if ((bill != null) != asBill) throw new ArgumentException(L.T("{0} was just changed; post again", d.No));
         var posted = PostWithDeferrals(gl, d, doc, bill);
         if (doc != null) posted.Origin = $"{Table(d.Side)} {d.No}";
         else if (d.Comment != "" && posted.Comment == "") posted.Comment = d.Comment;

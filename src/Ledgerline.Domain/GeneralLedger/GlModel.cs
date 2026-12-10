@@ -8,10 +8,10 @@ public static class LineAccountTypeText
 {
     public static string Text(this LineAccountType t) => t switch
     {
-        LineAccountType.Customer => "客户",
-        LineAccountType.Vendor => "供应商",
-        LineAccountType.Bank => "银行账户",
-        _ => "总账科目"
+        LineAccountType.Customer => L.T("Customer"),
+        LineAccountType.Vendor => L.T("Vendor"),
+        LineAccountType.Bank => L.T("Bank account"),
+        _ => L.T("G/L account")
     };
 }
 
@@ -39,33 +39,33 @@ public static class GlKindText
 {
     public static string Text(this GlKind k) => k switch
     {
-        GlKind.PurchaseInvoice => "采购发票",
-        GlKind.SalesInvoice => "销售发票",
-        GlKind.SalesCreditMemo => "销售贷项",
-        GlKind.PurchaseCreditMemo => "采购贷项",
-        GlKind.SalesDebitNote => "销售借项",
-        GlKind.PurchaseDebitNote => "采购借项",
-        GlKind.SalesReturnReceipt => "销售退货收货",
-        GlKind.PurchaseReturnShipment => "采购退货发货",
-        GlKind.Journal => "普通凭证",
-        GlKind.Adjustment => "库存调整",
-        GlKind.Transfer => "仓库调拨",
-        GlKind.PurchaseReceipt => "采购收货",
-        GlKind.SalesShipment => "销售发货",
-        GlKind.Revaluation => "存货重估",
-        GlKind.ProductionConsumption => "生产领料",
-        GlKind.ProductionOutput => "生产完工",
+        GlKind.PurchaseInvoice => L.T("Purchase invoice"),
+        GlKind.SalesInvoice => L.T("Sales invoice"),
+        GlKind.SalesCreditMemo => L.T("Sales credit"),
+        GlKind.PurchaseCreditMemo => L.T("Purchase credit"),
+        GlKind.SalesDebitNote => L.T("Sales debit"),
+        GlKind.PurchaseDebitNote => L.T("Purchase debit"),
+        GlKind.SalesReturnReceipt => L.T("Sales return receipt"),
+        GlKind.PurchaseReturnShipment => L.T("Purchase return shipment"),
+        GlKind.Journal => L.T("Ordinary voucher"),
+        GlKind.Adjustment => L.T("Stock adjustment"),
+        GlKind.Transfer => L.T("Warehouse transfer"),
+        GlKind.PurchaseReceipt => L.T("Purchase receipt"),
+        GlKind.SalesShipment => L.T("Sales shipment"),
+        GlKind.Revaluation => L.T("Inventory revaluation"),
+        GlKind.ProductionConsumption => L.T("Production material issue"),
+        GlKind.ProductionOutput => L.T("Production completion"),
         _ => "?"
     };
 
     /// 分录类型 of a value entry (BC: Entry Type).
     public static string Text(this ValueEntryType t) => t switch
     {
-        ValueEntryType.DirectCost => "直接成本",
-        ValueEntryType.IndirectCost => "间接成本",
-        ValueEntryType.Revaluation => "重估",
-        ValueEntryType.Rounding => "尾差",
-        ValueEntryType.Variance => "差异",
+        ValueEntryType.DirectCost => L.T("Direct cost"),
+        ValueEntryType.IndirectCost => L.T("Indirect cost"),
+        ValueEntryType.Revaluation => L.T("Revaluation"),
+        ValueEntryType.Rounding => L.T("Rounding difference"),
+        ValueEntryType.Variance => L.T("Variance"),
         _ => "?"
     };
 

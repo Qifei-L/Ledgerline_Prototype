@@ -66,7 +66,7 @@ public partial class GlBook
 {
     public Ledgerline.Domain.Tables.IExchAdjTable ExchAdjRegisters { get; private set; } = new Ledgerline.Domain.Tables.MemExchAdjTable();
 
-    const string BankType = "银行账户";
+    static string BankType => L.T("Bank account");
 
     /// The valuation in effect for a bucket on a key date: the latest run's (0 if none).
     decimal ValuationOn(DateTime keyDate, int slot, string type, string group, string currency, int accountId) =>
@@ -119,7 +119,7 @@ public partial class GlBook
                         - ValuationOn(key, s, BankType, b.Code, b.Currency, b.AccountId);
             if (bal == 0 && carry == 0) continue;
             if (M.BankAccounts.Count(x => x.AccountId == b.AccountId) > 1)
-                throw new ArgumentException($"银行账户 {b.Code} 和别的银行账户共用总账科目 {M.Code(b.AccountId)}，平行币种 {p.Currency} 的余额分不开，不能重估");
+                throw new ArgumentException(L.T("Bank account {0} shares G/L account {1} with other bank accounts; the balance of parallel currency {2} cannot be separated, so it cannot be revalued", b.Code, M.Code(b.AccountId), p.Currency));
             var rate = CrossRate(b.Currency, p.Currency, key, adjustment: true);
             var newP = b.Currency == p.Currency ? bal : Money.Round(bal * rate, p.Decimals);
             lines.Add(new ExchAdjLine(BankType, b.Code, b.Name, b.Currency, "", 0, null, bal, carry, rate, newP, newP - carry, b.AccountId, s));
@@ -162,7 +162,7 @@ public partial class GlBook
     int ValuationAccountOf(int controlAccountId)
     {
         var id = InfoOf(controlAccountId).FxValuationAccountId;
-        if (id == 0) throw new ArgumentException($"控制科目 {M.AccLabel(controlAccountId)} 没有设汇率重估调整科目（科目设置里填），外币未清项的重估差额记不了");
+        if (id == 0) throw new ArgumentException(L.T("Control account {0} has no exchange rate adjustment account (set it in account setup); the revaluation difference on open foreign-currency items cannot be recorded", M.AccLabel(controlAccountId)));
         return id;
     }
 
@@ -194,15 +194,15 @@ public partial class GlBook
         M.RequireTradeFeature(TradeFeature.MultiCurrency);
         var key = r.EndDate.Date;
         if (r.PostingDate is { } pd && pd.Date != key)
-            throw new ArgumentException($"外币重估在关键日 {key:yyyy-MM-dd} 过账、次日冲回，不另设过账日期（收到 {pd:yyyy-MM-dd}）");
+            throw new ArgumentException(L.T("Foreign currency revaluation is posted on key date {0:yyyy-MM-dd} and reversed the next day, with no separate posting date (received {1:yyyy-MM-dd})", key, pd));
         var back = key.AddDays(1);
         CheckPeriodOpen(key);
         CheckPeriodOpen(back);
         var changes = PendingExchAdj(r).Select(x => (Key: (x.Slot, x.AccountType, x.Group, x.Currency, x.ControlAccountId), x.Lines, N: x.Now, P: x.Posted)).ToList();
         if (changes.Count == 0)
             throw new ArgumentException(ExchAdjRegisters.AnyOnEndDate(key)
-                ? $"{key:yyyy-MM-dd} 已经按当前汇率重估过，没有变化"
-                : $"截至 {key:yyyy-MM-dd} 没有要重估的外币余额");
+                ? L.T("{0:yyyy-MM-dd} has already been revalued at the current rate; no change", key)
+                : L.T("No foreign-currency balances to revalue as of {0:yyyy-MM-dd}", key));
 
         var run = ExchAdjRegisters.RunCount(key) + 1;
         var docNo = r.DocNo ?? $"FXV-{key:yyyyMMdd}{(run == 1 ? "" : $"-{run}")}";
@@ -215,22 +215,22 @@ public partial class GlBook
         void Post(GlDoc doc, DateTime date, (int Slot, string Type, string Group, string Cur, int Acc) b, decimal amount, decimal valuation, string memo)
         {
             if (amount == 0) return;
-            var what = valuation > 0 ? "收益" : "损失";
+            var what = valuation > 0 ? L.T("gain") : L.T("loss");
             if (b.Slot == 0)
             {
                 var offset = GainAcc(b.Cur, false, valuation > 0);
                 _parExact = new();
                 if (b.Type == BankType) BankGl(doc, date, Bank(b.Group), 0, amount, memo);
-                else Gl(doc, date, new Cell(ValuationAccountOf(b.Acc), $"{M.AccLabel(b.Acc)} 汇率重估"), amount, memo);
+                else Gl(doc, date, new Cell(ValuationAccountOf(b.Acc), L.T("{0} exchange rate revaluation", M.AccLabel(b.Acc))), amount, memo);
                 _parExact = new();
-                Gl(doc, date, new Cell(offset, $"币种 {b.Cur} 未实现汇兑{what}"), -amount, memo);
+                Gl(doc, date, new Cell(offset, L.T("Currency {0} unrealized exchange {1}", b.Cur, what)), -amount, memo);
                 return;
             }
             var pc = ParallelOf(b.Slot);
             var cur = b.Cur == "" ? pc.Currency : b.Cur;
             var acc = b.Type == BankType ? Bank(b.Group).AccountId : ValuationAccountOf(b.Acc);
-            GlPar(doc, date, new Cell(acc, b.Type == BankType ? $"银行账户 {b.Group}" : $"{M.AccLabel(b.Acc)} 汇率重估"), b.Slot, amount, memo);
-            GlPar(doc, date, new Cell(GainAcc(cur, false, valuation > 0), $"币种 {cur} 未实现汇兑{what}"), b.Slot, -amount, memo);
+            GlPar(doc, date, new Cell(acc, b.Type == BankType ? L.T("Bank account {0}", b.Group) : L.T("{0} exchange rate revaluation", M.AccLabel(b.Acc))), b.Slot, amount, memo);
+            GlPar(doc, date, new Cell(GainAcc(cur, false, valuation > 0), L.T("Currency {0} unrealized exchange {1}", cur, what)), b.Slot, -amount, memo);
         }
         // The key date's postings for one bucket (sign = 1) or their reversal on the next day (sign = −1): a change of the same sign
         // goes on the same gain / loss account; otherwise the earlier valuation comes off its account and the new one goes on.
@@ -240,14 +240,14 @@ public partial class GlBook
             Post(doc, date, b, sign * -p, p, memo);
             Post(doc, date, b, sign * n, n, memo);
         }
-        string In(int slot) => slot == 0 ? "" : $"（平行币种 {ValuedInName(slot)}）";
+        string In(int slot) => slot == 0 ? "" : L.T("(parallel currency {0})", ValuedInName(slot));
 
-        Open($"外币重估 {key:yyyy-MM-dd}", "EXCHRATADJ");
-        foreach (var (b, _, n, p) in changes) PostChange(d, key, 1, b, n, p, $"外币重估 {Show(b.Currency)} {key:yyyy-MM-dd}{In(b.Slot)}");
+        Open(L.T("Foreign currency revaluation {0:yyyy-MM-dd}", key), "EXCHRATADJ");
+        foreach (var (b, _, n, p) in changes) PostChange(d, key, 1, b, n, p, L.T("Foreign currency revaluation {0} {1:yyyy-MM-dd}{2}", Show(b.Currency), key, In(b.Slot)));
         var regNo = _reg!.No;
         CloseRegister();
-        Open($"外币重估冲回 {key:yyyy-MM-dd} → {back:yyyy-MM-dd}", "EXCHRATADJ");
-        foreach (var (b, _, n, p) in changes) PostChange(dr, back, -1, b, n, p, $"冲回外币重估 {Show(b.Currency)} {key:yyyy-MM-dd}{In(b.Slot)}");
+        Open(L.T("Foreign currency revaluation reversal {0:yyyy-MM-dd} → {1:yyyy-MM-dd}", key, back), "EXCHRATADJ");
+        foreach (var (b, _, n, p) in changes) PostChange(dr, back, -1, b, n, p, L.T("Reverse foreign currency revaluation {0} {1:yyyy-MM-dd}{2}", Show(b.Currency), key, In(b.Slot)));
         var revNo = _reg!.No;
         CloseRegister();
 
@@ -269,5 +269,5 @@ public partial class GlBook
     });
 
     /// 预览过账 of the valuation (both the key date and the reversal).
-    public PostingPreview PreviewExchAdj(ExchAdjReq r) => DryRun($"外币重估（关键日 {r.EndDate:yyyy-MM-dd}，次日冲回）", () => AdjustExchRates(r));
+    public PostingPreview PreviewExchAdj(ExchAdjReq r) => DryRun(L.T("Foreign currency revaluation (key date {0:yyyy-MM-dd}, reversed next day)", r.EndDate), () => AdjustExchRates(r));
 }

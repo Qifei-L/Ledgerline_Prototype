@@ -10,16 +10,16 @@ public enum VatReturnStatus { Open, Released, Submitted }
 
 public static class VatText
 {
-    public static string Text(this VatEntryType t) => t switch { VatEntryType.Sale => "销售", VatEntryType.Purchase => "采购", _ => "结算" };
-    public static string Text(this VatPeriodStatus s) => s switch { VatPeriodStatus.Submitted => "已提交", VatPeriodStatus.Closed => "已关", _ => "开" };
-    public static string Text(this VatReturnStatus s) => s switch { VatReturnStatus.Released => "已发布", VatReturnStatus.Submitted => "已提交", _ => "未结" };
+    public static string Text(this VatEntryType t) => t switch { VatEntryType.Sale => L.T("Sales"), VatEntryType.Purchase => L.T("Purchases"), _ => L.T("Settlement") };
+    public static string Text(this VatPeriodStatus s) => s switch { VatPeriodStatus.Submitted => L.T("Submitted"), VatPeriodStatus.Closed => L.T("Closed"), _ => L.T("On") };
+    public static string Text(this VatReturnStatus s) => s switch { VatReturnStatus.Released => L.T("Released"), VatReturnStatus.Submitted => L.T("Submitted"), _ => L.T("Open") };
 
     public static VatEntryType? ParsePostingType(string? s) => s switch
     {
         null or "" => null,
         "sale" or "sales" or "销售" => VatEntryType.Sale,
         "purchase" or "采购" => VatEntryType.Purchase,
-        _ => throw new ArgumentException($"过账类型看不懂：{s}（sale / purchase）")
+        _ => throw new ArgumentException(L.T("Unknown posting type: {0} (sale / purchase)", s))
     };
 }
 
@@ -151,7 +151,7 @@ public partial class GlBook
     public void CheckVatPeriod(DateTime vatDate)
     {
         var p = VatPeriods.ForDate(vatDate);
-        if (p is { Status: VatPeriodStatus.Closed }) throw new ArgumentException($"增值税日期 {vatDate:yyyy-MM-dd} 所在的申报期间 {p.No} 已关，不能再过账");
+        if (p is { Status: VatPeriodStatus.Closed }) throw new ArgumentException(L.T("The return period {1} containing VAT date {0:yyyy-MM-dd} is closed; posting is no longer possible", vatDate, p.No));
     }
 
     /// A tax entry (merged into the transaction's entry with the same tax, account and repartition line). vatDate: a realization's
@@ -204,26 +204,26 @@ public partial class GlBook
     public static void CheckIncludedTaxes(IEnumerable<Tax> taxes)
     {
         if (taxes.FirstOrDefault(t => t.AmountType is TaxAmountType.Fixed or TaxAmountType.FullTax) is { } bad)
-            throw new ArgumentException($"这张单据的价格含税：税种 {bad.Code} 是{bad.AmountType.Text()}，不能从含税价里倒算，请改成价格不含税或换税种");
+            throw new ArgumentException(L.T("The prices on this document include tax: tax type {0} is {1} and cannot be backed out of a tax-inclusive price; change to prices excluding tax or use another tax type", bad.Code, bad.AmountType.Text()));
     }
 
     public static void Distribute(Tax t, TaxCalc c, int g, int lineAccount, string memo, List<(Cell Acc, decimal Amount, string Memo)> gl, List<VatDraft> vat)
     {
-        var undo = c.Doc == TaxDoc.CreditMemo ? "冲" : "";
+        var undo = c.Doc == TaxDoc.CreditMemo ? L.T("Rev.") : "";
         foreach (var p in c.Parts)
         {
             var r = p.Rep;
-            var src = $"税种 {t.Code} · {c.Use.Text()}{c.Doc.Text()}分配行 {p.Index + 1}";
-            var what = r.Percent < 0 ? "应交税（反向征收）" : r.IsNonDeductible ? "不可抵扣进项税" : c.Use == TaxUse.Sale ? "销项税" : "进项税";
-            if (c.FullTax) what += "（全额税）";
+            var src = L.T("Tax type {0} · {1}{2} allocation line {3}", t.Code, c.Use.Text(), c.Doc.Text(), p.Index + 1);
+            var what = r.Percent < 0 ? L.T("Tax payable (reverse charge)") : r.IsNonDeductible ? L.T("Non-deductible input tax") : c.Use == TaxUse.Sale ? L.T("Output tax") : L.T("Input tax");
+            if (c.FullTax) what += L.T("(full tax)");
             var amt = g * p.Amount;
             var bas = g * p.Base;
             var paidWith = t.Trigger == TaxTrigger.TaxPayment && p.EntryType == VatEntryType.Sale ? t.TaxPaymentForm : "";
             if (t.Trigger != TaxTrigger.Invoice && r.Unrealized)
             {
                 var interim = c.Use == TaxUse.Sale ? t.UnrealizedSalesAccountId : t.UnrealizedPurchAccountId;
-                if (interim == 0) throw new ArgumentException($"税种 {t.Code} 没有填{c.Use.Text()}未实现税额科目");
-                gl.Add((new Cell(interim, src + " · 未实现"), amt, $"{memo} {undo}{what}（未实现）"));
+                if (interim == 0) throw new ArgumentException(L.T("Tax type {0} has no {1} unrealized tax account", t.Code, c.Use.Text()));
+                gl.Add((new Cell(interim, L.T("{0} · Unrealized", src)), amt, L.T("{0} {1}{2} (unrealized)", memo, undo, what)));
                 vat.Add(new VatDraft(p.EntryType, t, 0, 0, 0, interim, p.Index, r.Tags, bas, amt, r.AccountId == 0 ? lineAccount : r.AccountId, r.IsNonDeductible, paidWith));
                 continue;
             }
@@ -252,7 +252,7 @@ public partial class GlBook
     {
         if (res.Calcs.Count == 0) return (0, 0);
         if (res.FullTax && isInventory)
-            throw new ArgumentException($"{label} 是库存商品，不能用全额税");
+            throw new ArgumentException(L.T("{0} is an inventory item and cannot use full tax", label));
         var g = d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseDebitNote or GlKind.SalesCreditMemo ? 1 : -1;
         var gl = new List<(Cell Acc, decimal Amount, string Memo)>();
         var vat = new List<VatDraft>();
@@ -277,9 +277,9 @@ public partial class GlBook
     {
         foreach (var v in VatEntries.OfTransactions(txns).Where(v => v.Type != VatEntryType.Settlement))
         {
-            if (v.Closed) throw new ArgumentException($"税务分录 #{v.No} 已经结算（结算分录 #{v.ClosedByNo}），不能冲销");
-            if (v.IsUnrealized && v.RemainingUnrealizedAmount != v.UnrealizedAmount) throw new ArgumentException($"税务分录 #{v.No} 的未实现税额已经实现，不能冲销");
-            if (v.UnrealizedEntryNo != 0) throw new ArgumentException($"税务分录 #{v.No} 是实现未实现税额的分录，不能单独冲销");
+            if (v.Closed) throw new ArgumentException(L.T("Tax entry #{0} is already settled (settlement entry #{1}) and cannot be reversed", v.No, v.ClosedByNo));
+            if (v.IsUnrealized && v.RemainingUnrealizedAmount != v.UnrealizedAmount) throw new ArgumentException(L.T("The unrealized tax of tax entry #{0} has been realized and cannot be reversed", v.No));
+            if (v.UnrealizedEntryNo != 0) throw new ArgumentException(L.T("Tax entry #{0} is an entry that realizes unrealized tax and cannot be reversed on its own", v.No));
             CheckVatPeriod(v.VatDate);
         }
     }
@@ -305,8 +305,8 @@ public partial class GlBook
     {
         foreach (var v in VatEntries.OfTransactions(txns))
         {
-            if (v.Reversed) throw new ArgumentException($"税务分录 #{v.No} 已冲销");
-            if (v.Type != VatEntryType.Settlement && v.UnrealizedEntryNo == 0) throw new ArgumentException($"税务分录 #{v.No} 不是缴税写的分录，不能这样冲销");
+            if (v.Reversed) throw new ArgumentException(L.T("Tax entry #{0} is reversed", v.No));
+            if (v.Type != VatEntryType.Settlement && v.UnrealizedEntryNo == 0) throw new ArgumentException(L.T("Tax entry #{0} was not written by a tax payment and cannot be reversed this way", v.No));
             CheckVatPeriod(v.VatDate);
         }
     }
@@ -336,8 +336,8 @@ public partial class GlBook
     // ---------- unrealized VAT ----------
     public static List<(int Acc, decimal Amount, string Memo)> RealizeLines(IEnumerable<VatEntry> pending) => pending.SelectMany(u => new[]
     {
-        (u.RealAccountId, u.RemainingUnrealizedAmount, $"实现税额（分录 #{u.No} {u.DocNo}）"),
-        (u.AccountId, -u.RemainingUnrealizedAmount, $"转出未实现税额（分录 #{u.No} {u.DocNo}）")
+        (u.RealAccountId, u.RemainingUnrealizedAmount, L.T("Realize tax (entry #{0} {1})", u.No, u.DocNo)),
+        (u.AccountId, -u.RemainingUnrealizedAmount, L.T("Transfer out unrealized tax (entry #{0} {1})", u.No, u.DocNo))
     }).ToList();
 
     void Realize(GlDoc d, string docType, List<VatEntry> pending, DateTime date)
@@ -361,19 +361,19 @@ public partial class GlBook
         var owed = VatEntries.VatDateBetween(r.From, r.To).Where(v => v.PaidWith == r.Form && !v.IsUnrealized && !v.Closed && v.Type != VatEntryType.Settlement).ToList();
         var pending = VatEntries.VatDateBetween(r.From, r.To).Where(v => v.RemainingUnrealizedAmount != 0
             && M.Tax(v.TaxId) is { Trigger: TaxTrigger.TaxPayment } t && t.TaxPaymentForm == r.Form).ToList();
-        if (owed.Count == 0 && pending.Count == 0) throw new ArgumentException($"{r.From:yyyy-MM-dd} ~ {r.To:yyyy-MM-dd} 没有要用 {r.Form} 缴的税");
+        if (owed.Count == 0 && pending.Count == 0) throw new ArgumentException(L.T("{0:yyyy-MM-dd} ~ {1:yyyy-MM-dd} has no tax to pay with {2}", r.From, r.To, r.Form));
         CheckVatPeriod(r.Date);
         var bank = Bank(r.Bank);
 
         var d = NewDoc(GlKind.Journal, r.Date);
         if (r.DocNo != null) d.No = r.DocNo;
-        d.Origin = $"缴税 {r.Form} {r.From:yyyy-MM}";
+        d.Origin = L.T("Tax payment {0} {1:yyyy-MM}", r.Form, r.From);
         GlLine J(int acc, decimal dmc, string m) => new() { AccountId = AccountId.From(acc), Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, Memo = m };
-        foreach (var g in owed.GroupBy(v => v.AccountId)) d.Lines.Add(J(g.Key, -g.Sum(v => v.Amount), $"缴纳 {r.Form} 增值税"));
+        foreach (var g in owed.GroupBy(v => v.AccountId)) d.Lines.Add(J(g.Key, -g.Sum(v => v.Amount), L.T("Pay {0} VAT", r.Form)));
         var paid = -owed.Sum(v => v.Amount);
         if (paid != 0)
         {
-            var bl = J(bank.AccountId, -paid, $"缴纳 {r.Form} 增值税");
+            var bl = J(bank.AccountId, -paid, L.T("Pay {0} VAT", r.Form));
             bl.BankAccountId = BankAccountId.From(bank.Id); bl.BankCode = bank.Code; bl.BankAmount = -paid;
             bl.AccType = LineAccountType.Bank; bl.AccNo = bank.Code;
             d.Lines.Add(bl);
@@ -385,7 +385,7 @@ public partial class GlBook
         {
             var s = new VatEntry
             {
-                No = VatEntries.NextNo, PostingDate = r.Date, VatDate = r.Date, DocId = d.Id, DocNo = d.No, DocType = "缴税", Type = VatEntryType.Settlement,
+                No = VatEntries.NextNo, PostingDate = r.Date, VatDate = r.Date, DocId = d.Id, DocNo = d.No, DocType = L.T("Tax payment"), Type = VatEntryType.Settlement,
                 Base = -owed.Sum(v => v.Base), Amount = -owed.Sum(v => v.Amount), TaxId = owed[0].TaxId, TaxCode = TaxCodeOf(owed[0]), TaxName = owed[0].TaxName,
                 AmountType = owed[0].AmountType, AccountId = owed[0].AccountId, TransactionNo = _txn, RegisterNo = _reg?.No ?? 0, Closed = true, PaidWith = r.Form
             };
@@ -393,7 +393,7 @@ public partial class GlBook
             VatEntries.Add(s);
             foreach (var v in owed) { v.Closed = true; v.ClosedByNo = s.No; }
         }
-        Realize(d, "缴税", pending, r.Date);
+        Realize(d, L.T("Tax payment"), pending, r.Date);
         return d;
     }
 
@@ -401,13 +401,13 @@ public partial class GlBook
     /// open again and the tax it realized unrealized again (ReverseTaxPaymentVat).
     public GlRegister ReverseTaxPayment(string no, string? reason = null)
     {
-        var d = Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        if (d.Kind != GlKind.Journal || !d.Posted || !d.Origin.StartsWith("缴税")) throw new ArgumentException($"{no} 不是已过账的缴税单");
+        var d = Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
+        if (d.Kind != GlKind.Journal || !d.Posted || !d.Origin.StartsWith("缴税")) throw new ArgumentException(L.T("{0} is not a posted tax payment", no));
         var mine = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         var txns = mine.Select(e => e.TransactionNo).Distinct().ToList();
         if (txns.Count != 1 || Entries.AnyOtherDocInTransaction(txns[0], d.Id))
-            throw new ArgumentException($"缴税 {no} 和别的单据在同一笔交易里过账：不能单独冲销");
-        return ReverseEntries(mine, $"冲销 {d.No}", CorrectionDefault, reason, taxPayment: true);
+            throw new ArgumentException(L.T("Tax payment {0} was posted in the same transaction as other documents: it cannot be reversed on its own", no));
+        return ReverseEntries(mine, L.T("Reverse {0}", d.No), CorrectionDefault, reason, taxPayment: true);
     }
 
     // ---------- tax statement ----------
@@ -447,14 +447,14 @@ public partial class GlBook
     public List<VatStmtRow> CalcStatement(string template, string name, DateTime from, DateTime to, string selection, int? slot = null)
     {
         var lines = StatementLines(template, name);
-        if (lines.Count == 0) throw new ArgumentException($"没有增值税报表：{template} / {name}");
+        if (lines.Count == 0) throw new ArgumentException(L.T("No VAT statement: {0} / {1}", template, name));
         var par = slot is { } s ? ParallelOf(s) : null;
         var dec = par?.Decimals ?? Money.Decimals;
         var memo = new Dictionary<int, decimal>();
         decimal Calc(VatStatementLine l, int depth)
         {
             if (memo.TryGetValue(l.LineNo, out var m)) return m;
-            if (depth > 30) throw new ArgumentException($"增值税报表行 {l.RowNo} 循环引用");
+            if (depth > 30) throw new ArgumentException(L.T("Circular reference in VAT statement row {0}", l.RowNo));
             decimal Pick(VatEntry v) => par != null ? v.Par(l.AmountType, par.Slot)
                 : l.AmountType switch { VatAmountType.Base => v.Base, VatAmountType.NonDeductible => v.NonDeductible, _ => v.Amount };
             decimal PickWht(WhtEntry w)
@@ -470,7 +470,7 @@ public partial class GlBook
                     .Sum(e => par != null ? e.Par(par.Slot) : e.Debit - e.Credit),
                 VatStmtLineType.RowTotaling => lines.Where(x => x != l && x.RowNo != "" && RowMatch(x.RowNo, l.RowTotaling)).Sum(x => Calc(x, depth + 1)),
                 VatStmtLineType.Formula => Math.Round(new FormulaEval(l.Formula, row =>
-                    Calc(lines.FirstOrDefault(x => x.RowNo == row && x != l) ?? throw new ArgumentException($"公式 {l.Formula} 引用了没有的行 [{row}]"), depth + 1)).Run(),
+                    Calc(lines.FirstOrDefault(x => x.RowNo == row && x != l) ?? throw new ArgumentException(L.T("Formula {0} refers to a row that does not exist [{1}]", l.Formula, row)), depth + 1)).Run(),
                     dec, MidpointRounding.AwayFromZero),
                 VatStmtLineType.CarryForward => CarriedBox(template, name, from, l.CarryBox, par?.Currency),
                 _ => 0
@@ -489,7 +489,7 @@ public partial class GlBook
         if (line == null) return 0;
         if (currency == null || line.AmountLcy == 0) return line.AmountLcy;
         if (prev!.Currency == currency) return line.Amount;
-        throw new ArgumentException($"上期申报 {prev.No} 只有 {M.Company.Currency} 金额，没有 {currency} 的第 {box} 栏，结转数取不到");
+        throw new ArgumentException(L.T("The previous return {0} only has {1} amounts and no column {3} of {2}, so the carry-forward cannot be found", prev.No, M.Company.Currency, currency, box));
     }
 
     public List<VatEntry> DrillStatement(string template, string name, int lineNo, DateTime from, DateTime to, string selection)
@@ -507,7 +507,7 @@ public partial class GlBook
                 foreach (System.Text.RegularExpressions.Match mt in System.Text.RegularExpressions.Regex.Matches(l.Formula, @"\[([^\]]+)\]"))
                     if (lines.FirstOrDefault(x => x.RowNo == mt.Groups[1].Value) is { } x) Walk(x);
         }
-        Walk(lines.FirstOrDefault(x => x.LineNo == lineNo) ?? throw new ArgumentException($"没有报表行 {lineNo}"));
+        Walk(lines.FirstOrDefault(x => x.LineNo == lineNo) ?? throw new ArgumentException(L.T("No statement row {0}", lineNo)));
         return result.DistinctBy(v => v.No).OrderBy(v => v.No).ToList();
     }
 
@@ -529,18 +529,18 @@ public partial class GlBook
         return made;
     }
 
-    public VatReturnPeriod VatPeriod(string no) => VatPeriods.ByNo(no) ?? throw new ArgumentException($"没有增值税申报期间：{no}");
-    public VatReturn Return(string no) => VatReturns.ByNo(no) ?? throw new ArgumentException($"没有增值税申报：{no}");
+    public VatReturnPeriod VatPeriod(string no) => VatPeriods.ByNo(no) ?? throw new ArgumentException(L.T("No VAT return period: {0}", no));
+    public VatReturn Return(string no) => VatReturns.ByNo(no) ?? throw new ArgumentException(L.T("No VAT return: {0}", no));
 
     public VatReturn CreateVatReturn(string periodNo, string? template = null, string? statement = null)
     {
         M.RequireModuleFeature(ModuleFeature.VatReturns);
         var p = VatPeriod(periodNo);
-        if (p.ReturnNo != null) throw new ArgumentException($"申报期间 {p.No} 已经有申报 {p.ReturnNo}");
+        if (p.ReturnNo != null) throw new ArgumentException(L.T("Return period {0} already has return {1}", p.No, p.ReturnNo));
         var name = statement != null
             ? M.VatStatementNames.FirstOrDefault(n => n.Name == statement && (template == null || n.Template == template))
             : M.VatStatementNames.FirstOrDefault();
-        if (name == null) throw new ArgumentException("没有增值税报表，先建报表");
+        if (name == null) throw new ArgumentException(L.T("There is no VAT statement; create a statement first"));
         var r = new VatReturn { No = $"VATR-{p.No}", PeriodNo = p.No, Start = p.Start, End = p.End, Template = name.Template, Statement = name.Name };
         VatReturns.Add(r);
         p.ReturnNo = r.No;
@@ -550,7 +550,7 @@ public partial class GlBook
     public VatReturn SuggestReturnLines(string no)
     {
         var r = Return(no);
-        if (r.Status != VatReturnStatus.Open) throw new ArgumentException($"{r.No} 状态是{r.Status.Text()}，只有未结的申报能建议行");
+        if (r.Status != VatReturnStatus.Open) throw new ArgumentException(L.T("{0} is {1}; only open returns can have lines suggested", r.No, r.Status.Text()));
         var lcy = CalcStatement(r.Template, r.Statement, r.Start, r.End, r.Selection);
         r.Currency = M.Company.Currency;
         r.Rate = 1; r.RateDate = null; r.RateSource = "";
@@ -564,8 +564,8 @@ public partial class GlBook
     public VatReturn ReleaseReturn(string no)
     {
         var r = Return(no);
-        if (r.Status != VatReturnStatus.Open) throw new ArgumentException($"{r.No} 状态是{r.Status.Text()}，不能发布");
-        if (r.Lines.Count == 0) throw new ArgumentException($"{r.No} 还没有行，先建议行");
+        if (r.Status != VatReturnStatus.Open) throw new ArgumentException(L.T("{0} is {1} and cannot be released", r.No, r.Status.Text()));
+        if (r.Lines.Count == 0) throw new ArgumentException(L.T("{0} has no lines yet; suggest lines first", r.No));
         r.Status = VatReturnStatus.Released;
         r.ReleasedAt = Now;
         return r;
@@ -574,7 +574,7 @@ public partial class GlBook
     public VatReturn ReopenReturn(string no)
     {
         var r = Return(no);
-        if (r.Status != VatReturnStatus.Released) throw new ArgumentException($"{r.No} 状态是{r.Status.Text()}，只有已发布的能重新打开");
+        if (r.Status != VatReturnStatus.Released) throw new ArgumentException(L.T("{0} is {1}; only released returns can be reopened", r.No, r.Status.Text()));
         r.Status = VatReturnStatus.Open;
         return r;
     }
@@ -582,7 +582,7 @@ public partial class GlBook
     public VatReturn SubmitReturn(string no)
     {
         var r = Return(no);
-        if (r.Status != VatReturnStatus.Released) throw new ArgumentException($"{r.No} 状态是{r.Status.Text()}，要先发布再提交");
+        if (r.Status != VatReturnStatus.Released) throw new ArgumentException(L.T("{0} is {1}; release it before submitting", r.No, r.Status.Text()));
         r.Status = VatReturnStatus.Submitted;
         r.SubmittedAt = Now;
         var p = VatPeriod(r.PeriodNo);
@@ -596,7 +596,7 @@ public partial class GlBook
 
     public SettleResult SettleVat(DateTime from, DateTime to, DateTime postingDate, string? docNo, bool post)
     {
-        if (post) M.RequireModuleFeature(ModuleFeature.VatReturns, "不能过账增值税结算");
+        if (post) M.RequireModuleFeature(ModuleFeature.VatReturns, L.T("VAT settlement cannot be posted"));
         var open = Settleable(from, to).ToList();
         var lines = open.GroupBy(v => (v.AccountId, v.TaxId, Code: TaxCodeOf(v), v.Type, v.AmountType))
             .Select(g => new SettleLine(g.Key.AccountId, g.Key.TaxId, g.Key.Code, g.Key.Type, g.Key.AmountType, g.Sum(v => v.Base), g.Sum(v => v.Amount), g.Count()))
@@ -605,24 +605,24 @@ public partial class GlBook
         var no = docNo ?? $"VATSET-{from:yyyyMM}{(from.Month == to.Month && from.Year == to.Year ? "" : $"-{to:yyyyMM}")}";
         if (!post) return new(lines, net, null, no);
 
-        if (open.Count == 0) throw new ArgumentException($"{from:yyyy-MM-dd} ~ {to:yyyy-MM-dd} 没有未结的增值税分录");
-        if (M.Vat.SettlementAccountId == 0) throw new ArgumentException("总账设置里没有填增值税结算科目");
+        if (open.Count == 0) throw new ArgumentException(L.T("{0:yyyy-MM-dd} ~ {1:yyyy-MM-dd} has no open VAT entries", from, to));
+        if (M.Vat.SettlementAccountId == 0) throw new ArgumentException(L.T("The VAT settlement account is not set in general ledger setup"));
         return Atomic(() =>
         {
             CheckPeriodOpen(postingDate);
-            var reg = Open($"计算并过账增值税结算 {from:yyyy-MM-dd} ~ {to:yyyy-MM-dd}", "VATSTMT");
+            var reg = Open(L.T("Calculate and post VAT settlement {0:yyyy-MM-dd} ~ {1:yyyy-MM-dd}", from, to), "VATSTMT");
             var pseudo = new GlDoc { Id = 0, No = no, Date = postingDate };
             foreach (var g in lines.Where(x => x.Amount != 0))
-                Gl(pseudo, postingDate, new Cell(g.AccountId, $"增值税结算 {g.TaxCode} {g.Type.Text()}"), -g.Amount,
-                    $"结转{g.Type.Text()}增值税 {g.TaxCode}（{g.AmountType.Text()}）");
-            Gl(pseudo, postingDate, new Cell(M.Vat.SettlementAccountId, "总账设置 · 增值税结算科目"), lines.Sum(x => x.Amount),
-                net >= 0 ? $"应交增值税 {from:yyyy-MM}" : $"留抵增值税 {from:yyyy-MM}");
+                Gl(pseudo, postingDate, new Cell(g.AccountId, L.T("VAT settlement {0} {1}", g.TaxCode, g.Type.Text())), -g.Amount,
+                    L.T("Carry forward {0} VAT {1} ({2})", g.Type.Text(), g.TaxCode, g.AmountType.Text()));
+            Gl(pseudo, postingDate, new Cell(M.Vat.SettlementAccountId, L.T("General ledger setup · VAT settlement account")), lines.Sum(x => x.Amount),
+                net >= 0 ? L.T("VAT payable {0:yyyy-MM}", from) : L.T("VAT credit carried forward {0:yyyy-MM}", from));
             foreach (var g in open.GroupBy(v => (v.AccountId, v.TaxId, Code: TaxCodeOf(v), v.Type, v.AmountType)))
             {
                 var first = g.First();
                 var s = new VatEntry
                 {
-                    No = VatEntries.NextNo, PostingDate = postingDate, VatDate = postingDate, DocNo = no, DocType = "结算", Type = VatEntryType.Settlement,
+                    No = VatEntries.NextNo, PostingDate = postingDate, VatDate = postingDate, DocNo = no, DocType = L.T("Settlement"), Type = VatEntryType.Settlement,
                     Base = -g.Sum(v => v.Base), Amount = -g.Sum(v => v.Amount), TaxId = first.TaxId, TaxCode = g.Key.Code, TaxName = first.TaxName,
                     AmountType = first.AmountType, AccountId = first.AccountId, TransactionNo = _txn, RegisterNo = reg.No, Closed = true
                 };
@@ -647,11 +647,11 @@ public class FormulaEval(string text, Func<string, decimal> row)
     {
         var v = Expr();
         Skip();
-        if (_i < _s.Length) throw Err($"多余的「{_s[_i..]}」");
+        if (_i < _s.Length) throw Err(L.T("Extra \"{0}\"", _s[_i..]));
         return v;
     }
 
-    ArgumentException Err(string why) => new($"公式 {text} 看不懂：{why}");
+    ArgumentException Err(string why) => new(L.T("Cannot understand formula {0}: {1}", text, why));
     void Skip() { while (_i < _s.Length && char.IsWhiteSpace(_s[_i])) _i++; }
     bool Eat(char c) { Skip(); if (_i < _s.Length && _s[_i] == c) { _i++; return true; } return false; }
 
@@ -681,11 +681,11 @@ public class FormulaEval(string text, Func<string, decimal> row)
     {
         Skip();
         if (Eat('-')) return -Factor();
-        if (Eat('(')) { var v = Expr(); if (!Eat(')')) throw Err("缺「)」"); return v; }
+        if (Eat('(')) { var v = Expr(); if (!Eat(')')) throw Err(L.T("Missing \")\"")); return v; }
         if (Eat('['))
         {
             var end = _s.IndexOf(']', _i);
-            if (end < 0) throw Err("缺「]」");
+            if (end < 0) throw Err(L.T("Missing \"]\""));
             var r = _s[_i..end].Trim();
             _i = end + 1;
             return row(r);
@@ -701,16 +701,16 @@ public class FormulaEval(string text, Func<string, decimal> row)
             var st = _i;
             while (_i < _s.Length && char.IsLetter(_s[_i])) _i++;
             var fn = _s[st.._i].ToLowerInvariant();
-            if (!Eat('(')) throw Err($"{fn} 后面要有「(」");
+            if (!Eat('(')) throw Err(L.T("\"(\" is required after {0}", fn));
             var args = new List<decimal> { Expr() };
             while (Eat(',')) args.Add(Expr());
-            if (!Eat(')')) throw Err("缺「)」");
+            if (!Eat(')')) throw Err(L.T("Missing \")\""));
             return fn switch
             {
                 "max" => args.Max(), "min" => args.Min(), "abs" when args.Count == 1 => Math.Abs(args[0]),
-                _ => throw Err($"不认识的函数 {fn}（max / min / abs）")
+                _ => throw Err(L.T("Unknown function {0} (max / min / abs)", fn))
             };
         }
-        throw Err("缺数或 [行号]");
+        throw Err(L.T("Missing a number or [row no.]"));
     }
 }

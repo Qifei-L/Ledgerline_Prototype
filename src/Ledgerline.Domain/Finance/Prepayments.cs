@@ -26,7 +26,7 @@ public partial class GlBook
         int Acc(string code)
         {
             var id = M.AccByCode(code);
-            if (InfoOf(id).Type != AccType.Posting) throw new ArgumentException($"{code} 不是过账科目");
+            if (InfoOf(id).Type != AccType.Posting) throw new ArgumentException(L.T("{0} is not a posting account", code));
             return id;
         }
         if (r.SalesAccount != null) M.Prepayment.SalesPrepaymentAccountId = Acc(r.SalesAccount);
@@ -37,7 +37,7 @@ public partial class GlBook
     int PrepaymentAccount(OrderSide side)
     {
         var id = side == OrderSide.Sales ? M.Prepayment.SalesPrepaymentAccountId : M.Prepayment.PurchasePrepaymentAccountId;
-        if (id == 0) throw new ArgumentException($"还没设置{(side == OrderSide.Sales ? "销售" : "采购")}预付款科目");
+        if (id == 0) throw new ArgumentException(L.T("The {0} prepayment account is not set up yet", (side == OrderSide.Sales ? L.T("Sales") : L.T("Purchases"))));
         return id;
     }
 
@@ -56,9 +56,9 @@ public partial class GlBook
     {
         M.RequireTradeFeature(TradeFeature.Prepayment);
         var o = OrderOps.Order(M, orderNo);
-        if (o.Status != OrderStatus.Open) throw new ArgumentException($"{o.No} 已完成");
+        if (o.Status != OrderStatus.Open) throw new ArgumentException(L.T("{0} is already completed", o.No));
         var targetPct = r.Percent ?? o.PrepaymentPct;
-        if (targetPct <= 0 || targetPct > 100) throw new ArgumentException($"{o.No} 预付款百分比必须在 0 到 100 之间");
+        if (targetPct <= 0 || targetPct > 100) throw new ArgumentException(L.T("{0} prepayment percentage must be between 0 and 100", o.No));
         var acc = M.Code(PrepaymentAccount(o.Side))!;
         var contact = M.ContactById(o.ContactId)!;
         var cur = o.Currency;
@@ -85,11 +85,11 @@ public partial class GlBook
             picked.Add((l, addNet, addGross, vat));
         }
 
-        if (picked.Count == 0) throw new ArgumentException($"{o.No} 当前没有可追加开具的预付款金额");
+        if (picked.Count == 0) throw new ArgumentException(L.T("{0} has no prepayment amount left to invoice", o.No));
         var d = PostBill(new BillReq(o.Side == OrderSide.Sales ? "customer" : "vendor", contact.Name, r.Date,
-            picked.Select(x => new BillLineReq(acc, x.GrossDoc, x.Vat.Select(id => M.Tax(id)!.Code).ToList(), $"{o.No} 第 {x.Line.LineNo} 行预付款")).ToList(),
-            AmountsIncludeTax: true, CurrencyCode: cur, ExternalDocNo: r.ExternalDocNo, Description: $"预付款发票 {o.No}", DocumentDate: o.DocumentDate, CurrencyRate: o.CurrencyRate, Salesperson: o.Salesperson, ShipTo: o.ShipTo, BillTo: o.BillTo));
-        d.Origin += $"（预付款 {o.No}）";
+            picked.Select(x => new BillLineReq(acc, x.GrossDoc, x.Vat.Select(id => M.Tax(id)!.Code).ToList(), L.T("{0} line {1} prepayment", o.No, x.Line.LineNo))).ToList(),
+            AmountsIncludeTax: true, CurrencyCode: cur, ExternalDocNo: r.ExternalDocNo, Description: L.T("Prepayment invoice {0}", o.No), DocumentDate: o.DocumentDate, CurrencyRate: o.CurrencyRate, Salesperson: o.Salesperson, ShipTo: o.ShipTo, BillTo: o.BillTo));
+        d.Origin += L.T("(prepayment {0})", o.No);
         foreach (var x in picked)
         {
             x.Line.PrepaidGross = RoundIn(cur, x.Line.PrepaidGross + x.GrossDoc);
@@ -127,10 +127,10 @@ public partial class GlBook
         var acc = M.Code(PrepaymentAccount(o.Side))!;
         var contact = M.ContactById(o.ContactId)!;
         var cm = PostBill(new BillReq(o.Side == OrderSide.Sales ? "customer" : "vendor", contact.Name, invoice.Date,
-            deduct.Select(x => new BillLineReq(acc, x.GrossDoc, x.Line.PrepaidTaxIds.Select(id => M.Tax(id)!.Code).ToList(), $"{o.No} 第 {x.Line.LineNo} 行按比例扣预付款")).ToList(),
-            "credit", AmountsIncludeTax: true, CurrencyCode: cur, Description: $"扣预付款 {o.No} → {invoice.No}",
+            deduct.Select(x => new BillLineReq(acc, x.GrossDoc, x.Line.PrepaidTaxIds.Select(id => M.Tax(id)!.Code).ToList(), L.T("{0} line {1}: prepayment deducted proportionally", o.No, x.Line.LineNo))).ToList(),
+            "credit", AmountsIncludeTax: true, CurrencyCode: cur, Description: L.T("Deduct prepayment {0} → {1}", o.No, invoice.No),
             DocumentDate: invoice.DocumentDate, CurrencyRate: invoice.EnteredRate, Salesperson: invoice.Salesperson, ShipTo: invoice.ShipTo, BillTo: invoice.BillTo));
-        cm.Origin += $"（扣预付款 {o.No}）";
+        cm.Origin += L.T("(prepayment deducted {0})", o.No);
         foreach (var (line, gross) in deduct) line.PrepaidDeducted = RoundIn(cur, line.PrepaidDeducted + gross);
         o.PostedDocs.Add(cm.No);
         var side = o.Side == OrderSide.Sales ? CvSide.Customer : CvSide.Vendor;

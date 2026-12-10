@@ -14,7 +14,7 @@ public class AnaSet
 {
     public string Page { get; init; } = "";
     public List<AnaField> Fields { get; init; } = new();
-    public AnaField F(string name) => Fields.FirstOrDefault(f => f.Name == name) ?? throw new ArgumentException($"{Page} 没有字段：{name}");
+    public AnaField F(string name) => Fields.FirstOrDefault(f => f.Name == name) ?? throw new ArgumentException(L.T("{0} has no field: {1}", Page, name));
 }
 
 public class AnaValue
@@ -85,7 +85,7 @@ public class PivotNode
     public string Key { get; set; } = "";
     public string[] Path { get; set; } = [];
     public int Depth => Path.Length;
-    public string Label => Path.Length == 0 ? "合计" : Path[^1];
+    public string Label => Path.Length == 0 ? L.T("Total") : Path[^1];
     public bool HasChildren { get; set; }
     /// Column key ("" = row total) → one accumulator per value.
     public Dictionary<string, Acc[]> Cells { get; } = new();
@@ -104,7 +104,7 @@ public class PivotResult
 public static class Analysis
 {
     public const int MaxColumns = 60;
-    public static readonly (string Code, string Text)[] Aggs = [("sum", "合计"), ("count", "计数"), ("avg", "平均"), ("min", "最小"), ("max", "最大")];
+    public static (string Code, string Text)[] Aggs => L.Cached<(string Code, string Text)[]>(() => [("sum", L.T("Total")), ("count", L.T("Count")), ("avg", L.T("Average")), ("min", L.T("Minimum")), ("max", L.T("Maximum"))]);
     public static string AggText(string a) => Aggs.FirstOrDefault(x => x.Code == a).Text ?? a;
     const char Sep = '\u001f';
 
@@ -145,7 +145,7 @@ public static class Analysis
         {
             var path = rowF.Select(f => f.Text(r)).ToArray();
             var col = colF.Count == 0 ? null : ColKey(r);
-            if (col != null && !keep.Contains(col)) col = "（其他）";
+            if (col != null && !keep.Contains(col)) col = L.T("(other)");
             var nums = valF.Select(f => f.Number?.Invoke(r) ?? 0m).ToArray();
             for (var depth = 0; depth <= path.Length; depth++)
             {
@@ -170,7 +170,7 @@ public static class Analysis
         Walk(nodes[""]);
 
         var cols = keep.OrderBy(k => k, StringComparer.Ordinal).ToList();
-        if (cut) cols.Add("（其他）");
+        if (cut) cols.Add(L.T("(other)"));
         return new PivotResult { ColumnKeys = cols, ColumnsCut = cut, Nodes = ordered, RowCount = rows.Count, Ms = sw.ElapsedMilliseconds };
 
         void AddTo(PivotNode n, string col, decimal[] nums)
@@ -194,11 +194,11 @@ public static class Analysis
     }
 
     // ---------- the four list pages ----------
-    public static readonly (string Page, string Name)[] Pages = [("items", "商品"), ("ile", "商品分类账"), ("values", "价值分录"), ("gl-entries", "总账分录")];
+    public static (string Page, string Name)[] Pages => L.Cached<(string Page, string Name)[]>(() => [("items", L.T("Item")), ("ile", L.T("Item ledger")), ("values", L.T("Value entries")), ("gl-entries", L.T("G/L entries"))]);
 
     static string Month(DateTime d) => d.ToString("yyyy-MM");
-    static string YesNo(bool b) => b ? "是" : "否";
-    static string Level(List<string> path, int i) => path.Count > i ? path[i] : "（无）";
+    static string YesNo(bool b) => b ? L.T("Yes") : L.T("No");
+    static string Level(List<string> path, int i) => path.Count > i ? path[i] : L.T("(none)");
 
     public static AnaSet For(GlBook gl, string page) => page switch
     {
@@ -206,7 +206,7 @@ public static class Analysis
         "ile" => IleSet(gl),
         "values" => ValueSet(gl),
         "gl-entries" => EntrySet(gl),
-        _ => throw new ArgumentException($"没有这个列表：{page}（items / ile / values / gl-entries）")
+        _ => throw new ArgumentException(L.T("No such list: {0} (items / ile / values / gl-entries)", page))
     };
 
     /// The page's rows before any analysis filter (reversed pairs hidden unless 显示已冲销 is on).
@@ -219,7 +219,7 @@ public static class Analysis
             "ile" => gl.Iles.ScanAll().Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
             "values" => gl.Values.ScanAll().Where(v => gl.ShowReversed || !gl.Hidden(v, cancelled)),
             "gl-entries" => gl.Entries.ScanAll().Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
-            _ => throw new ArgumentException($"没有这个列表：{page}")
+            _ => throw new ArgumentException(L.T("No such list: {0}", page))
         };
     }
 
@@ -245,17 +245,17 @@ public static class Analysis
             Page = "items",
             Fields =
             [
-                new("编号", o => I(o).No), new("名称", o => I(o).Name),
-                new("商品类别", o => I(o).Category ?? "（无）"),
-                new("一级类别", o => Level(cats(I(o).Id), 0)), new("二级类别", o => Level(cats(I(o).Id), 1)), new("三级类别", o => Level(cats(I(o).Id), 2)),
-                new("类型", o => I(o).Type.Text()), new("计价方法", o => I(o).Costing.Text()),
-                new("一般产品过账组", o => I(o).GenProd), new("存货过账组", o => I(o).InvGroup == "" ? "（空）" : I(o).InvGroup),
-                new("销售税种", o => gl.M.TaxLabels(I(o).SalesTaxIds)), new("基本计量单位", o => I(o).Unit), new("追踪代码", o => I(o).Tracking.Text()),
-                new("冻结", o => ItemFilter.BlockText(I(o))), new("有库存", o => YesNo(Qty(o) > 0)),
-                new("库存数量", o => Qty(o).ToString("0.###"), Qty),
-                new("库存价值", o => values.GetValueOrDefault(I(o).Id).ToString("N2"), o => values.GetValueOrDefault(I(o).Id)),
-                new("单价", o => I(o).UnitPrice.ToString("N2"), o => I(o).UnitPrice),
-                new("单位成本", o => gl.UnitCost(I(o)).ToString("N2"), o => gl.UnitCost(I(o))),
+                new(L.T("No."), o => I(o).No), new(L.T("Name"), o => I(o).Name),
+                new(L.T("Item category"), o => I(o).Category ?? L.T("(none)")),
+                new(L.T("Category level 1"), o => Level(cats(I(o).Id), 0)), new(L.T("Category level 2"), o => Level(cats(I(o).Id), 1)), new(L.T("Category level 3"), o => Level(cats(I(o).Id), 2)),
+                new(L.T("Type"), o => I(o).Type.Text()), new(L.T("Costing method"), o => I(o).Costing.Text()),
+                new(L.T("Gen. product posting group"), o => I(o).GenProd), new(L.T("Inventory posting group"), o => I(o).InvGroup == "" ? L.T("(empty)") : I(o).InvGroup),
+                new(L.T("Sales tax"), o => gl.M.TaxLabels(I(o).SalesTaxIds)), new(L.T("Base unit of measure"), o => I(o).Unit), new(L.T("Tracking code"), o => I(o).Tracking.Text()),
+                new(L.T("Blocked"), o => ItemFilter.BlockText(I(o))), new(L.T("In stock"), o => YesNo(Qty(o) > 0)),
+                new(L.T("Stock quantity"), o => Qty(o).ToString("0.###"), Qty),
+                new(L.T("Stock value"), o => values.GetValueOrDefault(I(o).Id).ToString("N2"), o => values.GetValueOrDefault(I(o).Id)),
+                new(L.T("Unit price"), o => I(o).UnitPrice.ToString("N2"), o => I(o).UnitPrice),
+                new(L.T("Unit cost"), o => gl.UnitCost(I(o)).ToString("N2"), o => gl.UnitCost(I(o))),
             ]
         };
     }
@@ -274,15 +274,15 @@ public static class Analysis
             Page = "ile",
             Fields =
             [
-                new("过账日期", o => E(o).Date.ToString("yyyy-MM-dd")), new("年", o => E(o).Date.Year.ToString()), new("月份", o => Month(E(o).Date)),
-                new("单据", o => E(o).DocNo), new("单据类型", o => KindText(E(o).DocId) ?? "（无）"),
-                new("商品", o => gl.M.ItemById(E(o).ItemId)?.Name ?? ""),
-                new("商品类别", o => gl.M.ItemById(E(o).ItemId)?.Category ?? "（无）"), new("一级类别", o => Level(cats(E(o).ItemId), 0)),
-                new("仓库", o => gl.M.LocName(E(o).LocationId)), new("入库/出库", o => E(o).Qty > 0 ? "入库" : "出库"),
-                new("批号", o => E(o).LotNo ?? "（无）"), new("序列号", o => E(o).SerialNo ?? "（无）"),
-                new("存货科目", o => gl.M.AccLabel(E(o).InvAccountId)), new("来源代码", o => E(o).SourceCode),
-                new("数量", o => E(o).Qty.ToString("0.###"), o => E(o).Qty),
-                new("成本金额", o => Cost(E(o).No).ToString("N2"), o => Cost(E(o).No)),
+                new(L.T("Posting date"), o => E(o).Date.ToString("yyyy-MM-dd")), new(L.T("Year"), o => E(o).Date.Year.ToString()), new(L.T("Month"), o => Month(E(o).Date)),
+                new(L.T("Document"), o => E(o).DocNo), new(L.T("Document type"), o => KindText(E(o).DocId) ?? L.T("(none)")),
+                new(L.T("Item"), o => gl.M.ItemById(E(o).ItemId)?.Name ?? ""),
+                new(L.T("Item category"), o => gl.M.ItemById(E(o).ItemId)?.Category ?? L.T("(none)")), new(L.T("Category level 1"), o => Level(cats(E(o).ItemId), 0)),
+                new(L.T("Warehouse"), o => gl.M.LocName(E(o).LocationId)), new(L.T("Inbound/outbound"), o => E(o).Qty > 0 ? L.T("Inbound") : L.T("Outbound")),
+                new(L.T("Lot no."), o => E(o).LotNo ?? L.T("(none)")), new(L.T("Serial no."), o => E(o).SerialNo ?? L.T("(none)")),
+                new(L.T("Inventory account"), o => gl.M.AccLabel(E(o).InvAccountId)), new(L.T("Source code"), o => E(o).SourceCode),
+                new(L.T("Quantity"), o => E(o).Qty.ToString("0.###"), o => E(o).Qty),
+                new(L.T("Cost amount"), o => Cost(E(o).No).ToString("N2"), o => Cost(E(o).No)),
             ]
         };
     }
@@ -296,15 +296,15 @@ public static class Analysis
             Page = "values",
             Fields =
             [
-                new("过账日期", o => V(o).Date.ToString("yyyy-MM-dd")), new("年", o => V(o).Date.Year.ToString()), new("月份", o => Month(V(o).Date)),
-                new("成本月份", o => Month(V(o).ValuationDate)), new("单据", o => V(o).DocNo),
-                new("商品", o => gl.M.ItemById(V(o).ItemId)?.Name ?? ""),
-                new("商品类别", o => gl.M.ItemById(V(o).ItemId)?.Category ?? "（无）"), new("一级类别", o => Level(cats(V(o).ItemId), 0)),
-                new("存货科目", o => gl.M.AccLabel(V(o).InvAccountId)),
-                new("对方科目", o => V(o).OffsetAccountId == 0 ? "（单据上）" : gl.M.AccLabel(V(o).OffsetAccountId)),
-                new("分录类型", o => V(o).EntryType.Text()),
-                new("来源代码", o => V(o).SourceCode), new("调整", o => YesNo(V(o).IsAdjustment)),
-                new("金额", o => V(o).Amount.ToString("N2"), o => V(o).Amount),
+                new(L.T("Posting date"), o => V(o).Date.ToString("yyyy-MM-dd")), new(L.T("Year"), o => V(o).Date.Year.ToString()), new(L.T("Month"), o => Month(V(o).Date)),
+                new(L.T("Cost month"), o => Month(V(o).ValuationDate)), new(L.T("Document"), o => V(o).DocNo),
+                new(L.T("Item"), o => gl.M.ItemById(V(o).ItemId)?.Name ?? ""),
+                new(L.T("Item category"), o => gl.M.ItemById(V(o).ItemId)?.Category ?? L.T("(none)")), new(L.T("Category level 1"), o => Level(cats(V(o).ItemId), 0)),
+                new(L.T("Inventory account"), o => gl.M.AccLabel(V(o).InvAccountId)),
+                new(L.T("Offset account"), o => V(o).OffsetAccountId == 0 ? L.T("(on document)") : gl.M.AccLabel(V(o).OffsetAccountId)),
+                new(L.T("Entry type"), o => V(o).EntryType.Text()),
+                new(L.T("Source code"), o => V(o).SourceCode), new(L.T("Adjustment"), o => YesNo(V(o).IsAdjustment)),
+                new(L.T("Amount"), o => V(o).Amount.ToString("N2"), o => V(o).Amount),
             ]
         };
     }
@@ -317,16 +317,16 @@ public static class Analysis
             Page = "gl-entries",
             Fields =
             [
-                new("过账日期", o => E(o).Date.ToString("yyyy-MM-dd")), new("年", o => E(o).Date.Year.ToString()), new("月份", o => Month(E(o).Date)),
-                new("科目", o => gl.M.AccLabel(E(o).AccountId)),
-                new("一级科目", o => (gl.M.Acc(E(o).AccountId)?.Code ?? "").Length >= 4 ? gl.M.Acc(E(o).AccountId)!.Code[..4] : gl.M.Acc(E(o).AccountId)?.Code ?? ""),
-                new("单据", o => E(o).DocNo), new("部门", o => E(o).Dept ?? "（空）"), new("项目", o => E(o).Project ?? "（空）"),
-                new("往来方", o => gl.M.ContactById(E(o).ContactId)?.Name ?? "（无）"),
-                new("来源代码", o => E(o).SourceCode), new("原因代码", o => E(o).ReasonCode ?? "（空）"),
-                new("更正", o => YesNo(E(o).Correction)), new("结转", o => YesNo(E(o).Closing)),
-                new("借方", o => E(o).Debit.ToString("N2"), o => E(o).Debit),
-                new("贷方", o => E(o).Credit.ToString("N2"), o => E(o).Credit),
-                new("净额", o => (E(o).Debit - E(o).Credit).ToString("N2"), o => E(o).Debit - E(o).Credit),
+                new(L.T("Posting date"), o => E(o).Date.ToString("yyyy-MM-dd")), new(L.T("Year"), o => E(o).Date.Year.ToString()), new(L.T("Month"), o => Month(E(o).Date)),
+                new(L.T("Account"), o => gl.M.AccLabel(E(o).AccountId)),
+                new(L.T("Top-level account"), o => (gl.M.Acc(E(o).AccountId)?.Code ?? "").Length >= 4 ? gl.M.Acc(E(o).AccountId)!.Code[..4] : gl.M.Acc(E(o).AccountId)?.Code ?? ""),
+                new(L.T("Document"), o => E(o).DocNo), new(L.T("Department"), o => E(o).Dept ?? L.T("(empty)")), new(L.T("Project"), o => E(o).Project ?? L.T("(empty)")),
+                new(L.T("Customer/vendor"), o => gl.M.ContactById(E(o).ContactId)?.Name ?? L.T("(none)")),
+                new(L.T("Source code"), o => E(o).SourceCode), new(L.T("Reason code"), o => E(o).ReasonCode ?? L.T("(empty)")),
+                new(L.T("Correction"), o => YesNo(E(o).Correction)), new(L.T("Closing"), o => YesNo(E(o).Closing)),
+                new(L.T("Debit"), o => E(o).Debit.ToString("N2"), o => E(o).Debit),
+                new(L.T("Credit"), o => E(o).Credit.ToString("N2"), o => E(o).Credit),
+                new(L.T("Net amount"), o => (E(o).Debit - E(o).Credit).ToString("N2"), o => E(o).Debit - E(o).Credit),
             ]
         };
     }
@@ -351,7 +351,7 @@ public class ItemFilter
     public string? Tax { get; set; }
 
     public static string BlockText(Item i) =>
-        i.Blocked ? "冻结" : i.SalesBlocked && i.PurchaseBlocked ? "销售、采购冻结" : i.SalesBlocked ? "销售冻结" : i.PurchaseBlocked ? "采购冻结" : "否";
+        i.Blocked ? L.T("Blocked") : i.SalesBlocked && i.PurchaseBlocked ? L.T("Sales and purchases blocked") : i.SalesBlocked ? L.T("Sales blocked") : i.PurchaseBlocked ? L.T("Purchases blocked") : L.T("No");
 
     public static ItemFilter From(Dictionary<string, string>? d)
     {
@@ -378,7 +378,7 @@ public class ItemFilter
     static bool Is(string? filter, string value) => filter == null || filter == value;
 
     /// Category filter value for items that have no category.
-    public const string NoCategory = "（无）";
+    public static string NoCategory => L.T("(none)");
 
     public List<Item> Apply(GlBook gl)
     {
@@ -407,10 +407,9 @@ public class ItemFilter
     }
 
     /// Built-in views of the item list (BC: 全部 plus a few predefined ones).
-    public static readonly (string Name, Dictionary<string, string> Filters)[] Predefined =
-    [
-        ("全部", new()), ("有库存", new() { ["hasStock"] = "true" }), ("已冻结", new() { ["blocked"] = "any" }), ("服务", new() { ["type"] = "服务" }),
-    ];
+    public static (string Name, Dictionary<string, string> Filters)[] Predefined => L.Cached<(string Name, Dictionary<string, string> Filters)[]>(() => [
+        (L.T("All"), new()), (L.T("In stock"), new() { ["hasStock"] = "true" }), (L.T("Is blocked"), new() { ["blocked"] = "any" }), (L.T("Service"), new() { ["type"] = L.T("Service") }),
+    ]);
 }
 
 public partial class GlBook
@@ -422,8 +421,8 @@ public partial class GlBook
 
     public SavedView SaveView(string page, string name, Dictionary<string, string> filters)
     {
-        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("视图要有名称");
-        if (ItemFilter.Predefined.Any(p => p.Name == name)) throw new ArgumentException($"「{name}」是预设视图，换个名字");
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException(L.T("A view needs a name"));
+        if (ItemFilter.Predefined.Any(p => p.Name == name)) throw new ArgumentException(L.T("\"{0}\" is a preset view; use another name", name));
         Views.RemoveAll(v => v.Page == page && v.Name == name);
         var v = new SavedView { Page = page, Name = name.Trim(), Filters = new(filters) };
         Views.Add(v);
@@ -432,7 +431,7 @@ public partial class GlBook
 
     public SavedAnalysis SaveAnalysis(string page, string name, AnaLayout layout)
     {
-        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("分析要有名称");
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException(L.T("An analysis needs a name"));
         Analysis.For(this, page); // unknown page → error
         Analyses.RemoveAll(a => a.Page == page && a.Name == name);
         var a = new SavedAnalysis

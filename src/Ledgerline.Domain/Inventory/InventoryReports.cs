@@ -83,14 +83,14 @@ public partial class GlBook
         {
             var e = Iles.Get(g.Key.Item1);
             var first = g.First();
-            var what = first.EntryType == ValueEntryType.Revaluation ? "存货重估"
-                : first.IsAdjustment ? "调整成本"
-                : first.ChargeNo != null ? $"附加费 {first.ChargeNo}"
-                : Doc(g.Key.DocNo)?.Kind.Text() ?? "成本变动";
+            var what = first.EntryType == ValueEntryType.Revaluation ? L.T("Inventory revaluation")
+                : first.IsAdjustment ? L.T("Adjust cost")
+                : first.ChargeNo != null ? L.T("Item charge {0}", first.ChargeNo)
+                : Doc(g.Key.DocNo)?.Kind.Text() ?? L.T("Cost change");
             // An adjust-cost posting has no document of its own: it opens the document whose cost it corrects.
             // Its number is shown the way Adjust Cost names it today ("调整成本 SI-033"), whatever older books stored.
             var docId = first.IsAdjustment ? e.DocId.Value : Doc(g.Key.DocNo)?.Id ?? e.DocId.Value;
-            var docNo = first.IsAdjustment ? $"调整成本 {e.DocNo}" : g.Key.DocNo;
+            var docNo = first.IsAdjustment ? L.T("Adjust cost {0}", e.DocNo) : g.Key.DocNo;
             raw.Add((g.Key.Date, 1, e.No, e, docNo, docId, what, first.IsAdjustment ? null : e.DocNo, 0m, g.Sum(v => v.Amount)));
         }
 

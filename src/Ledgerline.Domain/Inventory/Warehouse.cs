@@ -127,7 +127,7 @@ public static class WarehouseOps
         list.Select(x => no(x)).Where(x => x.StartsWith(prefix + "-"))
             .Select(x => int.TryParse(x[(prefix.Length + 1)..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
-    static Location Loc(BcMaster m, string name) => GlOps.Named(m.Locations, l => l.Name, name, "仓库");
+    static Location Loc(BcMaster m, string name) => GlOps.Named(m.Locations, l => l.Name, name, L.T("Warehouse"));
 
     /// Stock at a location as of a date, per lot / serial (BC: Calculate Inventory).
     static Dictionary<(int Item, string? Lot, string? Serial), decimal> StockAt(GlBook gl, int locationId, DateTime asOf) =>
@@ -157,14 +157,14 @@ public static class WarehouseOps
                 c.Lines.Add(new PhysCountLine { LineNo = c.Lines.Count + 1, ItemId = item.Id, LotNo = k.Lot, SerialNo = k.Serial, QtyCalculated = qty, QtyCounted = qty });
         }
         m.PhysCounts.Add(c);
-        DraftLog.Created(m, "盘点单", c.No);
+        DraftLog.Created(m, L.T("Inventory counts"), c.No);
         return c;
     }
 
     static PhysCount OpenCount(BcMaster m, string no)
     {
-        var c = m.PhysCounts.ByNo(no) ?? throw new ArgumentException($"找不到盘点单：{no}");
-        if (c.Status != PhysCountStatus.Open) throw new ArgumentException($"{no} 已过账");
+        var c = m.PhysCounts.ByNo(no) ?? throw new ArgumentException(L.T("Count sheet not found: {0}", no));
+        if (c.Status != PhysCountStatus.Open) throw new ArgumentException(L.T("{0} is already posted", no));
         return c;
     }
 
@@ -176,14 +176,14 @@ public static class WarehouseOps
         var before = DraftLog.Snap(gl.M, c);
         foreach (var l in lines)
         {
-            if (l.QtyCounted < 0) throw new ArgumentException("实盘数量不能小于 0");
-            if (l.UnitCost < 0) throw new ArgumentException("单位成本不能是负数");
-            var line = c.Lines.FirstOrDefault(x => x.LineNo == l.LineNo) ?? throw new ArgumentException($"{no} 没有第 {l.LineNo} 行");
+            if (l.QtyCounted < 0) throw new ArgumentException(L.T("Counted quantity cannot be less than 0"));
+            if (l.UnitCost < 0) throw new ArgumentException(L.T("Unit cost cannot be negative"));
+            var line = c.Lines.FirstOrDefault(x => x.LineNo == l.LineNo) ?? throw new ArgumentException(L.T("{0} has no line {1}", no, l.LineNo));
             line.QtyCounted = l.QtyCounted;
             line.UnitCost = l.UnitCost;
         }
         c.Version++;
-        DraftLog.Changed(gl.M, "盘点单", c.No, before, c);
+        DraftLog.Changed(gl.M, L.T("Inventory counts"), c.No, before, c);
         return c;
     }
 
@@ -194,7 +194,7 @@ public static class WarehouseOps
         var c = OpenCount(m, no);
         DraftVersion.Check(c.Version, r.Version);
         var reason = string.IsNullOrWhiteSpace(r.ReasonCode) ? null : r.ReasonCode.Trim();
-        if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException($"找不到原因代码：{reason}");
+        if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException(L.T("Reason code not found: {0}", reason));
         var offset = string.IsNullOrWhiteSpace(r.OffsetAccount) ? 0 : m.AccByCode(r.OffsetAccount.Trim());
         var before = DraftLog.Snap(m, c);
         c.ReasonCode = reason;
@@ -202,7 +202,7 @@ public static class WarehouseOps
         c.Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim();
         c.OffsetAccountId = offset;
         c.Version++;
-        DraftLog.Changed(m, "盘点单", c.No, before, c);
+        DraftLog.Changed(m, L.T("Inventory counts"), c.No, before, c);
         return c;
     }
 
@@ -211,7 +211,7 @@ public static class WarehouseOps
     {
         var c = OpenCount(m, no);
         m.PhysCounts.Remove(c);
-        DraftLog.Deleted(m, "盘点单", c.No);
+        DraftLog.Deleted(m, L.T("Inventory counts"), c.No);
         return c;
     }
 
@@ -225,13 +225,13 @@ public static class WarehouseOps
         {
             var offset = c.OffsetAccountId == 0 ? null : m.Code(c.OffsetAccountId);
             var req = new DocReq("adjustment", c.Date, null, m.LocName(c.LocationId), null,
-                diffs.Select(l => new LineReq(m.ItemById(l.ItemId)!.Name, l.Difference, 0, null, null, 0, 0, $"盘点 {c.No}",
+                diffs.Select(l => new LineReq(m.ItemById(l.ItemId)!.Name, l.Difference, 0, null, null, 0, 0, L.T("Count {0}", c.No),
                     Lot: l.LotNo, Serial: l.SerialNo,
                     CostAmount: l.Difference > 0 && l.UnitCost is decimal uc ? uc * l.Difference : null,
                     OffsetAccount: offset)).ToList(),
                 Dept: c.Dept, Project: c.Project, ReasonCode: c.ReasonCode);
             var d = GlOps.Post(gl, req);
-            d.Origin = $"盘点 {c.No}";
+            d.Origin = L.T("Count {0}", c.No);
             c.PostedDocNo = d.No;
         }
         c.Status = PhysCountStatus.Posted;
@@ -244,16 +244,16 @@ public static class WarehouseOps
     {
         m.RequireModuleFeature(ModuleFeature.Assembly);
         var parent = GlOps.FindItem(m, r.Item);
-        if (parent.Type != ItemType.Inventory) throw new ArgumentException($"{parent.Name} 不是库存商品，不能组装");
-        if (r.Lines.Count == 0) throw new ArgumentException("物料清单至少要有一个组件");
+        if (parent.Type != ItemType.Inventory) throw new ArgumentException(L.T("{0} is not an inventory item and cannot be assembled", parent.Name));
+        if (r.Lines.Count == 0) throw new ArgumentException(L.T("A bill of materials needs at least one component"));
         var lines = new List<BomLine>();
         foreach (var l in r.Lines)
         {
             var comp = GlOps.FindItem(m, l.Item);
-            if (comp.Id == parent.Id) throw new ArgumentException("组件不能是成品本身");
-            if (comp.Type != ItemType.Inventory) throw new ArgumentException($"组件 {comp.Name} 不是库存商品");
-            if (l.QtyPer <= 0) throw new ArgumentException($"组件 {comp.Name} 的单位用量要大于 0");
-            if (lines.Any(x => x.ItemId == comp.Id)) throw new ArgumentException($"组件 {comp.Name} 重复");
+            if (comp.Id == parent.Id) throw new ArgumentException(L.T("A component cannot be the finished item itself"));
+            if (comp.Type != ItemType.Inventory) throw new ArgumentException(L.T("Component {0} is not an inventory item", comp.Name));
+            if (l.QtyPer <= 0) throw new ArgumentException(L.T("Quantity per unit of component {0} must be greater than 0", comp.Name));
+            if (lines.Any(x => x.ItemId == comp.Id)) throw new ArgumentException(L.T("Component {0} is duplicated", comp.Name));
             lines.Add(new BomLine { ItemId = comp.Id, QtyPer = l.QtyPer });
         }
         var bom = m.Boms.OfParent(parent.Id);
@@ -265,9 +265,9 @@ public static class WarehouseOps
     /// 删除物料清单: assemblies already posted keep their records and documents.
     public static Bom DeleteBom(BcMaster m, int id)
     {
-        var bom = m.Boms.ById(id) ?? throw new ArgumentException($"找不到物料清单 #{id}");
+        var bom = m.Boms.ById(id) ?? throw new ArgumentException(L.T("Bill of materials #{0} not found", id));
         m.Boms.Remove(bom);
-        m.Log("物料清单", m.ItemById(bom.ParentItemId)?.Name ?? $"#{bom.ParentItemId}", "物料清单", $"{bom.Lines.Count} 个组件", null, "删除");
+        m.Log(L.T("Bills of materials"), m.ItemById(bom.ParentItemId)?.Name ?? $"#{bom.ParentItemId}", L.T("Bills of materials"), L.T("{0} components", bom.Lines.Count), null, L.T("Deleted"));
         return bom;
     }
 
@@ -279,9 +279,9 @@ public static class WarehouseOps
         var m = gl.M;
         m.RequireModuleFeature(ModuleFeature.Assembly);
         var parent = GlOps.FindItem(m, r.Item);
-        var bom = m.Boms.OfParent(parent.Id) ?? throw new ArgumentException($"{parent.Name} 没有物料清单");
-        if (r.Qty <= 0) throw new ArgumentException("组装数量要大于 0");
-        var locId = m.RequireLocationId(r.Location, $"组装 {parent.Name}");
+        var bom = m.Boms.OfParent(parent.Id) ?? throw new ArgumentException(L.T("{0} has no bill of materials", parent.Name));
+        if (r.Qty <= 0) throw new ArgumentException(L.T("Assembly quantity must be greater than 0"));
+        var locId = m.RequireLocationId(r.Location, L.T("Assembly {0}", parent.Name));
         var location = m.LocName(locId.Value);
         var no = $"ASM-{m.Assemblies.NextSeq("ASM"):000}";
         var compTrackByItemId = (r.ComponentTracking ?? [])
@@ -292,19 +292,19 @@ public static class WarehouseOps
             {
                 var comp = m.ItemById(l.ItemId)!;
                 compTrackByItemId.TryGetValue(comp.Id, out var ct);
-                return new LineReq(comp.Name, -Money.Round(l.QtyPer * r.Qty, 4), 0, null, null, 0, 0, $"组装 {no} 消耗",
+                return new LineReq(comp.Name, -Money.Round(l.QtyPer * r.Qty, 4), 0, null, null, 0, 0, L.T("Assembly {0} consumption", no),
                     Lot: ct?.Lot, Serial: ct?.Serial, Expiry: ct?.Expiry, Tracking: ct?.Tracking);
             }).ToList();
             var use = GlOps.Post(gl, new DocReq("adjustment", r.Date, null, location, null, useLines));
-            use.Origin = $"组装消耗 {no}";
+            use.Origin = L.T("Assembly consumption {0}", no);
             var consumedIleNos = use.Lines.Select(l => l.IleNo).Where(n => n > 0).Distinct().ToList();
             // What the components cost leaving stock: the value entries the consumption just posted.
             var total = -gl.Values.OfDocNo(use.No).Where(v => !v.IsAdjustment && v.EntryType != ValueEntryType.Variance).Sum(v => v.Amount);
             var made = GlOps.Post(gl, new DocReq("adjustment", r.Date, null, location, null,
-                [new LineReq(parent.Name, r.Qty, 0, null, null, 0, 0, $"组装 {no} 产出",
+                [new LineReq(parent.Name, r.Qty, 0, null, null, 0, 0, L.T("Assembly {0} output", no),
                     Lot: r.Lot, Serial: r.Serial, Expiry: r.Expiry, Tracking: r.OutputTracking,
                     CostAmount: total, SourceIleNos: consumedIleNos)]));
-            made.Origin = $"组装产出 {no}";
+            made.Origin = L.T("Assembly output {0}", no);
             return (use, made, total);
         });
         var rec = new AssemblyRecord
@@ -322,23 +322,23 @@ public static class WarehouseOps
     {
         m.RequireInvFeature(InvFeature.Planning);
         var item = GlOps.FindItem(m, r.Item);
-        if (item.Type != ItemType.Inventory) throw new ArgumentException($"{item.Name} 不是库存商品");
+        if (item.Type != ItemType.Inventory) throw new ArgumentException(L.T("{0} is not an inventory item", item.Name));
         var policy = r.Policy switch
         {
             "fixed" or "FixedReorderQty" or "固定再订货数量" => ReorderPolicy.FixedReorderQty,
             "max" or "MaximumQty" or "最大数量" => ReorderPolicy.MaximumQty,
-            _ => throw new ArgumentException($"再订货策略看不懂：{r.Policy}（fixed / max）")
+            _ => throw new ArgumentException(L.T("Unknown reorder policy: {0} (fixed / max)", r.Policy))
         };
-        if (r.ReorderPoint < 0) throw new ArgumentException("再订货点不能小于 0");
-        if (r.LeadTimeDays < 0) throw new ArgumentException("提前期天数不能小于 0");
-        if (r.SafetyStock < 0) throw new ArgumentException("安全库存不能小于 0");
-        if (policy == ReorderPolicy.FixedReorderQty && r.ReorderQty <= 0) throw new ArgumentException("固定再订货数量策略要填再订货数量");
-        if (policy == ReorderPolicy.MaximumQty && r.MaxInventory <= r.ReorderPoint) throw new ArgumentException("最大库存要大于再订货点");
+        if (r.ReorderPoint < 0) throw new ArgumentException(L.T("Reorder point cannot be less than 0"));
+        if (r.LeadTimeDays < 0) throw new ArgumentException(L.T("Lead time days cannot be less than 0"));
+        if (r.SafetyStock < 0) throw new ArgumentException(L.T("Safety stock cannot be less than 0"));
+        if (policy == ReorderPolicy.FixedReorderQty && r.ReorderQty <= 0) throw new ArgumentException(L.T("The fixed reorder quantity policy needs a reorder quantity"));
+        if (policy == ReorderPolicy.MaximumQty && r.MaxInventory <= r.ReorderPoint) throw new ArgumentException(L.T("Maximum inventory must be greater than the reorder point"));
         var vendor = 0;
         if (r.Vendor != null)
         {
-            var v = GlOps.Named(m.Contacts.ScanAll(), c => c.Name, r.Vendor, "供应商");
-            if (!v.IsVendor) throw new ArgumentException($"{v.Name} 不是供应商");
+            var v = GlOps.Named(m.Contacts.ScanAll(), c => c.Name, r.Vendor, L.T("Vendor"));
+            if (!v.IsVendor) throw new ArgumentException(L.T("{0} is not a vendor", v.Name));
             vendor = v.Id;
         }
         var p = m.Plannings.OfItem(item.Id);
@@ -352,9 +352,9 @@ public static class WarehouseOps
     public static ItemPlanning DeletePlanning(BcMaster m, string item)
     {
         var it = GlOps.FindItem(m, item);
-        var p = m.Plannings.OfItem(it.Id) ?? throw new ArgumentException($"{it.Name} 没有补货参数");
+        var p = m.Plannings.OfItem(it.Id) ?? throw new ArgumentException(L.T("{0} has no replenishment parameters", it.Name));
         m.Plannings.Remove(p);
-        m.Log("补货参数", it.Name, "补货参数", p.Policy == ReorderPolicy.MaximumQty ? "补到最大库存" : "固定再订货数量", null, "删除");
+        m.Log(L.T("Replenishment parameters"), it.Name, L.T("Replenishment parameters"), p.Policy == ReorderPolicy.MaximumQty ? L.T("Replenish to maximum inventory") : L.T("Fixed reorder quantity"), null, L.T("Deleted"));
         return p;
     }
 
@@ -391,8 +391,8 @@ public static class WarehouseOps
         var m = gl.M;
         var s = Suggest(gl);
         if (s.Any(x => x.VendorId == 0))
-            throw new ArgumentException($"这些商品没有填供应商，不能下采购订单：{string.Join("、", s.Where(x => x.VendorId == 0).Select(x => m.ItemById(x.ItemId)!.Name))}");
-        var resolvedLoc = m.LocName(m.RequireLocationId(location, "补货生成采购订单").Value);
+            throw new ArgumentException(L.T("These items have no vendor and cannot be put on a purchase order: {0}", string.Join(L.T(" / "), s.Where(x => x.VendorId == 0).Select(x => m.ItemById(x.ItemId)!.Name))));
+        var resolvedLoc = m.LocName(m.RequireLocationId(location, L.T("Replenishment creates purchase orders")).Value);
         return s.GroupBy(x => x.VendorId).Select(g => OrderOps.NewOrder(gl, new OrderReq("purchase", m.ContactById(g.Key)!.Name, date, resolvedLoc,
             g.Select(x => new OrderLineReq(m.ItemById(x.ItemId)!.Name, x.SuggestedQty)).ToList()))).ToList();
     }

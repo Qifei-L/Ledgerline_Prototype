@@ -87,7 +87,7 @@ public static class NoSeriesEngine
     {
         var code = raw?.Trim() ?? "";
         if (code.Length == 0 || code.Length > MaxPrefixLength || code.Any(char.IsControl))
-            throw new ArgumentException("编号系列代码必须为 1–20 个有效字符且不能包含控制字符");
+            throw new ArgumentException(L.T("A number series code must be 1–20 valid characters with no control characters"));
         return code.ToUpperInvariant();
     }
 
@@ -96,7 +96,7 @@ public static class NoSeriesEngine
     {
         var number = raw?.Trim() ?? "";
         if (number.Length == 0 || number.Length > MaxManualNoLength || number.Any(char.IsControl))
-            throw new ArgumentException("手工单据编号必须为 1–40 个字符且不能包含控制字符");
+            throw new ArgumentException(L.T("A manual document no. must be 1–40 characters with no control characters"));
         return number;
     }
 
@@ -104,13 +104,13 @@ public static class NoSeriesEngine
     public static void ValidateSeries(NoSeries series)
     {
         if (series.BookId <= 0)
-            throw new ArgumentException("账套 ID 无效");
+            throw new ArgumentException(L.T("Invalid book ID"));
 
         series.Code = NormalizeSeriesCode(series.Code);
 
         var name = series.Name?.Trim() ?? "";
         if (name.Length == 0)
-            throw new ArgumentException("编号系列名称不能为空");
+            throw new ArgumentException(L.T("Number series name cannot be empty"));
         series.Name = name;
 
         foreach (var line in series.Lines)
@@ -122,21 +122,21 @@ public static class NoSeriesEngine
     {
         line.Prefix ??= "";
         if (line.Prefix.Length > MaxPrefixLength || line.Prefix.Any(char.IsControl))
-            throw new ArgumentException($"编号前缀长度不能超过 {MaxPrefixLength} 个字符且不能包含控制字符");
+            throw new ArgumentException(L.T("The number prefix cannot be longer than {0} characters or contain control characters", MaxPrefixLength));
 
         if (line.IncrementBy < 1)
-            throw new ArgumentException("递增步长（IncrementBy）必须大于或等于 1");
+            throw new ArgumentException(L.T("The increment (IncrementBy) must be 1 or greater"));
 
         var (_, startVal, digits) = ParseSequenceSpec(line.Prefix, line.StartingNo);
         if (digits < MinDigits || digits > MaxDigits)
-            throw new ArgumentException($"序号位数必须在 {MinDigits} 到 {MaxDigits} 位之间");
+            throw new ArgumentException(L.T("The number of digits in the sequence must be between {0} and {1}", MinDigits, MaxDigits));
 
         long? endVal = null;
         if (!string.IsNullOrWhiteSpace(line.EndingNo))
         {
             var (_, parsedEnd, _) = ParseSequenceSpec(line.Prefix, line.EndingNo);
             if (parsedEnd < startVal)
-                throw new ArgumentException($"结束编号（{line.EndingNo}）不能小于起始编号（{line.StartingNo}）");
+                throw new ArgumentException(L.T("The ending no. ({0}) cannot be less than the starting no. ({1})", line.EndingNo, line.StartingNo));
             endVal = parsedEnd;
         }
 
@@ -144,9 +144,9 @@ public static class NoSeriesEngine
         {
             var (_, parsedWarn, _) = ParseSequenceSpec(line.Prefix, line.WarningNo);
             if (parsedWarn < startVal)
-                throw new ArgumentException($"预警编号（{line.WarningNo}）不能小于起始编号（{line.StartingNo}）");
+                throw new ArgumentException(L.T("The warning no. ({0}) cannot be less than the starting no. ({1})", line.WarningNo, line.StartingNo));
             if (endVal.HasValue && parsedWarn > endVal.Value)
-                throw new ArgumentException($"预警编号（{line.WarningNo}）不能大于结束编号（{line.EndingNo}）");
+                throw new ArgumentException(L.T("The warning no. ({0}) cannot be greater than the ending no. ({1})", line.WarningNo, line.EndingNo));
         }
     }
 
@@ -161,7 +161,7 @@ public static class NoSeriesEngine
             .FirstOrDefault();
 
         if (active == null)
-            throw new ConflictDomainException($"编号系列 {series.Code} 在日期 {targetDate:yyyy-MM-dd} 没有可用的开放编号行");
+            throw new ConflictDomainException(L.T("Number series {0} has no open number line on {1:yyyy-MM-dd}", series.Code, targetDate));
 
         return active;
     }
@@ -223,11 +223,11 @@ public static class NoSeriesEngine
         Func<string, bool> isNumberUsed)
     {
         if (!series.ManualNos)
-            throw new ArgumentException($"编号系列 {series.Code} 未启用手工编号");
+            throw new ArgumentException(L.T("Number series {0} does not allow manual numbering", series.Code));
 
         var normalized = ValidateManualNumberFormat(manualNo);
         if (isNumberUsed(normalized))
-            throw new ConflictDomainException($"编号系列 {series.Code} 中号码 {normalized} 已被占用");
+            throw new ConflictDomainException(L.T("Number {1} in number series {0} is already taken", series.Code, normalized));
 
         return normalized;
     }
@@ -239,7 +239,7 @@ public static class NoSeriesEngine
         bool mutate)
     {
         if (!series.DefaultNos)
-            throw new ArgumentException($"编号系列 {series.Code} 未启用自动编号");
+            throw new ArgumentException(L.T("Number series {0} does not have automatic numbering turned on", series.Code));
 
         var line = SelectActiveLine(series, date);
         ValidateLine(line);
@@ -271,7 +271,7 @@ public static class NoSeriesEngine
             {
                 if (mutate)
                     line.Open = false;
-                throw new ConflictDomainException($"编号系列 {series.Code} 已用尽（上限 {line.EndingNo}）");
+                throw new ConflictDomainException(L.T("Number series {0} is exhausted (limit {1})", series.Code, line.EndingNo));
             }
 
             var formatted = FormatNumber(effectivePrefix, line.ResetPolicy, date, counter, digits);
@@ -285,18 +285,18 @@ public static class NoSeriesEngine
         }
 
         if (candidate == null)
-            throw new ConflictDomainException($"编号系列 {series.Code} 在连续跳过 {MaxSkipTries} 个已占用号码后仍无可用编号");
+            throw new ConflictDomainException(L.T("Number series {0} still has no free number after skipping {1} taken numbers in a row", series.Code, MaxSkipTries));
 
         string? warning = null;
         if (endVal.HasValue && counter + line.IncrementBy > endVal.Value)
         {
-            warning = $"编号系列 {series.Code} 已达到结束编号（{line.EndingNo}），后续需新增编号行";
+            warning = L.T("Number series {0} has reached the ending no. ({1}); a new number line is needed", series.Code, line.EndingNo);
             if (mutate)
                 line.Open = false;
         }
         else if (warnVal.HasValue && counter >= warnVal.Value)
         {
-            warning = $"编号系列 {series.Code} 已到达预警编号（当前 {candidate}，预警 {line.WarningNo}）";
+            warning = L.T("Number series {0} has reached the warning no. (current {1}, warning {2})", series.Code, candidate, line.WarningNo);
         }
 
         if (mutate)
@@ -328,7 +328,7 @@ public static class NoSeriesEngine
     {
         var trimmed = rawNo?.Trim() ?? "";
         if (trimmed.Length == 0)
-            throw new ArgumentException("起始编号（StartingNo）不能为空");
+            throw new ArgumentException(L.T("The starting no. (StartingNo) cannot be empty"));
 
         var remainder = trimmed;
         if (prefix.Length > 0 && remainder.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
@@ -340,10 +340,10 @@ public static class NoSeriesEngine
 
         var digitPart = remainder[digitStart..];
         if (digitPart.Length == 0)
-            throw new ArgumentException($"编号模板 {rawNo} 必须以数字结尾");
+            throw new ArgumentException(L.T("Number template {0} must end with a digit", rawNo));
 
         if (!long.TryParse(digitPart, NumberStyles.None, CultureInfo.InvariantCulture, out var val) || val < 0)
-            throw new ArgumentException($"编号模板 {rawNo} 的序号部分无效");
+            throw new ArgumentException(L.T("The sequence part of number template {0} is invalid", rawNo));
 
         var inlinePrefix = remainder[..digitStart];
         var effectivePrefix = prefix.Length > 0 ? prefix : inlinePrefix;
@@ -359,7 +359,7 @@ public static class NoSeriesEngine
 
         var digitPart = trimmed[digitStart..];
         if (digitPart.Length == 0 || !long.TryParse(digitPart, NumberStyles.None, CultureInfo.InvariantCulture, out var val))
-            throw new ArgumentException($"无法从已使用编号 {number} 解析序号");
+            throw new ArgumentException(L.T("Cannot parse the sequence from used number {0}", number));
 
         return val;
     }

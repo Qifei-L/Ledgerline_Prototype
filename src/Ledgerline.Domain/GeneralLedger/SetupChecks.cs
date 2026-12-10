@@ -33,8 +33,8 @@ public partial class GlBook
         M.CheckCurrency(d.Currency, $"{d.Kind.Text()}");
         if (d.AppliesToDocId == 0)
         {
-            if (d.Kind is GlKind.PurchaseReceipt or GlKind.SalesShipment) M.RequireTradeFeature(TradeFeature.Orders, $"不能单独过账{d.Kind.Text()}，直接开发票");
-            if (d.Kind is GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment) M.RequireTradeFeature(TradeFeature.ReturnOrders, $"不能单独过账{d.Kind.Text()}，直接开贷项通知单");
+            if (d.Kind is GlKind.PurchaseReceipt or GlKind.SalesShipment) M.RequireTradeFeature(TradeFeature.Orders, L.T("{0} cannot be posted on its own; issue the invoice directly", d.Kind.Text()));
+            if (d.Kind is GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment) M.RequireTradeFeature(TradeFeature.ReturnOrders, L.T("{0} cannot be posted on its own; issue the credit memo directly", d.Kind.Text()));
         }
 
         // 存货功能开关: 调拨, 重估, 附加费, 变体, and items whose tracking / costing method the book has left off.
@@ -46,8 +46,8 @@ public partial class GlBook
             if (!string.IsNullOrEmpty(l.VariantCode)) M.RequireInvFeature(InvFeature.Variants);
             if (StockItem(l) is { } it)
             {
-                M.CheckTracking(it.Tracking, $"商品 {it.Name} ");
-                M.CheckCosting(it.Costing, $"商品 {it.Name} ");
+                M.CheckTracking(it.Tracking, L.T("Item {0} ", it.Name));
+                M.CheckCosting(it.Costing, L.T("Item {0} ", it.Name));
             }
         }
 
@@ -55,9 +55,9 @@ public partial class GlBook
         if (string.IsNullOrWhiteSpace(d.ExtDocNo))
         {
             if (p.ExtDocNoMandatory && d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseDebitNote)
-                throw new ValidationDomainException("采购设置已启用「外部单据号必填」，请填写供应商发票/单据号后再过账");
+                throw new ValidationDomainException(L.T("Purchase setup has \"External document no. required\" on: enter the vendor invoice/document no. before posting"));
             if (s.ExtDocNoMandatory && IsSales(d.Kind))
-                throw new ValidationDomainException("销售设置已启用「外部单据号必填」，请填写外部单据号（客户订单号等）后再过账");
+                throw new ValidationDomainException(L.T("Sales setup has \"External document no. required\" on: enter the external document no. (customer order no. etc.) before posting"));
         }
 
         // 允许独立贷项 / 借项通知单 off: the note must name the posted invoice it corrects.
@@ -65,13 +65,13 @@ public partial class GlBook
         {
             var refused = d.Kind switch
             {
-                GlKind.SalesCreditMemo => !s.AllowDirectCreditMemo ? "销售设置没有开「允许独立销售贷项通知单」" : null,
-                GlKind.SalesDebitNote => !s.AllowDirectDebitNote ? "销售设置没有开「允许独立销售借项通知单」" : null,
-                GlKind.PurchaseCreditMemo => !p.AllowDirectCreditMemo ? "采购设置没有开「允许独立采购贷项通知单」" : null,
-                GlKind.PurchaseDebitNote => !p.AllowDirectDebitNote ? "采购设置没有开「允许独立采购借项通知单」" : null,
+                GlKind.SalesCreditMemo => !s.AllowDirectCreditMemo ? L.T("Sales setup does not have \"Allow standalone sales credit memos\" on") : null,
+                GlKind.SalesDebitNote => !s.AllowDirectDebitNote ? L.T("Sales setup does not have \"Allow standalone sales debit memos\" on") : null,
+                GlKind.PurchaseCreditMemo => !p.AllowDirectCreditMemo ? L.T("Purchase setup does not have \"Allow standalone purchase credit memos\" on") : null,
+                GlKind.PurchaseDebitNote => !p.AllowDirectDebitNote ? L.T("Purchase setup does not have \"Allow standalone purchase debit memos\" on") : null,
                 _ => null
             };
-            if (refused != null) throw new ValidationDomainException($"{refused}：{d.Kind.Text()}要指定原发票后再过账");
+            if (refused != null) throw new ValidationDomainException(L.T("{0}: {1} must specify the original invoice before posting", refused, d.Kind.Text()));
         }
 
         // 强制精确成本回冲: every stock item coming back (sales return / credit memo) or going back (purchase return / credit memo)
@@ -91,8 +91,7 @@ public partial class GlBook
                     || l.OrigLine >= 0 && d.AppliesToDocId != 0;
                 if (!linked)
                     throw new ValidationDomainException(
-                        $"{(d.Kind is GlKind.SalesCreditMemo or GlKind.SalesReturnReceipt ? "销售" : "采购")}设置开了「强制精确成本回冲」：" +
-                        $"{item.Name} 要指定原出入库分录（按原单退货）后再过账");
+                        L.T("{0} setup has \"Force exact cost reversal\" on: {1} must specify the original item ledger entry (return against the original document) before posting", (d.Kind is GlKind.SalesCreditMemo or GlKind.SalesReturnReceipt ? L.T("Sales") : L.T("Purchases")), item.Name));
             }
 
         // 开票时默认自动收货 / 发货 off: an invoice can't move stock itself; its stock lines come from posted receipt / shipment lines.
@@ -102,13 +101,13 @@ public partial class GlBook
         switch (d.Kind)
         {
             case GlKind.PurchaseInvoice when !p.ReceiptOnInvoice:
-                needs = l => l.ReceiptIleNo != 0; why = "采购设置没有开「开票时默认自动收货」：{0} 要先过账收货，再从收货行开票"; break;
+                needs = l => l.ReceiptIleNo != 0; why = L.T("Purchase setup does not have \"Receive automatically when invoicing\" on: {0} must post the receipt first, then invoice from the receipt lines"); break;
             case GlKind.SalesInvoice when !s.DefaultShipmentOnInvoice:
-                needs = l => l.ShipmentIleNo != 0; why = "销售设置没有开「开票时默认自动发货」：{0} 要先过账发货，再从发货行开票"; break;
+                needs = l => l.ShipmentIleNo != 0; why = L.T("Sales setup does not have \"Ship automatically when invoicing\" on: {0} must post the shipment first, then invoice from the shipment lines"); break;
             case GlKind.SalesCreditMemo when !s.ReturnReceiptOnCreditMemo:
-                needs = l => l.ReturnReceiptIleNo != 0; why = "销售设置没有开「贷项通知单时自动退货收货」：{0} 要先过账退货收货，再从退货收货行开贷项"; break;
+                needs = l => l.ReturnReceiptIleNo != 0; why = L.T("Sales setup does not have \"Receive returns automatically on credit memos\" on: {0} must post the return receipt first, then credit from the return receipt lines"); break;
             case GlKind.PurchaseCreditMemo when !p.ReturnShipmentOnCreditMemo:
-                needs = l => l.ReturnShipmentIleNo != 0; why = "采购设置没有开「贷项通知单时自动退货发货」：{0} 要先过账退货发货，再从退货发货行开贷项"; break;
+                needs = l => l.ReturnShipmentIleNo != 0; why = L.T("Purchase setup does not have \"Ship returns automatically on credit memos\" on: {0} must post the return shipment first, then credit from the return shipment lines"); break;
         }
         if (needs != null)
             foreach (var l in d.Lines)
@@ -125,7 +124,7 @@ public partial class GlBook
                 if (PriceFor(OrderSide.Purchase, item, d.ContactId.Value, d.Currency, Math.Abs(l.Qty), d.Date) is not { } listed) continue;
                 if (l.Price != listed)
                     throw new ValidationDomainException(
-                        $"采购设置开了「严格采购定价校验」：{item.Name} 单价 {l.Price:0.####} 和价格表的 {listed:0.####}{(d.Currency == "" ? "" : " " + d.Currency)} 不同");
+                        L.T("Purchase setup has \"Strict purchase price check\" on: the unit price {1:0.####} of {0} differs from {2:0.####}{3} in the price list", item.Name, l.Price, listed, (d.Currency == "" ? "" : " " + d.Currency)));
             }
 
         // 允许未实现增值税 off: a VAT code recognised later than the invoice (on payment / tax payment) can't post.
@@ -133,7 +132,7 @@ public partial class GlBook
             foreach (var l in d.Lines)
                 foreach (var id in l.TaxIds)
                     if (M.Tax(id) is { Category: TaxCategory.Vat } t && t.Trigger != TaxTrigger.Invoice)
-                        throw new ValidationDomainException($"总账设置没有开「允许未实现增值税」：税码 {t.Code} 是「{t.Trigger.Text()}」，不能过账");
+                        throw new ValidationDomainException(L.T("General ledger setup does not have \"Allow unrealized VAT\" on: tax code {0} is \"{1}\" and cannot be posted", t.Code, t.Trigger.Text()));
     }
 
     /// After the document's entries are written, before it counts as posted.
@@ -146,7 +145,7 @@ public partial class GlBook
                 var onHand = OnHand(itemId.Value, loc.Value);
                 if (onHand < 0)
                     throw new ValidationDomainException(
-                        $"存货设置开了「禁止负库存」：{M.ItemById(itemId.Value)?.Name} 在 {M.LocName(loc.Value)} 过账后库存为 {onHand:0.####}");
+                        L.T("Inventory setup has \"Prohibit negative stock\" on: stock of {0} would be {2:0.####} in {1} after posting", M.ItemById(itemId.Value)?.Name, M.LocName(loc.Value), onHand));
             }
 
         // 超信用额度禁止过账: a customer whose balance (LCY) now exceeds a credit limit above 0 refuses the posting,
@@ -160,7 +159,7 @@ public partial class GlBook
                 var balance = BalanceLcy(CvSide.Customer, c.Id);
                 if (balance > c.CreditLimit)
                     throw new ValidationDomainException(
-                        $"客户 {c.Name} 超出信用额度：额度 {c.CreditLimit:N2}，过账后余额 {balance:N2}（本单 {amount:N2}）。销售设置开了「超信用额度禁止过账」");
+                        L.T("Customer {0} exceeds the credit limit: limit {1:N2}, balance after posting {2:N2} (this document {3:N2}). Sales setup has \"Block posting over credit limit\" on", c.Name, c.CreditLimit, balance, amount));
             }
     }
 

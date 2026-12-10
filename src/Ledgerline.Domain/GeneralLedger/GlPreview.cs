@@ -87,7 +87,7 @@ public partial class GlBook
     public PostingPreview PreviewCorrection(GlDoc orig)
     {
         var date = InRange(orig.Date) ? orig.Date : FirstOpenDate();
-        var kind = orig.Kind switch { GlKind.SalesInvoice => "销售贷项", GlKind.PurchaseInvoice => "采购贷项", _ => "冲销单" };
-        return DryRun($"{orig.No} 的{kind}（过账日期 {date:yyyy-MM-dd}）", () => GlOps.Reverse(this, orig.No, new ReverseReq(date)));
+        var kind = orig.Kind switch { GlKind.SalesInvoice => L.T("Sales credit"), GlKind.PurchaseInvoice => L.T("Purchase credit"), _ => L.T("Reversal document") };
+        return DryRun(L.T("{1} of {0} (posting date {2:yyyy-MM-dd})", orig.No, kind, date), () => GlOps.Reverse(this, orig.No, new ReverseReq(date)));
     }
 }

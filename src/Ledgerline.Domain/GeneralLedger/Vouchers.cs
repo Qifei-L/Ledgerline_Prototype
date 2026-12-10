@@ -77,21 +77,21 @@ public record VoucherReq(DateTime Date, string? Memo = null, string? ReasonCode 
 
 public static class VoucherOps
 {
-    const string Table = "凭证单";
+    static string Table => L.T("Voucher document");
     const string Prefix = "GV";
 
     static int NextNo(IEnumerable<string> nos, string prefix) =>
         nos.Where(x => x.StartsWith(prefix + "-"))
             .Select(x => int.TryParse(x[(prefix.Length + 1)..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
-    public static string StatusText(this VoucherStatus s) => s == VoucherStatus.Open ? "未过账" : "已过账";
+    public static string StatusText(this VoucherStatus s) => s == VoucherStatus.Open ? L.T("Unposted") : L.T("Posted");
 
     /// Save a draft: a new one when no is blank, else replace the open draft's header and lines. Debits and credits
     /// need not agree yet, and a line may still lack its account or amount (the page saves while the accountant types);
     /// all of that is checked when it posts.
     public static VoucherDoc SaveVoucher(BcMaster m, string? no, VoucherReq r)
     {
-        if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
+        if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException(L.T("Reason code not found: {0}", r.ReasonCode));
         var lines = Lines(m, r.Lines ?? []);
 
         VoucherDoc d;
@@ -128,10 +128,10 @@ public static class VoucherOps
             // 草稿可以先不选科目（0）、先不填金额；过账时再查（PostReq）。
             // 银行账户行：记银行账户，不记科目（科目由银行账户过账组定）。
             var bank = string.IsNullOrWhiteSpace(l.Bank) ? null
-                : m.BankAccounts.FirstOrDefault(b => b.Code == l.Bank.Trim()) ?? throw new ArgumentException($"第 {n} 行找不到银行账户：{l.Bank}");
+                : m.BankAccounts.FirstOrDefault(b => b.Code == l.Bank.Trim()) ?? throw new ArgumentException(L.T("Line {0}: bank account not found: {1}", n, l.Bank));
             var acc = bank != null || string.IsNullOrWhiteSpace(l.Account) ? 0 : m.AccByCode(l.Account.Trim());
-            if (l.Debit < 0 || l.Credit < 0) throw new ArgumentException($"第 {n} 行借方、贷方不能是负数");
-            if (l.Debit > 0 && l.Credit > 0) throw new ArgumentException($"第 {n} 行借方、贷方只能填一个");
+            if (l.Debit < 0 || l.Credit < 0) throw new ArgumentException(L.T("Line {0}: debit and credit cannot be negative", n));
+            if (l.Debit > 0 && l.Credit > 0) throw new ArgumentException(L.T("Line {0}: enter either debit or credit, not both", n));
             var taxIds = new List<int>();
             foreach (var code in (l.Taxes ?? []).Where(x => !string.IsNullOrWhiteSpace(x)))
             {
@@ -158,8 +158,8 @@ public static class VoucherOps
 
     static VoucherDoc OpenVoucher(BcMaster m, string no)
     {
-        var d = m.Vouchers.ByNo(no) ?? throw new ArgumentException($"找不到凭证单：{no}");
-        if (d.Status != VoucherStatus.Open) throw new ArgumentException($"{no} 已过账");
+        var d = m.Vouchers.ByNo(no) ?? throw new ArgumentException(L.T("Voucher not found: {0}", no));
+        if (d.Status != VoucherStatus.Open) throw new ArgumentException(L.T("{0} is already posted", no));
         return d;
     }
 
@@ -177,33 +177,33 @@ public static class VoucherOps
     public static DocReq PostReq(BcMaster m, string no)
     {
         var d = OpenVoucher(m, no);
-        if (d.Lines.Count < 2) throw new ArgumentException("记账凭证至少需要 2 条分录行");
+        if (d.Lines.Count < 2) throw new ArgumentException(L.T("A journal voucher needs at least 2 entry lines"));
         // 保存草稿时不查、过账前要查的：每行有科目，借方或贷方只填一个大于 0 的金额。
         foreach (var l in d.Lines)
         {
-            if (l.AccountId == 0 && l.BankAccountId == 0) throw new ArgumentException($"第 {l.LineNo} 行要选科目或银行账户");
-            if (l.Debit < 0 || l.Credit < 0) throw new ArgumentException($"第 {l.LineNo} 行借方、贷方不能是负数");
-            if (l.Debit > 0 && l.Credit > 0) throw new ArgumentException($"第 {l.LineNo} 行借方、贷方只能填一个");
-            if (l.Debit == 0 && l.Credit == 0) throw new ArgumentException($"第 {l.LineNo} 行借方或贷方要填一个大于 0 的金额");
+            if (l.AccountId == 0 && l.BankAccountId == 0) throw new ArgumentException(L.T("Line {0}: select an account or a bank account", l.LineNo));
+            if (l.Debit < 0 || l.Credit < 0) throw new ArgumentException(L.T("Line {0}: debit and credit cannot be negative", l.LineNo));
+            if (l.Debit > 0 && l.Credit > 0) throw new ArgumentException(L.T("Line {0}: enter either debit or credit, not both", l.LineNo));
+            if (l.Debit == 0 && l.Credit == 0) throw new ArgumentException(L.T("Line {0}: enter a debit or credit amount greater than 0", l.LineNo));
             // 银行账户行过账时只记银行账户：带税、分摊在它上面不起作用，所以不收。
             if (l.BankAccountId != 0 && (l.TaxType != null || l.TaxIds.Count > 0 || l.Allocations.Count > 0))
-                throw new ArgumentException($"第 {l.LineNo} 行是银行账户行：不能带税或分摊");
-            if (l.TaxType == null && l.TaxIds.Count > 0) throw new ArgumentException($"第 {l.LineNo} 行选了税种，要选进项还是销项");
-            if (l.TaxType != null && l.TaxIds.Count == 0) throw new ArgumentException($"第 {l.LineNo} 行是带税行，要选税种");
-            if (l.TaxType != null && l.Allocations.Count > 0) throw new ArgumentException($"第 {l.LineNo} 行：带税行不能再分摊");
-            if (l.Allocations.FirstOrDefault(a => a.AccountId == 0) != null) throw new ArgumentException($"第 {l.LineNo} 行的分摊要每份都选科目");
+                throw new ArgumentException(L.T("Line {0} is a bank account line: it cannot carry tax or allocation", l.LineNo));
+            if (l.TaxType == null && l.TaxIds.Count > 0) throw new ArgumentException(L.T("Line {0} has a tax type: choose input or output", l.LineNo));
+            if (l.TaxType != null && l.TaxIds.Count == 0) throw new ArgumentException(L.T("Line {0} is a tax line: select a tax type", l.LineNo));
+            if (l.TaxType != null && l.Allocations.Count > 0) throw new ArgumentException(L.T("Line {0}: a tax line cannot be allocated", l.LineNo));
+            if (l.Allocations.FirstOrDefault(a => a.AccountId == 0) != null) throw new ArgumentException(L.T("Line {0}: every allocation share needs an account", l.LineNo));
         }
         var memo = d.Memo == "" ? null : d.Memo;
         var lines = d.Lines.Select(l => l.BankAccountId != 0
             ? new LineReq(null, 0, 0, null, null, l.Debit, l.Credit, l.Description == "" ? memo : l.Description, Dept: l.Dept, Project: l.Project,
-                Bank: m.BankById(l.BankAccountId)?.Code ?? throw new ArgumentException($"第 {l.LineNo} 行的银行账户已不存在"))
+                Bank: m.BankById(l.BankAccountId)?.Code ?? throw new ArgumentException(L.T("Line {0}: the bank account no longer exists", l.LineNo)))
             : new LineReq(null, 0, 0, null, m.Code(l.AccountId), l.Debit, l.Credit,
                 l.Description == "" ? memo : l.Description, Dept: l.Dept, Project: l.Project,
                 Allocations: l.Allocations.Count == 0 ? null
-                    : l.Allocations.Select(a => new AllocReq(m.Code(a.AccountId) ?? throw new ArgumentException($"第 {l.LineNo} 行分摊的科目已不存在"),
+                    : l.Allocations.Select(a => new AllocReq(m.Code(a.AccountId) ?? throw new ArgumentException(L.T("Line {0}: the allocation account no longer exists", l.LineNo)),
                         a.Percent, a.Dept, a.Project)).ToList(),
                 Taxes: l.TaxType == null ? null
-                    : l.TaxIds.Select(id => m.Tax(id)?.Code ?? throw new ArgumentException($"第 {l.LineNo} 行的税种已不存在")).ToList(),
+                    : l.TaxIds.Select(id => m.Tax(id)?.Code ?? throw new ArgumentException(L.T("Line {0}: the tax type no longer exists", l.LineNo))).ToList(),
                 VatBaseAmount: l.TaxType == null ? null : l.VatBaseAmount,
                 GenPostingType: l.TaxType switch { VatEntryType.Purchase => "purchase", VatEntryType.Sale => "sale", _ => null })).ToList();
         return new DocReq("manual", d.Date, null, null, null, lines, Dept: d.Dept, Project: d.Project, ReasonCode: d.ReasonCode, VatDate: d.VatDate,

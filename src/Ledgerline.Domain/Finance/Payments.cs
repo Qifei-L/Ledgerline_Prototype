@@ -42,27 +42,27 @@ public partial class GlBook
     public GlDoc PostPayment(WhtPaymentReq r) => Atomic(() =>
     {
         // 1. The invoice's open ledger entry and how much this payment settles.
-        var inv = Doc(r.Invoice) ?? throw new ArgumentException($"找不到单据：{r.Invoice}");
-        if (!inv.Posted || (inv.Kind is not (GlKind.PurchaseInvoice or GlKind.SalesInvoice) && !IsBill(inv))) throw new ArgumentException($"{inv.No} 不是已过账的采购或销售发票、费用单");
+        var inv = Doc(r.Invoice) ?? throw new ArgumentException(L.T("Document not found: {0}", r.Invoice));
+        if (!inv.Posted || (inv.Kind is not (GlKind.PurchaseInvoice or GlKind.SalesInvoice) && !IsBill(inv))) throw new ArgumentException(L.T("{0} is not a posted purchase or sales invoice or expense document", inv.No));
         var sale = inv.Kind == GlKind.SalesInvoice || IsCustomerBill(inv);
         var side = sale ? CvSide.Customer : CvSide.Vendor;
-        var o = CvEntries.OfDoc(inv.Id, inv.No, side).FirstOrDefault() ?? throw new ArgumentException($"{inv.No} 没有{side.Text()}分类账分录");
-        if (!o.Open) throw new ArgumentException($"{inv.No} 已经结清（{o.ClosedAt:yyyy-MM-dd}，结清分录 #{o.ClosedByNo}）");
+        var o = CvEntries.OfDoc(inv.Id, inv.No, side).FirstOrDefault() ?? throw new ArgumentException(L.T("{0} has no {1} ledger entry", inv.No, side.Text()));
+        if (!o.Open) throw new ArgumentException(L.T("{0} is already settled ({1:yyyy-MM-dd}, settling entry #{2})", inv.No, o.ClosedAt, o.ClosedByNo));
         var contact = M.PostingContact(inv)!;
         var bank = Bank(r.Bank);
-        if (bank.Currency != "" && bank.Currency != o.Currency) throw new ArgumentException($"银行账户 {bank.Code} 是 {bank.Currency} 户，发票是 {Show(o.Currency)}");
+        if (bank.Currency != "" && bank.Currency != o.Currency) throw new ArgumentException(L.T("Bank account {0} is a {1} account, the invoice is {2}", bank.Code, bank.Currency, Show(o.Currency)));
         var remO = Math.Abs(o.Remaining);
         var discAmt = Math.Abs(o.RemPmtDiscPossible);
         var discOk = discAmt != 0 && o.PmtDiscDate is { } dd && r.Date <= dd;
         var a = r.Amount ?? (discOk ? remO - discAmt : remO);
-        if (a <= 0 || a > remO) throw new ArgumentException($"付款金额要在 0 ~ {remO:N2} 之间");
+        if (a <= 0 || a > remO) throw new ArgumentException(L.T("Payment amount must be between 0 and {0:N2}", remO));
         var closes = a == remO || (discOk && a >= remO - discAmt) || (o.MaxPaymentTolerance > 0 && remO - a <= o.MaxPaymentTolerance);
         var settled = closes ? remO : a;
 
         // 2. WHT for this payment: its share of the invoice's WHT (the rest when it settles the invoice).
         var wht = new List<(Tax T, TaxPart P)>();
         var all = WhtOfInvoice(inv, sale);
-        if (all.Count > 0 && o.Currency != "") throw new ArgumentException("外币发票的预扣税暂不支持");
+        if (all.Count > 0 && o.Currency != "") throw new ArgumentException(L.T("Withholding tax on foreign-currency invoices is not supported yet"));
         foreach (var (w, p) in all)
         {
             var done = WhtEntries.OfInvoice(inv.No, w.Id, p.Index).ToList();
@@ -80,7 +80,7 @@ public partial class GlBook
         d.Rate = RateAt(o.Currency, r.Date);
         var aLcy = ToLcy(a, d.Rate);
         var kept = wht.Sum(x => x.P.Amount);
-        var memo = $"{d.Origin}{(kept == 0 ? "" : "（含预扣税）")}";
+        var memo = $"{d.Origin}{(kept == 0 ? "" : L.T("(including withholding tax)"))}";
         GlLine J(int acc, decimal dmc, string m) => new() { AccountId = AccountId.From(acc), Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0, Memo = m };
         var s = sale ? -1 : 1;   // a vendor payment debits payables; a receipt credits receivables
         var control = sale ? M.Receivables(contact) : M.Payables(contact);
@@ -89,8 +89,8 @@ public partial class GlBook
         d.Lines[^1].AmountFcy = s * a;
         foreach (var (w, p) in wht)
         {
-            if (p.Rep.AccountId == 0) throw new ArgumentException($"预扣税种 {w.Code} 的分配行没有科目");
-            d.Lines.Add(J(p.Rep.AccountId, -s * p.Amount, $"预扣税 {w.Code}（{w.ReturnForm} {w.RevenueType}）"));
+            if (p.Rep.AccountId == 0) throw new ArgumentException(L.T("The allocation line of withholding tax {0} has no account", w.Code));
+            d.Lines.Add(J(p.Rep.AccountId, -s * p.Amount, L.T("Withholding tax {0} ({1} {2})", w.Code, w.ReturnForm, w.RevenueType)));
         }
         var bankLine = J(bank.AccountId, -s * (aLcy - kept), memo);
         bankLine.BankAccountId = BankAccountId.From(bank.Id);
@@ -115,7 +115,7 @@ public partial class GlBook
             {
                 No = WhtEntries.NextNo, Date = r.Date, DocNo = d.No, InvoiceNo = inv.No, Type = sale ? WhtEntryType.Sale : WhtEntryType.Purchase,
                 ContactId = contact.Id, VatRegNo = contact.VatRegNo, TaxId = w.Id, TaxCode = w.Code, RevenueType = w.RevenueType,
-                ReturnForm = sale ? "被代扣" : w.ReturnForm, Base = p.Base, Percent = w.Rate * 100, Amount = p.Amount, AccountId = p.Rep.AccountId,
+                ReturnForm = sale ? L.T("Withheld") : w.ReturnForm, Base = p.Base, Percent = w.Rate * 100, Amount = p.Amount, AccountId = p.Rep.AccountId,
                 RepIndex = p.Index, Tags = p.Rep.Tags.ToList(), CertificateNo = cert, TransactionNo = txn
             });
         }
@@ -125,30 +125,30 @@ public partial class GlBook
     /// Direct customer receipt or vendor payment voucher (supports prepayment, single-document or multi-entry application, and FX).
     public GlDoc PostDirectPayment(DirectPaymentReq r) => Atomic(() =>
     {
-        if (r.Amount <= 0) throw new ArgumentException("收付款金额必须大于 0");
+        if (r.Amount <= 0) throw new ArgumentException(L.T("Receipt/payment amount must be greater than 0"));
         var side = CvText.ParseSide(r.Side);
         var contact = M.Contacts.ByNameOrCode(r.Contact)
-            ?? throw new ArgumentException($"找不到{side.Text()}：{r.Contact}");
-        if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException($"{contact.Name} 不是客户");
-        if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException($"{contact.Name} 不是供应商");
+            ?? throw new ArgumentException(L.T("{0} not found: {1}", side.Text(), r.Contact));
+        if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException(L.T("{0} is not a customer", contact.Name));
+        if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException(L.T("{0} is not a vendor", contact.Name));
         var bank = Bank(r.Bank);
         var cur = r.CurrencyCode ?? contact.Currency;
         if (cur != "") Cur(cur);
         if (bank.Currency != "" && bank.Currency != cur)
-            throw new ArgumentException($"银行账户 {bank.Code} 是 {bank.Currency} 户，不能过 {Show(cur)} 收付款");
+            throw new ArgumentException(L.T("Bank account {0} is a {1} account and cannot post a {2} receipt/payment", bank.Code, bank.Currency, Show(cur)));
 
         var targets = new List<ApplyTarget>();
         if (r.AppliesToDocNo is { Length: > 0 } docNo)
         {
             var o = CvEntries.OfParty(side, contact.Id).FirstOrDefault(e => e.Open && e.DocNo == docNo)
-                ?? throw new ArgumentException($"{contact.Name} 没有未结清的单据 {docNo}");
+                ?? throw new ArgumentException(L.T("{0} has no open document {1}", contact.Name, docNo));
             targets.Add(new ApplyTarget(o));
         }
         if (r.AppliesToEntries is { Count: > 0 } nos)
             foreach (var no in nos)
             {
                 var o = Cv(side, no);
-                if (o.ContactId != contact.Id || !o.Open) throw new ArgumentException($"{side.Text()}分录 #{no} 不是 {contact.Name} 的未结清分录");
+                if (o.ContactId != contact.Id || !o.Open) throw new ArgumentException(L.T("{0} entry #{1} is not an open entry of {2}", side.Text(), no, contact.Name));
                 targets.Add(new ApplyTarget(o));
             }
         if (targets.Count == 0 && contact.ApplyToOldest)
@@ -158,7 +158,7 @@ public partial class GlBook
         var d = NewDoc(GlKind.Journal, r.Date);
         if (r.DocNo != null) d.No = r.DocNo;
         d.ContactId = ContactId.From(contact.Id);
-        d.Origin = side == CvSide.Customer ? $"收款单 {contact.Name}" : $"付款单 {contact.Name}";
+        d.Origin = side == CvSide.Customer ? L.T("Receipt voucher {0}", contact.Name) : L.T("Payment voucher {0}", contact.Name);
         d.Currency = cur;
         d.EnteredRate = EnteredRate(r.CurrencyRate, cur);
         d.Rate = DocRate(cur, r.Date, d.EnteredRate);
@@ -205,15 +205,15 @@ public partial class GlBook
     /// EntryNos: the ledger entry each line wrote (0 on an account line), in line order.
     public PaymentVoucherPosted PostPaymentVoucher(PaymentVoucherReq r) => Atomic(() =>
     {
-        if (r.Lines.Count == 0) throw new ArgumentException("至少要有一行");
+        if (r.Lines.Count == 0) throw new ArgumentException(L.T("At least one line is required"));
         var bank = Bank(r.Bank);
         var cur = r.CurrencyCode ?? bank.Currency;
         if (cur != "") Cur(cur);
         if (bank.Currency != "" && bank.Currency != cur)
-            throw new ArgumentException($"银行账户 {bank.Code} 是 {bank.Currency} 户，不能过 {Show(cur)} 收付款");
-        if (r.ReasonCode != null && M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
+            throw new ArgumentException(L.T("Bank account {0} is a {1} account and cannot post a {2} receipt/payment", bank.Code, bank.Currency, Show(cur)));
+        if (r.ReasonCode != null && M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException(L.T("Reason code not found: {0}", r.ReasonCode));
         var partySide = r.Receipt ? CvSide.Customer : CvSide.Vendor;
-        var table = r.Receipt ? "收款单" : "付款单";
+        var table = r.Receipt ? L.T("Receipt voucher") : L.T("Payment voucher");
 
         var d = NewDoc(GlKind.Journal, r.Date);
         if (r.DocNo != null) d.No = r.DocNo;
@@ -230,18 +230,18 @@ public partial class GlBook
         decimal totalA = 0, totalLcy = 0;
         foreach (var (l, n) in r.Lines.Select((l, i) => (l, i + 1)))
         {
-            if (l.Amount <= 0) throw new ArgumentException($"第 {n} 行金额必须大于 0");
+            if (l.Amount <= 0) throw new ArgumentException(L.T("Line {0}: amount must be greater than 0", n));
             var a = RoundIn(cur, l.Amount);
             var aLcy = ToLcy(a, d.Rate);
             totalA += a;
             totalLcy += aLcy;
             if (l.Side is { } side)
             {
-                if (side != partySide) throw new ArgumentException($"第 {n} 行：{table}的往来行只能是{partySide.Text()}");
+                if (side != partySide) throw new ArgumentException(L.T("Line {0}: a customer/vendor line of a {1} can only be {2}", n, table, partySide.Text()));
                 var contact = M.Contacts.ByNameOrCode(l.Code)
-                    ?? throw new ArgumentException($"第 {n} 行找不到{side.Text()}：{l.Code}");
-                if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException($"第 {n} 行：{contact.Name} 不是客户");
-                if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException($"第 {n} 行：{contact.Name} 不是供应商");
+                    ?? throw new ArgumentException(L.T("Line {0}: {1} not found: {2}", n, side.Text(), l.Code));
+                if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException(L.T("Line {0}: {1} is not a customer", n, contact.Name));
+                if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException(L.T("Line {0}: {1} is not a vendor", n, contact.Name));
                 var control = side == CvSide.Customer ? M.Receivables(contact) : M.Payables(contact);
                 var memo = l.Description ?? r.Description ?? $"{table} {contact.Name}";
                 // The party's own 部门 / 项目 when the line has none (the direct payment gets them through its document's party).
@@ -256,12 +256,12 @@ public partial class GlBook
             }
             else
             {
-                if (string.IsNullOrWhiteSpace(l.Code)) throw new ArgumentException($"第 {n} 行要选科目");
-                if (l.AppliesTo is { Count: > 0 }) throw new ArgumentException($"第 {n} 行：科目行不能核销");
+                if (string.IsNullOrWhiteSpace(l.Code)) throw new ArgumentException(L.T("Line {0}: select an account", n));
+                if (l.AppliesTo is { Count: > 0 }) throw new ArgumentException(L.T("Line {0}: account lines cannot be applied", n));
                 var accId = M.AccByCode(l.Code);
                 if (BankOfAccount(accId) is { } ba)
-                    throw new ArgumentException($"第 {n} 行科目 {M.AccLabel(accId)} 是银行账户 {ba.Code} 的科目：银行账户之间的钱请用转账单");
-                if (InfoOf(accId).Type != AccType.Posting) throw new ArgumentException($"第 {n} 行科目 {M.AccLabel(accId)} 不是过账科目");
+                    throw new ArgumentException(L.T("Line {0}: account {1} belongs to bank account {2}: use a transfer voucher to move money between bank accounts", n, M.AccLabel(accId), ba.Code));
+                if (InfoOf(accId).Type != AccType.Posting) throw new ArgumentException(L.T("Line {0}: account {1} is not a posting account", n, M.AccLabel(accId)));
                 CheckDirectPosting(accId);
                 d.Lines.Add(new GlLine
                 {
@@ -319,12 +319,12 @@ public partial class GlBook
     /// Direct G/L expense bill (vendor) or non-item invoice (customer), writing the G/L entries and AR/AP ledger entry.
     public GlDoc PostDirectBill(DirectBillReq r) => Atomic(() =>
     {
-        if (r.Amount <= 0) throw new ArgumentException("金额必须大于 0");
+        if (r.Amount <= 0) throw new ArgumentException(L.T("Amount must be greater than 0"));
         var side = CvText.ParseSide(r.Side);
         var contact = M.Contacts.ByNameOrCode(r.Contact)
-            ?? throw new ArgumentException($"找不到{side.Text()}：{r.Contact}");
+            ?? throw new ArgumentException(L.T("{0} not found: {1}", side.Text(), r.Contact));
         var accId = M.AccByCode(r.Account);
-        if (InfoOf(accId).Type != AccType.Posting) throw new ArgumentException($"{r.Account} 不是过账科目");
+        if (InfoOf(accId).Type != AccType.Posting) throw new ArgumentException(L.T("{0} is not a posting account", r.Account));
         var cur = r.CurrencyCode ?? contact.Currency;
         if (cur != "") Cur(cur);
 
@@ -332,7 +332,7 @@ public partial class GlBook
         if (r.DocNo != null) d.No = r.DocNo;
         d.ContactId = ContactId.From(contact.Id);
         d.ExtDocNo = r.ExternalDocNo ?? "";
-        d.Origin = side == CvSide.Vendor ? $"费用账单 {contact.Name}" : $"费用发票 {contact.Name}";
+        d.Origin = side == CvSide.Vendor ? L.T("Expense bill {0}", contact.Name) : L.T("Expense invoice {0}", contact.Name);
         d.Currency = cur;
         d.EnteredRate = EnteredRate(r.CurrencyRate, cur);
         d.Rate = DocRate(cur, r.Date, d.EnteredRate);

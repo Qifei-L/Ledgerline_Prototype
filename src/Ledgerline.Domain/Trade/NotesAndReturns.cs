@@ -30,10 +30,10 @@ public static class NoteText
 {
     public static string Text(this NoteDocKind k) => k switch
     {
-        NoteDocKind.SalesCreditMemo => "销售贷项通知单",
-        NoteDocKind.PurchaseCreditMemo => "采购贷项通知单",
-        NoteDocKind.SalesDebitNote => "销售借项通知单",
-        NoteDocKind.PurchaseDebitNote => "采购借项通知单",
+        NoteDocKind.SalesCreditMemo => L.T("Sales credit memo"),
+        NoteDocKind.PurchaseCreditMemo => L.T("Purchase credit memo"),
+        NoteDocKind.SalesDebitNote => L.T("Sales debit memo"),
+        NoteDocKind.PurchaseDebitNote => L.T("Purchase debit memo"),
         _ => "?"
     };
 
@@ -60,9 +60,9 @@ public static class NoteText
 
     public static string Text(this NoteStatus s) => s switch
     {
-        NoteStatus.Draft => "草稿",
-        NoteStatus.Posted => "已过账",
-        NoteStatus.Cancelled => "已取消",
+        NoteStatus.Draft => L.T("Draft"),
+        NoteStatus.Posted => L.T("Posted"),
+        NoteStatus.Cancelled => L.T("Cancelled"),
         _ => "?"
     };
 
@@ -70,14 +70,14 @@ public static class NoteText
     {
         "sales" or "sale" or "customer" or "销售" => NoteDocKind.SalesCreditMemo,
         "purchase" or "vendor" or "采购" => NoteDocKind.PurchaseCreditMemo,
-        _ => throw new ValidationDomainException($"贷项通知单方向看不懂：{s}（sales / purchase）")
+        _ => throw new ValidationDomainException(L.T("Unknown credit memo direction: {0} (sales / purchase)", s))
     };
 
     public static NoteDocKind ParseDebitSide(string? s) => s?.Trim().ToLowerInvariant() switch
     {
         "sales" or "sale" or "customer" or "销售" => NoteDocKind.SalesDebitNote,
         "purchase" or "vendor" or "采购" => NoteDocKind.PurchaseDebitNote,
-        _ => throw new ValidationDomainException($"借项通知单方向看不懂：{s}（sales / purchase）")
+        _ => throw new ValidationDomainException(L.T("Unknown debit memo direction: {0} (sales / purchase)", s))
     };
 }
 
@@ -167,15 +167,15 @@ public enum ReturnOrderStatus
 
 public static class ReturnOrderText
 {
-    public static string Text(this ReturnOrderSide s) => s == ReturnOrderSide.SalesReturn ? "销售退货订单" : "采购退货订单";
+    public static string Text(this ReturnOrderSide s) => s == ReturnOrderSide.SalesReturn ? L.T("Sales return order") : L.T("Purchase return order");
     public static string Prefix(this ReturnOrderSide s) => s == ReturnOrderSide.SalesReturn ? "SRO" : "PRO";
-    public static string Text(this ReturnOrderStatus s) => s == ReturnOrderStatus.Open ? "未完成" : "已完成";
+    public static string Text(this ReturnOrderStatus s) => s == ReturnOrderStatus.Open ? L.T("Incomplete") : L.T("Completed");
 
     public static ReturnOrderSide ParseSide(string? s) => s?.Trim().ToLowerInvariant() switch
     {
         "sales" or "sale" or "sales-return" or "salesreturn" or "销售" or "销售退货" => ReturnOrderSide.SalesReturn,
         "purchase" or "purchase-return" or "purchasereturn" or "采购" or "采购退货" => ReturnOrderSide.PurchaseReturn,
-        _ => throw new ValidationDomainException($"退货订单方向看不懂：{s}（sales / purchase）")
+        _ => throw new ValidationDomainException(L.T("Unknown return order direction: {0} (sales / purchase)", s))
     };
 }
 
@@ -408,13 +408,13 @@ public static class NoteOps
 
     public static NoteDraft Draft(BcMaster m, string no) =>
         m.NoteDrafts.ByNo(no, true)
-        ?? throw new NotFoundDomainException($"找不到单据草稿：{no}");
+        ?? throw new NotFoundDomainException(L.T("Document draft not found: {0}", no));
 
     /// 原因代码要是账套里有的（空 = 不填），和其他单据一样。
     internal static void RequireReason(BcMaster m, string? code)
     {
         if (!string.IsNullOrWhiteSpace(code) && m.ReasonCodes.All(x => x.Code != code.Trim()))
-            throw new ArgumentException($"找不到原因代码：{code.Trim()}");
+            throw new ArgumentException(L.T("Reason code not found: {0}", code.Trim()));
     }
 
     static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
@@ -432,8 +432,8 @@ public static class NoteOps
             draft = Draft(m, no);
             DraftVersion.Check(draft.Version, r.Version);
             if (draft.Status != NoteStatus.Draft)
-                throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}，仅草稿可以修改");
-            if (draft.Kind != kind) throw new ValidationDomainException($"{draft.No} 是{draft.Kind.Text()}");
+                throw new ValidationDomainException(L.T("{0} is {1}; only drafts can be changed", draft.No, draft.Status.Text()));
+            if (draft.Kind != kind) throw new ValidationDomainException(L.T("{0} is {1}", draft.No, draft.Kind.Text()));
         }
         var isSales = kind.IsSales();
         var contact = string.IsNullOrWhiteSpace(r.Contact) ? null : ResolveContact(m, r.Contact.Trim(), isSales);
@@ -444,7 +444,7 @@ public static class NoteOps
         RequireReason(m, r.ReasonCode);
         var locId = string.IsNullOrWhiteSpace(r.Location)
             ? (m.DefaultLocationForNew != 0 ? LocationId.From(m.DefaultLocationForNew) : LocationId.None)
-            : m.RequireLocationId(r.Location, $"{kind.Text()}保存");
+            : m.RequireLocationId(r.Location, L.T("{0} saved", kind.Text()));
         var lines = DraftLines(gl, kind, contact, date, currency, r.Lines ?? [], draft);
 
         Dictionary<string, string?>? before = null;
@@ -492,10 +492,10 @@ public static class NoteOps
             var n = built.Count + 1;
             var type = InferLineType(l);
             if (type == "Charge" && !kind.IsDebitNote())
-                throw new ValidationDomainException($"第 {n} 行：商品附加费行只能用在借项通知单上");
-            if (l.Qty is < 0) throw new ValidationDomainException($"第 {n} 行数量不能小于 0");
-            if (l.UnitPrice is < 0) throw new ValidationDomainException($"第 {n} 行单价不能小于 0");
-            if (l.Amount is < 0) throw new ValidationDomainException($"第 {n} 行金额不能小于 0");
+                throw new ValidationDomainException(L.T("Line {0}: item charge lines can only be used on debit memos", n));
+            if (l.Qty is < 0) throw new ValidationDomainException(L.T("Line {0}: quantity cannot be less than 0", n));
+            if (l.UnitPrice is < 0) throw new ValidationDomainException(L.T("Line {0}: unit price cannot be less than 0", n));
+            if (l.Amount is < 0) throw new ValidationDomainException(L.T("Line {0}: amount cannot be less than 0", n));
             var given = l.Taxes != null ? ResolveExplicitTaxes(m, l.Taxes) : null;
             var line = new NoteDraftLine
             {
@@ -564,44 +564,44 @@ public static class NoteOps
     static void CheckForPost(GlBook gl, NoteDraft d, string? reasonOverride)
     {
         var m = gl.M;
-        var who = d.Kind.IsSales() ? "客户" : "供应商";
-        if (d.ContactId.IsNone || m.ContactById(d.ContactId) == null) throw new ValidationDomainException($"{d.No} 要选{who}");
-        if (d.Lines.Count == 0) throw new ValidationDomainException($"{d.No} 没有明细行，不能过账");
+        var who = d.Kind.IsSales() ? L.T("Customer") : L.T("Vendor");
+        if (d.ContactId.IsNone || m.ContactById(d.ContactId) == null) throw new ValidationDomainException(L.T("{0}: select {1}", d.No, who));
+        if (d.Lines.Count == 0) throw new ValidationDomainException(L.T("{0} has no detail lines and cannot be posted", d.No));
         foreach (var l in d.Lines)
         {
             var n = l.LineNo;
             if (l.LineType == "Account")
             {
-                if (l.AccountId == 0) throw new ValidationDomainException($"第 {n} 行要选科目");
-                if (gl.InfoOf(l.AccountId).Type != AccType.Posting) throw new ValidationDomainException($"第 {n} 行的科目 {m.AccLabel(l.AccountId)} 不是过账科目");
-                if (l.Amount <= 0m) throw new ValidationDomainException($"第 {n} 行金额必须大于 0");
+                if (l.AccountId == 0) throw new ValidationDomainException(L.T("Line {0}: select an account", n));
+                if (gl.InfoOf(l.AccountId).Type != AccType.Posting) throw new ValidationDomainException(L.T("Line {0}: the account {1} is not a posting account", n, m.AccLabel(l.AccountId)));
+                if (l.Amount <= 0m) throw new ValidationDomainException(L.T("Line {0}: amount must be greater than 0", n));
             }
             else if (l.LineType == "Charge")
             {
-                if (!d.Kind.IsDebitNote()) throw new ValidationDomainException($"第 {n} 行：商品附加费行只能用在借项通知单上");
-                if (string.IsNullOrEmpty(l.ChargeNo)) throw new ValidationDomainException($"第 {n} 行要选商品附加费");
-                if (l.Qty <= 0m) throw new ValidationDomainException($"第 {n} 行数量必须大于 0");
-                if (l.Amount <= 0m) throw new ValidationDomainException($"第 {n} 行附加费金额必须大于 0");
+                if (!d.Kind.IsDebitNote()) throw new ValidationDomainException(L.T("Line {0}: item charge lines can only be used on debit memos", n));
+                if (string.IsNullOrEmpty(l.ChargeNo)) throw new ValidationDomainException(L.T("Line {0}: select an item charge", n));
+                if (l.Qty <= 0m) throw new ValidationDomainException(L.T("Line {0}: quantity must be greater than 0", n));
+                if (l.Amount <= 0m) throw new ValidationDomainException(L.T("Line {0}: item charge amount must be greater than 0", n));
             }
             else
             {
-                var item = m.ItemById(l.ItemId) ?? throw new ValidationDomainException($"第 {n} 行要选商品");
-                if (l.Qty <= 0m) throw new ValidationDomainException($"第 {n} 行商品 {item.Name} 的数量必须大于 0");
-                if (l.Amount <= 0m) throw new ValidationDomainException($"第 {n} 行商品 {item.Name} 的金额必须大于 0");
+                var item = m.ItemById(l.ItemId) ?? throw new ValidationDomainException(L.T("Line {0}: select an item", n));
+                if (l.Qty <= 0m) throw new ValidationDomainException(L.T("Line {0}: quantity of item {1} must be greater than 0", n, item.Name));
+                if (l.Amount <= 0m) throw new ValidationDomainException(L.T("Line {0}: amount of item {1} must be greater than 0", n, item.Name));
             }
         }
         RequireReason(m, string.IsNullOrWhiteSpace(reasonOverride) ? d.ReasonCode : reasonOverride);
         if (!d.Kind.IsDebitNote() && d.LocationId.IsNone
             && d.Lines.Any(l => l.LineType == "Item" && m.ItemById(l.ItemId)?.Type == ItemType.Inventory))
-            throw new ValidationDomainException($"{d.No} 有存货商品行，要选仓库");
+            throw new ValidationDomainException(L.T("{0} has inventory item lines: select a warehouse", d.No));
     }
 
     static Contact ResolveContact(BcMaster m, string key, bool isSales)
     {
         var c = m.Contacts.ByNameOrCodeIgnoreCase(key)
-                ?? GlOps.NamedContact(m.Contacts, key, isSales ? "客户" : "供应商");
-        if (isSales && !c.IsCustomer) throw new ValidationDomainException($"{c.Name} 不是客户");
-        if (!isSales && !c.IsVendor) throw new ValidationDomainException($"{c.Name} 不是供应商");
+                ?? GlOps.NamedContact(m.Contacts, key, isSales ? L.T("Customer") : L.T("Vendor"));
+        if (isSales && !c.IsCustomer) throw new ValidationDomainException(L.T("{0} is not a customer", c.Name));
+        if (!isSales && !c.IsVendor) throw new ValidationDomainException(L.T("{0} is not a vendor", c.Name));
         return c;
     }
 
@@ -614,7 +614,7 @@ public static class NoteOps
                 "item" or "商品" => "Item",
                 "account" or "gl" or "g/l" or "科目" or "总账科目" => "Account",
                 "charge" or "itemcharge" or "item-charge" or "附加费" or "商品附加费" => "Charge",
-                _ => throw new ValidationDomainException($"行类型看不懂：{l.LineType}（Item / Account / Charge）")
+                _ => throw new ValidationDomainException(L.T("Unknown line type: {0} (Item / Account / Charge)", l.LineType))
             };
         }
         if (!string.IsNullOrWhiteSpace(l.Charge)) return "Charge";
@@ -628,7 +628,7 @@ public static class NoteOps
         foreach (var raw in codes.Where(x => !string.IsNullOrWhiteSpace(x)))
         {
             var t = m.TaxByCode(raw.Trim());
-            if (t.Blocked) throw new ValidationDomainException($"税种 {t.Code} 已冻结");
+            if (t.Blocked) throw new ValidationDomainException(L.T("Tax {0} is frozen", t.Code));
             if (!ids.Contains(t.Id)) ids.Add(t.Id);
         }
         return ids;
@@ -650,13 +650,13 @@ public static class NoteOps
             if (lineType == "Account")
             {
                 if (string.IsNullOrWhiteSpace(l.Account))
-                    throw new ValidationDomainException($"第 {lineNo} 行类型为科目行，必须指定科目代码（account）");
+                    throw new ValidationDomainException(L.T("Line {0} is an account line: an account code (account) must be given", lineNo));
                 var accId = m.AccByCode(l.Account.Trim());
                 if (gl.InfoOf(accId).Type != AccType.Posting)
-                    throw new ValidationDomainException($"科目 {l.Account} 不是过账科目");
+                    throw new ValidationDomainException(L.T("Account {0} is not a posting account", l.Account));
 
                 var (qty, unitPrice, amount) = ResolveAmounts(l, decimals, null);
-                if (amount <= 0m) throw new ValidationDomainException($"第 {lineNo} 行金额必须大于 0");
+                if (amount <= 0m) throw new ValidationDomainException(L.T("Line {0}: amount must be greater than 0", lineNo));
                 var taxIds = l.Taxes != null ? ResolveExplicitTaxes(m, l.Taxes) : new List<int>();
 
                 built.Add(new NoteDraftLine
@@ -678,12 +678,12 @@ public static class NoteOps
             if (lineType == "Charge")
             {
                 if (!kind.IsDebitNote())
-                    throw new ValidationDomainException($"第 {lineNo} 行：商品附加费行仅支持在借项通知单（PDN / SDN）上使用");
+                    throw new ValidationDomainException(L.T("Line {0}: item charge lines can only be used on debit memos (PDN / SDN)", lineNo));
                 if (string.IsNullOrWhiteSpace(l.Charge))
-                    throw new ValidationDomainException($"第 {lineNo} 行类型为附加费行，必须指定商品附加费编号（charge）");
+                    throw new ValidationDomainException(L.T("Line {0} is an item charge line: an item charge no. (charge) must be given", lineNo));
                 var ch = m.Charge(l.Charge.Trim());
                 var (qty, unitPrice, amount) = ResolveAmounts(l, decimals, null);
-                if (amount <= 0m) throw new ValidationDomainException($"第 {lineNo} 行附加费金额必须大于 0");
+                if (amount <= 0m) throw new ValidationDomainException(L.T("Line {0}: item charge amount must be greater than 0", lineNo));
                 var taxIds = l.Taxes != null
                     ? ResolveExplicitTaxes(m, l.Taxes)
                     : m.ResolveTaxes(ch.TaxIds, contact, use).Select(t => t.Id).ToList();
@@ -708,17 +708,17 @@ public static class NoteOps
 
             // Item line
             if (string.IsNullOrWhiteSpace(l.Item))
-                throw new ValidationDomainException($"第 {lineNo} 行类型为商品行，必须指定商品（item）");
+                throw new ValidationDomainException(L.T("Line {0} is an item line: an item (item) must be given", lineNo));
             var item = GlOps.FindItem(m, l.Item.Trim());
             var defaultQty = l.Qty ?? 1m;
-            if (defaultQty <= 0m) throw new ValidationDomainException($"第 {lineNo} 行商品 {item.Name} 的数量必须大于 0");
+            if (defaultQty <= 0m) throw new ValidationDomainException(L.T("Line {0}: quantity of item {1} must be greater than 0", lineNo, item.Name));
             var fallbackPrice = l.UnitPrice ?? (l.Amount is null
                 ? (isSales
                     ? gl.PriceFor(OrderSide.Sales, item, contact.Id, currency, defaultQty, date) ?? gl.EffectivePriceIn(item, currency, date)
                     : gl.PriceFor(OrderSide.Purchase, item, contact.Id, currency, defaultQty, date) ?? gl.CardCostIn(item, currency, date))
                 : (decimal?)null);
             var (iQty, iPrice, iAmount) = ResolveAmounts(l, decimals, fallbackPrice);
-            if (iAmount <= 0m) throw new ValidationDomainException($"第 {lineNo} 行商品 {item.Name} 的金额必须大于 0");
+            if (iAmount <= 0m) throw new ValidationDomainException(L.T("Line {0}: amount of item {1} must be greater than 0", lineNo, item.Name));
             var defaultTaxIds = isSales ? item.SalesTaxIds : item.PurchaseTaxIds;
             var iTaxIds = l.Taxes != null
                 ? ResolveExplicitTaxes(m, l.Taxes)
@@ -776,7 +776,7 @@ public static class NoteOps
         var needsInventoryLoc = !kind.IsDebitNote()
             && lines.Any(l => l.LineType == "Item" && m.ItemById(l.ItemId)?.Type == ItemType.Inventory);
         if (!string.IsNullOrWhiteSpace(locationName) || needsInventoryLoc)
-            return m.RequireLocationId(locationName, $"{kind.Text()}创建");
+            return m.RequireLocationId(locationName, L.T("{0} created", kind.Text()));
         return m.DefaultLocationForNew != 0 ? LocationId.From(m.DefaultLocationForNew) : LocationId.None;
     }
 
@@ -790,7 +790,7 @@ public static class NoteOps
         if (currency != "") gl.Cur(currency);
 
         var reqLines = r.Lines ?? new List<NoteDraftLineReq>();
-        if (reqLines.Count == 0) throw new ValidationDomainException($"{kind.Text()}至少需要一行明细");
+        if (reqLines.Count == 0) throw new ValidationDomainException(L.T("{0} needs at least one detail line", kind.Text()));
 
         if (!string.IsNullOrWhiteSpace(r.AppliesToDocNo))
             ValidateReferenceInvoice(gl, kind, r.AppliesToDocNo.Trim());
@@ -833,11 +833,11 @@ public static class NoteOps
 
     static GlDoc ValidateReferenceInvoice(GlBook gl, NoteDocKind kind, string docNo)
     {
-        var orig = gl.Doc(docNo) ?? throw new NotFoundDomainException($"找不到原单据：{docNo}");
-        if (!orig.Posted) throw new ValidationDomainException($"原单据 {orig.No} 尚未过账");
+        var orig = gl.Doc(docNo) ?? throw new NotFoundDomainException(L.T("Original document not found: {0}", docNo));
+        if (!orig.Posted) throw new ValidationDomainException(L.T("Original document {0} is not posted yet", orig.No));
         var expected = kind.IsSales() ? GlKind.SalesInvoice : GlKind.PurchaseInvoice;
         if (orig.Kind != expected)
-            throw new ValidationDomainException($"{kind.Text()}只能关联已过账的{expected.Text()}（{orig.No} 是{orig.Kind.Text()}）");
+            throw new ValidationDomainException(L.T("{0} can only refer to a posted {1} ({2} is {3})", kind.Text(), expected.Text(), orig.No, orig.Kind.Text()));
         return orig;
     }
 
@@ -861,7 +861,7 @@ public static class NoteOps
                 if (rem > 0m) picks.Add((i, ol, rem));
             }
             if (picks.Count == 0)
-                throw new ValidationDomainException($"{orig.No} 没有可复制的明细行");
+                throw new ValidationDomainException(L.T("{0} has no detail lines to copy", orig.No));
         }
         else
         {
@@ -870,19 +870,19 @@ public static class NoteOps
             {
                 var idx = rl.LineNo - 1;
                 if (idx < 0 || idx >= orig.Lines.Count)
-                    throw new ValidationDomainException($"{orig.No} 不存在第 {rl.LineNo} 行");
+                    throw new ValidationDomainException(L.T("{0} does not have line {1}", orig.No, rl.LineNo));
                 if (!seen.Add(idx))
-                    throw new ValidationDomainException($"请求中第 {rl.LineNo} 行重复");
+                    throw new ValidationDomainException(L.T("Line {0} is duplicated in the request", rl.LineNo));
                 var ol = orig.Lines[idx];
                 if (ol.ChargeNo != null || ol.ItemId == 0)
-                    throw new ValidationDomainException($"{orig.No} 第 {rl.LineNo} 行不是商品行");
+                    throw new ValidationDomainException(L.T("Line {1} of {0} is not an item line", orig.No, rl.LineNo));
                 if (rl.Qty <= 0m)
-                    throw new ValidationDomainException($"第 {rl.LineNo} 行数量必须大于 0");
+                    throw new ValidationDomainException(L.T("Line {0}: quantity must be greater than 0", rl.LineNo));
                 if (!kind.IsDebitNote())
                 {
                     var rem = Math.Abs(ol.Qty) - returned.GetValueOrDefault(idx);
                     if (rl.Qty > rem)
-                        throw new ValidationDomainException($"第 {rl.LineNo} 行最多还能冲减 {rem:0.####}，不能填 {rl.Qty:0.####}");
+                        throw new ValidationDomainException(L.T("Line {0}: at most {1:0.####} can still be credited, not {2:0.####}", rl.LineNo, rem, rl.Qty));
                 }
                 picks.Add((idx, ol, rl.Qty));
             }
@@ -945,7 +945,7 @@ public static class NoteOps
         var draft = Draft(m, no);
             DraftVersion.Check(draft.Version, r.Version);
         if (draft.Status != NoteStatus.Draft)
-            throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}，仅草稿可以修改");
+            throw new ValidationDomainException(L.T("{0} is {1}; only drafts can be changed", draft.No, draft.Status.Text()));
 
         var isSales = draft.Kind.IsSales();
         var contact = ResolveContact(m, r.Contact, isSales);
@@ -954,7 +954,7 @@ public static class NoteOps
         if (currency != "") gl.Cur(currency);
 
         var reqLines = r.Lines ?? new List<NoteDraftLineReq>();
-        if (reqLines.Count == 0) throw new ValidationDomainException($"{draft.Kind.Text()}至少需要一行明细");
+        if (reqLines.Count == 0) throw new ValidationDomainException(L.T("{0} needs at least one detail line", draft.Kind.Text()));
         if (!string.IsNullOrWhiteSpace(r.AppliesToDocNo))
             ValidateReferenceInvoice(gl, draft.Kind, r.AppliesToDocNo.Trim());
         RequireReason(m, r.ReasonCode);
@@ -992,7 +992,7 @@ public static class NoteOps
     {
         var draft = Draft(gl.M, no);
         if (draft.Status != NoteStatus.Draft)
-            throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}，仅草稿可以删除");
+            throw new ValidationDomainException(L.T("{0} is {1}; only drafts can be deleted", draft.No, draft.Status.Text()));
         gl.M.NoteDrafts.Remove(draft);
         DraftLog.Deleted(gl.M, draft.Kind.Text(), draft.No);
     }
@@ -1002,7 +1002,7 @@ public static class NoteOps
         var m = gl.M;
         var draft = Draft(m, no);
         if (draft.Status != NoteStatus.Draft)
-            throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}，不能重复过账");
+            throw new ValidationDomainException(L.T("{0} is {1} and cannot be posted again", draft.No, draft.Status.Text()));
         CheckForPost(gl, draft, r?.ReasonCode);
         if (draft.CorrectsDocNo is { } fix && !gl.InCorrection) return PostedDocOps.PostCorrection(gl, fix, () => PostNoteDraft(gl, no, r));
 
@@ -1033,7 +1033,7 @@ public static class NoteOps
     {
         var draft = Draft(gl.M, no);
         if (draft.Status != NoteStatus.Draft)
-            throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}");
+            throw new ValidationDomainException(L.T("{0} has status {1}", draft.No, draft.Status.Text()));
         return gl.DryRun($"{draft.Kind.Text()} {draft.No}", () =>
         {
             CheckForPost(gl, draft, null);
@@ -1081,7 +1081,7 @@ public static class NoteOps
                     d.GenBus = orig.GenBus; d.PartyGroup = orig.PartyGroup;
                 }
 
-                var contact = m.ContactById(d.ContactId) ?? throw new NotFoundDomainException($"找不到往来方 #{d.ContactId}");
+                var contact = m.ContactById(d.ContactId) ?? throw new NotFoundDomainException(L.T("Customer/vendor #{0} not found", d.ContactId));
                 foreach (var l in draft.Lines)
                 {
                     if (l.LineType == "Account")
@@ -1136,7 +1136,7 @@ public static class NoteOps
                     }
 
                     // Item line
-                    var item = m.ItemById(l.ItemId) ?? throw new NotFoundDomainException($"找不到商品 #{l.ItemId}");
+                    var item = m.ItemById(l.ItemId) ?? throw new NotFoundDomainException(L.T("Item #{0} not found", l.ItemId));
                     var validOrigLine = !draft.Kind.IsDebitNote() && orig != null && l.OrigLine >= 0 && l.OrigLine < orig.Lines.Count
                         ? l.OrigLine
                         : -1;
@@ -1204,7 +1204,7 @@ public static class NoteOps
     public static (int ApplicationNo, CvEntry CreditMemoEntry) ApplyCreditMemo(GlBook gl, string docNo, ApplyCreditMemoReq r)
     {
         if (r.Targets == null || r.Targets.Count == 0)
-            throw new ValidationDomainException("至少需要指定一张待核销的发票或分类账分录");
+            throw new ValidationDomainException(L.T("At least one invoice or ledger entry to apply must be given"));
 
         // Allow passing either the posted SCM/PCM number or the draft SCMD/PCMD number once posted.
         var resolvedNo = docNo.Trim();
@@ -1212,19 +1212,19 @@ public static class NoteOps
         if (maybeDraft != null)
         {
             if (maybeDraft.Status != NoteStatus.Posted || string.IsNullOrWhiteSpace(maybeDraft.PostedDocNo))
-                throw new ValidationDomainException($"{maybeDraft.No} 尚未过账，不能核销");
+                throw new ValidationDomainException(L.T("{0} is not posted yet and cannot be applied", maybeDraft.No));
             resolvedNo = maybeDraft.PostedDocNo;
         }
 
-        var cmDoc = gl.Doc(resolvedNo) ?? throw new NotFoundDomainException($"找不到已过账的贷项通知单：{resolvedNo}");
+        var cmDoc = gl.Doc(resolvedNo) ?? throw new NotFoundDomainException(L.T("Posted credit memo not found: {0}", resolvedNo));
         if (!cmDoc.Posted || cmDoc.Kind is not (GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo))
-            throw new ValidationDomainException($"{cmDoc.No} 不是已过账的销售或采购贷项通知单");
+            throw new ValidationDomainException(L.T("{0} is not a posted sales or purchase credit memo", cmDoc.No));
 
         var side = cmDoc.Kind == GlKind.SalesCreditMemo ? CvSide.Customer : CvSide.Vendor;
         var cmEntry = gl.CvEntries.OfDoc(cmDoc.Id, cmDoc.No, side).FirstOrDefault()
-            ?? throw new NotFoundDomainException($"找不到 {cmDoc.No} 对应的{side.Text()}分类账分录");
+            ?? throw new NotFoundDomainException(L.T("No {1} ledger entry found for {0}", cmDoc.No, side.Text()));
         if (!cmEntry.Open || cmEntry.Remaining == 0m)
-            throw new ValidationDomainException($"{cmDoc.No} 已经全部核销结清");
+            throw new ValidationDomainException(L.T("{0} has been fully applied and settled", cmDoc.No));
 
         var entries = new List<ApplyEntryReq>();
         foreach (var t in r.Targets)
@@ -1238,11 +1238,11 @@ public static class NoteOps
             {
                 var targetDocNo = t.DocNo.Trim();
                 targetEntry = gl.CvEntries.OfSide(side).FirstOrDefault(e => e.DocNo.Equals(targetDocNo, StringComparison.OrdinalIgnoreCase) && e.Open)
-                    ?? throw new NotFoundDomainException($"找不到未结清的{side.Text()}单据分录：{targetDocNo}");
+                    ?? throw new NotFoundDomainException(L.T("No open {0} document entry found: {1}", side.Text(), targetDocNo));
             }
             else
             {
-                throw new ValidationDomainException("每个核销目标必须指定 docNo 或 entryNo");
+                throw new ValidationDomainException(L.T("Every application target must give docNo or entryNo"));
             }
             entries.Add(new ApplyEntryReq(targetEntry.No, t.Amount));
         }
@@ -1274,15 +1274,15 @@ public static class ReturnOrderOps
 
     public static ReturnOrder Order(BcMaster m, string no) =>
         m.ReturnOrders.ByNo(no, true)
-        ?? throw new NotFoundDomainException($"找不到退货订单：{no}");
+        ?? throw new NotFoundDomainException(L.T("Return order not found: {0}", no));
 
     static ReturnOrder OpenOrder(BcMaster m, string no, ReturnOrderSide? expectedSide = null)
     {
         var o = Order(m, no);
         if (expectedSide is { } es && o.Side != es)
-            throw new ValidationDomainException($"{o.No} 是{o.Side.Text()}，不能执行{es.Text()}操作");
+            throw new ValidationDomainException(L.T("{0} is {1} and cannot be {2}", o.No, o.Side.Text(), es.Text()));
         if (o.Status != ReturnOrderStatus.Open)
-            throw new ValidationDomainException($"{o.No} 已完成");
+            throw new ValidationDomainException(L.T("{0} is already completed", o.No));
         return o;
     }
 
@@ -1310,9 +1310,9 @@ public static class ReturnOrderOps
         foreach (var g in given.Where(x => x.Qty != 0m))
         {
             var l = o.Lines.FirstOrDefault(x => x.LineNo == g.LineNo)
-                ?? throw new ValidationDomainException($"{o.No} 没有第 {g.LineNo} 行");
-            if (g.Qty < 0m) throw new ValidationDomainException($"第 {g.LineNo} 行的{what}数量不能小于 0");
-            if (g.Qty > open(l)) throw new ValidationDomainException($"第 {g.LineNo} 行最多还能{what} {open(l):0.####}");
+                ?? throw new ValidationDomainException(L.T("{0} has no line {1}", o.No, g.LineNo));
+            if (g.Qty < 0m) throw new ValidationDomainException(L.T("Line {0}: {1} quantity cannot be less than 0", g.LineNo, what));
+            if (g.Qty > open(l)) throw new ValidationDomainException(L.T("Line {0}: at most {1} {2:0.####} more", g.LineNo, what, open(l)));
             picked.Add((l, g.Qty, g));
         }
         return picked;
@@ -1321,7 +1321,7 @@ public static class ReturnOrderOps
     public static ReturnOrder NewReturnOrder(GlBook gl, ReturnOrderReq r)
     {
         var m = gl.M;
-        m.RequireTradeFeature(TradeFeature.ReturnOrders, "直接开贷项通知单");
+        m.RequireTradeFeature(TradeFeature.ReturnOrders, L.T("Issue credit memo directly"));
         var side = ReturnOrderText.ParseSide(r.Side);
         var isSales = side == ReturnOrderSide.SalesReturn;
         var use = isSales ? TaxUse.Sale : TaxUse.Purchase;
@@ -1331,11 +1331,11 @@ public static class ReturnOrderOps
         GlDoc? orig = null;
         if (!string.IsNullOrWhiteSpace(r.OrigInvoiceNo))
         {
-            orig = gl.Doc(r.OrigInvoiceNo.Trim()) ?? throw new NotFoundDomainException($"找不到原发票：{r.OrigInvoiceNo}");
-            if (!orig.Posted) throw new ValidationDomainException($"原发票 {orig.No} 尚未过账");
+            orig = gl.Doc(r.OrigInvoiceNo.Trim()) ?? throw new NotFoundDomainException(L.T("Original invoice not found: {0}", r.OrigInvoiceNo));
+            if (!orig.Posted) throw new ValidationDomainException(L.T("Original invoice {0} is not posted yet", orig.No));
             var expectedKind = isSales ? GlKind.SalesInvoice : GlKind.PurchaseInvoice;
             if (orig.Kind != expectedKind)
-                throw new ValidationDomainException($"{side.Text()}只能关联{expectedKind.Text()}（{orig.No} 是{orig.Kind.Text()}）");
+                throw new ValidationDomainException(L.T("{0} can only refer to {1} ({2} is {3})", side.Text(), expectedKind.Text(), orig.No, orig.Kind.Text()));
         }
 
         Contact contact;
@@ -1343,33 +1343,33 @@ public static class ReturnOrderOps
         {
             var key = r.Contact.Trim();
             contact = m.Contacts.ByNameOrCodeIgnoreCase(key)
-                      ?? GlOps.NamedContact(m.Contacts, key, isSales ? "客户" : "供应商");
+                      ?? GlOps.NamedContact(m.Contacts, key, isSales ? L.T("Customer") : L.T("Vendor"));
         }
         else if (orig != null)
         {
-            contact = m.ContactById(orig.ContactId) ?? throw new NotFoundDomainException($"找不到原发票往来方 #{orig.ContactId}");
+            contact = m.ContactById(orig.ContactId) ?? throw new NotFoundDomainException(L.T("Customer/vendor #{0} of the original invoice not found", orig.ContactId));
         }
         else
         {
-            throw new ValidationDomainException("必须指定往来方（contact）或原发票号（origInvoiceNo）");
+            throw new ValidationDomainException(L.T("A customer/vendor (contact) or an original invoice no. (origInvoiceNo) must be given"));
         }
 
-        if (isSales && !contact.IsCustomer) throw new ValidationDomainException($"{contact.Name} 不是客户");
-        if (!isSales && !contact.IsVendor) throw new ValidationDomainException($"{contact.Name} 不是供应商");
+        if (isSales && !contact.IsCustomer) throw new ValidationDomainException(L.T("{0} is not a customer", contact.Name));
+        if (!isSales && !contact.IsVendor) throw new ValidationDomainException(L.T("{0} is not a vendor", contact.Name));
 
         var currency = r.CurrencyCode ?? orig?.Currency ?? contact.Currency;
         if (currency != "") gl.Cur(currency);
 
         var locId = !string.IsNullOrWhiteSpace(r.Location)
-            ? m.RequireLocationId(r.Location, $"{side.Text()}创建")
+            ? m.RequireLocationId(r.Location, L.T("{0} created", side.Text()))
             : orig != null && orig.LocationId != 0
                 ? LocationId.From(orig.LocationId)
-                : m.RequireLocationId(null, $"{side.Text()}创建");
+                : m.RequireLocationId(null, L.T("{0} created", side.Text()));
 
         var orderLines = new List<ReturnOrderLine>();
         if (r.Lines == null || r.Lines.Count == 0)
         {
-            if (orig == null) throw new ValidationDomainException($"{side.Text()}至少需要一行商品明细");
+            if (orig == null) throw new ValidationDomainException(L.T("{0} needs at least one item detail line", side.Text()));
             var returned = gl.ReturnedQtys(orig);
             for (var i = 0; i < orig.Lines.Count; i++)
             {
@@ -1400,7 +1400,7 @@ public static class ReturnOrderOps
                 });
             }
             if (orderLines.Count == 0)
-                throw new ValidationDomainException($"原发票 {orig.No} 没有可退货的库存商品行");
+                throw new ValidationDomainException(L.T("Original invoice {0} has no returnable inventory item lines", orig.No));
         }
         else
         {
@@ -1408,9 +1408,9 @@ public static class ReturnOrderOps
             {
                 var item = GlOps.FindItem(m, rl.Item.Trim());
                 if (item.Type != ItemType.Inventory)
-                    throw new ValidationDomainException($"{item.Name} 不是库存商品：退货订单仅处理库存商品退货（非库存折让请使用贷项通知单）");
-                if (rl.Qty <= 0m) throw new ValidationDomainException($"{item.Name} 的退货数量必须大于 0");
-                if (item.Blocked) throw new ValidationDomainException($"商品 {item.Name} 已冻结");
+                    throw new ValidationDomainException(L.T("{0} is not an inventory item: return orders only handle returns of inventory items (use a credit memo for non-inventory allowances)", item.Name));
+                if (rl.Qty <= 0m) throw new ValidationDomainException(L.T("The return quantity of {0} must be greater than 0", item.Name));
+                if (item.Blocked) throw new ValidationDomainException(L.T("Item {0} is blocked", item.Name));
 
                 // Match original invoice line automatically when OrigInvoiceNo is provided
                 int matchedIdx = -1;
@@ -1491,7 +1491,7 @@ public static class ReturnOrderOps
             Lines = orderLines
         };
         m.ReturnOrders.Add(order);
-        DraftLog.Created(m, "退货订单", order.No);
+        DraftLog.Created(m, L.T("Return order"), order.No);
         return order;
     }
 
@@ -1508,10 +1508,10 @@ public static class ReturnOrderOps
         {
             o = Order(m, no);
             DraftVersion.Check(o.Version, r.Version);
-            if (o.Side != side) throw new ValidationDomainException($"{o.No} 是{o.Side.Text()}");
-            if (!o.Editable) throw new ValidationDomainException($"{o.No} 已经收货 / 发货或开过贷项，不能再改");
+            if (o.Side != side) throw new ValidationDomainException(L.T("{0} is {1}", o.No, o.Side.Text()));
+            if (!o.Editable) throw new ValidationDomainException(L.T("{0} has been received / shipped or credited and can no longer be changed", o.No));
         }
-        else m.RequireTradeFeature(TradeFeature.ReturnOrders, "直接开贷项通知单");
+        else m.RequireTradeFeature(TradeFeature.ReturnOrders, L.T("Issue credit memo directly"));
         var isSales = side == ReturnOrderSide.SalesReturn;
         var use = isSales ? TaxUse.Sale : TaxUse.Purchase;
         var date = (r.Date ?? o?.Date ?? gl.Today()).Date;
@@ -1520,11 +1520,11 @@ public static class ReturnOrderOps
         GlDoc? orig = null;
         if (!string.IsNullOrWhiteSpace(r.OrigInvoiceNo))
         {
-            orig = gl.Doc(r.OrigInvoiceNo.Trim()) ?? throw new NotFoundDomainException($"找不到原发票：{r.OrigInvoiceNo}");
-            if (!orig.Posted) throw new ValidationDomainException($"原发票 {orig.No} 尚未过账");
+            orig = gl.Doc(r.OrigInvoiceNo.Trim()) ?? throw new NotFoundDomainException(L.T("Original invoice not found: {0}", r.OrigInvoiceNo));
+            if (!orig.Posted) throw new ValidationDomainException(L.T("Original invoice {0} is not posted yet", orig.No));
             var expectedKind = isSales ? GlKind.SalesInvoice : GlKind.PurchaseInvoice;
             if (orig.Kind != expectedKind)
-                throw new ValidationDomainException($"{side.Text()}只能关联{expectedKind.Text()}（{orig.No} 是{orig.Kind.Text()}）");
+                throw new ValidationDomainException(L.T("{0} can only refer to {1} ({2} is {3})", side.Text(), expectedKind.Text(), orig.No, orig.Kind.Text()));
         }
 
         Contact? contact = null;
@@ -1532,26 +1532,26 @@ public static class ReturnOrderOps
         {
             var key = r.Contact.Trim();
             contact = m.Contacts.ByNameOrCodeIgnoreCase(key)
-                      ?? GlOps.NamedContact(m.Contacts, key, isSales ? "客户" : "供应商");
-            if (isSales && !contact.IsCustomer) throw new ValidationDomainException($"{contact.Name} 不是客户");
-            if (!isSales && !contact.IsVendor) throw new ValidationDomainException($"{contact.Name} 不是供应商");
+                      ?? GlOps.NamedContact(m.Contacts, key, isSales ? L.T("Customer") : L.T("Vendor"));
+            if (isSales && !contact.IsCustomer) throw new ValidationDomainException(L.T("{0} is not a customer", contact.Name));
+            if (!isSales && !contact.IsVendor) throw new ValidationDomainException(L.T("{0} is not a vendor", contact.Name));
         }
 
         var currency = r.CurrencyCode ?? orig?.Currency ?? contact?.Currency ?? "";
         if (currency != "") gl.Cur(currency);
         var locId = !string.IsNullOrWhiteSpace(r.Location)
-            ? m.RequireLocationId(r.Location, $"{side.Text()}保存")
+            ? m.RequireLocationId(r.Location, L.T("{0} saved", side.Text()))
             : m.DefaultLocationForNew != 0 ? LocationId.From(m.DefaultLocationForNew) : LocationId.None;
 
         var lines = new List<ReturnOrderLine>();
         foreach (var rl in r.Lines ?? [])
         {
             var n = lines.Count + 1;
-            if (rl.Qty < 0m) throw new ValidationDomainException($"第 {n} 行退货数量不能小于 0");
-            if (rl.UnitPrice is < 0m) throw new ValidationDomainException($"第 {n} 行单价不能小于 0");
+            if (rl.Qty < 0m) throw new ValidationDomainException(L.T("Line {0}: return quantity cannot be less than 0", n));
+            if (rl.UnitPrice is < 0m) throw new ValidationDomainException(L.T("Line {0}: unit price cannot be less than 0", n));
             var item = string.IsNullOrWhiteSpace(rl.Item) ? null : GlOps.FindItem(m, rl.Item.Trim());
             if (item != null && item.Type != ItemType.Inventory)
-                throw new ValidationDomainException($"{item.Name} 不是库存商品：退货订单仅处理库存商品退货（非库存折让请使用贷项通知单）");
+                throw new ValidationDomainException(L.T("{0} is not an inventory item: return orders only handle returns of inventory items (use a credit memo for non-inventory allowances)", item.Name));
             var was = o?.Lines.FirstOrDefault(x => x.LineNo == n);
 
             var matchedIdx = -1;
@@ -1640,8 +1640,8 @@ public static class ReturnOrderOps
         o.VatDate = r.VatDate?.Date;
         o.Comment = r.Comment?.Trim() ?? "";
         o.Lines = lines;
-        if (before == null) DraftLog.Created(m, "退货订单", o.No);
-        else { o.Version++; DraftLog.Changed(m, "退货订单", o.No, before, o); }
+        if (before == null) DraftLog.Created(m, L.T("Return order"), o.No);
+        else { o.Version++; DraftLog.Changed(m, L.T("Return order"), o.No, before, o); }
         return o;
     }
 
@@ -1649,9 +1649,9 @@ public static class ReturnOrderOps
     public static ReturnOrder DeleteReturnOrder(BcMaster m, string no)
     {
         var o = Order(m, no);
-        if (!o.Editable) throw new ValidationDomainException($"{o.No} 已经收货 / 发货或开过贷项，不能删除");
+        if (!o.Editable) throw new ValidationDomainException(L.T("{0} has been received / shipped or credited and cannot be deleted", o.No));
         m.ReturnOrders.Remove(o);
-        DraftLog.Deleted(m, "退货订单", o.No);
+        DraftLog.Deleted(m, L.T("Return order"), o.No);
         return o;
     }
 
@@ -1660,13 +1660,13 @@ public static class ReturnOrderOps
     {
         var m = gl.M;
         if (o.ContactId.IsNone || m.ContactById(o.ContactId) == null)
-            throw new ValidationDomainException($"{o.No} 要选{(o.Side == ReturnOrderSide.SalesReturn ? "客户" : "供应商")}");
-        if (o.LocationId.IsNone) throw new ValidationDomainException($"{o.No} 要选仓库");
-        if (o.Lines.Count == 0) throw new ValidationDomainException($"{o.No} 没有退货行");
+            throw new ValidationDomainException(L.T("{0}: select {1}", o.No, (o.Side == ReturnOrderSide.SalesReturn ? L.T("Customer") : L.T("Vendor"))));
+        if (o.LocationId.IsNone) throw new ValidationDomainException(L.T("{0}: select a warehouse", o.No));
+        if (o.Lines.Count == 0) throw new ValidationDomainException(L.T("{0} has no return lines", o.No));
         foreach (var l in o.Lines)
         {
-            var item = m.ItemById(l.ItemId) ?? throw new ValidationDomainException($"第 {l.LineNo} 行要选商品");
-            if (l.Qty <= 0m) throw new ValidationDomainException($"第 {l.LineNo} 行 {item.Name} 的退货数量必须大于 0");
+            var item = m.ItemById(l.ItemId) ?? throw new ValidationDomainException(L.T("Line {0}: select an item", l.LineNo));
+            if (l.Qty <= 0m) throw new ValidationDomainException(L.T("Line {0}: the return quantity of {1} must be greater than 0", l.LineNo, item.Name));
         }
         NoteOps.RequireReason(m, string.IsNullOrWhiteSpace(reasonOverride) ? o.ReasonCode : reasonOverride);
     }
@@ -1677,8 +1677,8 @@ public static class ReturnOrderOps
         var m = gl.M;
         var o = OpenOrder(m, no, ReturnOrderSide.SalesReturn);
         CheckForAction(gl, o, r?.ReasonCode);
-        var picks = Pick(o, r?.Lines, l => l.Qty - l.QtyReturned, "退货收货");
-        if (picks.Count == 0) throw new ValidationDomainException($"{o.No} 没有待收货的退货行");
+        var picks = Pick(o, r?.Lines, l => l.Qty - l.QtyReturned, L.T("Return receipt"));
+        if (picks.Count == 0) throw new ValidationDomainException(L.T("{0} has no return lines waiting to be received", o.No));
 
         return Guarded(gl, o, () =>
         {
@@ -1717,7 +1717,7 @@ public static class ReturnOrderOps
                         ItemId = ItemId.From(item.Id),
                         Qty = part.Qty,
                         Price = line.UnitPrice, LineDiscountPct = line.LineDiscountPct,
-                        Memo = $"{o.No} 第 {line.LineNo} 行",
+                        Memo = L.T("{0} line {1}", o.No, line.LineNo),
                         LotNo = part.Lot,
                         SerialNo = part.Serial,
                         Expiry = part.Expiry,
@@ -1760,8 +1760,8 @@ public static class ReturnOrderOps
         var m = gl.M;
         var o = OpenOrder(m, no, ReturnOrderSide.PurchaseReturn);
         CheckForAction(gl, o, r?.ReasonCode);
-        var picks = Pick(o, r?.Lines, l => l.Qty - l.QtyReturned, "退货发货");
-        if (picks.Count == 0) throw new ValidationDomainException($"{o.No} 没有待发货的退货行");
+        var picks = Pick(o, r?.Lines, l => l.Qty - l.QtyReturned, L.T("Return shipment"));
+        if (picks.Count == 0) throw new ValidationDomainException(L.T("{0} has no return lines waiting to be shipped", o.No));
 
         return Guarded(gl, o, () =>
         {
@@ -1800,7 +1800,7 @@ public static class ReturnOrderOps
                         ItemId = ItemId.From(item.Id),
                         Qty = part.Qty,
                         Price = line.UnitPrice, LineDiscountPct = line.LineDiscountPct,
-                        Memo = $"{o.No} 第 {line.LineNo} 行",
+                        Memo = L.T("{0} line {1}", o.No, line.LineNo),
                         LotNo = part.Lot,
                         SerialNo = part.Serial,
                         Expiry = part.Expiry,
@@ -1840,11 +1840,11 @@ public static class ReturnOrderOps
     /// Undo Sales Return Receipt (whole or partial): reverses expected cost (CR 1409 / DR 1406) with zero 1901 pollution and updates SRO QtyReturned.
     public static GlDoc UndoReturnReceipt(GlBook gl, string receiptNo, UndoLinesReq? r = null)
     {
-        var srr = gl.Doc(receiptNo) ?? throw new NotFoundDomainException($"找不到销售退货收货单：{receiptNo}");
+        var srr = gl.Doc(receiptNo) ?? throw new NotFoundDomainException(L.T("Sales return receipt not found: {0}", receiptNo));
         if (srr.Kind != GlKind.SalesReturnReceipt || !srr.Posted)
-            throw new ValidationDomainException($"{receiptNo} 不是已过账的销售退货收货单");
+            throw new ValidationDomainException(L.T("{0} is not a posted sales return receipt", receiptNo));
         if (srr.AppliesToDocId != 0)
-            throw new ValidationDomainException($"{receiptNo} 本身是撤销单，不能再次撤销");
+            throw new ValidationDomainException(L.T("{0} is itself an undo document and cannot be undone again", receiptNo));
 
         var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
         var orders = gl.M.ReturnOrders.OfFulfilmentDoc(srr.No).ToList();
@@ -1864,12 +1864,12 @@ public static class ReturnOrderOps
                 var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0m)
                     .Select(kv => new GlBook.ReturnLineReq(kv.Key, kv.Value)).ToList();
                 if (effectivePartial.Count == 0)
-                    throw new ValidationDomainException($"{srr.No} 没有可撤销的未开贷项退货收货行");
+                    throw new ValidationDomainException(L.T("{0} has no uncredited return receipt lines that can be undone", srr.No));
 
                 var d = gl.Correction(srr, (r?.Date ?? srr.Date).Date, effectivePartial);
                 d.Correction = gl.CorrectionDefault;
                 d.ReasonCode = r?.ReasonCode;
-                d.Origin = partialLines == null ? $"撤销销售退货收货 {srr.No}" : $"部分撤销销售退货收货 {srr.No}";
+                d.Origin = partialLines == null ? L.T("Undo sales return receipt {0}", srr.No) : L.T("Partially undo sales return receipt {0}", srr.No);
                 if (gl.Post(d) is { } err) { gl.Docs.Remove(d); throw new ValidationDomainException(err); }
 
                 foreach (var line in orders.SelectMany(o => o.Lines))
@@ -1906,11 +1906,11 @@ public static class ReturnOrderOps
     /// Undo Purchase Return Shipment (whole or partial): reverses expected cost (DR 1409 / CR 220202) with zero 1901 pollution and updates PRO QtyReturned.
     public static GlDoc UndoReturnShipment(GlBook gl, string shipmentNo, UndoLinesReq? r = null)
     {
-        var prs = gl.Doc(shipmentNo) ?? throw new NotFoundDomainException($"找不到采购退货发货单：{shipmentNo}");
+        var prs = gl.Doc(shipmentNo) ?? throw new NotFoundDomainException(L.T("Purchase return shipment not found: {0}", shipmentNo));
         if (prs.Kind != GlKind.PurchaseReturnShipment || !prs.Posted)
-            throw new ValidationDomainException($"{shipmentNo} 不是已过账的采购退货发货单");
+            throw new ValidationDomainException(L.T("{0} is not a posted purchase return shipment", shipmentNo));
         if (prs.AppliesToDocId != 0)
-            throw new ValidationDomainException($"{shipmentNo} 本身是撤销单，不能再次撤销");
+            throw new ValidationDomainException(L.T("{0} is itself an undo document and cannot be undone again", shipmentNo));
 
         var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
         var orders = gl.M.ReturnOrders.OfFulfilmentDoc(prs.No).ToList();
@@ -1930,12 +1930,12 @@ public static class ReturnOrderOps
                 var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0m)
                     .Select(kv => new GlBook.ReturnLineReq(kv.Key, kv.Value)).ToList();
                 if (effectivePartial.Count == 0)
-                    throw new ValidationDomainException($"{prs.No} 没有可撤销的未开贷项退货发货行");
+                    throw new ValidationDomainException(L.T("{0} has no uncredited return shipment lines that can be undone", prs.No));
 
                 var d = gl.Correction(prs, (r?.Date ?? prs.Date).Date, effectivePartial);
                 d.Correction = gl.CorrectionDefault;
                 d.ReasonCode = r?.ReasonCode;
-                d.Origin = partialLines == null ? $"撤销采购退货发货 {prs.No}" : $"部分撤销采购退货发货 {prs.No}";
+                d.Origin = partialLines == null ? L.T("Undo purchase return shipment {0}", prs.No) : L.T("Partially undo purchase return shipment {0}", prs.No);
                 if (gl.Post(d) is { } err) { gl.Docs.Remove(d); throw new ValidationDomainException(err); }
 
                 foreach (var line in orders.SelectMany(o => o.Lines))
@@ -1975,9 +1975,9 @@ public static class ReturnOrderOps
         var m = gl.M;
         var o = OpenOrder(m, no);
         CheckForAction(gl, o, r?.ReasonCode);
-        var picks = Pick(o, r?.Lines, l => l.QtyReturned - l.QtyCredited, "开具贷项");
+        var picks = Pick(o, r?.Lines, l => l.QtyReturned - l.QtyCredited, L.T("Issue credit"));
         if (picks.Count == 0)
-            throw new ValidationDomainException($"{o.No} 没有已退货且尚未开具贷项的数量");
+            throw new ValidationDomainException(L.T("{0} has no returned quantity still waiting to be credited", o.No));
 
         return Guarded(gl, o, () =>
         {
@@ -2019,7 +2019,7 @@ public static class ReturnOrderOps
                         Qty = take,
                         Price = line.UnitPrice, LineDiscountPct = line.LineDiscountPct,
                         TaxIds = line.TaxIds.ToList(),
-                        Memo = $"{o.No} 第 {line.LineNo} 行",
+                        Memo = L.T("{0} line {1}", o.No, line.LineNo),
                         OrigLine = d.AppliesToDocId != 0 ? line.OrigLine : -1,
                         LotNo = line.LotNo,
                         SerialNo = line.SerialNo,
@@ -2034,7 +2034,7 @@ public static class ReturnOrderOps
                     left -= take;
                 }
                 if (left > 0m)
-                    throw new ValidationDomainException($"{o.No} 第 {line.LineNo} 行可开贷项的退货单数量不足（差 {left:0.####}）");
+                    throw new ValidationDomainException(L.T("Line {1} of {0}: the returned quantity available to credit is not enough (short by {2:0.####})", o.No, line.LineNo, left));
             }
 
             if (gl.Post(d) is { } err) { gl.Docs.Remove(d); throw new ValidationDomainException(err); }

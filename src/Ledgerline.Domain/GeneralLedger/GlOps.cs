@@ -103,23 +103,23 @@ public static class GlOps
 {
     static T Find<T>(IEnumerable<T> list, Func<T, string> name, string key, string what) =>
         list.FirstOrDefault(x => name(x) == key) ?? list.FirstOrDefault(x => name(x).Contains(key))
-        ?? throw new ArgumentException($"找不到{what}：{key}");
+        ?? throw new ArgumentException(L.T("{0} not found: {1}", what, key));
 
     /// 往来方按名找：名称完全相同的第一个，否则名称包含 key 的第一个（和 Find 同义，走表的查询，不整表扫描）。
     public static Contact NamedContact(IContactTable contacts, string key, string what) =>
-        contacts.FindNamed(key) ?? throw new ArgumentException($"找不到{what}：{key}");
+        contacts.FindNamed(key) ?? throw new ArgumentException(L.T("{0} not found: {1}", what, key));
 
     public static T Named<T>(IEnumerable<T> list, Func<T, string> name, string key, string what) => Find(list, name, key, what);
 
     internal static int Acc(BcMaster m, string? code) => code == null ? 0
-        : m.Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException($"找不到科目：{code}");
+        : m.Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException(L.T("Account not found: {0}", code));
 
     /// 过账组只能用已经建好的（在过账组页新建，不会用到时自动建）；null 或 "" 是空组。
     internal static string Group(BcMaster m, List<GroupCode> list, string? code)
     {
         if (string.IsNullOrEmpty(code)) return "";
         if (list.All(g => g.Code != code))
-            throw new ArgumentException($"找不到{(list == m.GenBusGroups ? "一般业务过账组" : list == m.GenProdGroups ? "一般产品过账组" : "存货过账组")}：{code}，先在过账组里新建");
+            throw new ArgumentException(L.T("{0} not found: {1}; create it in the posting group first", (list == m.GenBusGroups ? L.T("Gen. business posting group") : list == m.GenProdGroups ? L.T("Gen. product posting group") : L.T("Inventory posting group")), code));
         return code;
     }
 
@@ -129,35 +129,35 @@ public static class GlOps
     {
         bus = string.IsNullOrWhiteSpace(bus) ? null : bus.Trim();
         party = string.IsNullOrWhiteSpace(party) ? null : party.Trim();
-        if (bus != null && m.GenBusGroups.All(g => g.Code != bus)) throw new ArgumentException($"找不到一般业务过账组：{bus}");
-        var (groups, kind, card) = sales ? (m.CustomerGroups, "客户", c.CustomerGroup) : (m.VendorGroups, "供应商", c.VendorGroup);
-        if (party != null && groups.All(g => g.Code != party)) throw new ArgumentException($"找不到{kind}过账组：{party}");
+        if (bus != null && m.GenBusGroups.All(g => g.Code != bus)) throw new ArgumentException(L.T("Gen. business posting group not found: {0}", bus));
+        var (groups, kind, card) = sales ? (m.CustomerGroups, L.T("Customer"), c.CustomerGroup) : (m.VendorGroups, L.T("Vendor"), c.VendorGroup);
+        if (party != null && groups.All(g => g.Code != party)) throw new ArgumentException(L.T("{0} posting group not found: {1}", kind, party));
         return (bus == c.GenBus ? null : bus, party == card ? null : party);
     }
 
     /// 单据上的客户 / 供应商过账组只能是卡片上的组或它的备选组（照 BC）；party = null 是照卡片。
     internal static void RequireAlternative(BcMaster m, Contact c, bool sales, string? party)
     {
-        var (groups, kind, card) = sales ? (m.CustomerGroups, "客户", c.CustomerGroup) : (m.VendorGroups, "供应商", c.VendorGroup);
+        var (groups, kind, card) = sales ? (m.CustomerGroups, L.T("Customer"), c.CustomerGroup) : (m.VendorGroups, L.T("Vendor"), c.VendorGroup);
         if (party != null && party != card && groups.FirstOrDefault(g => g.Code == card)?.Alternatives.Contains(party) != true)
-            throw new ArgumentException($"{party} 不是{kind}过账组 {card ?? "（空）"} 的备选组");
+            throw new ArgumentException(L.T("{0} is not an alternative group of {1} posting group {2}", party, kind, card ?? L.T("(empty)")));
     }
 
 
     // ---------- master data ----------
     public static Account AddAccount(BcMaster m, AccountReq r)
     {
-        if (m.Accounts.Any(a => a.Code == r.Code)) throw new ArgumentException($"科目 {r.Code} 已有");
+        if (m.Accounts.Any(a => a.Code == r.Code)) throw new ArgumentException(L.T("Account {0} already exists", r.Code));
         var a = new Account { Id = m.NextId(), Code = r.Code, Name = r.Name };
         m.Accounts.Add(a);
-        m.Log("科目", a.Code, "名称", null, a.Name, "新增");
+        m.Log(L.T("Account"), a.Code, L.T("Name"), null, a.Name, L.T("Created"));
         return a;
     }
 
     public static Account RenameAccount(BcMaster m, string code, string name)
     {
-        var a = m.Accounts.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException($"找不到科目：{code}");
-        m.Log("科目", a.Code, "名称", a.Name, name);
+        var a = m.Accounts.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException(L.T("Account not found: {0}", code));
+        m.Log(L.T("Account"), a.Code, L.T("Name"), a.Name, name);
         a.Name = name;
         return a;
     }
@@ -167,25 +167,25 @@ public static class GlOps
     public static Account DeleteAccount(GlBook gl, string code)
     {
         var m = gl.M;
-        var a = m.Accounts.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException($"找不到科目：{code}");
-        if (gl.Entries.AnyOnAccount(a.Id)) throw new ArgumentException($"科目 {a.Label} 已有分录，不能删除");
+        var a = m.Accounts.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException(L.T("Account not found: {0}", code));
+        if (gl.Entries.AnyOnAccount(a.Id)) throw new ArgumentException(L.T("Account {0} already has entries and cannot be deleted", a.Label));
         if (m.GlSetup.CheckGlAccountUsage && AccountUsage(m, a.Id) is { Count: > 0 } used)
-            throw new ArgumentException($"总账设置开了「检查科目使用情况」：科目 {a.Label} 还被这些设置用到，不能删除：{string.Join("；", used.Take(10))}{(used.Count > 10 ? $" 等 {used.Count} 处" : "")}");
+            throw new ArgumentException(L.T("General ledger setup has \"Check account usage\" on: account {0} is still used by these settings and cannot be deleted: {1}{2}", a.Label, string.Join(L.T("; "), used.Take(10)), (used.Count > 10 ? L.T(" and {0} more places", used.Count) : "")));
         m.Accounts.Remove(a);
         gl.Info.Remove(a.Id);
-        m.Log("科目", a.Code, "科目", a.Label, null, "删除");
+        m.Log(L.T("Account"), a.Code, L.T("Account"), a.Label, null, L.T("Deleted"));
         return a;
     }
 
-    static readonly Dictionary<string, string> UsageTables = new()
+    static Dictionary<string, string> UsageTables => L.Cached<Dictionary<string, string>>(() => new()
     {
-        [nameof(BcMaster.GeneralSetups)] = "一般过账设置", [nameof(BcMaster.InventorySetups)] = "存货过账设置",
-        [nameof(BcMaster.CustomerGroups)] = "客户过账组", [nameof(BcMaster.VendorGroups)] = "供应商过账组",
-        [nameof(BcMaster.BankGroups)] = "银行账户过账组", [nameof(BcMaster.BankAccounts)] = "银行账户",
-        [nameof(BcMaster.Taxes)] = "税种", [nameof(BcMaster.ItemCharges)] = "商品附加费", [nameof(BcMaster.Vat)] = "增值税设置",
-        [nameof(BcMaster.Items)] = "商品", [nameof(BcMaster.Contacts)] = "往来方", [nameof(BcMaster.Currencies)] = "币种",
-        ["Prepayment"] = "预付款设置",
-    };
+        [nameof(BcMaster.GeneralSetups)] = L.T("General posting setup"), [nameof(BcMaster.InventorySetups)] = L.T("Inventory posting setup"),
+        [nameof(BcMaster.CustomerGroups)] = L.T("Customer posting group"), [nameof(BcMaster.VendorGroups)] = L.T("Vendor posting group"),
+        [nameof(BcMaster.BankGroups)] = L.T("Bank account posting group"), [nameof(BcMaster.BankAccounts)] = L.T("Bank account"),
+        [nameof(BcMaster.Taxes)] = L.T("Tax type"), [nameof(BcMaster.ItemCharges)] = L.T("Item charges"), [nameof(BcMaster.Vat)] = L.T("VAT setup"),
+        [nameof(BcMaster.Items)] = L.T("Item"), [nameof(BcMaster.Contacts)] = L.T("Customer/vendor"), [nameof(BcMaster.Currencies)] = L.T("Currency"),
+        ["Prepayment"] = L.T("Prepayment setup"),
+    });
 
     /// Where an account is used in the setup tables: every setup row's account fields (names ending in AccId / AccountId),
     /// tax repartition lines included. Each hit reads "表 代码" in the accountant's words.
@@ -220,49 +220,49 @@ public static class GlOps
     /// Safely rename the user-facing business Code of any master entity without mutating its immutable system Id.
     public static T RenameCode<T>(BcMaster m, IEnumerable<T> list, int id, string newCode, string table) where T : class, IMasterEntity
     {
-        if (string.IsNullOrWhiteSpace(newCode)) throw new ArgumentException($"{table}代码不能为空");
+        if (string.IsNullOrWhiteSpace(newCode)) throw new ArgumentException(L.T("{0} code cannot be empty", table));
         var code = newCode.Trim();
-        var item = list.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到{table} #{id}");
+        var item = list.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException(L.T("{0} #{1} not found", table, id));
         if (item.Code == code) return item;
         if (list.Any(x => x.Id != id && x.Code.Equals(code, StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException($"{table}代码 {code} 已被使用");
+            throw new ArgumentException(L.T("{0} code {1} is already in use", table, code));
         var old = item.Code;
         item.Code = code;
-        m.Log(table, $"#{id}", "代码", old, code);
+        m.Log(table, $"#{id}", L.T("Code"), old, code);
         return item;
     }
 
-    public static Account RenameAccountCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Accounts, id, newCode, "科目");
-    public static Location RenameLocationCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Locations, id, newCode, "仓库");
-    public static Contact RenameContactCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Contacts.ScanAll(), id, newCode, "往来方");
-    public static Item RenameItemCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Items.ScanAll(), id, newCode, "商品");
-    public static Tax RenameTaxCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Taxes, id, newCode, "税种");
-    public static FiscalPosition RenameFiscalPositionCode(BcMaster m, int id, string newCode) => RenameCode(m, m.FiscalPositions, id, newCode, "税务映射规则");
+    public static Account RenameAccountCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Accounts, id, newCode, L.T("Account"));
+    public static Location RenameLocationCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Locations, id, newCode, L.T("Warehouse"));
+    public static Contact RenameContactCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Contacts.ScanAll(), id, newCode, L.T("Customer/vendor"));
+    public static Item RenameItemCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Items.ScanAll(), id, newCode, L.T("Item"));
+    public static Tax RenameTaxCode(BcMaster m, int id, string newCode) => RenameCode(m, m.Taxes, id, newCode, L.T("Tax type"));
+    public static FiscalPosition RenameFiscalPositionCode(BcMaster m, int id, string newCode) => RenameCode(m, m.FiscalPositions, id, newCode, L.T("Tax mapping rules"));
 
     public static Location AddLocation(BcMaster m, LocationReq r)
     {
         var code = string.IsNullOrWhiteSpace(r.Code) ? r.Name : r.Code.Trim();
-        if (m.Locations.Any(l => l.Name == r.Name || l.Code == code)) throw new ArgumentException($"仓库 {r.Name} 已有");
+        if (m.Locations.Any(l => l.Name == r.Name || l.Code == code)) throw new ArgumentException(L.T("Warehouse {0} already exists", r.Name));
         if (m.Locations.Count > 0 && !m.InvFeatureOn(InvFeature.MultiLocation))
-            throw new Ledgerline.Domain.Platform.ValidationDomainException($"存货设置没有开「{InvFeature.MultiLocation.Text()}」：只能有一个仓库");
+            throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Inventory setup does not have \"{0}\" on: only one warehouse is allowed", InvFeature.MultiLocation.Text()));
         var l = new Location { Id = m.NextId(), Code = code, Name = r.Name };
         SetLocationDetails(m, l, r, log: false);
         m.Locations.Add(l);
-        m.Log("仓库", l.Code, "名称", null, l.Name, "新增");
+        m.Log(L.T("Warehouse"), l.Code, L.T("Name"), null, l.Name, L.T("Created"));
         return l;
     }
 
     /// Edit a warehouse: name and code. The system Id stays, so stock and ledger entries keep pointing at it.
     public static Location SetLocation(BcMaster m, int id, LocationReq r)
     {
-        var l = m.Locations.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到仓库 #{id}");
+        var l = m.Locations.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException(L.T("Warehouse #{0} not found", id));
         var name = r.Name?.Trim() ?? "";
-        if (name.Length == 0) throw new ArgumentException("仓库名称不能为空");
-        if (m.Locations.Any(x => x.Id != id && x.Name == name)) throw new ArgumentException($"仓库 {name} 已有");
-        if (!string.IsNullOrWhiteSpace(r.Code)) RenameCode(m, m.Locations, id, r.Code, "仓库");
+        if (name.Length == 0) throw new ArgumentException(L.T("Warehouse name cannot be empty"));
+        if (m.Locations.Any(x => x.Id != id && x.Name == name)) throw new ArgumentException(L.T("Warehouse {0} already exists", name));
+        if (!string.IsNullOrWhiteSpace(r.Code)) RenameCode(m, m.Locations, id, r.Code, L.T("Warehouse"));
         if (l.Name != name)
         {
-            m.Log("仓库", l.Code, "名称", l.Name, name);
+            m.Log(L.T("Warehouse"), l.Code, L.T("Name"), l.Name, name);
             l.Name = name;
         }
         SetLocationDetails(m, l, r, log: true);
@@ -273,7 +273,7 @@ public static class GlOps
     static void SetLocationDetails(BcMaster m, Location l, LocationReq r, bool log)
     {
         if (!string.IsNullOrWhiteSpace(r.Country) && m.Countries.Count > 0 && !m.Countries.Any(c => c.Code == r.Country.Trim()))
-            throw new ArgumentException($"找不到国家/地区：{r.Country}");
+            throw new ArgumentException(L.T("Country/region not found: {0}", r.Country));
         void F(string label, string? v, Func<string> get, Action<string> set)
         {
             if (v == null) return;
@@ -281,36 +281,36 @@ public static class GlOps
             var old = get();
             if (old == nv) return;
             set(nv);
-            if (log) m.Log("仓库", l.Code, label, old, nv);
+            if (log) m.Log(L.T("Warehouse"), l.Code, label, old, nv);
         }
-        F("名称 2", r.Name2, () => l.Name2, v => l.Name2 = v);
-        F("地址", r.Address, () => l.Address, v => l.Address = v);
-        F("地址 2", r.Address2, () => l.Address2, v => l.Address2 = v);
-        F("城市", r.City, () => l.City, v => l.City = v);
-        F("邮政编码", r.PostCode, () => l.PostCode, v => l.PostCode = v);
-        F("省/州", r.County, () => l.County, v => l.County = v);
-        F("国家/地区", r.Country, () => l.Country, v => l.Country = v);
-        F("联系人", r.Contact, () => l.Contact, v => l.Contact = v);
-        F("电话", r.Phone, () => l.Phone, v => l.Phone = v);
-        F("传真", r.Fax, () => l.Fax, v => l.Fax = v);
-        F("电子邮件", r.Email, () => l.Email, v => l.Email = v);
-        F("主页", r.HomePage, () => l.HomePage, v => l.HomePage = v);
+        F(L.T("Name 2"), r.Name2, () => l.Name2, v => l.Name2 = v);
+        F(L.T("Address"), r.Address, () => l.Address, v => l.Address = v);
+        F(L.T("Address 2"), r.Address2, () => l.Address2, v => l.Address2 = v);
+        F(L.T("City"), r.City, () => l.City, v => l.City = v);
+        F(L.T("Postal code"), r.PostCode, () => l.PostCode, v => l.PostCode = v);
+        F(L.T("State/province"), r.County, () => l.County, v => l.County = v);
+        F(L.T("Country/region"), r.Country, () => l.Country, v => l.Country = v);
+        F(L.T("Contact"), r.Contact, () => l.Contact, v => l.Contact = v);
+        F(L.T("Phone"), r.Phone, () => l.Phone, v => l.Phone = v);
+        F(L.T("Fax"), r.Fax, () => l.Fax, v => l.Fax = v);
+        F(L.T("Email"), r.Email, () => l.Email, v => l.Email = v);
+        F(L.T("Home page"), r.HomePage, () => l.HomePage, v => l.HomePage = v);
     }
 
     public static ItemCategory AddCategory(BcMaster m, CategoryReq r)
     {
-        if (m.Categories.Any(c => c.Code == r.Code)) throw new ArgumentException($"商品类别 {r.Code} 已有");
+        if (m.Categories.Any(c => c.Code == r.Code)) throw new ArgumentException(L.T("Item category {0} already exists", r.Code));
         ItemCategory? parent = null;
         if (r.Parent != null)
-            parent = m.Categories.FirstOrDefault(c => c.Code == r.Parent) ?? throw new ArgumentException($"找不到上级类别：{r.Parent}");
+            parent = m.Categories.FirstOrDefault(c => c.Code == r.Parent) ?? throw new ArgumentException(L.T("Parent category not found: {0}", r.Parent));
         var c = new ItemCategory { Id = m.NextId(), Code = r.Code, ParentId = parent?.Id, Parent = parent?.Code, Description = r.Description ?? "" };
         m.Categories.Add(c);
-        m.Log("商品类别", c.Code, "上级", null, c.Parent ?? "（无）", "新增");
+        m.Log(L.T("Item category"), c.Code, L.T("Parent"), null, c.Parent ?? L.T("(none)"), L.T("Created"));
         return c;
     }
 
     public static ItemCategory CategoryById(BcMaster m, int id) =>
-        m.Categories.FirstOrDefault(c => c.Id == id) ?? throw new ArgumentException($"找不到商品类别 #{id}");
+        m.Categories.FirstOrDefault(c => c.Id == id) ?? throw new ArgumentException(L.T("Item category #{0} not found", id));
 
     /// 修改商品类别: code, description and parent. The parent may not be the category itself or one below it.
     /// Items, templates and child categories keep their copy of the code in step with the new one.
@@ -318,33 +318,33 @@ public static class GlOps
     {
         var c = CategoryById(m, id);
         var code = r.Code?.Trim() ?? "";
-        if (code == "") throw new ArgumentException("商品类别代码不能为空");
+        if (code == "") throw new ArgumentException(L.T("Item category code cannot be empty"));
         if (code != c.Code)
         {
             if (m.Categories.Any(x => x.Id != id && x.Code.Equals(code, StringComparison.OrdinalIgnoreCase)))
-                throw new ArgumentException($"商品类别 {code} 已有");
+                throw new ArgumentException(L.T("Item category {0} already exists", code));
             var old = c.Code;
             c.Code = code;
             foreach (var i in m.Items.OfCategoryId(id)) i.Category = code;
             foreach (var t in m.Templates.Where(t => t.CategoryId == id)) t.Category = code;
             foreach (var k in m.Categories.Where(k => k.ParentId == id)) k.Parent = code;
-            m.Log("商品类别", code, "代码", old, code);
+            m.Log(L.T("Item category"), code, L.T("Code"), old, code);
         }
         ItemCategory? parent = null;
         if (!string.IsNullOrWhiteSpace(r.Parent))
         {
-            parent = m.Categories.FirstOrDefault(x => x.Code == r.Parent) ?? throw new ArgumentException($"找不到上级类别：{r.Parent}");
+            parent = m.Categories.FirstOrDefault(x => x.Code == r.Parent) ?? throw new ArgumentException(L.T("Parent category not found: {0}", r.Parent));
             for (var p = parent; p != null; p = p.ParentId is { } pid ? m.Categories.FirstOrDefault(x => x.Id == pid) : null)
-                if (p.Id == id) throw new ArgumentException($"上级类别不能是 {c.Code} 自己或它下面的类别");
+                if (p.Id == id) throw new ArgumentException(L.T("The parent category cannot be {0} itself or one of its subcategories", c.Code));
         }
         if (parent?.Id != c.ParentId)
         {
-            m.Log("商品类别", c.Code, "上级", c.Parent ?? "（无）", parent?.Code ?? "（无）");
+            m.Log(L.T("Item category"), c.Code, L.T("Parent"), c.Parent ?? L.T("(none)"), parent?.Code ?? L.T("(none)"));
             c.ParentId = parent?.Id;
             c.Parent = parent?.Code;
         }
         var desc = r.Description ?? c.Description;
-        if (desc != c.Description) { m.Log("商品类别", c.Code, "说明", c.Description, desc); c.Description = desc; }
+        if (desc != c.Description) { m.Log(L.T("Item category"), c.Code, L.T("Description"), c.Description, desc); c.Description = desc; }
         return c;
     }
 
@@ -353,13 +353,13 @@ public static class GlOps
     {
         var c = CategoryById(m, id);
         var used = new List<string>();
-        used.AddRange(m.Categories.Where(k => k.ParentId == id).Select(k => $"下级类别 {k.Code}"));
-        used.AddRange(m.Items.OfCategoryId(id).Select(i => $"商品 {i.No} {i.Name}"));
-        used.AddRange(m.Templates.Where(t => t.CategoryId == id).Select(t => $"商品模板 {t.Code}"));
+        used.AddRange(m.Categories.Where(k => k.ParentId == id).Select(k => L.T("Subcategory {0}", k.Code)));
+        used.AddRange(m.Items.OfCategoryId(id).Select(i => L.T("Item {0} {1}", i.No, i.Name)));
+        used.AddRange(m.Templates.Where(t => t.CategoryId == id).Select(t => L.T("Item template {0}", t.Code)));
         if (used.Count > 0)
-            throw new ArgumentException($"商品类别 {c.Code} 还被用到，不能删除：{string.Join("；", used.Take(10))}{(used.Count > 10 ? $" 等 {used.Count} 处" : "")}");
+            throw new ArgumentException(L.T("Item category {0} is still in use and cannot be deleted: {1}{2}", c.Code, string.Join(L.T("; "), used.Take(10)), (used.Count > 10 ? L.T(" and {0} more places", used.Count) : "")));
         m.Categories.Remove(c);
-        m.Log("商品类别", c.Code, "类别", c.Code, null, "删除");
+        m.Log(L.T("Item category"), c.Code, L.T("Category"), c.Code, null, L.T("Deleted"));
         return c;
     }
 
@@ -368,8 +368,8 @@ public static class GlOps
     public static List<string> ItemUsage(GlBook gl, int itemId)
     {
         var hits = new List<string>();
-        if (gl.Iles.AnyOfItem(itemId)) hits.Add("商品分类账分录");
-        hits.AddRange(gl.Docs.ScanAll().Where(d => d.Lines.Any(l => l.ItemId.Value == itemId)).Select(d => $"单据 {d.No}"));
+        if (gl.Iles.AnyOfItem(itemId)) hits.Add(L.T("Item ledger entry"));
+        hits.AddRange(gl.Docs.ScanAll().Where(d => d.Lines.Any(l => l.ItemId.Value == itemId)).Select(d => L.T("Document {0}", d.No)));
         static bool Has(object row, int id) => row.GetType().GetProperty("ItemId") is { } p && p.GetIndexParameters().Length == 0
             && (p.GetValue(row) switch { int i => i, ItemId x => x.Value, _ => 0 }) == id;
         static string Key(object row) => (row.GetType().GetProperty("No") ?? row.GetType().GetProperty("Code"))?.GetValue(row)?.ToString() ?? "";
@@ -389,37 +389,37 @@ public static class GlOps
         return hits.Distinct().ToList();
     }
 
-    static readonly Dictionary<string, string> ItemUsageTables = new()
+    static Dictionary<string, string> ItemUsageTables => L.Cached<Dictionary<string, string>>(() => new()
     {
-        ["PriceLines"] = "价格表", ["Boms"] = "物料清单", ["Assemblies"] = "组装记录", ["PhysCounts"] = "盘点单",
-        ["Plannings"] = "补货计划", ["Orders"] = "订单", ["ReturnOrders"] = "退货单", ["NoteDrafts"] = "通知单草稿",
-        [nameof(BcMaster.ItemCharges)] = "商品附加费", [nameof(BcMaster.RevalDrafts)] = "存货重估",
-        [nameof(BcMaster.InvoiceDrafts)] = "发票草稿",
-    };
+        ["PriceLines"] = L.T("Price lists"), ["Boms"] = L.T("Bills of materials"), ["Assemblies"] = L.T("Assembly records"), ["PhysCounts"] = L.T("Inventory counts"),
+        ["Plannings"] = L.T("Replenishment plans"), ["Orders"] = L.T("Orders"), ["ReturnOrders"] = L.T("Return orders"), ["NoteDrafts"] = L.T("Memo drafts"),
+        [nameof(BcMaster.ItemCharges)] = L.T("Item charges"), [nameof(BcMaster.RevalDrafts)] = L.T("Inventory revaluation"),
+        [nameof(BcMaster.InvoiceDrafts)] = L.T("Invoice drafts"),
+    });
 
     /// 删除商品: only one nothing uses yet — no posted document, ledger entry, order, price, BOM, count or plan line.
     public static Item DeleteItem(GlBook gl, int id)
     {
         var m = gl.M;
-        var item = m.ItemById(id) ?? throw new ArgumentException($"找不到商品 #{id}");
+        var item = m.ItemById(id) ?? throw new ArgumentException(L.T("Item #{0} not found", id));
         if (ItemUsage(gl, id) is { Count: > 0 } used)
-            throw new ArgumentException($"商品 {item.No} {item.Name} 已经用过，不能删除（可以改成冻结）：{string.Join("；", used.Take(10))}{(used.Count > 10 ? $" 等 {used.Count} 处" : "")}");
+            throw new ArgumentException(L.T("Item {0} {1} has been used and cannot be deleted (you can block it instead): {2}{3}", item.No, item.Name, string.Join(L.T("; "), used.Take(10)), (used.Count > 10 ? L.T(" and {0} more places", used.Count) : "")));
         m.Items.Remove(item);
         m.ItemsChanged();
         gl.ItemDims.Remove(id);
-        m.Log("商品", item.Name, "商品", $"{item.No} {item.Name}", null, "删除");
+        m.Log(L.T("Item"), item.Name, L.T("Item"), $"{item.No} {item.Name}", null, L.T("Deleted"));
         return item;
     }
 
     public static Contact AddContact(BcMaster m, ContactReq r)
     {
-        if (m.Contacts.AnyName(r.Name)) throw new ArgumentException($"往来方 {r.Name} 已有");
+        if (m.Contacts.AnyName(r.Name)) throw new ArgumentException(L.T("Customer/vendor {0} already exists", r.Name));
         var id = m.NextId();
         var c = new Contact { Id = id, Code = r.Code?.Trim() ?? "", Name = r.Name };
         SetContact(m, c, r, isNew: true);
         if (c.Code == "") c.Code = c.Cust.No != "" ? c.Cust.No : c.Vend.No != "" ? c.Vend.No : $"P{c.Id:00000}";
         if (m.Contacts.AnyCodeIgnoreCase(c.Code))
-            throw new ArgumentException($"往来方代码 {c.Code} 已被使用");
+            throw new ArgumentException(L.T("Customer/vendor code {0} is already in use", c.Code));
         m.Contacts.Add(c);
         return c;
     }
@@ -427,28 +427,28 @@ public static class GlOps
     public static void SetContact(BcMaster m, Contact c, ContactReq r, bool isNew = false)
     {
         var before = (c.GenBus, Fp: m.FiscalPositionById(c.FiscalPositionId)?.Code, c.CustomerGroup, c.VendorGroup);
-        if (r.CurrencyCode != null) m.CheckCurrency(r.CurrencyCode, $"往来方 {c.Name} ");
-        if (r.CustomerPostingGroup != null && m.CustomerGroups.All(g => g.Code != r.CustomerPostingGroup)) throw new ArgumentException($"找不到客户过账组：{r.CustomerPostingGroup}");
-        if (r.VendorPostingGroup != null && m.VendorGroups.All(g => g.Code != r.VendorPostingGroup)) throw new ArgumentException($"找不到供应商过账组：{r.VendorPostingGroup}");
+        if (r.CurrencyCode != null) m.CheckCurrency(r.CurrencyCode, L.T("Customer/vendor {0} ", c.Name));
+        if (r.CustomerPostingGroup != null && m.CustomerGroups.All(g => g.Code != r.CustomerPostingGroup)) throw new ArgumentException(L.T("Customer posting group not found: {0}", r.CustomerPostingGroup));
+        if (r.VendorPostingGroup != null && m.VendorGroups.All(g => g.Code != r.VendorPostingGroup)) throw new ArgumentException(L.T("Vendor posting group not found: {0}", r.VendorPostingGroup));
         if (r.GenBusPostingGroup != null) c.GenBus = Group(m, m.GenBusGroups, r.GenBusPostingGroup);
         if (r.FiscalPosition != null)
             c.FiscalPositionId = r.FiscalPosition == "" ? null : m.FiscalPositionByCode(r.FiscalPosition).Id;
         if (r.CustomerPostingGroup != null) c.CustomerGroup = r.CustomerPostingGroup;
         if (r.VendorPostingGroup != null) c.VendorGroup = r.VendorPostingGroup;
-        if (r.Country != null) { m.Log("往来方", c.Name, "国家", c.Country == "" ? null : c.Country, r.Country); c.Country = r.Country; }
+        if (r.Country != null) { m.Log(L.T("Customer/vendor"), c.Name, L.T("Country"), c.Country == "" ? null : c.Country, r.Country); c.Country = r.Country; }
         var oldReg = c.VatRegNo;
         if (r.VatRegistrationNo != null) c.VatRegNo = r.VatRegistrationNo;
-        m.Log("往来方", c.Name, "增值税登记号", isNew || oldReg == "" ? null : oldReg, c.VatRegNo == "" ? null : c.VatRegNo, isNew ? "新增" : "修改");
+        m.Log(L.T("Customer/vendor"), c.Name, L.T("VAT registration no."), isNew || oldReg == "" ? null : oldReg, c.VatRegNo == "" ? null : c.VatRegNo, isNew ? L.T("Created") : L.T("Changed"));
         c.IsCustomer = r.Customer ?? c.CustomerGroup != null;
         c.IsVendor = r.Vendor ?? c.VendorGroup != null;
         if (c.IsCustomer && c.Cust.No == "") c.Cust.No = PartyCardOps.NextNo(m, true);
         if (c.IsVendor && c.Vend.No == "") c.Vend.No = PartyCardOps.NextNo(m, false);
         c.LastModified = (m.Clock ?? DateTime.UtcNow).Date;
-        var t = isNew ? "新增" : "修改";
-        m.Log("往来方", c.Name, "一般业务过账组", isNew ? null : before.GenBus, c.GenBus, t);
-        m.Log("往来方", c.Name, "税务映射规则", isNew ? null : before.Fp, m.FiscalPositionById(c.FiscalPositionId)?.Code, t);
-        m.Log("往来方", c.Name, "客户过账组", isNew ? null : before.CustomerGroup, c.CustomerGroup, t);
-        m.Log("往来方", c.Name, "供应商过账组", isNew ? null : before.VendorGroup, c.VendorGroup, t);
+        var t = isNew ? L.T("Created") : L.T("Changed");
+        m.Log(L.T("Customer/vendor"), c.Name, L.T("Gen. business posting group"), isNew ? null : before.GenBus, c.GenBus, t);
+        m.Log(L.T("Customer/vendor"), c.Name, L.T("Tax mapping rules"), isNew ? null : before.Fp, m.FiscalPositionById(c.FiscalPositionId)?.Code, t);
+        m.Log(L.T("Customer/vendor"), c.Name, L.T("Customer posting group"), isNew ? null : before.CustomerGroup, c.CustomerGroup, t);
+        m.Log(L.T("Customer/vendor"), c.Name, L.T("Vendor posting group"), isNew ? null : before.VendorGroup, c.VendorGroup, t);
         FinanceOps.SetFinance(m, c, new(r.CurrencyCode, r.PaymentTermsCode, r.ReminderTermsCode, r.FinChargeTermsCode, r.CreditLimit, r.ApplicationMethod));
     }
 
@@ -458,14 +458,14 @@ public static class GlOps
     public static ItemTemplate PutTemplate(BcMaster m, TemplateReq r)
     {
         // 存货功能开关 first, before anything changes.
-        if (r.CostingMethod is { } cm) m.CheckCosting(cm, $"商品模板 {r.Code} ");
+        if (r.CostingMethod is { } cm) m.CheckCosting(cm, L.T("Item template {0} ", r.Code));
         var t = m.Templates.FirstOrDefault(x => x.Code == r.Code);
-        if (t == null) { m.Templates.Add(t = new ItemTemplate { Id = m.NextId(), Code = r.Code }); m.Log("商品模板", t.Code, "代码", null, t.Code, "新增"); }
+        if (t == null) { m.Templates.Add(t = new ItemTemplate { Id = m.NextId(), Code = r.Code }); m.Log(L.T("Item template"), t.Code, L.T("Code"), null, t.Code, L.T("Created")); }
         // 类别: "" clears it; an unknown code is an error, like on the item.
         if (r.Category == "") { t.Category = null; t.CategoryId = null; }
         else if (r.Category != null)
         {
-            var cat = m.Categories.FirstOrDefault(c => c.Code == r.Category) ?? throw new ArgumentException($"找不到商品类别：{r.Category}");
+            var cat = m.Categories.FirstOrDefault(c => c.Code == r.Category) ?? throw new ArgumentException(L.T("Item category not found: {0}", r.Category));
             t.Category = cat.Code; t.CategoryId = cat.Id;
         }
         if (r.CostingMethod is { } c) t.Costing = c;
@@ -479,20 +479,20 @@ public static class GlOps
     /// 删除商品模板: items keep the values they copied from it, so nothing else changes.
     public static ItemTemplate DeleteTemplate(BcMaster m, int id)
     {
-        var t = m.Templates.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到商品模板 #{id}");
+        var t = m.Templates.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException(L.T("Item template #{0} not found", id));
         m.Templates.Remove(t);
-        m.Log("商品模板", t.Code, "模板", t.Code, null, "删除");
+        m.Log(L.T("Item template"), t.Code, L.T("Template"), t.Code, null, L.T("Deleted"));
         return t;
     }
 
     public static Item AddItem(BcMaster m, ItemReq r)
     {
-        if (m.ItemByName(r.Name) != null) throw new ArgumentException($"商品 {r.Name} 已有");
+        if (m.ItemByName(r.Name) != null) throw new ArgumentException(L.T("Item {0} already exists", r.Name));
         // 存货设置 · 默认成本核算方法 for an item that neither its template nor the request says.
-        var item = new Item { Id = m.NextId(), No = m.NextItemNo(), Name = r.Name, Unit = r.Unit ?? "件", Costing = m.InvSetup.DefaultCostingMethod };
+        var item = new Item { Id = m.NextId(), No = m.NextItemNo(), Name = r.Name, Unit = r.Unit ?? L.T("pcs"), Costing = m.InvSetup.DefaultCostingMethod };
         if (r.Template != null)
         {
-            var t = m.Templates.FirstOrDefault(x => x.Code == r.Template) ?? throw new ArgumentException($"找不到商品模板：{r.Template}");
+            var t = m.Templates.FirstOrDefault(x => x.Code == r.Template) ?? throw new ArgumentException(L.T("Item template not found: {0}", r.Template));
             item.CategoryId = t.CategoryId; item.Category = t.Category; item.Costing = t.Costing; item.GenProd = t.GenProd; item.InvGroup = t.InvGroup;
             item.SalesTaxIds = t.SalesTaxIds.ToList(); item.PurchaseTaxIds = t.PurchaseTaxIds.ToList();
         }
@@ -507,14 +507,14 @@ public static class GlOps
         var before2 = (item.Type, item.UnitPrice, item.ProfitPercent, item.PriceCalc, item.StandardCost, item.IndirectCostPercent, item.Blocked, item.SalesBlocked, item.PurchaseBlocked, item.Unit);
         var beforeTracking = item.Tracking;
         // 存货功能开关 first, before anything changes.
-        if (r.TrackingCode is { } tc) m.CheckTracking(tc, $"商品 {item.Name} ");
-        if (r.CostingMethod != null || isNew) m.CheckCosting(r.CostingMethod ?? item.Costing, $"商品 {item.Name} ");
+        if (r.TrackingCode is { } tc) m.CheckTracking(tc, L.T("Item {0} ", item.Name));
+        if (r.CostingMethod != null || isNew) m.CheckCosting(r.CostingMethod ?? item.Costing, L.T("Item {0} ", item.Name));
         // 名称: a different name renames the item (names are unique, documents keep the item id).
         if (!isNew && !string.IsNullOrWhiteSpace(r.Name) && r.Name.Trim() != item.Name)
         {
             var name = r.Name.Trim();
-            if (m.ItemByName(name) is { } other && other.Id != item.Id) throw new ArgumentException($"商品 {name} 已有");
-            m.Log("商品", name, "名称", item.Name, name);
+            if (m.ItemByName(name) is { } other && other.Id != item.Id) throw new ArgumentException(L.T("Item {0} already exists", name));
+            m.Log(L.T("Item"), name, L.T("Name"), item.Name, name);
             item.Name = name;
             m.ItemsChanged();
         }
@@ -539,14 +539,14 @@ public static class GlOps
         {
             var code = r.Barcode.Trim();
             if (code != "" && m.Items.OtherWithBarcode(item.Id, code) is { } dup)
-                throw new ArgumentException($"条码 {code} 已经用在商品 {dup.No} {dup.Name}");
+                throw new ArgumentException(L.T("Barcode {0} is already used on item {1} {2}", code, dup.No, dup.Name));
             item.Barcode = code;
         }
         // 类别: "" clears it (null leaves it as is).
         if (r.Category == "") { item.CategoryId = null; item.Category = null; }
         else if (r.Category != null)
         {
-            var cat = m.Categories.FirstOrDefault(c => c.Code == r.Category) ?? throw new ArgumentException($"找不到商品类别：{r.Category}");
+            var cat = m.Categories.FirstOrDefault(c => c.Code == r.Category) ?? throw new ArgumentException(L.T("Item category not found: {0}", r.Category));
             item.CategoryId = cat.Id;
             item.Category = cat.Code;
         }
@@ -556,34 +556,34 @@ public static class GlOps
         if (r.InventoryPostingGroup != null) item.InvGroup = Group(m, m.InvGroups, r.InventoryPostingGroup);
         if ((r.SalesTaxes ?? r.Taxes) is { } st) item.SalesTaxIds = ResolveTaxCodes(m, st);
         if ((r.PurchaseTaxes ?? r.Taxes) is { } pt) item.PurchaseTaxIds = ResolveTaxCodes(m, pt);
-        var t = isNew ? "新增" : "修改";
-        m.Log("商品", item.Name, "商品类别", isNew ? null : before.Category, item.Category, t);
-        m.Log("商品", item.Name, "计价方法", isNew ? null : before.Costing.Text(), item.Costing.Text(), t);
-        m.Log("商品", item.Name, "一般产品过账组", isNew ? null : before.GenProd, item.GenProd, t);
-        m.Log("商品", item.Name, "存货过账组", isNew ? null : before.InvGroup, item.InvGroup, t);
-        m.Log("商品", item.Name, "销售税种", isNew ? null : before.SalesTaxes, m.TaxLabels(item.SalesTaxIds), t);
-        m.Log("商品", item.Name, "采购税种", isNew ? null : before.PurchaseTaxes, m.TaxLabels(item.PurchaseTaxIds), t);
+        var t = isNew ? L.T("Created") : L.T("Changed");
+        m.Log(L.T("Item"), item.Name, L.T("Item category"), isNew ? null : before.Category, item.Category, t);
+        m.Log(L.T("Item"), item.Name, L.T("Costing method"), isNew ? null : before.Costing.Text(), item.Costing.Text(), t);
+        m.Log(L.T("Item"), item.Name, L.T("Gen. product posting group"), isNew ? null : before.GenProd, item.GenProd, t);
+        m.Log(L.T("Item"), item.Name, L.T("Inventory posting group"), isNew ? null : before.InvGroup, item.InvGroup, t);
+        m.Log(L.T("Item"), item.Name, L.T("Sales tax"), isNew ? null : before.SalesTaxes, m.TaxLabels(item.SalesTaxIds), t);
+        m.Log(L.T("Item"), item.Name, L.T("Purchase tax"), isNew ? null : before.PurchaseTaxes, m.TaxLabels(item.PurchaseTaxIds), t);
         string? N(decimal v) => v == 0 ? null : v.ToString("0.####");
-        string? Yes(bool v) => v ? "是" : null;
-        m.Log("商品", item.Name, "类型", isNew ? null : before2.Type.Text(), item.Type.Text(), t);
-        m.Log("商品", item.Name, "单价", N(before2.UnitPrice), N(item.UnitPrice), t);
-        m.Log("商品", item.Name, "利润率 %", N(before2.ProfitPercent), N(item.ProfitPercent), t);
-        m.Log("商品", item.Name, "价格/利润计算", isNew ? null : before2.PriceCalc.Text(), item.PriceCalc.Text(), t);
-        m.Log("商品", item.Name, "标准成本", N(before2.StandardCost), N(item.StandardCost), t);
-        m.Log("商品", item.Name, "间接成本 %", N(before2.IndirectCostPercent), N(item.IndirectCostPercent), t);
-        m.Log("商品", item.Name, "冻结", Yes(before2.Blocked), Yes(item.Blocked), t);
-        m.Log("商品", item.Name, "销售冻结", Yes(before2.SalesBlocked), Yes(item.SalesBlocked), t);
-        m.Log("商品", item.Name, "采购冻结", Yes(before2.PurchaseBlocked), Yes(item.PurchaseBlocked), t);
-        m.Log("商品", item.Name, "基本计量单位", isNew ? null : before2.Unit, item.Unit, t);
-        m.Log("商品", item.Name, "追踪代码", isNew ? null : beforeTracking.Text(), item.Tracking.Text(), t);
-        m.Log("商品", item.Name, "毛重", N(beforeW.GrossWeight), N(item.GrossWeight), t);
-        m.Log("商品", item.Name, "净重", N(beforeW.NetWeight), N(item.NetWeight), t);
-        m.Log("商品", item.Name, "单位体积", N(beforeW.UnitVolume), N(item.UnitVolume), t);
-        m.Log("商品", item.Name, "条码", beforeBarcode == "" ? null : beforeBarcode, item.Barcode == "" ? null : item.Barcode, t);
+        string? Yes(bool v) => v ? L.T("Yes") : null;
+        m.Log(L.T("Item"), item.Name, L.T("Type"), isNew ? null : before2.Type.Text(), item.Type.Text(), t);
+        m.Log(L.T("Item"), item.Name, L.T("Unit price"), N(before2.UnitPrice), N(item.UnitPrice), t);
+        m.Log(L.T("Item"), item.Name, L.T("Profit %"), N(before2.ProfitPercent), N(item.ProfitPercent), t);
+        m.Log(L.T("Item"), item.Name, L.T("Price/profit calculation"), isNew ? null : before2.PriceCalc.Text(), item.PriceCalc.Text(), t);
+        m.Log(L.T("Item"), item.Name, L.T("Standard unit cost"), N(before2.StandardCost), N(item.StandardCost), t);
+        m.Log(L.T("Item"), item.Name, L.T("Indirect cost %"), N(before2.IndirectCostPercent), N(item.IndirectCostPercent), t);
+        m.Log(L.T("Item"), item.Name, L.T("Blocked"), Yes(before2.Blocked), Yes(item.Blocked), t);
+        m.Log(L.T("Item"), item.Name, L.T("Sales blocked"), Yes(before2.SalesBlocked), Yes(item.SalesBlocked), t);
+        m.Log(L.T("Item"), item.Name, L.T("Purchases blocked"), Yes(before2.PurchaseBlocked), Yes(item.PurchaseBlocked), t);
+        m.Log(L.T("Item"), item.Name, L.T("Base unit of measure"), isNew ? null : before2.Unit, item.Unit, t);
+        m.Log(L.T("Item"), item.Name, L.T("Tracking code"), isNew ? null : beforeTracking.Text(), item.Tracking.Text(), t);
+        m.Log(L.T("Item"), item.Name, L.T("Gross weight"), N(beforeW.GrossWeight), N(item.GrossWeight), t);
+        m.Log(L.T("Item"), item.Name, L.T("Net weight"), N(beforeW.NetWeight), N(item.NetWeight), t);
+        m.Log(L.T("Item"), item.Name, L.T("Unit volume"), N(beforeW.UnitVolume), N(item.UnitVolume), t);
+        m.Log(L.T("Item"), item.Name, L.T("Barcode"), beforeBarcode == "" ? null : beforeBarcode, item.Barcode == "" ? null : item.Barcode, t);
     }
 
     public static Item FindItem(BcMaster m, string name) =>
-        m.ItemByName(name) ?? m.Items.ByNo(name) ?? m.Items.ByBarcode(name) ?? Find(m.Items.ScanAll(), i => i.Name, name, "商品");
+        m.ItemByName(name) ?? m.Items.ByNo(name) ?? m.Items.ByBarcode(name) ?? Find(m.Items.ScanAll(), i => i.Name, name, L.T("Item"));
 
     // ---------- posting setups (one row per exact combination) ----------
     public static GeneralSetup PutGeneralSetup(BcMaster m, GeneralSetupReq r)
@@ -608,19 +608,19 @@ public static class GlOps
         if (r.PurchaseVariance != null) g.PurchaseVarianceAccountId = AccOrNone(m, r.PurchaseVariance);
         if (r.InventoryVariance != null) g.InventoryVarianceAccountId = AccOrNone(m, r.InventoryVariance);
         if (r.MfgVariance != null) g.MfgVarianceAccountId = AccOrNone(m, r.MfgVariance);
-        var rec =$"{(bus == "" ? "（空）" : bus)} × {(prod == "" ? "（空）" : prod)}";
-        var t = isNew ? "新增" : "修改";
-        m.Log("一般过账设置", rec, "销售科目", m.Code(before.SalesAccountId), m.Code(g.SalesAccountId), t);
-        m.Log("一般过账设置", rec, "销售成本科目", m.Code(before.CogsAccountId), m.Code(g.CogsAccountId), t);
-        m.Log("一般过账设置", rec, "采购科目", m.Code(before.PurchaseAccountId), m.Code(g.PurchaseAccountId), t);
-        m.Log("一般过账设置", rec, "存货调整科目", m.Code(before.InvAdjAccountId), m.Code(g.InvAdjAccountId), t);
-        m.Log("一般过账设置", rec, "直接成本应用科目", m.Code(before2.DirectCostAppliedAccountId), m.Code(g.DirectCostAppliedAccountId), t);
-        m.Log("一般过账设置", rec, "存货应计科目（暂估）", m.Code(before2.InvtAccrualInterimAccountId), m.Code(g.InvtAccrualInterimAccountId), t);
-        m.Log("一般过账设置", rec, "已分摊间接费用科目", m.Code(before2.OverheadAppliedAccountId), m.Code(g.OverheadAppliedAccountId), t);
-        m.Log("一般过账设置", rec, "销售成本科目（暂估）", m.Code(before3.CogsInterimAccountId), m.Code(g.CogsInterimAccountId), t);
-        m.Log("一般过账设置", rec, "采购价格差异科目", m.Code(before3.PurchaseVarianceAccountId), m.Code(g.PurchaseVarianceAccountId), t);
-        m.Log("一般过账设置", rec, "存货差异科目", m.Code(before3.InventoryVarianceAccountId), m.Code(g.InventoryVarianceAccountId), t);
-        m.Log("一般过账设置", rec, "生产成本差异科目", m.Code(before3.MfgVarianceAccountId), m.Code(g.MfgVarianceAccountId), t);
+        var rec =$"{(bus == "" ? L.T("(empty)") : bus)} × {(prod == "" ? L.T("(empty)") : prod)}";
+        var t = isNew ? L.T("Created") : L.T("Changed");
+        m.Log(L.T("General posting setup"), rec, L.T("Sales account"), m.Code(before.SalesAccountId), m.Code(g.SalesAccountId), t);
+        m.Log(L.T("General posting setup"), rec, L.T("Cost of sales account"), m.Code(before.CogsAccountId), m.Code(g.CogsAccountId), t);
+        m.Log(L.T("General posting setup"), rec, L.T("Purchase account"), m.Code(before.PurchaseAccountId), m.Code(g.PurchaseAccountId), t);
+        m.Log(L.T("General posting setup"), rec, L.T("Inventory adjustment account"), m.Code(before.InvAdjAccountId), m.Code(g.InvAdjAccountId), t);
+        m.Log(L.T("General posting setup"), rec, L.T("Direct cost applied account"), m.Code(before2.DirectCostAppliedAccountId), m.Code(g.DirectCostAppliedAccountId), t);
+        m.Log(L.T("General posting setup"), rec, L.T("Inventory accrual account (provisional)"), m.Code(before2.InvtAccrualInterimAccountId), m.Code(g.InvtAccrualInterimAccountId), t);
+        m.Log(L.T("General posting setup"), rec, L.T("Overhead applied account"), m.Code(before2.OverheadAppliedAccountId), m.Code(g.OverheadAppliedAccountId), t);
+        m.Log(L.T("General posting setup"), rec, L.T("Cost of sales account (provisional)"), m.Code(before3.CogsInterimAccountId), m.Code(g.CogsInterimAccountId), t);
+        m.Log(L.T("General posting setup"), rec, L.T("Purchase price variance account"), m.Code(before3.PurchaseVarianceAccountId), m.Code(g.PurchaseVarianceAccountId), t);
+        m.Log(L.T("General posting setup"), rec, L.T("Inventory variance account"), m.Code(before3.InventoryVarianceAccountId), m.Code(g.InventoryVarianceAccountId), t);
+        m.Log(L.T("General posting setup"), rec, L.T("Production cost variance account"), m.Code(before3.MfgVarianceAccountId), m.Code(g.MfgVarianceAccountId), t);
         return g;
     }
 
@@ -629,36 +629,36 @@ public static class GlOps
         var loc = r.Location ?? "";
         Location? locObj = null;
         if (loc != "")
-            locObj = m.Locations.FirstOrDefault(l => l.Name == loc || l.Code == loc) ?? throw new ArgumentException($"找不到仓库：{loc}");
+            locObj = m.Locations.FirstOrDefault(l => l.Name == loc || l.Code == loc) ?? throw new ArgumentException(L.T("Warehouse not found: {0}", loc));
         var grp = Group(m, m.InvGroups, r.InventoryPostingGroup);
         var s = m.InventorySetups.FirstOrDefault(x => (locObj != null ? x.LocationId == locObj.Id : x.Location == "") && x.InvGroup == grp);
         var isNew = s == null;
         if (s == null) m.InventorySetups.Add(s = new InventorySetup { Id = m.NextId(), LocationId = locObj?.Id ?? 0, Location = locObj?.Name ?? "", InvGroup = grp });
         var old = s.InventoryAccountId;
         s.InventoryAccountId = Acc(m, r.Inventory);
-        m.Log("存货过账设置", $"{(loc == "" ? "（空）" : loc)} × {grp}", "存货科目", m.Code(old), m.Code(s.InventoryAccountId), isNew ? "新增" : "修改");
+        m.Log(L.T("Inventory posting setup"), $"{(loc == "" ? L.T("(empty)") : loc)} × {grp}", L.T("Inventory account"), m.Code(old), m.Code(s.InventoryAccountId), isNew ? L.T("Created") : L.T("Changed"));
         if (r.InventoryInterim != null)
         {
             var oldI = s.InterimAccountId;
             s.InterimAccountId = Acc(m, r.InventoryInterim);
-            m.Log("存货过账设置", $"{(loc == "" ? "（空）" : loc)} × {grp}", "存货科目（暂估）", m.Code(oldI), m.Code(s.InterimAccountId), isNew ? "新增" : "修改");
+            m.Log(L.T("Inventory posting setup"), $"{(loc == "" ? L.T("(empty)") : loc)} × {grp}", L.T("Inventory account (provisional)"), m.Code(oldI), m.Code(s.InterimAccountId), isNew ? L.T("Created") : L.T("Changed"));
         }
         return s;
     }
 
     public static List<TaxRep> Reps(BcMaster m, List<TaxRepReq> reps) => reps.Select(x => new TaxRep
     {
-        Use = x.Use ?? throw new ArgumentException("分配行要给用途：sale / purchase"), Doc = x.Doc, Percent = x.Percent, AccountId = Acc(m, x.Account),
+        Use = x.Use ?? throw new ArgumentException(L.T("An allocation line needs a purpose: sale / purchase")), Doc = x.Doc, Percent = x.Percent, AccountId = Acc(m, x.Account),
         NonDeductible = x.NonDeductible, Unrealized = x.Unrealized, Tags = x.Tags ?? []
     }).ToList();
 
-    public static string RepText(BcMaster m, List<TaxRep> reps) => string.Join("；", reps.Select(x =>
-        $"{x.Use.Text()}{x.Doc.Text()} {x.Percent:0.##}% → {(x.AccountId == 0 ? "本行科目" : m.Code(x.AccountId))}{(x.IsNonDeductible ? " 不可抵扣" : "")}{(x.Unrealized ? " 未实现" : "")}{(x.Tags.Count > 0 ? " [" + string.Join(",", x.Tags) + "]" : "")}"));
+    public static string RepText(BcMaster m, List<TaxRep> reps) => string.Join(L.T("; "), reps.Select(x =>
+        $"{x.Use.Text()}{x.Doc.Text()} {x.Percent:0.##}% → {(x.AccountId == 0 ? L.T("This line's account") : m.Code(x.AccountId))}{(x.IsNonDeductible ? L.T(" non-deductible") : "")}{(x.Unrealized ? L.T(" unrealized") : "")}{(x.Tags.Count > 0 ? " [" + string.Join(",", x.Tags) + "]" : "")}"));
 
     /// Create or update a purely configurable Tax master record (handles VAT, WHT, Reverse Charge, Full Tax, Fixed Tax, Compound Tax).
     public static Tax PutTax(BcMaster m, TaxReq r)
     {
-        if (string.IsNullOrWhiteSpace(r.Code)) throw new ArgumentException("税种代码必填");
+        if (string.IsNullOrWhiteSpace(r.Code)) throw new ArgumentException(L.T("Tax type code is required"));
         var code = r.Code.Trim();
         var tx = m.Taxes.FirstOrDefault(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
         var isNew = tx == null;
@@ -666,13 +666,13 @@ public static class GlOps
         var category = r.Category ?? tx?.Category ?? TaxCategory.Vat;
         var trigger = r.Trigger ?? tx?.Trigger ?? TaxTrigger.Invoice;
         if (category == TaxCategory.Vat && trigger != TaxTrigger.Invoice && !m.GlSetup.UnrealizedVatEnabled)
-            throw new ArgumentException($"总账设置没有开「允许未实现增值税」：增值税税码 {code} 不能设为「{trigger.Text()}」");
+            throw new ArgumentException(L.T("General ledger setup does not have \"Allow unrealized VAT\" on: VAT tax code {0} cannot be set to \"{1}\"", code, trigger.Text()));
         // 模块功能开关 (预扣税, 反向征税): an unblocked code of that kind can't be made while it is off.
         if (!(r.Blocked ?? tx?.Blocked ?? false))
         {
-            if (category == TaxCategory.Wht) m.RequireModuleFeature(ModuleFeature.Withholding, $"税码 {code} 不能用");
+            if (category == TaxCategory.Wht) m.RequireModuleFeature(ModuleFeature.Withholding, L.T("Tax code {0} cannot be used", code));
             var reverse = r.Repartition != null ? r.Repartition.Any(x => x.Percent < 0) : r.ReverseChargeAccount != null || (tx?.IsReverseCharge ?? false);
-            if (reverse) m.RequireModuleFeature(ModuleFeature.ReverseCharge, $"税码 {code} 不能用");
+            if (reverse) m.RequireModuleFeature(ModuleFeature.ReverseCharge, L.T("Tax code {0} cannot be used", code));
         }
         if (tx == null) m.Taxes.Add(tx = new Tax { Id = m.NextId(), Code = code, Name = r.Name ?? code });
         var before = (tx.Name, tx.Rate, tx.AmountType, tx.Trigger, Reps: RepText(m, tx.Repartition), tx.Blocked);
@@ -695,7 +695,7 @@ public static class GlOps
         else if (r.SalesAccount != null || r.PurchaseAccount != null || r.ReverseChargeAccount != null || isNew)
         {
             var nd = r.NonDeductiblePercent ?? tx.NonDeductiblePercent;
-            if (nd < 0 || nd > 100) throw new ArgumentException("不可抵扣 % 要在 0 ~ 100");
+            if (nd < 0 || nd > 100) throw new ArgumentException(L.T("Non-deductible % must be between 0 and 100"));
             var reps = new List<TaxRep>();
             if (r.SalesAccount != null)
                 reps.Add(new TaxRep { Use = TaxUse.Sale, AccountId = Acc(m, r.SalesAccount), Tags = r.SalesTags ?? [] });
@@ -714,27 +714,27 @@ public static class GlOps
         }
         foreach (var x in tx.Repartition)
         {
-            if (x.Use == TaxUse.Sale && x.AccountId == 0 && tx.Rate != 0) throw new ArgumentException($"税种 {tx.Code}：销售分配行要有科目");
-            if (x.Unrealized && tx.Trigger == TaxTrigger.Invoice) throw new ArgumentException($"税种 {tx.Code}：分配行标了未实现，但实现时机是「开票时实现」");
+            if (x.Use == TaxUse.Sale && x.AccountId == 0 && tx.Rate != 0) throw new ArgumentException(L.T("Tax type {0}: sales allocation lines need an account", tx.Code));
+            if (x.Unrealized && tx.Trigger == TaxTrigger.Invoice) throw new ArgumentException(L.T("Tax type {0}: an allocation line is marked unrealized, but realization is \"when invoiced\"", tx.Code));
         }
         if (tx.Trigger != TaxTrigger.Invoice && tx.Repartition.Any(x => x.Unrealized && x.Use == TaxUse.Purchase) && tx.UnrealizedPurchAccountId == 0)
-            throw new ArgumentException($"税种 {tx.Code}：要填采购未实现税额科目（unrealizedPurchaseAccount）");
+            throw new ArgumentException(L.T("Tax type {0}: fill in the purchase unrealized tax account (unrealizedPurchaseAccount)", tx.Code));
         if (tx.Trigger != TaxTrigger.Invoice && tx.Repartition.Any(x => x.Unrealized && x.Use == TaxUse.Sale) && tx.UnrealizedSalesAccountId == 0)
-            throw new ArgumentException($"税种 {tx.Code}：要填销售未实现税额科目（unrealizedSalesAccount）");
+            throw new ArgumentException(L.T("Tax type {0}: fill in the sales unrealized tax account (unrealizedSalesAccount)", tx.Code));
         if (tx.Trigger == TaxTrigger.TaxPayment && tx.TaxPaymentForm == "")
-            throw new ArgumentException($"税种 {tx.Code}：缴税时实现要填缴税单据（taxPaymentForm）");
+            throw new ArgumentException(L.T("Tax type {0}: realization on tax payment requires a tax payment form (taxPaymentForm)", tx.Code));
         if (r.Clause != null) tx.Clause = r.Clause;
         if (r.Blocked is { } blk) tx.Blocked = blk;
-        var act = isNew ? "新增" : "修改";
-        m.Log("税种", tx.Code, "税率", isNew ? null : before.Rate.ToString("0.####"), tx.Rate.ToString("0.####"), act);
-        m.Log("税种", tx.Code, "分配行", isNew ? null : before.Reps, RepText(m, tx.Repartition), act);
+        var act = isNew ? L.T("Created") : L.T("Changed");
+        m.Log(L.T("Tax type"), tx.Code, L.T("Tax rate"), isNew ? null : before.Rate.ToString("0.####"), tx.Rate.ToString("0.####"), act);
+        m.Log(L.T("Tax type"), tx.Code, L.T("Allocation lines"), isNew ? null : before.Reps, RepText(m, tx.Repartition), act);
         return tx;
     }
 
     /// Create or update a FiscalPosition (tax mapping rules for export, foreign vendor, individual, customs, etc.).
     public static FiscalPosition PutFiscalPosition(BcMaster m, FiscalPositionReq r)
     {
-        if (string.IsNullOrWhiteSpace(r.Code)) throw new ArgumentException("税务映射规则代码必填");
+        if (string.IsNullOrWhiteSpace(r.Code)) throw new ArgumentException(L.T("Tax mapping rule code is required"));
         var code = r.Code.Trim();
         m.RequireModuleFeature(ModuleFeature.TaxMapping);
         var fp = m.FiscalPositions.FirstOrDefault(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
@@ -751,7 +751,7 @@ public static class GlOps
                 DestTaxId = string.IsNullOrWhiteSpace(x.DestTax) ? null : m.TaxByCode(x.DestTax).Id
             }).ToList();
         }
-        m.Log("税务映射规则", fp.Code, "映射条数", isNew ? null : fp.TaxMaps.Count.ToString(), fp.TaxMaps.Count.ToString(), isNew ? "新增" : "修改");
+        m.Log(L.T("Tax mapping rules"), fp.Code, L.T("Mapping count"), isNew ? null : fp.TaxMaps.Count.ToString(), fp.TaxMaps.Count.ToString(), isNew ? L.T("Created") : L.T("Changed"));
         return fp;
     }
 
@@ -761,14 +761,14 @@ public static class GlOps
         if (l.Taxes != null)
         {
             var list = ResolveTaxCodes(m, l.Taxes);
-            foreach (var id in list) if (m.Tax(id)!.Blocked) throw new ArgumentException($"税种 {m.Tax(id)!.Code} 已冻结");
+            foreach (var id in list) if (m.Tax(id)!.Blocked) throw new ArgumentException(L.T("Tax {0} is frozen", m.Tax(id)!.Code));
             return list;
         }
         if (l.Tax != null)
         {
             if (l.Tax == "") return [];
             var t = m.TaxByCode(l.Tax);
-            if (t.Blocked) throw new ArgumentException($"税种 {t.Code} 已冻结");
+            if (t.Blocked) throw new ArgumentException(L.T("Tax {0} is frozen", t.Code));
             return [t.Id];
         }
         return m.ResolveTaxes(defaultTaxIds, contact, use).Select(t => t.Id).ToList();
@@ -778,12 +778,12 @@ public static class GlOps
     {
         "gen-bus" or "一般业务过账组" => PostingGroupKind.GenBus, "gen-prod" or "一般产品过账组" => PostingGroupKind.GenProd,
         "inventory" or "存货过账组" => PostingGroupKind.Inventory,
-        _ => throw new ArgumentException($"kind 看不懂：{kind}（gen-bus / gen-prod / inventory）")
+        _ => throw new ArgumentException(L.T("Unknown kind: {0} (gen-bus / gen-prod / inventory)", kind))
     };
 
     public static string GroupKindName(PostingGroupKind k) => k switch
     {
-        PostingGroupKind.GenBus => "一般业务过账组", PostingGroupKind.GenProd => "一般产品过账组", _ => "存货过账组"
+        PostingGroupKind.GenBus => L.T("Gen. business posting group"), PostingGroupKind.GenProd => L.T("Gen. product posting group"), _ => L.T("Inventory posting group")
     };
 
     public static List<GroupCode> Groups(BcMaster m, PostingGroupKind k) => k switch
@@ -804,21 +804,21 @@ public static class GlOps
         code = code?.Trim() ?? "";
         var list = Groups(m, k);
         var name = GroupKindName(k);
-        if (code == "") throw new ArgumentException($"{name}要填代码");
-        if (list.Any(x => x.Code == code)) throw new ArgumentException($"{name} {code} 已经有了");
+        if (code == "") throw new ArgumentException(L.T("{0}: a code is required", name));
+        if (list.Any(x => x.Code == code)) throw new ArgumentException(L.T("{0} {1} already exists", name, code));
         var g = new GroupCode { Id = m.NextId(), Code = code, Description = description?.Trim() ?? "" };
         list.Add(g);
-        m.Log(name, code, name, null, g.Description == "" ? code : $"{code} {g.Description}", "新增");
+        m.Log(name, code, name, null, g.Description == "" ? code : $"{code} {g.Description}", L.T("Created"));
         return g;
     }
 
     public static GroupCode SetGroupDescription(BcMaster m, PostingGroupKind k, string code, string? description)
     {
         var name = GroupKindName(k);
-        var g = Groups(m, k).FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException($"找不到{name}：{code}");
+        var g = Groups(m, k).FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException(L.T("{0} not found: {1}", name, code));
         if (description == null) return g;
         description = description.Trim();
-        m.Log(name, code, "说明", g.Description == "" ? null : g.Description, description == "" ? null : description);
+        m.Log(name, code, L.T("Description"), g.Description == "" ? null : g.Description, description == "" ? null : description);
         g.Description = description;
         return g;
     }
@@ -831,24 +831,24 @@ public static class GlOps
         {
             PostingGroupKind.GenBus => new List<GroupUse>
             {
-                new("往来方", m.Contacts.ScanAll().Count(c => c.GenBus == code)),
-                new("一般过账设置", m.GeneralSetups.Count(s => s.GenBus == code)),
-                new("发票草稿", m.InvoiceDrafts.ScanAll().Count(d => d.GenBus == code)),
-                new("存货单据", m.InvDocs.ScanAll().Count(d => d.GenBus == code)),
-                new("已过账单据", gl.Docs.ScanAll().Count(d => d.GenBus == code)),
+                new(L.T("Customer/vendor"), m.Contacts.ScanAll().Count(c => c.GenBus == code)),
+                new(L.T("General posting setup"), m.GeneralSetups.Count(s => s.GenBus == code)),
+                new(L.T("Invoice drafts"), m.InvoiceDrafts.ScanAll().Count(d => d.GenBus == code)),
+                new(L.T("Inventory documents"), m.InvDocs.ScanAll().Count(d => d.GenBus == code)),
+                new(L.T("Posted documents"), gl.Docs.ScanAll().Count(d => d.GenBus == code)),
             },
             PostingGroupKind.GenProd => new List<GroupUse>
             {
-                new("商品", m.Items.ScanAll().Count(i => i.GenProd == code)),
-                new("商品模板", m.Templates.Count(t => t.GenProd == code)),
-                new("商品附加费", m.ItemCharges.Count(c => c.GenProd == code)),
-                new("一般过账设置", m.GeneralSetups.Count(s => s.GenProd == code)),
+                new(L.T("Item"), m.Items.ScanAll().Count(i => i.GenProd == code)),
+                new(L.T("Item template"), m.Templates.Count(t => t.GenProd == code)),
+                new(L.T("Item charges"), m.ItemCharges.Count(c => c.GenProd == code)),
+                new(L.T("General posting setup"), m.GeneralSetups.Count(s => s.GenProd == code)),
             },
             _ => new List<GroupUse>
             {
-                new("商品", m.Items.ScanAll().Count(i => i.InvGroup == code)),
-                new("商品模板", m.Templates.Count(t => t.InvGroup == code)),
-                new("存货过账设置", m.InventorySetups.Count(s => s.InvGroup == code)),
+                new(L.T("Item"), m.Items.ScanAll().Count(i => i.InvGroup == code)),
+                new(L.T("Item template"), m.Templates.Count(t => t.InvGroup == code)),
+                new(L.T("Inventory posting setup"), m.InventorySetups.Count(s => s.InvGroup == code)),
             },
         };
         return uses.Where(u => u.Count > 0).ToList();
@@ -860,27 +860,27 @@ public static class GlOps
         var m = gl.M;
         var name = GroupKindName(k);
         var list = Groups(m, k);
-        var g = list.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException($"找不到{name}：{code}");
+        var g = list.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException(L.T("{0} not found: {1}", name, code));
         if (GroupUses(gl, k, code) is { Count: > 0 } used)
-            throw new ArgumentException($"{name} {code} 还在用，不能删除：{string.Join("、", used.Select(u => $"{u.What} {u.Count} 条"))}");
+            throw new ArgumentException(L.T("{0} {1} is still in use and cannot be deleted: {2}", name, code, string.Join(L.T(" / "), used.Select(u => L.T("{0} {1} items", u.What, u.Count)))));
         list.Remove(g);
-        m.Log(name, code, name, g.Description == "" ? code : $"{code} {g.Description}", null, "删除");
+        m.Log(name, code, name, g.Description == "" ? code : $"{code} {g.Description}", null, L.T("Deleted"));
         return g;
     }
 
     public static VatSettings SetVatSettings(BcMaster m, VatSettingsReq r)
     {
         var v = m.Vat;
-        if (r.UseVatDate is { } u) { m.Log("总账设置", "总账设置", "使用增值税日期", v.UseVatDate ? "是" : "否", u ? "是" : "否"); v.UseVatDate = u; }
-        if (r.MaxVatDifference is { } d) { m.Log("总账设置", "总账设置", "最大增值税差额", v.MaxVatDifference.ToString("N2"), d.ToString("N2")); v.MaxVatDifference = d; }
-        if (r.SettlementAccount != null) { var a = Acc(m, r.SettlementAccount); m.Log("总账设置", "总账设置", "增值税结算科目", m.Code(v.SettlementAccountId), m.Code(a)); v.SettlementAccountId = a; }
+        if (r.UseVatDate is { } u) { m.Log(L.T("General ledger setup"), L.T("General ledger setup"), L.T("Use VAT date"), v.UseVatDate ? L.T("Yes") : L.T("No"), u ? L.T("Yes") : L.T("No")); v.UseVatDate = u; }
+        if (r.MaxVatDifference is { } d) { m.Log(L.T("General ledger setup"), L.T("General ledger setup"), L.T("Maximum VAT difference"), v.MaxVatDifference.ToString("N2"), d.ToString("N2")); v.MaxVatDifference = d; }
+        if (r.SettlementAccount != null) { var a = Acc(m, r.SettlementAccount); m.Log(L.T("General ledger setup"), L.T("General ledger setup"), L.T("VAT settlement account"), m.Code(v.SettlementAccountId), m.Code(a)); v.SettlementAccountId = a; }
         return v;
     }
 
     /// Create or replace a VAT statement (template / name) and all its lines.
     public static List<VatStatementLine> PutVatStatement(BcMaster m, string template, string name, VatStatementReq r)
     {
-        if (m.VatStatementTemplates.All(t => t.Code != template)) m.VatStatementTemplates.Add(new GroupCode { Id = m.NextId(), Code = template, Description = template == "VAT" ? "增值税报表" : template });
+        if (m.VatStatementTemplates.All(t => t.Code != template)) m.VatStatementTemplates.Add(new GroupCode { Id = m.NextId(), Code = template, Description = template == "VAT" ? L.T("VAT statement") : template });
         var n = m.VatStatementNames.FirstOrDefault(x => x.Template == template && x.Name == name);
         if (n == null) m.VatStatementNames.Add(n = new VatStatementName { Template = template, Name = name });
         if (r.Description != null) n.Description = r.Description;
@@ -893,7 +893,7 @@ public static class GlOps
                 "row" or "行合计" => VatStmtLineType.RowTotaling, "description" or "说明" => VatStmtLineType.Description,
                 "tag" or "标签汇总" => VatStmtLineType.TagTotaling, "formula" or "公式" => VatStmtLineType.Formula,
                 "carry-forward" or "上期结转" => VatStmtLineType.CarryForward,
-                _ => throw new ArgumentException($"行类型看不懂：{l.Type}（account / vat-entry / tag / row / formula / carry-forward / description）")
+                _ => throw new ArgumentException(L.T("Unknown line type: {0} (account / vat-entry / tag / row / formula / carry-forward / description)", l.Type))
             },
             AccountTotaling = l.AccountTotaling ?? "", PostingType = VatText.ParsePostingType(l.PostingType),
             TaxCodes = l.TaxCodes ?? "",
@@ -901,14 +901,14 @@ public static class GlOps
             {
                 null or "amount" or "税额" => VatAmountType.Amount, "base" or "税基" => VatAmountType.Base,
                 "non-deductible" or "不可抵扣税额" => VatAmountType.NonDeductible,
-                _ => throw new ArgumentException($"金额类型看不懂：{l.AmountType}（base / amount / non-deductible）")
+                _ => throw new ArgumentException(L.T("Unknown amount type: {0} (base / amount / non-deductible)", l.AmountType))
             },
             RowTotaling = l.RowTotaling ?? "", CalcOpposite = l.CalcOppositeSign, Print = l.Print, BoxNo = l.BoxNo ?? "",
             Tags = l.Tags ?? "", Formula = l.Formula ?? "", CarryBox = l.CarryBox ?? ""
         }).ToList();
         m.VatStatementLines.RemoveAll(x => x.Template == template && x.Statement == name);
         m.VatStatementLines.AddRange(lines);
-        m.Log("增值税报表", $"{template} / {name}", "行", null, $"{lines.Count} 行", "修改");
+        m.Log(L.T("VAT statement"), $"{template} / {name}", L.T("Row"), null, L.T("{0} rows", lines.Count), L.T("Changed"));
         return lines;
     }
 
@@ -919,29 +919,29 @@ public static class GlOps
         if (g == null) list.Add(g = new PartyGroup { Id = m.NextId(), Code = r.Code });
         var old = g.AccountId;
         g.AccountId = Acc(m, r.Account);
-        m.Log(list == m.CustomerGroups ? "客户过账组" : "供应商过账组", g.Code, list == m.CustomerGroups ? "应收科目" : "应付科目", m.Code(old), m.Code(g.AccountId), isNew ? "新增" : "修改");
+        m.Log(list == m.CustomerGroups ? L.T("Customer posting group") : L.T("Vendor posting group"), g.Code, list == m.CustomerGroups ? L.T("Receivable account") : L.T("Payable account"), m.Code(old), m.Code(g.AccountId), isNew ? L.T("Created") : L.T("Changed"));
         return g;
     }
 
     /// 客户 / 供应商过账组的说明和备选组。备选组要是同一类里的其他组，个数不限；给的是整张表（换掉原来的）。
     public static PartyGroup PutPartyGroupAlternatives(BcMaster m, bool customer, PartyGroupAltReq r)
     {
-        var (list, table) = customer ? (m.CustomerGroups, "客户过账组") : (m.VendorGroups, "供应商过账组");
-        var g = list.FirstOrDefault(x => x.Code == r.Code) ?? throw new ArgumentException($"找不到{table}：{r.Code}");
+        var (list, table) = customer ? (m.CustomerGroups, L.T("Customer posting group")) : (m.VendorGroups, L.T("Vendor posting group"));
+        var g = list.FirstOrDefault(x => x.Code == r.Code) ?? throw new ArgumentException(L.T("{0} not found: {1}", table, r.Code));
         var alts = r.Alternatives.Select(a => a.Trim()).Where(a => a != "").Distinct().ToList();
         foreach (var a in alts)
         {
-            if (a == g.Code) throw new ArgumentException($"{table} {g.Code} 不能把自己设成备选组");
-            if (list.All(x => x.Code != a)) throw new ArgumentException($"找不到{table}：{a}");
+            if (a == g.Code) throw new ArgumentException(L.T("{0} {1} cannot be its own alternative group", table, g.Code));
+            if (list.All(x => x.Code != a)) throw new ArgumentException(L.T("{0} not found: {1}", table, a));
         }
         if (r.Description != null && r.Description.Trim() != g.Description)
         {
-            m.Log(table, g.Code, "说明", g.Description, r.Description.Trim());
+            m.Log(table, g.Code, L.T("Description"), g.Description, r.Description.Trim());
             g.Description = r.Description.Trim();
         }
         if (!alts.SequenceEqual(g.Alternatives))
         {
-            m.Log(table, g.Code, "备选组", string.Join("、", g.Alternatives), string.Join("、", alts));
+            m.Log(table, g.Code, L.T("Alternative group"), string.Join(L.T(" / "), g.Alternatives), string.Join(L.T(" / "), alts));
             g.Alternatives = alts;
         }
         return g;
@@ -956,7 +956,7 @@ public static class GlOps
             "purchase" => GlKind.PurchaseInvoice, "sale" => GlKind.SalesInvoice, "adjustment" => GlKind.Adjustment,
             "transfer" => GlKind.Transfer, "manual" => GlKind.Journal, "receipt" => GlKind.PurchaseReceipt,
             "shipment" => GlKind.SalesShipment, "prod-consume" => GlKind.ProductionConsumption, "prod-output" => GlKind.ProductionOutput,
-            _ => throw new ArgumentException($"单据类型看不懂：{r.Type}（purchase / receipt / sale / shipment / adjustment / transfer / prod-consume / prod-output / manual）")
+            _ => throw new ArgumentException(L.T("Unknown document type: {0} (purchase / receipt / sale / shipment / adjustment / transfer / prod-consume / prod-output / manual)", r.Type))
         };
         var d = gl.NewDoc(kind, r.Date);
         d.Dept = r.Dept; d.Project = r.Project; d.VatDate = r.VatDate;
@@ -964,13 +964,13 @@ public static class GlOps
         d.DocumentDate = GlBook.DocDate(r.DocumentDate, r.Date);
         d.Salesperson = GlBook.PersonCode(m, r.Salesperson);
         d.ShipTo = GlBook.AddressText(r.ShipTo); d.BillTo = GlBook.AddressText(r.BillTo);
-        if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
+        if (r.ReasonCode != null && m.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException(L.T("Reason code not found: {0}", r.ReasonCode));
         d.ReasonCode = r.ReasonCode;
-        if (r.Location != null) d.LocationId = m.RequireLocationId(r.Location, $"单据 {r.Type}");
-        if (r.ToLocation != null) d.ToLocationId = m.RequireLocationId(r.ToLocation, "调入仓库");
+        if (r.Location != null) d.LocationId = m.RequireLocationId(r.Location, L.T("Document {0}", r.Type));
+        if (r.ToLocation != null) d.ToLocationId = m.RequireLocationId(r.ToLocation, L.T("To warehouse"));
         if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt or GlKind.SalesShipment)
-            d.ContactId = ContactId.From(NamedContact(m.Contacts, r.Contact ?? throw new ArgumentException("往来方必填"), "往来方").Id);
-        if (kind == GlKind.Transfer && (d.ToLocationId == 0 || d.ToLocationId == d.LocationId)) throw new ArgumentException("调入仓库必填，且不能和调出相同");
+            d.ContactId = ContactId.From(NamedContact(m.Contacts, r.Contact ?? throw new ArgumentException(L.T("Customer/vendor is required")), L.T("Customer/vendor")).Id);
+        if (kind == GlKind.Transfer && (d.ToLocationId == 0 || d.ToLocationId == d.LocationId)) throw new ArgumentException(L.T("To warehouse is required and cannot be the same as from warehouse"));
         if (kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice or GlKind.PurchaseReceipt or GlKind.SalesShipment)
         {
             // Currency and payment terms: the document's, else the customer's / vendor's card (BC copies them onto the document).
@@ -1013,25 +1013,25 @@ public static class GlOps
                     });
                     continue;
                 }
-                var acc = Acc(m, l.Account ?? throw new ArgumentException("凭证行要有科目"));
-                if (gl.InfoOf(acc).Type != AccType.Posting) throw new ArgumentException($"{l.Account} 不是过账科目");
+                var acc = Acc(m, l.Account ?? throw new ArgumentException(L.T("A voucher line needs an account")));
+                if (gl.InfoOf(acc).Type != AccType.Posting) throw new ArgumentException(L.T("{0} is not a posting account", l.Account));
                 if (l.Allocations is { Count: > 0 } al)
                 {
-                    m.RequireModuleFeature(ModuleFeature.Allocation, "凭证行不能分摊");
+                    m.RequireModuleFeature(ModuleFeature.Allocation, L.T("A voucher line cannot be allocated"));
                     // Allocation: one line becomes a line per share (account and dimensions from the share).
                     var sign = l.Debit != 0 ? 1 : -1;
                     foreach (var (a, amt) in GlBook.Allocate(l.Debit != 0 ? l.Debit : l.Credit, al.Select(x => new Alloc(x.Account, x.Percent, x.Dept, x.Project)).ToList()))
                     {
                         var share = Acc(m, a.Account);
-                        if (gl.InfoOf(share).Type != AccType.Posting) throw new ArgumentException($"分摊科目 {a.Account} 不是过账科目");
+                        if (gl.InfoOf(share).Type != AccType.Posting) throw new ArgumentException(L.T("Allocation account {0} is not a posting account", a.Account));
                         d.Lines.Add(new GlLine
                         {
                             AccountId = AccountId.From(share), Debit = sign > 0 ? amt : 0, Credit = sign < 0 ? amt : 0,
-                            Memo = $"{l.Memo}（分摊 {a.Percent}%）", Dept = a.Dept, Project = a.Project,
+                            Memo = L.T("{0} (allocation {1}%)", l.Memo, a.Percent), Dept = a.Dept, Project = a.Project,
                             AccType = LineAccountType.GL, AccNo = m.Code(share)
                         });
                     }
-                    d.Origin = "分摊";
+                    d.Origin = L.T("Allocation");
                     continue;
                 }
                 var glLine = new GlLine
@@ -1044,7 +1044,7 @@ public static class GlOps
                     glLine.VatPostingType = VatText.ParsePostingType(l.GenPostingType);
                     glLine.TaxIds = l.Taxes != null ? ResolveTaxCodes(m, l.Taxes)
                         : l.Tax != null ? [m.TaxByCode(l.Tax).Id]
-                        : throw new ArgumentException("带税凭证行要指定税种（tax 或 taxes）");
+                        : throw new ArgumentException(L.T("A voucher line with tax needs a tax type (tax or taxes)"));
                     glLine.VatBaseOnLine = l.VatBaseAmount;
                 }
                 d.Lines.Add(glLine);
@@ -1058,8 +1058,8 @@ public static class GlOps
             if (l.Charge != null) { d.Lines.Add(InventoryCostOps.ChargeLine(gl, d, l)); continue; }
             if (l.ReceiptNo != null) { d.Lines.Add(InventoryCostOps.ReceiptLine(gl, d, l)); continue; }
             if (l.ShipmentNo != null) { d.Lines.Add(InventoryCostOps.ShipmentLine(gl, d, l)); continue; }
-            var item = FindItem(m, l.Item ?? throw new ArgumentException("行要有商品"));
-            if (kind != GlKind.Adjustment && l.Qty <= 0) throw new ArgumentException("数量要大于 0");
+            var item = FindItem(m, l.Item ?? throw new ArgumentException(L.T("A line needs an item")));
+            if (kind != GlKind.Adjustment && l.Qty <= 0) throw new ArgumentException(L.T("Quantity must be greater than 0"));
             // Item tracking: one document line per lot / serial.
             var inbound = kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt or GlKind.ProductionOutput || (kind == GlKind.Adjustment && l.Qty > 0);
             var given = l.Tracking ?? (l.Lot != null || l.Serial != null ? [new TrackReq(l.Lot, l.Serial, l.Expiry, Math.Abs(l.Qty))] : null);
@@ -1096,11 +1096,11 @@ public static class GlOps
     static GlLine PurchaseAccountLine(BcMaster m, LineReq l)
     {
         var acc = Acc(m, l.Account!);
-        if (l.Qty < 0) throw new ArgumentException($"科目行 {l.Account} 的数量不能小于 0");
-        if (l.Price == 0) throw new ArgumentException($"科目行 {l.Account} 的金额不能为 0");
+        if (l.Qty < 0) throw new ArgumentException(L.T("Quantity of account line {0} cannot be less than 0", l.Account));
+        if (l.Price == 0) throw new ArgumentException(L.T("Amount of account line {0} cannot be 0", l.Account));
         var taxIds = l.Taxes == null && l.Tax == null ? new List<int>() : ResolveLineTaxes(m, l, [], null, TaxUse.Purchase);
         if (l.Price < 0 && taxIds.Select(id => m.Tax(id)!).FirstOrDefault(t => t.AmountType is TaxAmountType.Fixed or TaxAmountType.FullTax) is { } bad)
-            throw new ArgumentException($"科目行 {l.Account} 是负数金额：税种 {bad.Code} 是{bad.AmountType.Text()}，不能用在负数行上");
+            throw new ArgumentException(L.T("Account line {0} has a negative amount: tax type {1} is {2} and cannot be used on negative lines", l.Account, bad.Code, bad.AmountType.Text()));
         return new GlLine
         {
             AccountId = AccountId.From(acc), Qty = l.Qty == 0 ? 1 : l.Qty, Price = l.Price, LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct),
@@ -1112,16 +1112,16 @@ public static class GlOps
     /// Credit memo for an invoice, reversal for a manual journal, an adjustment, a receipt/shipment or a transfer.
     public static GlDoc Reverse(GlBook gl, string no, ReverseReq? r, List<GlBook.ReturnLineReq>? partialLines = null)
     {
-        var orig = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        if (orig.AppliesToDocId != 0) throw new ArgumentException($"{no} 本身是冲销单");
-        if (GlBook.IsBill(orig)) throw new ArgumentException($"{no} 是费用单：在单据上点「冲销」，它会同时冲掉往来分录");
+        var orig = gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
+        if (orig.AppliesToDocId != 0) throw new ArgumentException(L.T("{0} is itself a reversal document", no));
+        if (GlBook.IsBill(orig)) throw new ArgumentException(L.T("{0} is an expense document: click \"Reverse\" on the document, which also reverses the customer/vendor entries", no));
         if (orig.Kind == GlKind.PurchaseReceipt && partialLines == null && gl.M.Orders.AnyReceiptDoc(no))
-            throw new ArgumentException($"{no} 是从采购订单收的货：在单据上点「冲销」，它会同时退回订单上的已收货数量");
+            throw new ArgumentException(L.T("{0} was received from a purchase order: click \"Reverse\" on the document, which also returns the received quantity on the order", no));
         if (orig.Kind == GlKind.SalesShipment && partialLines == null && gl.M.Orders.AnyShipmentDoc(no))
-            throw new ArgumentException($"{no} 是从销售订单发的货：在单据上点「冲销」，它会同时退回订单上的已发货数量");
+            throw new ArgumentException(L.T("{0} was shipped from a sales order: click \"Reverse\" on the document, which also returns the shipped quantity on the order", no));
         if (partialLines == null && orig.Kind is not (GlKind.PurchaseReceipt or GlKind.SalesShipment) && gl.CorrectedBy(orig) is { } by)
-            throw new ArgumentException($"{no} 已经被 {by.No} 冲过");
-        if (r?.ReasonCode != null && gl.M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
+            throw new ArgumentException(L.T("{0} was already reversed by {1}", no, by.No));
+        if (r?.ReasonCode != null && gl.M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException(L.T("Reason code not found: {0}", r.ReasonCode));
         var d = gl.Correction(orig, r?.Date ?? orig.Date, partialLines);
         d.Correction = r?.Correction ?? gl.CorrectionDefault;
         d.ReasonCode = r?.ReasonCode;
@@ -1131,9 +1131,9 @@ public static class GlOps
     /// Partial sales or purchase return (creates and posts a partial Credit Memo applied to the original invoice).
     public static GlDoc PartialCreditMemo(GlBook gl, string origNo, PartialReturnReq r)
     {
-        var orig = gl.Doc(origNo) ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到单据：{origNo}");
+        var orig = gl.Doc(origNo) ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException(L.T("Document not found: {0}", origNo));
         if (r.ReasonCode != null && gl.M.ReasonCodes.All(x => x.Code != r.ReasonCode))
-            throw new Ledgerline.Domain.Platform.ValidationDomainException($"找不到原因代码：{r.ReasonCode}");
+            throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Reason code not found: {0}", r.ReasonCode));
         var cm = gl.PartialCreditMemo(orig, r.Date, r.Lines);
         cm.Correction = r.Correction ?? gl.CorrectionDefault;
         cm.ReasonCode = r.ReasonCode;
@@ -1150,7 +1150,7 @@ public static class GlOps
     public static Account AddGlAccount(GlBook gl, AccountReq r)
     {
         if (r.Type is "end-total" or "合计止" or "total" or "合计" && string.IsNullOrWhiteSpace(r.Totaling))
-            throw new ArgumentException("合计止、合计行要填合计范围，如 1000..1999");
+            throw new ArgumentException(L.T("End-total and total rows need a totaling range, e.g. 1000..1999"));
         var kind = string.IsNullOrWhiteSpace(r.Kind) ? (AccKind?)null : AccKindText.Parse(r.Kind.Trim());
         var a = AddAccount(gl.M, r);
         var i = gl.InfoOf(a.Id);
@@ -1158,11 +1158,11 @@ public static class GlOps
         {
             null or "posting" or "过账" => AccType.Posting, "heading" or "标题" => AccType.Heading,
             "begin-total" or "合计起" => AccType.BeginTotal, "end-total" or "合计止" => AccType.EndTotal, "total" or "合计" => AccType.Total,
-            _ => throw new ArgumentException($"科目类型看不懂：{r.Type}")
+            _ => throw new ArgumentException(L.T("Unknown account type: {0}", r.Type))
         };
         i.Totaling = r.Totaling ?? "";
         i.Dept = r.Dept; i.Project = r.Project;
-        gl.M.Log("科目", a.Code, "类型", null, i.Type.Text(), "新增");
+        gl.M.Log(L.T("Account"), a.Code, L.T("Type"), null, i.Type.Text(), L.T("Created"));
         if (i.Type == AccType.Posting && kind is { } k) gl.SetKind(a.Id, k);
         else if (i.Type != AccType.Posting) { i.Kind = AccKind.None; i.IncomeStatement = false; }
         return a;
@@ -1174,29 +1174,29 @@ public static class GlOps
         var id = Acc(gl.M, code);
         var i = gl.InfoOf(id);
         if (i.Type != AccType.Posting && (r.Blocked == true || r.DirectPosting == false))
-            throw new ArgumentException($"{code} 是{i.Type.Text()}科目，不过账：冻结和直接过账只对过账科目有意义");
-        static string Yes(bool v) => v ? "是" : "否";
+            throw new ArgumentException(L.T("{0} is a {1} account that is not posted: blocking and direct posting only apply to posting accounts", code, i.Type.Text()));
+        static string Yes(bool v) => v ? L.T("Yes") : L.T("No");
         if (r.Blocked is { } b && b != i.Blocked)
         {
-            gl.M.Log("科目", code, "冻结", Yes(i.Blocked), Yes(b));
+            gl.M.Log(L.T("Account"), code, L.T("Blocked"), Yes(i.Blocked), Yes(b));
             i.Blocked = b;
         }
         if (r.DirectPosting == true && gl.KindOf(id).IsControl())
-            throw new ArgumentException($"{code} 是「{gl.KindOf(id).Text()}」类型的控制科目，由子账过账，不能打开直接过账");
+            throw new ArgumentException(L.T("{0} is a control account of type \"{1}\" posted by a sub-ledger; direct posting cannot be turned on", code, gl.KindOf(id).Text()));
         if (r.DirectPosting is { } dp && dp != i.DirectPosting && !gl.KindOf(id).IsControl())
         {
-            gl.M.Log("科目", code, "直接过账", Yes(i.DirectPosting), Yes(dp));
+            gl.M.Log(L.T("Account"), code, L.T("Direct posting"), Yes(i.DirectPosting), Yes(dp));
             i.DirectPosting = dp;
         }
         if (r.FxValuationAccount != null)
         {
             // "" clears it.
             var fx = r.FxValuationAccount == "" ? 0 : Acc(gl.M, r.FxValuationAccount);
-            if (fx == id) throw new ArgumentException($"{code} 的汇率重估调整科目不能是它自己：重估差额要记在旁边的调整科目上，控制科目只收子账的分录");
-            if (fx != 0 && gl.InfoOf(fx).Type != AccType.Posting) throw new ArgumentException($"{r.FxValuationAccount} 不是过账科目");
+            if (fx == id) throw new ArgumentException(L.T("The exchange rate adjustment account of {0} cannot be itself: the revaluation difference goes to a separate adjustment account; the control account only receives sub-ledger entries", code));
+            if (fx != 0 && gl.InfoOf(fx).Type != AccType.Posting) throw new ArgumentException(L.T("{0} is not a posting account", r.FxValuationAccount));
             if (fx != i.FxValuationAccountId)
             {
-                gl.M.Log("科目", code, "汇率重估调整科目", i.FxValuationAccountId == 0 ? null : gl.M.Code(i.FxValuationAccountId), fx == 0 ? null : gl.M.Code(fx));
+                gl.M.Log(L.T("Account"), code, L.T("Exchange rate adjustment account"), i.FxValuationAccountId == 0 ? null : gl.M.Code(i.FxValuationAccountId), fx == 0 ? null : gl.M.Code(fx));
                 i.FxValuationAccountId = fx;
             }
         }
@@ -1206,24 +1206,24 @@ public static class GlOps
     public static string SetDefaultDims(GlBook gl, DimDefaultReq r)
     {
         var m = gl.M;
-        if (r.Dept != null || r.Project != null) m.RequireModuleFeature(ModuleFeature.DimensionRules, "不能设默认维度");
+        if (r.Dept != null || r.Project != null) m.RequireModuleFeature(ModuleFeature.DimensionRules, L.T("Cannot have default dimensions"));
         switch (r.Table)
         {
             case "account":
                 var i = gl.InfoOf(Acc(m, r.Key));
-                m.Log("默认维度", $"科目 {r.Key}", "部门", i.Dept, r.Dept); m.Log("默认维度", $"科目 {r.Key}", "项目", i.Project, r.Project);
+                m.Log(L.T("Default dimensions"), L.T("Account {0}", r.Key), L.T("Department"), i.Dept, r.Dept); m.Log(L.T("Default dimensions"), L.T("Account {0}", r.Key), L.T("Project"), i.Project, r.Project);
                 i.Dept = r.Dept; i.Project = r.Project; break;
             case "item":
                 var it = FindItem(m, r.Key); var od = gl.ItemDims.Get(it.Id);
-                m.Log("默认维度", $"商品 {it.Name}", "部门", od.Dept, r.Dept); m.Log("默认维度", $"商品 {it.Name}", "项目", od.Project, r.Project);
+                m.Log(L.T("Default dimensions"), L.T("Item {0}", it.Name), L.T("Department"), od.Dept, r.Dept); m.Log(L.T("Default dimensions"), L.T("Item {0}", it.Name), L.T("Project"), od.Project, r.Project);
                 gl.ItemDims.Set(it.Id, (r.Dept, r.Project)); break;
             case "contact":
-                var c = NamedContact(m.Contacts, r.Key, "往来方"); var oc = gl.ContactDims.Get(c.Id);
-                m.Log("默认维度", $"往来方 {c.Name}", "部门", oc.Dept, r.Dept); m.Log("默认维度", $"往来方 {c.Name}", "项目", oc.Project, r.Project);
+                var c = NamedContact(m.Contacts, r.Key, L.T("Customer/vendor")); var oc = gl.ContactDims.Get(c.Id);
+                m.Log(L.T("Default dimensions"), L.T("Customer/vendor {0}", c.Name), L.T("Department"), oc.Dept, r.Dept); m.Log(L.T("Default dimensions"), L.T("Customer/vendor {0}", c.Name), L.T("Project"), oc.Project, r.Project);
                 gl.ContactDims.Set(c.Id, (r.Dept, r.Project)); break;
-            default: throw new ArgumentException("table 用 account / item / contact");
+            default: throw new ArgumentException(L.T("table must be account / item / contact"));
         }
-        return $"{r.Key}：部门 {r.Dept ?? "-"}，项目 {r.Project ?? "-"}";
+        return L.T("{0}: department {1}, project {2}", r.Key, r.Dept ?? "-", r.Project ?? "-");
     }
 
     public static void SetBudget(GlBook gl, BudgetReq r)
@@ -1232,19 +1232,19 @@ public static class GlOps
         var acc = Acc(gl.M, r.Account);
         var month = DateTime.Parse(r.Month + "-01");
         var old = gl.Budget.FirstOrDefault(b => b.AccountId == acc && b.Month == month && b.Dept == r.Dept);
-        gl.M.Log("预算", $"{r.Account} {r.Month}{(r.Dept == null ? "" : " " + r.Dept)}", "金额", old?.Amount.ToString("N2"), r.Amount.ToString("N2"), old == null ? "新增" : "修改");
+        gl.M.Log(L.T("Budgets"), $"{r.Account} {r.Month}{(r.Dept == null ? "" : " " + r.Dept)}", L.T("Amount"), old?.Amount.ToString("N2"), r.Amount.ToString("N2"), old == null ? L.T("Created") : L.T("Changed"));
         gl.SetBudget(acc, month, r.Amount, r.Dept);
     }
 
     public static void SetPeriod(GlBook gl, PeriodReq r)
     {
-        if (r.From is { } f) { gl.M.Log("总账设置", "总账设置", "允许过账从", gl.AllowFrom.ToString("yyyy-MM-dd"), f.ToString("yyyy-MM-dd")); gl.AllowFrom = f; }
-        if (r.To is { } t) { gl.M.Log("总账设置", "总账设置", "允许过账到", gl.AllowTo.ToString("yyyy-MM-dd"), t.ToString("yyyy-MM-dd")); gl.AllowTo = t; }
+        if (r.From is { } f) { gl.M.Log(L.T("General ledger setup"), L.T("General ledger setup"), L.T("Allow posting from"), gl.AllowFrom.ToString("yyyy-MM-dd"), f.ToString("yyyy-MM-dd")); gl.AllowFrom = f; }
+        if (r.To is { } t) { gl.M.Log(L.T("General ledger setup"), L.T("General ledger setup"), L.T("Allow posting to"), gl.AllowTo.ToString("yyyy-MM-dd"), t.ToString("yyyy-MM-dd")); gl.AllowTo = t; }
     }
 
     public static void SetSettings(GlBook gl, SettingsReq r)
     {
-        if (r.ShowReversed is { } v) { gl.M.Log("总账设置", "总账设置", "显示已冲销", gl.ShowReversed ? "开" : "关", v ? "开" : "关"); gl.ShowReversed = v; }
-        if (r.CorrectionDefault is { } c) { gl.M.Log("总账设置", "总账设置", "冲销默认", gl.CorrectionDefault ? "红字" : "反方向", c ? "红字" : "反方向"); gl.CorrectionDefault = c; }
+        if (r.ShowReversed is { } v) { gl.M.Log(L.T("General ledger setup"), L.T("General ledger setup"), L.T("Show reversed"), gl.ShowReversed ? L.T("On") : L.T("Off"), v ? L.T("On") : L.T("Off")); gl.ShowReversed = v; }
+        if (r.CorrectionDefault is { } c) { gl.M.Log(L.T("General ledger setup"), L.T("General ledger setup"), L.T("Reversal default"), gl.CorrectionDefault ? L.T("Negative") : L.T("Opposite direction"), c ? L.T("Negative") : L.T("Opposite direction")); gl.CorrectionDefault = c; }
     }
 }

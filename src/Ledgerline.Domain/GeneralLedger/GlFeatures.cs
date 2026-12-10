@@ -8,8 +8,8 @@ public static class AccTypeText
 {
     public static string Text(this AccType t) => t switch
     {
-        AccType.Posting => "过账", AccType.Heading => "标题", AccType.BeginTotal => "合计起",
-        AccType.EndTotal => "合计止", _ => "合计"
+        AccType.Posting => L.T("Posting"), AccType.Heading => L.T("Heading"), AccType.BeginTotal => L.T("Begin-total"),
+        AccType.EndTotal => L.T("End-total"), _ => L.T("Total")
     };
 }
 
@@ -28,12 +28,12 @@ public static class AccKindText
 {
     public static string Text(this AccKind k) => k switch
     {
-        AccKind.Bank => "银行和现金", AccKind.Receivable => "应收", AccKind.Prepayment => "预付", AccKind.Inventory => "存货",
-        AccKind.FixedAsset => "固定资产", AccKind.OtherCurrentAsset => "其他流动资产", AccKind.NonCurrentAsset => "非流动资产",
-        AccKind.Payable => "应付", AccKind.AdvanceReceipt => "预收", AccKind.CurrentLiability => "流动负债",
-        AccKind.NonCurrentLiability => "非流动负债", AccKind.Equity => "权益",
-        AccKind.Income => "收入", AccKind.OtherIncome => "其他收入", AccKind.Cost => "成本", AccKind.Expense => "费用",
-        AccKind.Depreciation => "折旧", _ => ""
+        AccKind.Bank => L.T("Bank and cash"), AccKind.Receivable => L.T("Receivable"), AccKind.Prepayment => L.T("Prepaid"), AccKind.Inventory => L.T("Inventory"),
+        AccKind.FixedAsset => L.T("Fixed assets"), AccKind.OtherCurrentAsset => L.T("Other current assets"), AccKind.NonCurrentAsset => L.T("Non-current assets"),
+        AccKind.Payable => L.T("Payable"), AccKind.AdvanceReceipt => L.T("Advances received"), AccKind.CurrentLiability => L.T("Current liabilities"),
+        AccKind.NonCurrentLiability => L.T("Non-current liabilities"), AccKind.Equity => L.T("Equity"),
+        AccKind.Income => L.T("Revenue"), AccKind.OtherIncome => L.T("Other income"), AccKind.Cost => L.T("Cost"), AccKind.Expense => L.T("Expense"),
+        AccKind.Depreciation => L.T("Depreciation"), _ => ""
     };
 
     /// 损益表 types: their balances close to 本年利润 at year end.
@@ -47,7 +47,7 @@ public static class AccKindText
 
     public static AccKind Parse(string s) =>
         All.FirstOrDefault(k => k.ToString().Equals(s, StringComparison.OrdinalIgnoreCase) || k.Text() == s) is var k && k != AccKind.None
-            ? k : throw new ArgumentException($"科目类型看不懂：{s}");
+            ? k : throw new ArgumentException(L.T("Unknown account type: {0}", s));
 
     /// The type a code suggests, on the Chinese chart (4-digit first level, 6-digit second): used for accounts that have none yet.
     /// pnl: the account's stored 损益 flag, so an account a person marked 损益类 stays on the income statement.
@@ -148,11 +148,11 @@ public partial class GlBook
     public List<(AccKind Kind, string Use)> ControlUses(int accId)
     {
         var l = new List<(AccKind, string)>();
-        foreach (var g in M.CustomerGroups.Where(g => g.AccountId == accId)) l.Add((AccKind.Receivable, $"客户过账组 {g.Code}"));
-        foreach (var g in M.VendorGroups.Where(g => g.AccountId == accId)) l.Add((AccKind.Payable, $"供应商过账组 {g.Code}"));
-        foreach (var g in M.BankGroups.Where(g => g.AccountId == accId)) l.Add((AccKind.Bank, $"银行账户过账组 {g.Code}"));
+        foreach (var g in M.CustomerGroups.Where(g => g.AccountId == accId)) l.Add((AccKind.Receivable, L.T("Customer posting group {0}", g.Code)));
+        foreach (var g in M.VendorGroups.Where(g => g.AccountId == accId)) l.Add((AccKind.Payable, L.T("Vendor posting group {0}", g.Code)));
+        foreach (var g in M.BankGroups.Where(g => g.AccountId == accId)) l.Add((AccKind.Bank, L.T("Bank account posting group {0}", g.Code)));
         foreach (var s in M.InventorySetups.Where(s => s.InventoryAccountId == accId))
-            l.Add((AccKind.Inventory, $"存货过账设置 {(s.Location == "" ? "（无仓库）" : s.Location)} × {s.InvGroup}"));
+            l.Add((AccKind.Inventory, L.T("Inventory posting setup {0} × {1}", (s.Location == "" ? L.T("(no warehouse)") : s.Location), s.InvGroup)));
         return l;
     }
 
@@ -161,15 +161,15 @@ public partial class GlBook
     public void SetKind(int accId, AccKind kind)
     {
         var i = InfoOf(accId);
-        if (kind == AccKind.None) throw new ArgumentException("要选科目类型");
-        if (i.Type != AccType.Posting) throw new ArgumentException($"{M.AccLabel(accId)} 是{i.Type.Text()}行，没有科目类型");
+        if (kind == AccKind.None) throw new ArgumentException(L.T("Select an account type"));
+        if (i.Type != AccType.Posting) throw new ArgumentException(L.T("{0} is a {1} line and has no account type", M.AccLabel(accId), i.Type.Text()));
         if (ControlUses(accId).FirstOrDefault(u => u.Kind != kind) is { Use: not null } used)
-            throw new ArgumentException($"{M.AccLabel(accId)} 是{used.Use}的科目，类型只能是「{used.Kind.Text()}」");
+            throw new ArgumentException(L.T("{0} is an account of {1}; the type can only be \"{2}\"", M.AccLabel(accId), used.Use, used.Kind.Text()));
         var old = KindOf(accId);
         if (old == kind && i.Kind == kind) return;
         i.Kind = kind;
         i.IncomeStatement = kind.IsPnl();
-        M.Log("科目", M.Code(accId), "科目类型", old.Text(), kind.Text());
+        M.Log(L.T("Account"), M.Code(accId), L.T("Account type"), old.Text(), kind.Text());
     }
 
     /// A posting group or inventory setup is about to use this account as its control account: it must be of that type.
@@ -177,7 +177,7 @@ public partial class GlBook
     {
         var id = M.AccByCode(accountCode);
         var k = KindOf(id);
-        if (k != kind) throw new ArgumentException($"{what}要选「{kind.Text()}」类型的科目：{M.AccLabel(id)} 是「{k.Text()}」");
+        if (k != kind) throw new ArgumentException(L.T("{0} requires an account of type \"{1}\": {2} is \"{3}\"", what, kind.Text(), M.AccLabel(id), k.Text()));
     }
 
     /// Postings a module makes itself (fixed assets, manufacturing, projects, service) go through the journal but are not
@@ -199,17 +199,17 @@ public partial class GlBook
     /// Every G/L entry passes here: the account exists, is a posting account (合计、标题 take no entries) and is not blocked.
     void CheckPostable(int accId)
     {
-        if (M.Acc(accId) == null) throw new ArgumentException($"科目 #{accId} 不存在（相关设置里的科目没有设）");
+        if (M.Acc(accId) == null) throw new ArgumentException(L.T("Account #{0} does not exist (an account in the related setup is not set)", accId));
         var i = InfoOf(accId);
-        if (i.Type != AccType.Posting) throw new ArgumentException($"科目 {M.AccLabel(accId)} 是{i.Type.Text()}科目，不能记账");
-        if (i.Blocked) throw new ArgumentException($"科目 {M.AccLabel(accId)} 已冻结，不能过账");
+        if (i.Type != AccType.Posting) throw new ArgumentException(L.T("Account {0} is a {1} account and cannot be posted", M.AccLabel(accId), i.Type.Text()));
+        if (i.Blocked) throw new ArgumentException(L.T("Account {0} is blocked and cannot be posted", M.AccLabel(accId)));
     }
 
     /// A G/L line a person picked (tagged 总账科目): the account must take direct postings.
     void CheckDirectPosting(int accId)
     {
         if (_systemPosting == 0 && !DirectPostingOf(accId))
-            throw new ArgumentException($"科目 {M.AccLabel(accId)} 不允许直接过账：它是控制科目，只能由单据或往来、银行、存货、固定资产等子账过账");
+            throw new ArgumentException(L.T("Account {0} does not allow direct posting: it is a control account and can only be posted by documents or sub-ledgers such as customers/vendors, bank, inventory, fixed assets", M.AccLabel(accId)));
     }
 
     /// Basic setup: extra accounts and the chart's headings and totals.
@@ -225,15 +225,15 @@ public partial class GlBook
             M.Accounts.Add(a);
             Info[a.Id] = new AccInfo { Type = t, Totaling = totaling };
         }
-        Total("1000", "资产", AccType.BeginTotal);
-        Total("1999", "资产合计", AccType.EndTotal, "1000..1999");
-        Total("2000", "负债", AccType.BeginTotal);
-        Total("2999", "负债合计", AccType.EndTotal, "2000..2999");
-        Total("4000", "所有者权益", AccType.BeginTotal);
-        Total("4999", "所有者权益合计", AccType.EndTotal, "4000..4999");
-        Total("6000", "损益", AccType.BeginTotal);
-        Total("6999", "损益合计", AccType.EndTotal, "6000..6999");
-        Total("9999", "总计（应为 0）", AccType.Total, "1000..6999");
+        Total("1000", L.T("Assets"), AccType.BeginTotal);
+        Total("1999", L.T("Sum of assets"), AccType.EndTotal, "1000..1999");
+        Total("2000", L.T("Liabilities"), AccType.BeginTotal);
+        Total("2999", L.T("Total liabilities"), AccType.EndTotal, "2000..2999");
+        Total("4000", L.T("Owner's equity"), AccType.BeginTotal);
+        Total("4999", L.T("Total owner's equity"), AccType.EndTotal, "4000..4999");
+        Total("6000", L.T("Profit and loss"), AccType.BeginTotal);
+        Total("6999", L.T("Total profit and loss"), AccType.EndTotal, "6000..6999");
+        Total("9999", L.T("Total (should be 0)"), AccType.Total, "1000..6999");
         foreach (var a in M.Accounts) InfoOf(a.Id);
     }
 
@@ -310,30 +310,30 @@ public partial class GlBook
 
     public GlRegister ReverseTransaction(int entryNo, bool? correction = null, string? reason = null)
     {
-        var e = Entries.Find(entryNo) ?? throw new ArgumentException($"没有分录 #{entryNo}");
-        return ReverseEntries(Entries.OfTransaction(e.TransactionNo).ToList(), $"冲销交易 #{e.TransactionNo}", correction ?? CorrectionDefault, reason);
+        var e = Entries.Find(entryNo) ?? throw new ArgumentException(L.T("No entry #{0}", entryNo));
+        return ReverseEntries(Entries.OfTransaction(e.TransactionNo).ToList(), L.T("Reverse transaction #{0}", e.TransactionNo), correction ?? CorrectionDefault, reason);
     }
 
     public GlRegister ReverseRegister(int regNo, bool? correction = null, string? reason = null)
     {
-        var r = Registers.Find(regNo) ?? throw new ArgumentException($"没有过账记录 #{regNo}");
+        var r = Registers.Find(regNo) ?? throw new ArgumentException(L.T("No posting record #{0}", regNo));
         // Lines a parallel currency added later gave the register are kept after it (same register no.).
         var es = Entries.RangeByNo(r.From, r.To).Concat(Entries.OfRegisterNo(regNo).Where(e => e.No > r.To)).ToList();
-        return ReverseEntries(es, $"冲销过账记录 #{regNo}", correction ?? CorrectionDefault, reason);
+        return ReverseEntries(es, L.T("Reverse posting record #{0}", regNo), correction ?? CorrectionDefault, reason);
     }
 
     /// notes: a credit memo / debit note's own transaction may be reversed too (ReverseNote); taxPayment: the tax entries are a
     /// tax payment's (ReverseTaxPayment checks and mirrors them); after: more mirroring inside the same register (value entries).
     GlRegister ReverseEntries(List<GlEntry> es, string what, bool correction, string? reason, bool notes = false, bool taxPayment = false, Action? after = null) => Atomic(() =>
     {
-        if (reason != null && M.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException($"找不到原因代码：{reason}");
-        if (es.Count == 0) throw new ArgumentException("没有可冲的分录");
-        if (es.Any(x => x.Reversed)) throw new ArgumentException("其中有分录已经冲销过");
-        if (es.Any(x => x.ReversalOfNo != 0)) throw new ArgumentException("冲销分录本身不能再冲");
-        if (es.Any(x => x.Closing)) throw new ArgumentException("结转分录不能冲销");
+        if (reason != null && M.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException(L.T("Reason code not found: {0}", reason));
+        if (es.Count == 0) throw new ArgumentException(L.T("No entries to reverse"));
+        if (es.Any(x => x.Reversed)) throw new ArgumentException(L.T("Some of the entries have already been reversed"));
+        if (es.Any(x => x.ReversalOfNo != 0)) throw new ArgumentException(L.T("A reversing entry cannot be reversed again"));
+        if (es.Any(x => x.Closing)) throw new ArgumentException(L.T("Closing entries cannot be reversed"));
         var kinds = es.Select(x => Doc(x.DocId)?.Kind).Distinct().ToList();
         if (kinds.Any(k => k != GlKind.Journal && !(notes && k is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)))
-            throw new ArgumentException("只有普通凭证或收付款单产生的分录能冲销；销售、采购单据要开贷项，成本调整不能冲");
+            throw new ArgumentException(L.T("Only entries from ordinary vouchers or receipt/payment vouchers can be reversed; sales and purchase documents need a credit memo, and cost adjustments cannot be reversed"));
         foreach (var dt in es.Select(x => x.Date).Distinct())
             CheckPeriodOpen(dt);
         foreach (var acc in es.Select(x => (int)x.AccountId).Distinct()) CheckPostable(acc);
@@ -350,7 +350,7 @@ public partial class GlBook
             {
                 No = Entries.Count + 1, Date = x.Date, DocId = x.DocId, DocNo = x.DocNo, AccountId = x.AccountId,
                 Debit = debit, Credit = credit, ContactId = x.ContactId, LocationId = x.LocationId,
-                Memo = "冲销 " + x.Memo, Source = $"冲销分录 #{x.No}", RegisterNo = reg.No, TransactionNo = _txn,
+                Memo = L.T("Reverse {0}", x.Memo), Source = L.T("Reverse entry #{0}", x.No), RegisterNo = reg.No, TransactionNo = _txn,
                 Dept = x.Dept, Project = x.Project, ReversalOfNo = x.No, Reversed = true,
                 SourceCode = "REVERSAL", ReasonCode = reason ?? x.ReasonCode, Correction = correction,
                 Currency = x.Currency, AmountFcy = -x.AmountFcy, Parallel = Neg(x.Parallel), ParallelOnly = x.ParallelOnly
@@ -375,21 +375,21 @@ public partial class GlBook
     /// accounts, opposite amount; Adjust Cost carries it on). A note that moved goods in or out is not reversed this way.
     public GlRegister ReverseNote(string no, string? reason = null)
     {
-        var d = Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
+        var d = Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
         var title = $"{d.Kind.Text()} {d.No}";
         if (d.Kind is not (GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) || !d.Posted)
-            throw new ArgumentException($"{no} 不是已过账的贷项通知单或借项通知单");
+            throw new ArgumentException(L.T("{0} is not a posted credit or debit memo", no));
         if (Iles.AnyOfDoc(d.Id))
-            throw new ArgumentException($"{title} 有商品退回入库 / 出库：没有一种单据能按原成本把这些商品反向出入库，请录一张反向的单据");
+            throw new ArgumentException(L.T("{0} has items returned to or from stock: no document can reverse these items in and out at their original cost; enter a reversing document", title));
         if (Values.OfDocNo(d.No).Any(v => v.ChargeNo == null && !v.IsAdjustment))
-            throw new ArgumentException($"{title} 动过存货价值：没有现成的冲销");
+            throw new ArgumentException(L.T("{0} touched inventory value: there is no ready-made reversal", title));
         var mine = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
-        if (mine.Count == 0) throw new ArgumentException($"{title} 没有分录");
+        if (mine.Count == 0) throw new ArgumentException(L.T("{0} has no entries", title));
         var txns = mine.Select(e => e.TransactionNo).Distinct().ToList();
         if (txns.Count != 1 || Entries.AnyOtherDocInTransaction(txns[0], d.Id))
-            throw new ArgumentException($"{title} 和别的单据在同一笔交易里过账：不能单独冲销");
+            throw new ArgumentException(L.T("{0} was posted in the same transaction as other documents: it cannot be reversed on its own", title));
         var charges = Values.OfDocNo(d.No).Where(v => v.ChargeNo != null && !v.IsAdjustment).ToList();
-        return ReverseEntries(mine, $"冲销 {d.No}", CorrectionDefault, reason, notes: true, after: () =>
+        return ReverseEntries(mine, L.T("Reverse {0}", d.No), CorrectionDefault, reason, notes: true, after: () =>
         {
             foreach (var ve in charges)
             {
@@ -439,7 +439,7 @@ public partial class GlBook
     /// Split an amount by percentages; the rounding remainder goes to the last share.
     public static List<(Alloc A, decimal Amount)> Allocate(decimal amount, List<Alloc> parts)
     {
-        if (parts.Sum(p => p.Percent) != 100) throw new ArgumentException("分摊比例合计要等于 100");
+        if (parts.Sum(p => p.Percent) != 100) throw new ArgumentException(L.T("Allocation percentages must total 100"));
         var list = parts.Select(p => (p, Money.Round(amount * p.Percent / 100))).ToList();
         var diff = amount - list.Sum(x => x.Item2);
         list[^1] = (list[^1].p, list[^1].Item2 + diff);
@@ -460,19 +460,19 @@ public partial class GlBook
             .GroupBy(e => e.AccountId)
             .Select(g => (Acc: g.Key, Bal: g.Sum(e => e.Debit - e.Credit), Par: slots.ToDictionary(s => s, s => g.Sum(e => e.Par(s)))))
             .Where(x => x.Bal != 0 || x.Par.Values.Any(v => v != 0)).ToList();
-        if (bal.Count == 0) throw new ArgumentException(runs > 0 ? $"{year} 年损益已经全部结转，没有剩余余额" : $"{year} 年没有损益余额");
+        if (bal.Count == 0) throw new ArgumentException(runs > 0 ? L.T("The profit and loss of year {0} has been fully closed; no balance remains", year) : L.T("Year {0} has no profit and loss balance", year));
         foreach (var (acc, _, _) in bal) CheckPostable(acc);
         CheckPostable(retainedEarningsId);
-        var reg = Open($"结转损益 C{date:yyyy-MM-dd}", "CLOSEINC");
-        var doc = new GlDoc { Id = 0, No = runs == 0 ? $"结转{year}" : $"结转{year}-{runs + 1}" };
+        var reg = Open(L.T("Close profit and loss C{0:yyyy-MM-dd}", date), "CLOSEINC");
+        var doc = new GlDoc { Id = 0, No = runs == 0 ? L.T("Close {0}", year) : L.T("Close {0}-{1}", year, runs + 1) };
         void Add(int acc, decimal dmc, Dictionary<int, decimal> par, string memo) => Entries.Add(new GlEntry
         {
             No = Entries.Count + 1, Date = date, DocNo = doc.No, AccountId = AccountId.From(acc), Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0,
-            Memo = memo, Source = "结转损益", RegisterNo = reg.No, TransactionNo = _txn, Closing = true, SourceCode = "CLOSEINC",
+            Memo = memo, Source = L.T("Close profit and loss"), RegisterNo = reg.No, TransactionNo = _txn, Closing = true, SourceCode = "CLOSEINC",
             AmountFcy = dmc, Parallel = Clean(par), ParallelOnly = dmc == 0
         });
-        foreach (var (acc, b, par) in bal) Add(acc, -b, Neg(par) ?? new(), "结转损益");
-        Add(retainedEarningsId, bal.Sum(x => x.Bal), slots.ToDictionary(s => s, s => bal.Sum(x => x.Par[s])), "本年利润转入未分配利润");
+        foreach (var (acc, b, par) in bal) Add(acc, -b, Neg(par) ?? new(), L.T("Close profit and loss"));
+        Add(retainedEarningsId, bal.Sum(x => x.Bal), slots.ToDictionary(s => s, s => bal.Sum(x => x.Par[s])), L.T("Transfer current-year profit to retained earnings"));
         Close();
         return reg;
     });

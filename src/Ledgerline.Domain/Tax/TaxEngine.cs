@@ -58,17 +58,17 @@ public enum TaxTrigger
 
 public static class TaxText
 {
-    public static string Text(this TaxUse u) => u == TaxUse.Sale ? "销售" : "采购";
-    public static string Text(this TaxDoc d) => d == TaxDoc.Invoice ? "发票" : "贷项通知单";
-    public static string Text(this TaxScope s) => s switch { TaxScope.Sale => "销售", TaxScope.Purchase => "采购", _ => "通用" };
-    public static string Text(this TaxCategory c) => c switch { TaxCategory.Wht => "预扣税", TaxCategory.Other => "其他税", _ => "增值税" };
+    public static string Text(this TaxUse u) => u == TaxUse.Sale ? L.T("Sales") : L.T("Purchases");
+    public static string Text(this TaxDoc d) => d == TaxDoc.Invoice ? L.T("Invoice") : L.T("Credit memo");
+    public static string Text(this TaxScope s) => s switch { TaxScope.Sale => L.T("Sales"), TaxScope.Purchase => L.T("Purchases"), _ => L.T("General") };
+    public static string Text(this TaxCategory c) => c switch { TaxCategory.Wht => L.T("Withholding tax"), TaxCategory.Other => L.T("Other tax"), _ => L.T("VAT") };
     public static string Text(this TaxAmountType t) => t switch
     {
-        TaxAmountType.Division => "倒算比例", TaxAmountType.Fixed => "固定税额", TaxAmountType.FullTax => "全额税", _ => "百分比"
+        TaxAmountType.Division => L.T("Back-calculated rate"), TaxAmountType.Fixed => L.T("Fixed amount"), TaxAmountType.FullTax => L.T("Full tax"), _ => L.T("Percentage")
     };
     public static string Text(this TaxTrigger t) => t switch
     {
-        TaxTrigger.Payment => "收付款时实现", TaxTrigger.TaxPayment => "缴税时实现", _ => "开票时实现"
+        TaxTrigger.Payment => L.T("Realized at receipt/payment"), TaxTrigger.TaxPayment => L.T("Realized at tax payment"), _ => L.T("Realized at invoicing")
     };
 
 }
@@ -214,7 +214,7 @@ public static class TaxEngine
     {
         var reps = t.Reps(use, doc);
         if (fullTaxBase != null && t.AmountType != TaxAmountType.FullTax)
-            throw new ArgumentException($"计税基数只能填在全额税的行上（{t.Code} 的计税方式是{t.AmountType.Text()}，基数由系统算）");
+            throw new ArgumentException(L.T("A tax base can only be entered on full-tax lines (the tax method of {0} is {1}; the base is calculated by the system)", t.Code, t.AmountType.Text()));
         if (t.AmountType == TaxAmountType.FullTax)
             return new(t, use, doc, amount, fullTaxBase ?? 0, amount, Split(reps, fullTaxBase ?? 0, amount), true);
         if (t.AmountType == TaxAmountType.Fixed)
@@ -256,7 +256,7 @@ public static class TaxEngine
         var ordered = taxes.Where(t => !t.IsWithholding).OrderBy(t => t.Sequence).ThenBy(t => t.Id).ToList();
         if (ordered.Count == 0)
         {
-            if (fullTaxBase != null) throw new ArgumentException("计税基数只能填在有全额税的行上");
+            if (fullTaxBase != null) throw new ArgumentException(L.T("A tax base can only be entered on lines with full tax"));
             return new(amount, []);
         }
         if (ordered.Count == 1)

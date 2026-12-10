@@ -12,15 +12,15 @@ public enum OrderStatus { Open, Completed }
 
 public static class OrderText
 {
-    public static string Text(this OrderSide s) => s == OrderSide.Sales ? "销售订单" : "采购订单";
+    public static string Text(this OrderSide s) => s == OrderSide.Sales ? L.T("Sales order") : L.T("Purchase order");
     public static string Prefix(this OrderSide s) => s == OrderSide.Sales ? "SO" : "PO";
-    public static string Text(this OrderStatus s) => s == OrderStatus.Open ? "未完成" : "已完成";
+    public static string Text(this OrderStatus s) => s == OrderStatus.Open ? L.T("Incomplete") : L.T("Completed");
 
     public static OrderSide ParseSide(string s) => s switch
     {
         "sales" or "sale" or "Sales" or "销售" => OrderSide.Sales,
         "purchase" or "Purchase" or "采购" => OrderSide.Purchase,
-        _ => throw new ArgumentException($"订单类型看不懂：{s}（sales / purchase）")
+        _ => throw new ArgumentException(L.T("Unknown order type: {0} (sales / purchase)", s))
     };
 }
 
@@ -159,13 +159,13 @@ public static class OrderOps
     }
 
     public static TradeOrder Order(BcMaster m, string no) =>
-        m.Orders.ByNo(no, true) ?? throw new ArgumentException($"找不到订单：{no}");
+        m.Orders.ByNo(no, true) ?? throw new ArgumentException(L.T("Order not found: {0}", no));
 
     static TradeOrder OpenOrder(BcMaster m, string no, OrderSide side)
     {
         var o = Order(m, no);
-        if (o.Side != side) throw new ArgumentException($"{no} 是{o.Side.Text()}");
-        if (o.Status != OrderStatus.Open) throw new ArgumentException($"{no} 已完成");
+        if (o.Side != side) throw new ArgumentException(L.T("{0} is {1}", no, o.Side.Text()));
+        if (o.Status != OrderStatus.Open) throw new ArgumentException(L.T("{0} is already completed", no));
         CheckComplete(m, o);
         return o;
     }
@@ -174,18 +174,18 @@ public static class OrderOps
     /// 有存货商品时要有仓库。NewOrder 建的订单总是满足，所以对它们不改变什么。
     public static void CheckComplete(BcMaster m, TradeOrder o)
     {
-        var who = o.Side == OrderSide.Sales ? "客户" : "供应商";
-        var c = m.ContactById(o.ContactId) ?? throw new ArgumentException($"{o.No} 要选{who}");
-        if (o.Side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
-        if (o.Side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
-        if (o.Lines.Count == 0) throw new ArgumentException($"{o.No} 没有行");
+        var who = o.Side == OrderSide.Sales ? L.T("Customer") : L.T("Vendor");
+        var c = m.ContactById(o.ContactId) ?? throw new ArgumentException(L.T("{0}: select {1}", o.No, who));
+        if (o.Side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException(L.T("{0} is not a customer", c.Name));
+        if (o.Side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException(L.T("{0} is not a vendor", c.Name));
+        if (o.Lines.Count == 0) throw new ArgumentException(L.T("{0} has no lines", o.No));
         foreach (var l in o.Lines)
         {
-            var item = m.ItemById(l.ItemId) ?? throw new ArgumentException($"{o.No} 第 {l.LineNo} 行要选商品");
-            if (l.Qty <= 0) throw new ArgumentException($"{o.No} 第 {l.LineNo} 行 {item.Name} 的数量要大于 0");
+            var item = m.ItemById(l.ItemId) ?? throw new ArgumentException(L.T("{0} line {1}: select an item", o.No, l.LineNo));
+            if (l.Qty <= 0) throw new ArgumentException(L.T("{0} line {1}: quantity of {2} must be greater than 0", o.No, l.LineNo, item.Name));
         }
         if (o.LocationId == 0 && o.Lines.Any(l => m.ItemById(l.ItemId)!.Type == ItemType.Inventory))
-            throw new ArgumentException($"{o.No} 有存货商品，要选仓库");
+            throw new ArgumentException(L.T("{0} has inventory items: select a warehouse", o.No));
     }
 
     /// Anything posted from the order: a receipt / shipment, an invoice, a prepayment invoice or any posted document.
@@ -202,46 +202,46 @@ public static class OrderOps
     public static TradeOrder SaveOrder(GlBook gl, string? no, OrderDraftReq r)
     {
         var m = gl.M;
-        m.RequireTradeFeature(TradeFeature.Orders, "直接开发票");
+        m.RequireTradeFeature(TradeFeature.Orders, L.T("Invoice directly"));
         var side = OrderText.ParseSide(r.Type);
         TradeOrder? o = null;
         if (!string.IsNullOrWhiteSpace(no))
         {
             o = Order(m, no);
             DraftVersion.Check(o.Version, r.Version);
-            if (o.Side != side) throw new ArgumentException($"{o.No} 是{o.Side.Text()}");
-            if (o.Status != OrderStatus.Open) throw new ArgumentException($"{o.No} 已完成，不能再改");
+            if (o.Side != side) throw new ArgumentException(L.T("{0} is {1}", o.No, o.Side.Text()));
+            if (o.Status != OrderStatus.Open) throw new ArgumentException(L.T("{0} is completed and can no longer be changed", o.No));
         }
         if (r.PrepaymentPercent != 0 && r.PrepaymentPercent != (o?.PrepaymentPct ?? 0))
-            m.RequireTradeFeature(TradeFeature.Prepayment, "订单不能设预付款 %");
-        if (r.PrepaymentPercent < 0 || r.PrepaymentPercent > 100) throw new ArgumentException("预付款百分比要在 0 到 100 之间");
-        m.CheckCurrency(r.CurrencyCode, "订单");
+            m.RequireTradeFeature(TradeFeature.Prepayment, L.T("Orders cannot have a prepayment %"));
+        if (r.PrepaymentPercent < 0 || r.PrepaymentPercent > 100) throw new ArgumentException(L.T("Prepayment percentage must be between 0 and 100"));
+        m.CheckCurrency(r.CurrencyCode, L.T("Orders"));
         var reason = string.IsNullOrWhiteSpace(r.ReasonCode) ? null : r.ReasonCode.Trim();
-        if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException($"找不到原因代码：{reason}");
+        if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException(L.T("Reason code not found: {0}", reason));
         var terms = string.IsNullOrWhiteSpace(r.PaymentTermsCode) ? null : r.PaymentTermsCode.Trim();
         if (terms != null) gl.Terms(terms);
 
         Contact? c = null;
         if (!string.IsNullOrWhiteSpace(r.Contact))
         {
-            c = GlOps.NamedContact(m.Contacts, r.Contact.Trim(), side == OrderSide.Sales ? "客户" : "供应商");
-            if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
-            if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
+            c = GlOps.NamedContact(m.Contacts, r.Contact.Trim(), side == OrderSide.Sales ? L.T("Customer") : L.T("Vendor"));
+            if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException(L.T("{0} is not a customer", c.Name));
+            if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException(L.T("{0} is not a vendor", c.Name));
         }
         var contactId = c?.Id ?? 0;
         var currency = r.CurrencyCode ?? c?.Currency ?? "";
         if (currency != "") gl.Cur(currency);
-        var locationId = string.IsNullOrWhiteSpace(r.Location) ? m.DefaultLocationForNew : m.RequireLocationId(r.Location, $"{side.Text()}保存").Value;
+        var locationId = string.IsNullOrWhiteSpace(r.Location) ? m.DefaultLocationForNew : m.RequireLocationId(r.Location, L.T("{0} saved", side.Text())).Value;
 
         var posted = o != null && HasPostings(o);
         if (posted)
         {
-            if (contactId != o!.ContactId) throw new ArgumentException($"{o.No} 已有收发货或开票，不能改{(side == OrderSide.Sales ? "客户" : "供应商")}");
-            if (currency != o.Currency) throw new ArgumentException($"{o.No} 已有收发货或开票，不能改币种");
-            if (locationId != o.LocationId) throw new ArgumentException($"{o.No} 已有收发货或开票，不能改仓库");
+            if (contactId != o!.ContactId) throw new ArgumentException(L.T("{0} already has receipts/shipments or invoices; {1} cannot be changed", o.No, (side == OrderSide.Sales ? L.T("Customer") : L.T("Vendor"))));
+            if (currency != o.Currency) throw new ArgumentException(L.T("{0} already has receipts/shipments or invoices; the currency cannot be changed", o.No));
+            if (locationId != o.LocationId) throw new ArgumentException(L.T("{0} already has receipts/shipments or invoices; the warehouse cannot be changed", o.No));
         }
         if (o != null && r.PrepaymentPercent != o.PrepaymentPct && o.Lines.Any(l => l.PrepaidGross != 0))
-            throw new ArgumentException($"{o.No} 已开过预付款发票，不能改预付款百分比");
+            throw new ArgumentException(L.T("{0} already has a prepayment invoice; the prepayment percentage cannot be changed", o.No));
 
         var date = r.Date.Date;
         var oldByNo = o?.Lines.ToDictionary(l => l.LineNo) ?? new Dictionary<int, OrderLine>();
@@ -251,27 +251,27 @@ public static class OrderOps
         foreach (var (l, n) in (r.Lines ?? []).Select((l, i) => (l, i + 1)))
         {
             var old = l.LineNo is int ln && oldByNo.TryGetValue(ln, out var x) ? x : null;
-            if (old != null && !seen.Add(old.LineNo)) throw new ArgumentException($"第 {old.LineNo} 行重复");
+            if (old != null && !seen.Add(old.LineNo)) throw new ArgumentException(L.T("Line {0} is duplicated", old.LineNo));
             var item = string.IsNullOrWhiteSpace(l.Item) ? null : GlOps.FindItem(m, l.Item.Trim());
             var itemId = item?.Id ?? 0;
-            if (l.Qty < 0) throw new ArgumentException($"第 {n} 行数量不能小于 0");
-            if (l.Price is < 0) throw new ArgumentException($"第 {n} 行单价不能小于 0");
-            if (item != null && item.Blocked && old?.ItemId != itemId) throw new ArgumentException($"商品 {item.Name} 已冻结");
+            if (l.Qty < 0) throw new ArgumentException(L.T("Line {0}: quantity cannot be less than 0", n));
+            if (l.Price is < 0) throw new ArgumentException(L.T("Line {0}: unit price cannot be less than 0", n));
+            if (item != null && item.Blocked && old?.ItemId != itemId) throw new ArgumentException(L.T("Item {0} is blocked", item.Name));
             var taxIds = l.Taxes?.Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => m.TaxByCode(t.Trim()).Id).Distinct().ToList();
             var price = l.Price ?? (old != null && old.ItemId == itemId ? old.Price : DefaultPrice(gl, side, item, contactId, currency, l.Qty, date));
             var disc = GlBook.DiscPct(l.LineDiscountPct);
             if (old != null && LinePosted(old))
             {
-                var what = side == OrderSide.Sales ? "发货" : "收货";
-                if (itemId != old.ItemId) throw new ArgumentException($"第 {old.LineNo} 行已有{what}或开票，不能换商品");
+                var what = side == OrderSide.Sales ? L.T("Shipping") : L.T("Goods receipt");
+                if (itemId != old.ItemId) throw new ArgumentException(L.T("Line {0} already has {1} or invoicing; the item cannot be changed", old.LineNo, what));
                 var floor = Math.Max(old.QtyDelivered, old.QtyInvoiced);
-                if (l.Qty < floor) throw new ArgumentException($"第 {old.LineNo} 行已{what}或开票 {floor:0.###}，数量不能少于它");
+                if (l.Qty < floor) throw new ArgumentException(L.T("Line {0} has already been {1} or invoiced ({2:0.###}); the quantity cannot be less than that", old.LineNo, what, floor));
                 if (old.QtyInvoiced != 0 || old.PrepaidGross != 0)
                 {
                     var sameTaxes = (taxIds == null) == (old.TaxIds == null)
                         && (taxIds == null || taxIds.OrderBy(t => t).SequenceEqual(old.TaxIds!.OrderBy(t => t)));
                     if (price != old.Price || disc != old.LineDiscountPct || !sameTaxes)
-                        throw new ArgumentException($"第 {old.LineNo} 行已开票或开过预付款，不能改单价、折扣和税");
+                        throw new ArgumentException(L.T("Line {0} has already been invoiced or has a prepayment invoice; unit price, discount and tax cannot be changed", old.LineNo));
                 }
             }
             lines.Add(new OrderLine
@@ -285,7 +285,7 @@ public static class OrderOps
             });
         }
         foreach (var gone in oldByNo.Values.Where(l => !seen.Contains(l.LineNo) && LinePosted(l)))
-            throw new ArgumentException($"第 {gone.LineNo} 行已有{(side == OrderSide.Sales ? "发货" : "收货")}或开票，不能删除");
+            throw new ArgumentException(L.T("Line {0} already has {1} or invoicing and cannot be deleted", gone.LineNo, (side == OrderSide.Sales ? L.T("Shipping") : L.T("Goods receipt"))));
 
         Dictionary<string, string?>? before = null;
         if (o == null)
@@ -304,8 +304,8 @@ public static class OrderOps
         o.ReasonCode = reason; o.PaymentTerms = terms; o.DueDate = r.DueDate?.Date; o.VatDate = r.VatDate?.Date;
         o.Dept = string.IsNullOrWhiteSpace(r.Dept) ? null : r.Dept.Trim(); o.Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim();
         o.Lines = lines;
-        if (before == null) DraftLog.Created(m, "订单", o.No);
-        else { o.Version++; DraftLog.Changed(m, "订单", o.No, before, o); }
+        if (before == null) DraftLog.Created(m, L.T("Orders"), o.No);
+        else { o.Version++; DraftLog.Changed(m, L.T("Orders"), o.No, before, o); }
         return o;
     }
 
@@ -324,10 +324,10 @@ public static class OrderOps
     public static TradeOrder DeleteOrder(BcMaster m, string no)
     {
         var o = Order(m, no);
-        if (o.Status != OrderStatus.Open) throw new ArgumentException($"{o.No} 已完成，不能删除");
-        if (HasPostings(o)) throw new ArgumentException($"{o.No} 已有收发货、开票或预付款，不能删除");
+        if (o.Status != OrderStatus.Open) throw new ArgumentException(L.T("{0} is completed and cannot be deleted", o.No));
+        if (HasPostings(o)) throw new ArgumentException(L.T("{0} already has receipts/shipments, invoices or prepayments and cannot be deleted", o.No));
         m.Orders.Remove(o);
-        DraftLog.Deleted(m, "订单", o.No);
+        DraftLog.Deleted(m, L.T("Orders"), o.No);
         return o;
     }
 
@@ -339,20 +339,20 @@ public static class OrderOps
     public static TradeOrder NewOrder(GlBook gl, OrderReq r)
     {
         var m = gl.M;
-        m.RequireTradeFeature(TradeFeature.Orders, "直接开发票");
-        if (r.PrepaymentPercent != 0) m.RequireTradeFeature(TradeFeature.Prepayment, "订单不能设预付款 %");
-        m.CheckCurrency(r.CurrencyCode, "订单");
+        m.RequireTradeFeature(TradeFeature.Orders, L.T("Invoice directly"));
+        if (r.PrepaymentPercent != 0) m.RequireTradeFeature(TradeFeature.Prepayment, L.T("Orders cannot have a prepayment %"));
+        m.CheckCurrency(r.CurrencyCode, L.T("Orders"));
         var side = OrderText.ParseSide(r.Type);
-        var c = GlOps.NamedContact(m.Contacts, r.Contact, side == OrderSide.Sales ? "客户" : "供应商");
-        if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
-        if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
-        if (r.Lines.Count == 0) throw new ArgumentException("订单没有行");
-        if (r.PrepaymentPercent < 0 || r.PrepaymentPercent > 100) throw new ArgumentException("预付款百分比要在 0 到 100 之间");
+        var c = GlOps.NamedContact(m.Contacts, r.Contact, side == OrderSide.Sales ? L.T("Customer") : L.T("Vendor"));
+        if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException(L.T("{0} is not a customer", c.Name));
+        if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException(L.T("{0} is not a vendor", c.Name));
+        if (r.Lines.Count == 0) throw new ArgumentException(L.T("The order has no lines"));
+        if (r.PrepaymentPercent < 0 || r.PrepaymentPercent > 100) throw new ArgumentException(L.T("Prepayment percentage must be between 0 and 100"));
         var currency = r.CurrencyCode ?? c.Currency;
         if (currency != "") gl.Cur(currency);
         var hasInventory = r.Lines.Any(l => GlOps.FindItem(m, l.Item).Type == ItemType.Inventory);
         var locationId = r.Location != null || hasInventory
-            ? m.RequireLocationId(r.Location, $"{side.Text()}创建").Value
+            ? m.RequireLocationId(r.Location, L.T("{0} created", side.Text())).Value
             : m.DefaultLocationForNew;
         var o = new TradeOrder
         {
@@ -363,8 +363,8 @@ public static class OrderOps
         foreach (var l in r.Lines)
         {
             var item = GlOps.FindItem(m, l.Item);
-            if (l.Qty <= 0) throw new ArgumentException($"{item.Name} 的数量要大于 0");
-            if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
+            if (l.Qty <= 0) throw new ArgumentException(L.T("The quantity of {0} must be greater than 0", item.Name));
+            if (item.Blocked) throw new ArgumentException(L.T("Item {0} is blocked", item.Name));
             var price = l.Price ?? gl.PriceFor(side, item, c.Id, currency, l.Qty, r.Date)
                 ?? (side == OrderSide.Sales ? gl.EffectivePriceIn(item, currency, r.Date) : gl.ResolvePurchasePrice(item, c.Id, currency, l.Qty, r.Date));
             o.Lines.Add(new OrderLine
@@ -374,7 +374,7 @@ public static class OrderOps
             });
         }
         m.Orders.Add(o);
-        DraftLog.Created(m, "订单", o.No);
+        DraftLog.Created(m, L.T("Orders"), o.No);
         return o;
     }
 
@@ -383,14 +383,14 @@ public static class OrderOps
         string? blankRule = null)
     {
         // 默认发货 / 收货数量 = 空白 (销售 / 采购设置): nothing is taken by default; every line says how much.
-        if (given == null && blankRule != null) throw new ArgumentException($"{blankRule}：{o.No} 要写明每行的{what}数量");
+        if (given == null && blankRule != null) throw new ArgumentException(L.T("{0}: {1} must give the {2} quantity of every line", blankRule, o.No, what));
         if (given == null) return o.Lines.Where(l => open(l) > 0).Select(l => (l, open(l))).ToList();
         var picked = new List<(OrderLine, decimal)>();
         foreach (var g in given.Where(x => x.Qty != 0))
         {
-            var l = o.Lines.FirstOrDefault(x => x.LineNo == g.LineNo) ?? throw new ArgumentException($"{o.No} 没有第 {g.LineNo} 行");
-            if (g.Qty < 0) throw new ArgumentException($"第 {g.LineNo} 行的{what}数量不能小于 0");
-            if (g.Qty > open(l)) throw new ArgumentException($"第 {g.LineNo} 行最多还能{what} {open(l):0.###}");
+            var l = o.Lines.FirstOrDefault(x => x.LineNo == g.LineNo) ?? throw new ArgumentException(L.T("{0} has no line {1}", o.No, g.LineNo));
+            if (g.Qty < 0) throw new ArgumentException(L.T("Line {0}: {1} quantity cannot be less than 0", g.LineNo, what));
+            if (g.Qty > open(l)) throw new ArgumentException(L.T("Line {0}: at most {1} {2:0.###} more", g.LineNo, what, open(l)));
             picked.Add((l, g.Qty));
         }
         return picked;
@@ -409,7 +409,7 @@ public static class OrderOps
         var m = gl.M;
         CheckComplete(m, o);
         return new DocReq(o.Side == OrderSide.Sales ? "sale" : "purchase", o.Date, m.ContactById(o.ContactId)!.Name, m.LocName(o.LocationId), null,
-            o.Lines.Select(l => new LineReq(m.ItemById(l.ItemId)!.Name, l.Qty, l.Price, null, null, 0, 0, $"{o.No} 第 {l.LineNo} 行",
+            o.Lines.Select(l => new LineReq(m.ItemById(l.ItemId)!.Name, l.Qty, l.Price, null, null, 0, 0, L.T("{0} line {1}", o.No, l.LineNo),
                 Dept: l.Dept, Project: l.Project, Taxes: TaxCodes(m, l), LineDiscountPct: l.LineDiscountPct)).ToList(),
             CurrencyCode: o.Currency, Dept: o.Dept, Project: o.Project, ReasonCode: o.ReasonCode, VatDate: o.VatDate,
             PaymentTermsCode: o.PaymentTerms, DueDate: o.DueDate, DocumentDate: o.DocumentDate, CurrencyRate: o.CurrencyRate, PricesIncludeTax: o.PricesIncludeTax, Salesperson: o.Salesperson, ShipTo: o.ShipTo, BillTo: o.BillTo);
@@ -425,8 +425,8 @@ public static class OrderOps
 
     /// 默认发货 / 收货数量 = 空白: the rule's text for Pick, or null when the order's remaining quantity is the default.
     static string? BlankRule(BcMaster m, OrderSide side) => side == OrderSide.Sales
-        ? m.SalesSetup.DefaultQtyToShip == DefaultQtyMode.Blank ? "销售设置的「默认发货数量」是空白" : null
-        : m.PurchaseSetup.DefaultQtyToReceive == DefaultQtyMode.Blank ? "采购设置的「默认收货数量」是空白" : null;
+        ? m.SalesSetup.DefaultQtyToShip == DefaultQtyMode.Blank ? L.T("The \"default shipment quantity\" in sales setup is blank") : null
+        : m.PurchaseSetup.DefaultQtyToReceive == DefaultQtyMode.Blank ? L.T("The \"default receipt quantity\" in purchase setup is blank") : null;
 
     /// 过账时检查预付款 (销售 / 采购设置): an order with a prepayment % can't ship, receive or be invoiced until its prepayment
     /// invoice is posted and fully paid.
@@ -435,14 +435,14 @@ public static class OrderOps
         var m = gl.M;
         var on = o.Side == OrderSide.Sales ? m.SalesSetup.CheckPrepmtWhenPosting : m.PurchaseSetup.CheckPrepmtWhenPosting;
         if (!on || o.PrepaymentPct <= 0) return;
-        var setup = o.Side == OrderSide.Sales ? "销售设置" : "采购设置";
-        var tag = $"（预付款 {o.No}）";
+        var setup = o.Side == OrderSide.Sales ? L.T("Sales setup") : L.T("Purchase setup");
+        var tag = L.T("(prepayment {0})", o.No);
         var prep = gl.Docs.Posted().Where(d => o.PostedDocs.Contains(d.No) && d.Origin.EndsWith(tag)).Select(d => d.Id).ToHashSet();
         if (prep.Count == 0)
-            throw new ArgumentException($"{setup}开了「过账时检查预付款」：{o.No} 的预付款（{o.PrepaymentPct:0.##}%）还没开预付款发票");
+            throw new ArgumentException(L.T("{0} has \"Check prepayment when posting\" on: the prepayment ({2:0.##}%) of {1} has not been invoiced yet", setup, o.No, o.PrepaymentPct));
         var unpaid = gl.CvEntries.OpenRemainingOfDocs(prep.Select(i => (int)i).ToList());
         if (unpaid != 0)
-            throw new ArgumentException($"{setup}开了「过账时检查预付款」：{o.No} 的预付款还有 {Math.Abs(unpaid):N2}{(o.Currency == "" ? "" : " " + o.Currency)} 没付清");
+            throw new ArgumentException(L.T("{0} has \"Check prepayment when posting\" on: {2:N2}{3} of the prepayment of {1} is still unpaid", setup, o.No, Math.Abs(unpaid), (o.Currency == "" ? "" : " " + o.Currency)));
     }
 
     /// 订单备注带到发票 (销售 / 采购设置): the order's 备注 onto its invoice.
@@ -470,8 +470,8 @@ public static class OrderOps
     {
         var m = gl.M;
         var o = OpenOrder(m, no, OrderSide.Purchase);
-        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyDelivered, "收货", BlankRule(m, o.Side));
-        if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有要收的货");
+        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyDelivered, L.T("Goods receipt"), BlankRule(m, o.Side));
+        if (picks.Count == 0) throw new ArgumentException(L.T("{0} has nothing to receive", o.No));
         CheckPrepayment(gl, o);
         var reqByLine = (r.Lines ?? []).ToDictionary(x => x.LineNo);
         return Guarded(gl, o, () => {
@@ -479,7 +479,7 @@ public static class OrderOps
             picks.Select(p =>
             {
                 reqByLine.TryGetValue(p.Line.LineNo, out var rq);
-                return new LineReq(m.ItemById(p.Line.ItemId)!.Name, p.Qty, p.Line.Price, null, null, 0, 0, $"{o.No} 第 {p.Line.LineNo} 行",
+                return new LineReq(m.ItemById(p.Line.ItemId)!.Name, p.Qty, p.Line.Price, null, null, 0, 0, L.T("{0} line {1}", o.No, p.Line.LineNo),
                     Dept: p.Line.Dept, Project: p.Line.Project, Lot: rq?.Lot, Serial: rq?.Serial, Expiry: rq?.Expiry, LineDiscountPct: p.Line.LineDiscountPct);
             }).ToList(),
             CurrencyCode: o.Currency, ExternalDocNo: r.ExternalDocNo, Dept: o.Dept, Project: o.Project, ReasonCode: o.ReasonCode,
@@ -511,8 +511,8 @@ public static class OrderOps
 
     public static GlDoc UndoReceiptLines(GlBook gl, string no, UndoLinesReq? r)
     {
-        var rc = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        if (rc.Kind != GlKind.PurchaseReceipt || !rc.Posted) throw new ArgumentException($"{no} 不是已过账的采购收货");
+        var rc = gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
+        if (rc.Kind != GlKind.PurchaseReceipt || !rc.Posted) throw new ArgumentException(L.T("{0} is not a posted purchase receipt", no));
         var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
         var orders = gl.M.Orders.OfReceiptDoc(no).ToList();
         var before = orders.Select(o => System.Text.Json.JsonSerializer.Serialize(o)).ToList();
@@ -531,10 +531,10 @@ public static class OrderOps
                 var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0)
                     .Select(kv => new GlBook.ReturnLineReq(kv.Key, kv.Value)).ToList();
                 if (effectivePartial.Count == 0)
-                    throw new ArgumentException($"{no} 没有可撤销的未开票收货行");
+                    throw new ArgumentException(L.T("{0} has no uninvoiced receipt lines that can be undone", no));
 
                 var d = GlOps.Reverse(gl, no, new ReverseReq(r?.Date ?? rc.Date, null, r?.ReasonCode), effectivePartial);
-                d.Origin = partialLines == null ? $"撤销收货 {no}" : $"部分撤销收货 {no}";
+                d.Origin = partialLines == null ? L.T("Undo receipt {0}", no) : L.T("Partially undo receipt {0}", no);
 
                 foreach (var line in orders.SelectMany(o => o.Lines))
                 {
@@ -573,8 +573,8 @@ public static class OrderOps
     {
         var m = gl.M;
         var o = OpenOrder(m, no, OrderSide.Purchase);
-        var picks = Pick(o, r.Lines, l => l.QtyDelivered - l.QtyInvoiced, "开票");
-        if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有已收货、还没开票的数量");
+        var picks = Pick(o, r.Lines, l => l.QtyDelivered - l.QtyInvoiced, L.T("Invoicing"));
+        if (picks.Count == 0) throw new ArgumentException(L.T("{0} has no received quantity that is not yet invoiced", o.No));
         CheckPrepayment(gl, o);
         var lines = new List<LineReq>();
         var plan = new List<(OrderReceipt Receipt, decimal Qty)>();
@@ -585,7 +585,7 @@ public static class OrderOps
             {
                 if (left == 0) break;
                 var take = Math.Min(left, rc.Qty - rc.QtyInvoiced);
-                lines.Add(new LineReq(null, take, line.Price, null, null, 0, 0, $"{o.No} 第 {line.LineNo} 行", Dept: line.Dept, Project: line.Project,
+                lines.Add(new LineReq(null, take, line.Price, null, null, 0, 0, L.T("{0} line {1}", o.No, line.LineNo), Dept: line.Dept, Project: line.Project,
                     Taxes: TaxCodes(m, line), ReceiptNo: rc.DocNo, ReceiptLine: rc.LineNo, LineDiscountPct: line.LineDiscountPct));
                 plan.Add((rc, take));
                 left -= take;
@@ -612,8 +612,8 @@ public static class OrderOps
     {
         var m = gl.M;
         var o = OpenOrder(m, no, OrderSide.Sales);
-        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyDelivered, "发货", BlankRule(m, o.Side));
-        if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有要发的货");
+        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyDelivered, L.T("Shipping"), BlankRule(m, o.Side));
+        if (picks.Count == 0) throw new ArgumentException(L.T("{0} has nothing to ship", o.No));
         CheckPrepayment(gl, o);
         var reqByLine = (r.Lines ?? []).ToDictionary(x => x.LineNo);
         return Guarded(gl, o, () =>
@@ -622,7 +622,7 @@ public static class OrderOps
                 picks.Select(p =>
                 {
                     reqByLine.TryGetValue(p.Line.LineNo, out var rq);
-                    return new LineReq(m.ItemById(p.Line.ItemId)!.Name, p.Qty, p.Line.Price, null, null, 0, 0, $"{o.No} 第 {p.Line.LineNo} 行",
+                    return new LineReq(m.ItemById(p.Line.ItemId)!.Name, p.Qty, p.Line.Price, null, null, 0, 0, L.T("{0} line {1}", o.No, p.Line.LineNo),
                         Dept: p.Line.Dept, Project: p.Line.Project, Lot: rq?.Lot, Serial: rq?.Serial, Expiry: rq?.Expiry, LineDiscountPct: p.Line.LineDiscountPct);
                 }).ToList(),
                 CurrencyCode: o.Currency, ExternalDocNo: r.ExternalDocNo, Dept: o.Dept, Project: o.Project, ReasonCode: o.ReasonCode,
@@ -650,8 +650,8 @@ public static class OrderOps
     /// restores stock & reverses expected COGS (发出商品/暂估), and restores order QtyDelivered / OrderShipment.
     public static GlDoc UndoShipment(GlBook gl, string no, UndoLinesReq? r = null)
     {
-        var shp = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        if (shp.Kind != GlKind.SalesShipment || !shp.Posted) throw new ArgumentException($"{no} 不是已过账的销售发货单");
+        var shp = gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
+        if (shp.Kind != GlKind.SalesShipment || !shp.Posted) throw new ArgumentException(L.T("{0} is not a posted sales shipment", no));
         var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
         var orders = gl.M.Orders.OfShipmentDoc(no).ToList();
         var before = orders.Select(o => System.Text.Json.JsonSerializer.Serialize(o)).ToList();
@@ -670,10 +670,10 @@ public static class OrderOps
                 var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0)
                     .Select(kv => new GlBook.ReturnLineReq(kv.Key, kv.Value)).ToList();
                 if (effectivePartial.Count == 0)
-                    throw new ArgumentException($"{no} 没有可撤销的未开票发货行");
+                    throw new ArgumentException(L.T("{0} has no uninvoiced shipment lines that can be undone", no));
 
                 var d = GlOps.Reverse(gl, no, new ReverseReq(r?.Date ?? shp.Date, null, r?.ReasonCode), effectivePartial);
-                d.Origin = partialLines == null ? $"撤销发货 {no}" : $"部分撤销发货 {no}";
+                d.Origin = partialLines == null ? L.T("Undo shipment {0}", no) : L.T("Partially undo shipment {0}", no);
 
                 foreach (var line in orders.SelectMany(o => o.Lines))
                 {
@@ -713,8 +713,8 @@ public static class OrderOps
     {
         var m = gl.M;
         var o = OpenOrder(m, no, OrderSide.Sales);
-        var picks = Pick(o, r.Lines, l => l.QtyDelivered - l.QtyInvoiced, "开票");
-        if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有已发货、还没开票的数量");
+        var picks = Pick(o, r.Lines, l => l.QtyDelivered - l.QtyInvoiced, L.T("Invoicing"));
+        if (picks.Count == 0) throw new ArgumentException(L.T("{0} has no shipped quantity that is not yet invoiced", o.No));
         CheckPrepayment(gl, o);
         var lines = new List<LineReq>();
         var plan = new List<(OrderShipment Shipment, decimal Qty)>();
@@ -725,7 +725,7 @@ public static class OrderOps
             {
                 if (left == 0) break;
                 var take = Math.Min(left, sh.Qty - sh.QtyInvoiced);
-                lines.Add(new LineReq(null, take, line.Price, null, null, 0, 0, $"{o.No} 第 {line.LineNo} 行", Dept: line.Dept, Project: line.Project,
+                lines.Add(new LineReq(null, take, line.Price, null, null, 0, 0, L.T("{0} line {1}", o.No, line.LineNo), Dept: line.Dept, Project: line.Project,
                     Taxes: TaxCodes(m, line), ShipmentNo: sh.DocNo, ShipmentLine: sh.LineNo, LineDiscountPct: line.LineDiscountPct));
                 plan.Add((sh, take));
                 left -= take;
@@ -756,12 +756,12 @@ public static class OrderOps
         // If there are already-shipped uninvoiced lines and no unshipped lines left (or lines match shipped), invoice from shipments
         if (o.Lines.Any(l => l.QtyDelivered > l.QtyInvoiced))
             return InvoiceSales(gl, no, r);
-        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyInvoiced, "发货开票", BlankRule(m, o.Side));
-        if (picks.Count == 0) throw new ArgumentException($"{o.No} 没有要发的货");
+        var picks = Pick(o, r.Lines, l => l.Qty - l.QtyInvoiced, L.T("Invoice shipment"), BlankRule(m, o.Side));
+        if (picks.Count == 0) throw new ArgumentException(L.T("{0} has nothing to ship", o.No));
         CheckPrepayment(gl, o);
         return Guarded(gl, o, () => {
         var d = GlOps.Post(gl, new DocReq("sale", r.Date, m.ContactById(o.ContactId)!.Name, m.LocName(o.LocationId), null,
-            picks.Select(p => new LineReq(m.ItemById(p.Line.ItemId)!.Name, p.Qty, p.Line.Price, null, null, 0, 0, $"{o.No} 第 {p.Line.LineNo} 行",
+            picks.Select(p => new LineReq(m.ItemById(p.Line.ItemId)!.Name, p.Qty, p.Line.Price, null, null, 0, 0, L.T("{0} line {1}", o.No, p.Line.LineNo),
                 Dept: p.Line.Dept, Project: p.Line.Project, Taxes: TaxCodes(m, p.Line), LineDiscountPct: p.Line.LineDiscountPct)).ToList(),
             CurrencyCode: o.Currency, ExternalDocNo: r.ExternalDocNo ?? (o.ExtDocNo == "" ? null : o.ExtDocNo),
             Dept: o.Dept, Project: o.Project, ReasonCode: o.ReasonCode, VatDate: o.VatDate, PaymentTermsCode: o.PaymentTerms, DueDate: o.DueDate,
@@ -799,13 +799,13 @@ public static class OrderOps
     /// reversed first (UndoPrepaymentDeduction, a step of the same 冲销).
     public static GlDoc UndoInvoice(GlBook gl, string no, CancelReq? r)
     {
-        var inv = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        if (inv.Kind is not (GlKind.SalesInvoice or GlKind.PurchaseInvoice) || !inv.Posted) throw new ArgumentException($"{no} 不是已过账的销售或采购发票");
-        if (gl.CorrectedBy(inv) is { } by) throw new ArgumentException($"{no} 已经被 {by.No} 冲过");
+        var inv = gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
+        if (inv.Kind is not (GlKind.SalesInvoice or GlKind.PurchaseInvoice) || !inv.Posted) throw new ArgumentException(L.T("{0} is not a posted sales or purchase invoice", no));
+        if (gl.CorrectedBy(inv) is { } by) throw new ArgumentException(L.T("{0} was already reversed by {1}", no, by.No));
         var orders = gl.M.Orders.OfPostedDocNo(no).ToList();
         foreach (var o in orders)
             if (DeductionsOf(gl, o, inv).FirstOrDefault(b => gl.Entries.OfDoc(b.Id).Any(e => e.ReversalOfNo == 0 && !e.Reversed)) is { } open)
-                throw new ArgumentException($"{no} 从 {o.No} 的预付款里扣过（{open.No}）：要先冲销这张扣预付款的贷项");
+                throw new ArgumentException(L.T("{0} has been deducted from the prepayment of {1} ({2}): reverse this prepayment-deduction credit memo first", no, o.No, open.No));
         var before = orders.Select(o => System.Text.Json.JsonSerializer.Serialize(o)).ToList();
         try
         {
@@ -815,7 +815,7 @@ public static class OrderOps
                 d.Correction = gl.CorrectionDefault;
                 d.ReasonCode = r?.ReasonCode;
                 if (gl.Post(d) is { } err) { gl.Docs.Remove(d); throw new ArgumentException(err); }
-                d.Origin = $"撤销开票 {no}";
+                d.Origin = L.T("Undo invoicing {0}", no);
 
                 foreach (var o in orders)
                 {
@@ -838,7 +838,7 @@ public static class OrderOps
                         else if (ol.ItemId != 0 && ol.ChargeNo == null)
                         {
                             // Shipped and invoiced in one go: the goods came back in, so both quantities go back.
-                            var line = LineOf(o, ol.Memo) ?? throw new ArgumentException($"{no} 第 {l.OrigLine + 1} 行找不到 {o.No} 上对应的订单行");
+                            var line = LineOf(o, ol.Memo) ?? throw new ArgumentException(L.T("Line {1} of {0}: the matching order line on {2} was not found", no, l.OrigLine + 1, o.No));
                             line.QtyDelivered -= l.Qty;
                             line.QtyInvoiced -= l.Qty;
                         }
@@ -865,12 +865,12 @@ public static class OrderOps
     /// (G/L, tax and the vendor / customer entry, on their own dates), and the order lines' deducted prepayment back.
     public static GlRegister UndoPrepaymentDeduction(GlBook gl, string no, string? reasonCode)
     {
-        var b = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
+        var b = gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
         var o = gl.M.Orders.OfPostedDocNo(no).FirstOrDefault(x => GlBook.IsBill(b) && b.Origin.EndsWith($"（扣预付款 {x.No}）"))
-            ?? throw new ArgumentException($"{no} 不是订单扣预付款的贷项");
+            ?? throw new ArgumentException(L.T("{0} is not a prepayment-deduction credit memo of an order", no));
         var back = new List<(OrderLine Line, decimal Amount)>();
         foreach (var l in b.Lines.Where(l => l.AccType == LineAccountType.GL))
-            back.Add((LineOf(o, l.Memo, "按比例扣预付款") ?? throw new ArgumentException($"{no} 的「{l.Memo}」找不到 {o.No} 上对应的订单行"), BillLineAmount(b, l)));
+            back.Add((LineOf(o, l.Memo, L.T("Deduct prepayment proportionally")) ?? throw new ArgumentException(L.T("The \"{1}\" of {0}: the matching order line on {2} was not found", no, l.Memo, o.No)), BillLineAmount(b, l)));
         var before = System.Text.Json.JsonSerializer.Serialize(o);
         try
         {
@@ -893,15 +893,15 @@ public static class OrderOps
     /// the order has deducted more prepayment on a line than would be left.
     public static GlDoc CancelPrepayment(GlBook gl, string no, CancelReq? r)
     {
-        var b = gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
+        var b = gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
         var o = gl.M.Orders.OfPostedDocNo(no).FirstOrDefault(x => GlBook.IsBill(b) && b.Origin.EndsWith($"（预付款 {x.No}）"))
-            ?? throw new ArgumentException($"{no} 不是订单的预付款发票");
+            ?? throw new ArgumentException(L.T("{0} is not a prepayment invoice of an order", no));
         var back = new List<(OrderLine Line, decimal Amount)>();
         foreach (var l in b.Lines.Where(l => l.AccType == LineAccountType.GL))
-            back.Add((LineOf(o, l.Memo, "预付款") ?? throw new ArgumentException($"{no} 的「{l.Memo}」找不到 {o.No} 上对应的订单行"), BillLineAmount(b, l)));
+            back.Add((LineOf(o, l.Memo, L.T("Prepayment")) ?? throw new ArgumentException(L.T("The \"{1}\" of {0}: the matching order line on {2} was not found", no, l.Memo, o.No)), BillLineAmount(b, l)));
         foreach (var g in back.GroupBy(x => x.Line))
             if (g.Key.PrepaidGross - g.Sum(x => x.Amount) < g.Key.PrepaidDeducted)
-                throw new ArgumentException($"{o.No} 第 {g.Key.LineNo} 行已经从预付款里扣了 {g.Key.PrepaidDeducted:N2}：要先冲销扣了预付款的发票");
+                throw new ArgumentException(L.T("Line {1} of {0} has already had {2:N2} deducted from the prepayment: reverse the invoice that deducted the prepayment first", o.No, g.Key.LineNo, g.Key.PrepaidDeducted));
         var before = System.Text.Json.JsonSerializer.Serialize(o);
         try
         {
@@ -936,7 +936,7 @@ public static class OrderOps
     /// 修改价格行: the same checks as a new line; every field is replaced by the request.
     public static PriceLine SetPrice(BcMaster m, int id, PriceLineReq r)
     {
-        var p = m.PriceLines.ById(id) ?? throw new ArgumentException($"找不到价格行 #{id}");
+        var p = m.PriceLines.ById(id) ?? throw new ArgumentException(L.T("Price line #{0} not found", id));
         FillPrice(m, p, r);
         return p;
     }
@@ -946,15 +946,15 @@ public static class OrderOps
     {
         var side = OrderText.ParseSide(r.Type);
         var item = GlOps.FindItem(m, r.Item);
-        if (r.UnitPrice < 0) throw new ArgumentException("单价不能小于 0");
-        if (r.MinQty < 0) throw new ArgumentException("最小数量不能小于 0");
-        if (r.StartDate is { } s && r.EndDate is { } e && e < s) throw new ArgumentException("结束日期早于开始日期");
+        if (r.UnitPrice < 0) throw new ArgumentException(L.T("Unit price cannot be less than 0"));
+        if (r.MinQty < 0) throw new ArgumentException(L.T("Minimum quantity cannot be less than 0"));
+        if (r.StartDate is { } s && r.EndDate is { } e && e < s) throw new ArgumentException(L.T("End date is before the start date"));
         var contact = 0;
         if (r.Contact != null)
         {
-            var c = GlOps.NamedContact(m.Contacts, r.Contact, "往来方");
-            if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
-            if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
+            var c = GlOps.NamedContact(m.Contacts, r.Contact, L.T("Customer/vendor"));
+            if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException(L.T("{0} is not a customer", c.Name));
+            if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException(L.T("{0} is not a vendor", c.Name));
             contact = c.Id;
         }
         p.Side = side; p.ItemId = item.Id; p.ContactId = contact; p.Currency = r.CurrencyCode ?? "";
@@ -963,7 +963,7 @@ public static class OrderOps
 
     public static void DeletePrice(BcMaster m, int id)
     {
-        var line = m.PriceLines.ById(id) ?? throw new ArgumentException($"找不到价格行 #{id}");
+        var line = m.PriceLines.ById(id) ?? throw new ArgumentException(L.T("Price line #{0} not found", id));
         m.PriceLines.Remove(line);
     }
 }
@@ -1008,6 +1008,6 @@ public partial class GlBook
             return currency == "" ? item.StandardCost : RoundIn(currency, item.StandardCost / RateAt(currency, date));
 
         throw new Ledgerline.Domain.Platform.ValidationDomainException(
-            $"商品 {item.Name} 未填写采购单价，且采购价目表、历史采购记录与标准成本均无可用价格，请明确填写单价");
+            L.T("Item {0} has no purchase unit price, and the purchase price list, purchase history and standard cost give no usable price; enter the unit price explicitly", item.Name));
     }
 }

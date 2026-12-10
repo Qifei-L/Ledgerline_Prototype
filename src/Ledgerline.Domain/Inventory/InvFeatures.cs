@@ -10,18 +10,18 @@ public static class InvFeatureText
 {
     public static string Text(this InvFeature f) => f switch
     {
-        InvFeature.MultiLocation => "多仓库与调拨",
-        InvFeature.ItemTracking => "批号 / 序列号",
-        InvFeature.Variants => "变体",
-        InvFeature.MultiUom => "多计量单位",
-        InvFeature.ItemCharges => "附加费（到岸成本）",
-        InvFeature.CostingMethods => "多种成本方法",
-        InvFeature.Revaluation => "库存重估",
-        InvFeature.PhysCount => "实物盘点",
-        _ => "补货计划"
+        InvFeature.MultiLocation => L.T("Multiple warehouses and transfers"),
+        InvFeature.ItemTracking => L.T("Lot no. / serial no."),
+        InvFeature.Variants => L.T("Variants"),
+        InvFeature.MultiUom => L.T("Multiple units of measure"),
+        InvFeature.ItemCharges => L.T("Item charges (landed cost)"),
+        InvFeature.CostingMethods => L.T("Multiple costing methods"),
+        InvFeature.Revaluation => L.T("Stock revaluation"),
+        InvFeature.PhysCount => L.T("Physical count"),
+        _ => L.T("Replenishment plans")
     };
 
-    public static InvFeature ParseFeature(string s) => FeatureSwitches.Parse<InvFeature>(s, Text, "存货");
+    public static InvFeature ParseFeature(string s) => FeatureSwitches.Parse<InvFeature>(s, Text, L.T("Inventory"));
 
     /// The features a level turns on. 简单: none. 标准: 多仓库、多计量单位、附加费、实物盘点. 完整: all.
     public static HashSet<InvFeature> On(FeatureLevel l) => l switch
@@ -42,7 +42,7 @@ public partial class BcMaster
     public void RequireInvFeature(InvFeature f)
     {
         if (!InvFeatureOn(f))
-            throw new Ledgerline.Domain.Platform.ValidationDomainException($"存货设置没有开「{f.Text()}」（在存货设置 · 功能开关里打开）");
+            throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Inventory setup does not have \"{0}\" on (turn it on under Inventory setup · Feature switches)", f.Text()));
     }
 
     /// The level the switches match, or 自定义.
@@ -59,7 +59,7 @@ public partial class BcMaster
     {
         if (c != CostingMethod.Average && !InvFeatureOn(InvFeature.CostingMethods))
             throw new Ledgerline.Domain.Platform.ValidationDomainException(
-                $"存货设置没有开「{InvFeature.CostingMethods.Text()}」：{what}只能用移动平均，不能用{c.Text()}");
+                L.T("Inventory setup does not have \"{0}\" on: {1} can only use average cost, not {2}", InvFeature.CostingMethods.Text(), what, c.Text()));
     }
 
     /// 批号 / 序列号 off: no tracking code.
@@ -67,7 +67,7 @@ public partial class BcMaster
     {
         if (t != TrackingCode.None && !InvFeatureOn(InvFeature.ItemTracking))
             throw new Ledgerline.Domain.Platform.ValidationDomainException(
-                $"存货设置没有开「{InvFeature.ItemTracking.Text()}」：{what}不能设追踪代码「{t.Text()}」");
+                L.T("Inventory setup does not have \"{0}\" on: {1} cannot have tracking code \"{2}\"", InvFeature.ItemTracking.Text(), what, t.Text()));
     }
 }
 
@@ -81,20 +81,20 @@ public partial class GlBook
         var few = FeatureSwitches.Few;
         return f switch
         {
-            InvFeature.MultiLocation => m.Locations.Count > 1 ? [$"已有 {m.Locations.Count} 个仓库：{string.Join("、", few(m.Locations.Select(l => l.Name)))}"] : [],
-            InvFeature.ItemTracking => few(m.Items.ScanAll().Where(i => i.Tracking != TrackingCode.None).Select(i => $"商品 {i.Name}（{i.Tracking.Text()}）")),
+            InvFeature.MultiLocation => m.Locations.Count > 1 ? [L.T("Already has {0} warehouses: {1}", m.Locations.Count, string.Join(L.T(" / "), few(m.Locations.Select(l => l.Name))))] : [],
+            InvFeature.ItemTracking => few(m.Items.ScanAll().Where(i => i.Tracking != TrackingCode.None).Select(i => L.T("Item {0} ({1})", i.Name, i.Tracking.Text()))),
             InvFeature.Variants => few(Docs.Unposted().SelectMany(d => d.Lines).Where(l => !string.IsNullOrEmpty(l.VariantCode))
-                .Select(l => $"未过账单据行变体 {l.VariantCode}").Distinct()),
-            InvFeature.ItemCharges => Docs.ScanAll().Any(d => d.Lines.Any(l => l.ChargeNo != null)) ? ["已有单据用了附加费"] : [],
-            InvFeature.CostingMethods => few(m.Items.ScanAll().Where(i => i.Costing != CostingMethod.Average).Select(i => $"商品 {i.Name}（{i.Costing.Text()}）")
-                .Concat(m.Templates.Where(t => t.Costing != CostingMethod.Average).Select(t => $"商品模板 {t.Code}（{t.Costing.Text()}）"))
-                .Concat(m.InvSetup.DefaultCostingMethod != CostingMethod.Average ? [$"存货设置默认成本核算方法（{m.InvSetup.DefaultCostingMethod.Text()}）"] : [])),
-            InvFeature.PhysCount => few(m.PhysCounts.ScanAll().Where(c => c.Status == PhysCountStatus.Open).Select(c => $"未过账的盘点单 {c.No}")),
+                .Select(l => L.T("Variant {0} on unposted document lines", l.VariantCode)).Distinct()),
+            InvFeature.ItemCharges => Docs.ScanAll().Any(d => d.Lines.Any(l => l.ChargeNo != null)) ? [L.T("Item charges are used on existing documents")] : [],
+            InvFeature.CostingMethods => few(m.Items.ScanAll().Where(i => i.Costing != CostingMethod.Average).Select(i => L.T("Item {0} ({1})", i.Name, i.Costing.Text()))
+                .Concat(m.Templates.Where(t => t.Costing != CostingMethod.Average).Select(t => L.T("Item template {0} ({1})", t.Code, t.Costing.Text())))
+                .Concat(m.InvSetup.DefaultCostingMethod != CostingMethod.Average ? [L.T("Inventory setup default costing method ({0})", m.InvSetup.DefaultCostingMethod.Text())] : [])),
+            InvFeature.PhysCount => few(m.PhysCounts.ScanAll().Where(c => c.Status == PhysCountStatus.Open).Select(c => L.T("Unposted count sheet {0}", c.No))),
             _ => []
         };
     }
 
     /// Turn features on or off together; other: what the caller knows still uses a feature (variants, units of measure).
     public void SetInvFeatures(IReadOnlyDictionary<InvFeature, bool> want, Func<InvFeature, List<string>>? other = null) =>
-        FeatureSwitches.Set(M, M.InvFeaturesOff, want, f => [.. InvFeatureUse(f), .. other?.Invoke(f) ?? []], InvFeatureText.Text, "存货功能开关");
+        FeatureSwitches.Set(M, M.InvFeaturesOff, want, f => [.. InvFeatureUse(f), .. other?.Invoke(f) ?? []], InvFeatureText.Text, L.T("Inventory feature switches"));
 }

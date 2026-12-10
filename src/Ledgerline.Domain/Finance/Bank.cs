@@ -107,13 +107,13 @@ public partial class GlBook
     public Ledgerline.Domain.Tables.IBankEntryTable BankEntries { get; private set; } = new Ledgerline.Domain.Tables.MemBankEntryTable();
     public Tables.IBankRecTable BankRecs { get; private set; } = new Tables.MemBankRecTable();
 
-    public BankAccount BankById(int id) => M.BankById(id) ?? throw new ArgumentException($"找不到银行账户 #{id}");
+    public BankAccount BankById(int id) => M.BankById(id) ?? throw new ArgumentException(L.T("Bank account #{0} not found", id));
 
     public BankAccount Bank(string? code) =>
         (code == null ? M.BankAccounts.FirstOrDefault()
             : M.BankAccounts.FirstOrDefault(b => b.Code == code)
               ?? (int.TryParse(code, out var id) ? M.BankAccounts.FirstOrDefault(b => b.Id == id) : null))
-        ?? throw new ArgumentException($"找不到银行账户：{code}");
+        ?? throw new ArgumentException(L.T("Bank account not found: {0}", code));
 
     BankAccount? BankOfAccount(int accId) => M.BankAccounts.FirstOrDefault(b => b.AccountId == accId);
 
@@ -135,7 +135,7 @@ public partial class GlBook
         {
             b = BankOfAccount(g.AccountId);
             if (b == null) return;
-            if (b.Currency != "") throw new ArgumentException($"银行账户 {b.Code} 是 {b.Currency} 户：只能用银行账户行（带币种）过账，不能直接记总账科目 {M.Code(b.AccountId)}");
+            if (b.Currency != "") throw new ArgumentException(L.T("Bank account {0} is a {1} account: post only through bank account lines (with currency), not directly to G/L account {2}", b.Code, b.Currency, M.Code(b.AccountId)));
             amount = dmc;
         }
         BankEntries.Add(new BankEntry
@@ -162,7 +162,7 @@ public partial class GlBook
             _bankCtx = null;
             return;
         }
-        Gl(d, date, new Cell(b.AccountId, $"银行账户 {b.Code}（过账组 {b.PostingGroup}）"), lcy, memo);
+        Gl(d, date, new Cell(b.AccountId, L.T("Bank account {0} (posting group {1})", b.Code, b.PostingGroup)), lcy, memo);
         _bankCtx = null;
     }
 
@@ -173,7 +173,7 @@ public partial class GlBook
             BankEntries.Add(new BankEntry
             {
                 No = BankEntries.NextNo, BankAccountId = e.BankAccountId, Bank = BankCodeOf(e), Date = e.Date, DocType = e.DocType, DocNo = e.DocNo, DocId = e.DocId,
-                Description = "冲销 " + e.Description, Currency = e.Currency, Amount = -e.Amount, AmountLcy = -e.AmountLcy, Open = false,
+                Description = L.T("Reverse {0}", e.Description), Currency = e.Currency, Amount = -e.Amount, AmountLcy = -e.AmountLcy, Open = false,
                 ContactId = e.ContactId, TransactionNo = _txn, RegisterNo = _reg?.No ?? 0, Reversed = true, ReversalOfNo = e.No
             });
             Touch(e); e.Reversed = true; e.Open = false;
@@ -193,7 +193,7 @@ public partial class GlBook
     {
         var b = Bank(bank);
         return BankRecs.ByStatement(b.Id, no, type)
-            ?? throw new ArgumentException($"没有对账单：{b.Code} {no}");
+            ?? throw new ArgumentException(L.T("No bank statement: {0} {1}", b.Code, no));
     }
 
     /// New bank reconciliation / payment reconciliation for the bank's next statement.
@@ -202,9 +202,9 @@ public partial class GlBook
         M.RequireModule(BookModule.BankRec);
         var b = Bank(r.Bank);
         var type = r.Type is "payment" or "付款对账" ? BankRecType.PaymentRec : BankRecType.BankRec;
-        if (BankRecs.OfBankAccount(b.Id).Any(x => !x.Posted)) throw new ArgumentException($"银行账户 {b.Code} 已经有一张没过账的对账单");
+        if (BankRecs.OfBankAccount(b.Id).Any(x => !x.Posted)) throw new ArgumentException(L.T("Bank account {0} already has an unposted statement", b.Code));
         var no = r.StatementNo ?? (int.TryParse(b.LastStatementNo, out var n) ? (n + 1).ToString() : (BankRecs.CountOfBankAccount(b.Id) + 1).ToString());
-        if (BankRecs.ByStatement(b.Id, no, null) != null) throw new ArgumentException($"对账单号 {no} 已经用过");
+        if (BankRecs.ByStatement(b.Id, no, null) != null) throw new ArgumentException(L.T("Statement no. {0} is already used", no));
         var rec = new BankRec
         {
             Type = type, BankAccountId = b.Id, Bank = b.Code, StatementNo = no, StatementDate = r.StatementDate ?? Today(),
@@ -220,7 +220,7 @@ public partial class GlBook
     {
         M.RequireModule(BookModule.BankRec);
         var rec = Rec(bank, no);
-        if (rec.Posted) throw new ArgumentException("对账单已过账");
+        if (rec.Posted) throw new ArgumentException(L.T("The statement is already posted"));
         var lines = body.TrimStart().StartsWith('[')
             ? JsonSerializer.Deserialize<List<StmtLineReq>>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? []
             : ParseCsv(body);
@@ -241,7 +241,7 @@ public partial class GlBook
         if (rows.Count == 0) return [];
         var head = rows[0].Split(',').Select(x => x.Trim().ToLowerInvariant()).ToList();
         int Col(string n) => head.IndexOf(n);
-        if (Col("date") < 0 || Col("amount") < 0) throw new ArgumentException("CSV 第一行要有列名：date,description,amount[,reference][,name]");
+        if (Col("date") < 0 || Col("amount") < 0) throw new ArgumentException(L.T("The first CSV row must have column names: date,description,amount[,reference][,name]"));
         return rows.Skip(1).Select(r =>
         {
             var c = r.Split(',');
@@ -257,7 +257,7 @@ public partial class GlBook
     {
         M.RequireModule(BookModule.BankRec);
         var rec = Rec(bank, no, BankRecType.BankRec);
-        if (rec.Posted) throw new ArgumentException("对账单已过账");
+        if (rec.Posted) throw new ArgumentException(L.T("The statement is already posted"));
         var taken = rec.Lines.SelectMany(l => l.BankEntryNos).ToHashSet();
         var n = 0;
         foreach (var l in rec.Lines.Where(l => l.BankEntryNos.Count == 0))
@@ -280,8 +280,8 @@ public partial class GlBook
     {
         M.RequireModule(BookModule.BankRec);
         var rec = Rec(bank, no);
-        if (rec.Posted) throw new ArgumentException("对账单已过账");
-        var l = rec.Lines.FirstOrDefault(x => x.LineNo == lineNo) ?? throw new ArgumentException($"对账单没有行 {lineNo}");
+        if (rec.Posted) throw new ArgumentException(L.T("The statement is already posted"));
+        var l = rec.Lines.FirstOrDefault(x => x.LineNo == lineNo) ?? throw new ArgumentException(L.T("The statement has no lines {0}", lineNo));
         Touch(l);
         if (rec.Type == BankRecType.BankRec)
         {
@@ -289,9 +289,9 @@ public partial class GlBook
             var list = new List<int>();
             foreach (var x in r.BankEntries ?? [])
             {
-                var e = BankEntries.Find(x) ?? throw new ArgumentException($"没有银行分类账分录 #{x}");
-                if (e.BankAccountId != rec.BankAccountId || !e.Open || e.Reversed) throw new ArgumentException($"银行分类账分录 #{x} 不是 {BankCodeOf(rec)} 的未对账分录");
-                if (e.StatementStatus != BankStmtStatus.Open) throw new ArgumentException($"银行分类账分录 #{x} 已经匹配到对账单 {e.StatementNo}");
+                var e = BankEntries.Find(x) ?? throw new ArgumentException(L.T("No bank ledger entry #{0}", x));
+                if (e.BankAccountId != rec.BankAccountId || !e.Open || e.Reversed) throw new ArgumentException(L.T("Bank ledger entry #{0} is not an open entry of {1}", x, BankCodeOf(rec)));
+                if (e.StatementStatus != BankStmtStatus.Open) throw new ArgumentException(L.T("Bank ledger entry #{0} is already matched to statement {1}", x, e.StatementNo));
                 Touch(e); e.StatementStatus = BankStmtStatus.Applied; e.StatementNo = rec.StatementNo; e.StatementLineNo = l.LineNo;
                 list.Add(x);
             }
@@ -300,7 +300,7 @@ public partial class GlBook
         else
         {
             l.AccountType = r.AccountType ?? ""; l.AccountNo = r.AccountNo ?? ""; l.AppliesTo = r.AppliesTo ?? [];
-            l.Confidence = l.AccountNo == "" ? "" : "手动"; l.MatchRule = l.AccountNo == "" ? "" : "手动指定";
+            l.Confidence = l.AccountNo == "" ? "" : L.T("By hand"); l.MatchRule = l.AccountNo == "" ? "" : L.T("Assigned by hand");
             if (l.AccountNo != "") CheckRecLine(rec, l);
         }
         return l;
@@ -316,10 +316,10 @@ public partial class GlBook
         var errs = new List<string>();
         var total = rec.Lines.Sum(l => l.Amount);
         if (rec.BalanceLastStatement + total != rec.EndingBalance)
-            errs.Add($"对账单期末余额 {rec.EndingBalance:N2} ≠ 上次对账单余额 {rec.BalanceLastStatement:N2} + 对账单行合计 {total:N2}（差 {rec.EndingBalance - rec.BalanceLastStatement - total:N2}）");
+            errs.Add(L.T("Statement ending balance {0:N2} ≠ previous statement balance {1:N2} + statement line total {2:N2} (difference {3:N2})", rec.EndingBalance, rec.BalanceLastStatement, total, rec.EndingBalance - rec.BalanceLastStatement - total));
         foreach (var l in rec.Lines.Where(l => LineDifference(rec, l) != 0))
-            errs.Add($"行 {l.LineNo}（{l.Date:MM-dd} {l.Description} {l.Amount:N2}）{(rec.Type == BankRecType.BankRec ? $"差额 {LineDifference(rec, l):N2}" : "还没匹配到客户 / 供应商 / 科目")}");
-        if (rec.Lines.Count == 0) errs.Add("对账单没有行");
+            errs.Add(L.T("Line {0} ({1:MM-dd} {2} {3:N2}){4}", l.LineNo, l.Date, l.Description, l.Amount, (rec.Type == BankRecType.BankRec ? L.T("Difference {0:N2}", LineDifference(rec, l)) : L.T("Not yet matched to a customer / vendor / account"))));
+        if (rec.Lines.Count == 0) errs.Add(L.T("The statement has no lines"));
         return errs;
     }
 
@@ -329,8 +329,8 @@ public partial class GlBook
     {
         M.RequireModule(BookModule.BankRec);
         var rec = Rec(bank, no);
-        if (rec.Posted) throw new ArgumentException("对账单已过账");
-        if (RecErrors(rec) is { Count: > 0 } errs) throw new ArgumentException(string.Join("；", errs));
+        if (rec.Posted) throw new ArgumentException(L.T("The statement is already posted"));
+        if (RecErrors(rec) is { Count: > 0 } errs) throw new ArgumentException(string.Join(L.T("; "), errs));
         var b = BankById(rec.BankAccountId);
         if (rec.Type == BankRecType.PaymentRec) PostPaymentRec(rec, b);
         foreach (var l in rec.Lines)
@@ -349,7 +349,7 @@ public partial class GlBook
     {
         M.RequireModule(BookModule.BankRec);
         var rec = Rec(bank, no, BankRecType.PaymentRec);
-        if (rec.Posted) throw new ArgumentException("对账单已过账");
+        if (rec.Posted) throw new ArgumentException(L.T("The statement is already posted"));
         var b = BankById(rec.BankAccountId);
         var used = rec.Lines.SelectMany(l => l.AppliesTo).ToHashSet();
         var n = 0;
@@ -363,13 +363,13 @@ public partial class GlBook
             var amt = Math.Abs(l.Amount);
             (CvEntry[] Es, string Conf, string Rule)? hit = null;
             if (open.FirstOrDefault(e => e.DocNo != "" && text.Contains(e.DocNo) && (Due(e) == amt || Math.Abs(e.Remaining) == amt)) is { } byDoc)
-                hit = ([byDoc], "高", "单据号 + 金额");
+                hit = ([byDoc], L.T("High"), L.T("Document no. + amount"));
             else if (open.Where(e => NameIn(e.ContactId, text) && (Due(e) == amt || Math.Abs(e.Remaining) == amt)).ToList() is { Count: 1 } byName)
-                hit = (byName.ToArray(), "高", "名称 + 金额");
+                hit = (byName.ToArray(), L.T("High"), L.T("Name + amount"));
             else if (open.Where(e => Due(e) == amt || Math.Abs(e.Remaining) == amt).ToList() is { Count: 1 } byAmt)
-                hit = (byAmt.ToArray(), "中", "金额（唯一一笔）");
+                hit = (byAmt.ToArray(), L.T("Medium"), L.T("Amount (only one)"));
             else if (open.Where(e => NameIn(e.ContactId, text)).OrderBy(e => e.DueDate).ToList() is { Count: > 1 } many && many.Sum(Due) == amt)
-                hit = (many.ToArray(), "中", "名称 + 多笔合计");
+                hit = (many.ToArray(), L.T("Medium"), L.T("Name + sum of several"));
             if (hit is { } h)
             {
                 var c = M.ContactById(h.Es[0].ContactId)!;
@@ -383,7 +383,7 @@ public partial class GlBook
             if (BankEntries.OfAccount(b.Id).FirstOrDefault(e => e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && e.Amount == l.Amount
                     && Math.Abs((e.Date - l.Date).Days) <= 3 && rec.Lines.All(x => !x.BankEntryNos.Contains(e.No))) is { } be)
             {
-                Touch(l); l.AccountType = "bank-entry"; l.AccountNo = be.No.ToString(); l.BankEntryNos = [be.No]; l.Confidence = "高"; l.MatchRule = "已过账的银行分录";
+                Touch(l); l.AccountType = "bank-entry"; l.AccountNo = be.No.ToString(); l.BankEntryNos = [be.No]; l.Confidence = L.T("High"); l.MatchRule = L.T("Posted bank entry");
                 n++;
             }
         }
@@ -405,16 +405,16 @@ public partial class GlBook
         {
             case "customer" or "vendor":
                 var side = l.AccountType == "customer" ? CvSide.Customer : CvSide.Vendor;
-                var c = M.Contacts.ByName(l.AccountNo) ?? throw new ArgumentException($"找不到{side.Text()}：{l.AccountNo}");
+                var c = M.Contacts.ByName(l.AccountNo) ?? throw new ArgumentException(L.T("{0} not found: {1}", side.Text(), l.AccountNo));
                 foreach (var no in l.AppliesTo)
                 {
                     var e = Cv(side, no);
-                    if (e.ContactId != c.Id || !e.Open) throw new ArgumentException($"{side.Text()}分录 #{no} 不是 {c.Name} 的未结清分录");
+                    if (e.ContactId != c.Id || !e.Open) throw new ArgumentException(L.T("{0} entry #{1} is not an open entry of {2}", side.Text(), no, c.Name));
                 }
                 break;
             case "gl": M.AccByCode(l.AccountNo); break;
             case "bank-entry": break;
-            default: throw new ArgumentException($"账户类型看不懂：{l.AccountType}（customer / vendor / gl）");
+            default: throw new ArgumentException(L.T("Unknown account type: {0} (customer / vendor / gl)", l.AccountType));
         }
     }
 
@@ -427,7 +427,7 @@ public partial class GlBook
             CheckRecLine(rec, l);
             var d = NewDoc(GlKind.Journal, l.Date);
             d.No = $"{b.Code}-{rec.StatementNo}-{l.LineNo / 10000}";
-            d.Origin = $"付款对账 {b.Code} {rec.StatementNo}";
+            d.Origin = L.T("Payment reconciliation {0} {1}", b.Code, rec.StatementNo);
             d.Currency = b.Currency;
             d.Rate = RateAt(b.Currency, l.Date);
             var lcy = ToLcy(l.Amount, d.Rate);
@@ -456,7 +456,7 @@ public partial class GlBook
                     if (targets.Count > 0) ApplySet(doc, n, targets, l.Date, NextApplicationNo());
                 };
             }
-            if (Post(d) is { } err) throw new ArgumentException($"行 {l.LineNo}：{err}");
+            if (Post(d) is { } err) throw new ArgumentException(L.T("Line {0}: {1}", l.LineNo, err));
             Touch(l);
             l.BankEntryNos = BankEntries.After(before).Where(e => e.BankAccountId == b.Id).Select(e => e.No).ToList();
         }

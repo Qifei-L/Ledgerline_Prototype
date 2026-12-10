@@ -29,16 +29,16 @@ public static class PartyCardText
 {
     public static string Text(this PartyBlocked b) => b switch
     {
-        PartyBlocked.Ship => "发货", PartyBlocked.Invoice => "开票", PartyBlocked.Payment => "付款", PartyBlocked.All => "全部", _ => ""
+        PartyBlocked.Ship => L.T("Shipping"), PartyBlocked.Invoice => L.T("Invoicing"), PartyBlocked.Payment => L.T("Payment"), PartyBlocked.All => L.T("All"), _ => ""
     };
     public static string Text(this DimValuePosting v) => v switch
     {
-        DimValuePosting.CodeMandatory => "必须有代码", DimValuePosting.SameCode => "代码相同", DimValuePosting.NoCode => "不能有代码", _ => ""
+        DimValuePosting.CodeMandatory => L.T("Code must be present"), DimValuePosting.SameCode => L.T("Same code"), DimValuePosting.NoCode => L.T("No code"), _ => ""
     };
-    public static string Text(this ReserveMode r) => r switch { ReserveMode.Optional => "可选", ReserveMode.Always => "始终", _ => "从不" };
-    public static string Text(this ShippingAdvice s) => s == ShippingAdvice.Complete ? "完整" : "部分";
-    public static string Text(this PartnerType p) => p switch { PartnerType.Company => "公司", PartnerType.Person => "个人", _ => "" };
-    public static string Text(this CopySellToAddr c) => c == CopySellToAddr.Person ? "个人" : "公司";
+    public static string Text(this ReserveMode r) => r switch { ReserveMode.Optional => L.T("Optional"), ReserveMode.Always => L.T("Always"), _ => L.T("Never") };
+    public static string Text(this ShippingAdvice s) => s == ShippingAdvice.Complete ? L.T("Full") : L.T("Partial");
+    public static string Text(this PartnerType p) => p switch { PartnerType.Company => L.T("Company"), PartnerType.Person => L.T("Person"), _ => "" };
+    public static string Text(this CopySellToAddr c) => c == CopySellToAddr.Person ? L.T("Person") : L.T("Company");
 
     public static PartyBlocked Blocked(string s, bool customer)
     {
@@ -46,37 +46,37 @@ public static class PartyCardText
         {
             "" or "none" => PartyBlocked.None, "ship" or "发货" => PartyBlocked.Ship, "invoice" or "开票" => PartyBlocked.Invoice,
             "payment" or "付款" => PartyBlocked.Payment, "all" or "全部" => PartyBlocked.All,
-            _ => throw new ArgumentException($"冻结看不懂：{s}（{(customer ? "ship / invoice / all" : "payment / all")}）")
+            _ => throw new ArgumentException(L.T("Unknown block: {0} ({1})", s, (customer ? "ship / invoice / all" : "payment / all")))
         };
-        if (customer && b == PartyBlocked.Payment) throw new ArgumentException("客户的冻结只有 发货 / 开票 / 全部");
-        if (!customer && b is PartyBlocked.Ship or PartyBlocked.Invoice) throw new ArgumentException("供应商的冻结只有 付款 / 全部");
+        if (customer && b == PartyBlocked.Payment) throw new ArgumentException(L.T("A customer can only be blocked for Shipping / Invoicing / All"));
+        if (!customer && b is PartyBlocked.Ship or PartyBlocked.Invoice) throw new ArgumentException(L.T("A vendor can only be blocked for Payment / All"));
         return b;
     }
     public static DimValuePosting ValuePosting(string s) => s switch
     {
         "" or "none" => DimValuePosting.None, "code-mandatory" or "必须有代码" => DimValuePosting.CodeMandatory,
         "same-code" or "代码相同" => DimValuePosting.SameCode, "no-code" or "不能有代码" => DimValuePosting.NoCode,
-        _ => throw new ArgumentException($"维度值过账看不懂：{s}（code-mandatory / same-code / no-code）")
+        _ => throw new ArgumentException(L.T("Unknown dimension value posting: {0} (code-mandatory / same-code / no-code)", s))
     };
     public static ReserveMode Reserve(string s) => s switch
     {
         "never" or "从不" => ReserveMode.Never, "optional" or "可选" => ReserveMode.Optional, "always" or "始终" => ReserveMode.Always,
-        _ => throw new ArgumentException($"预留看不懂：{s}（never / optional / always）")
+        _ => throw new ArgumentException(L.T("Unknown reservation: {0} (never / optional / always)", s))
     };
     public static ShippingAdvice Advice(string s) => s switch
     {
         "partial" or "部分" => ShippingAdvice.Partial, "complete" or "完整" => ShippingAdvice.Complete,
-        _ => throw new ArgumentException($"发货通知看不懂：{s}（partial / complete）")
+        _ => throw new ArgumentException(L.T("Unknown shipping advice: {0} (partial / complete)", s))
     };
     public static PartnerType Partner(string s) => s switch
     {
         "" or "none" => PartnerType.None, "company" or "公司" => PartnerType.Company, "person" or "个人" => PartnerType.Person,
-        _ => throw new ArgumentException($"合作伙伴类型看不懂：{s}（company / person）")
+        _ => throw new ArgumentException(L.T("Unknown partner type: {0} (company / person)", s))
     };
     public static CopySellToAddr CopyFrom(string s) => s switch
     {
         "company" or "公司" => CopySellToAddr.Company, "person" or "个人" => CopySellToAddr.Person,
-        _ => throw new ArgumentException($"复制销售地址看不懂：{s}（company / person）")
+        _ => throw new ArgumentException(L.T("Unknown copy sell-to address option: {0} (company / person)", s))
     };
 }
 
@@ -278,7 +278,7 @@ public static class PartyCardOps
 
     public static object PutLookup(BcMaster m, string table, string code, LookupReq r)
     {
-        if (string.IsNullOrWhiteSpace(code)) throw new ArgumentException("代码必填");
+        if (string.IsNullOrWhiteSpace(code)) throw new ArgumentException(L.T("Code mandatory"));
         switch (table)
         {
             case "salespeople":
@@ -296,8 +296,8 @@ public static class PartyCardOps
                 if (r.BalAccountType != null)
                     p.BalAccountType = r.BalAccountType switch
                     {
-                        "" => "", "gl-account" or "总账科目" => "总账科目", "bank-account" or "银行账户" => "银行账户",
-                        _ => throw new ArgumentException($"对方科目类型看不懂：{r.BalAccountType}（gl-account / bank-account）")
+                        "" => "", "gl-account" or "总账科目" => L.T("G/L account"), "bank-account" or "银行账户" => L.T("Bank account"),
+                        _ => throw new ArgumentException(L.T("Unknown balancing account type: {0} (gl-account / bank-account)", r.BalAccountType))
                     };
                 if (r.BalAccountNo != null) p.BalAccountNo = r.BalAccountNo;
                 if (r.DirectDebit is { } dd) p.DirectDebit = dd;
@@ -311,7 +311,7 @@ public static class PartyCardOps
                     a.Services = r.Services.Select(x => new AgentService { Code = x.Code, Description = x.Description ?? "", ShippingTime = x.ShippingTime ?? "" }).ToList();
                 return a;
         }
-        var list = Simple(m, table) ?? throw new ArgumentException($"没有这个设置表：{table}（{string.Join(" / ", Tables)}）");
+        var list = Simple(m, table) ?? throw new ArgumentException(L.T("No such setup table: {0} ({1})", table, string.Join(" / ", Tables)));
         var g = list.FirstOrDefault(x => x.Code == code);
         if (g == null) list.Add(g = new GroupCode { Id = m.NextId(), Code = code });
         if (r.Description != null) g.Description = r.Description;
@@ -321,7 +321,7 @@ public static class PartyCardOps
     static string Code<T>(string? v, List<T> list, Func<T, string> code, string what, string current)
     {
         if (v == null) return current;
-        if (v != "" && list.All(x => code(x) != v)) throw new ArgumentException($"找不到{what}：{v}");
+        if (v != "" && list.All(x => code(x) != v)) throw new ArgumentException(L.T("{0} not found: {1}", what, v));
         return v;
     }
 
@@ -332,7 +332,7 @@ public static class PartyCardOps
         var m = gl.M;
         // 维度规则 (模块功能开关) first, before anything changes: a default dimension value or a value-posting rule.
         if ((r.DefaultDimensions ?? []).Any(d => !string.IsNullOrEmpty(d.Value) || d.ValuePosting != null))
-            m.RequireModuleFeature(ModuleFeature.DimensionRules, $"往来方 {c.Name} 不能设默认维度");
+            m.RequireModuleFeature(ModuleFeature.DimensionRules, L.T("Customer/vendor {0} cannot have default dimensions", c.Name));
         // 1. Common fields: names, address, communication, tax identifiers.
         if (r.Name2 != null) c.Name2 = r.Name2;
         if (r.SearchName != null) c.SearchName = r.SearchName;
@@ -341,37 +341,37 @@ public static class PartyCardOps
         if (r.City != null) c.City = r.City;
         if (r.PostCode != null) c.PostCode = r.PostCode;
         if (r.County != null) c.County = r.County;
-        if (r.Country != null) { m.Log("往来方", c.Name, "国家", c.Country == "" ? null : c.Country, r.Country); c.Country = Gc(r.Country, m.Countries, "国家/地区", c.Country); }
+        if (r.Country != null) { m.Log(L.T("Customer/vendor"), c.Name, L.T("Country"), c.Country == "" ? null : c.Country, r.Country); c.Country = Gc(r.Country, m.Countries, L.T("Country/region"), c.Country); }
         if (r.PhoneNo != null) c.Phone = r.PhoneNo;
         if (r.MobilePhoneNo != null) c.Mobile = r.MobilePhoneNo;
         if (r.Email != null) c.Email = r.Email;
         if (r.FaxNo != null) c.Fax = r.FaxNo;
         if (r.HomePage != null) c.HomePage = r.HomePage;
-        c.Language = Gc(r.LanguageCode, m.Languages, "语言", c.Language);
+        c.Language = Gc(r.LanguageCode, m.Languages, L.T("Language"), c.Language);
         if (r.FormatRegion != null) c.FormatRegion = r.FormatRegion;
         if (r.EoriNumber != null) c.Eori = r.EoriNumber;
         if (r.Gln != null) c.Gln = r.Gln;
-        if (r.PrivacyBlocked is { } pb) { m.Log("往来方", c.Name, "隐私冻结", c.PrivacyBlocked ? "是" : "否", pb ? "是" : "否"); c.PrivacyBlocked = pb; }
+        if (r.PrivacyBlocked is { } pb) { m.Log(L.T("Customer/vendor"), c.Name, L.T("Privacy blocked"), c.PrivacyBlocked ? L.T("Yes") : L.T("No"), pb ? L.T("Yes") : L.T("No")); c.PrivacyBlocked = pb; }
         // 2. Contact persons, then the primary one (must be one of them).
         if (r.Contacts != null)
             c.People = r.Contacts.Select(x => new PartyPerson { No = x.No, Name = x.Name, JobTitle = x.JobTitle ?? "", Phone = x.PhoneNo ?? "", Mobile = x.MobilePhoneNo ?? "", Email = x.Email ?? "" }).ToList();
         if (r.PrimaryContactNo != null)
         {
-            if (r.PrimaryContactNo != "" && c.People.All(x => x.No != r.PrimaryContactNo)) throw new ArgumentException($"{c.Name} 没有联系人 {r.PrimaryContactNo}");
+            if (r.PrimaryContactNo != "" && c.People.All(x => x.No != r.PrimaryContactNo)) throw new ArgumentException(L.T("{0} has no contact {1}", c.Name, r.PrimaryContactNo));
             c.PrimaryContactNo = r.PrimaryContactNo;
         }
         // 3. Each side's card.
-        if (r.Customer != null) { if (!c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户"); SetSide(m, c, c.Cust, r.Customer, true); }
-        if (r.Vendor != null) { if (!c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商"); SetSide(m, c, c.Vend, r.Vendor, false); }
+        if (r.Customer != null) { if (!c.IsCustomer) throw new ArgumentException(L.T("{0} is not a customer", c.Name)); SetSide(m, c, c.Cust, r.Customer, true); }
+        if (r.Vendor != null) { if (!c.IsVendor) throw new ArgumentException(L.T("{0} is not a vendor", c.Name)); SetSide(m, c, c.Vend, r.Vendor, false); }
         // 4. Default dimensions: the value is the contact's default dimension; the rule is kept on the card.
         foreach (var d in r.DefaultDimensions ?? [])
         {
-            var dim = d.Dimension switch { "部门" or "dept" or "DEPT" => "部门", "项目" or "project" or "PROJECT" => "项目", _ => throw new ArgumentException($"维度看不懂：{d.Dimension}（部门 / 项目）") };
+            var dim = d.Dimension switch { "部门" or "dept" or "DEPT" => L.T("Department"), "项目" or "project" or "PROJECT" => L.T("Project"), _ => throw new ArgumentException(L.T("Unknown dimension: {0} (department / project)", d.Dimension)) };
             if (d.Value != null)
             {
                 var cur = gl.ContactDims.Get(c.Id);
                 var v = d.Value == "" ? null : d.Value;
-                m.Log("默认维度", $"往来方 {c.Name}", dim, dim == "部门" ? cur.Dept : cur.Project, v);
+                m.Log(L.T("Default dimensions"), L.T("Customer/vendor {0}", c.Name), dim, dim == "部门" ? cur.Dept : cur.Project, v);
                 gl.ContactDims.Set(c.Id, dim == "部门" ? (v, cur.Project) : (cur.Dept, v));
             }
             if (d.ValuePosting != null)
@@ -387,29 +387,29 @@ public static class PartyCardOps
 
     static void SetSide(BcMaster m, Contact c, PartySide s, PartySideReq r, bool cust)
     {
-        var who = cust ? "客户" : "供应商";
+        var who = cust ? L.T("Customer") : L.T("Vendor");
         if (r.No != null)
         {
-            if (r.No == "") throw new ArgumentException("编号不能为空");
-            if (m.Contacts.ScanAll().Any(x => x != c && (cust ? x.Cust.No : x.Vend.No) == r.No)) throw new ArgumentException($"{who}编号 {r.No} 已有");
+            if (r.No == "") throw new ArgumentException(L.T("No. cannot be empty"));
+            if (m.Contacts.ScanAll().Any(x => x != c && (cust ? x.Cust.No : x.Vend.No) == r.No)) throw new ArgumentException(L.T("{0} no. {1} already exists", who, r.No));
             s.No = r.No;
         }
         if (r.Blocked != null)
         {
             var b = PartyCardText.Blocked(r.Blocked, cust);
-            m.Log("往来方", c.Name, $"{who}冻结", s.Blocked == PartyBlocked.None ? null : s.Blocked.Text(), b == PartyBlocked.None ? null : b.Text());
+            m.Log(L.T("Customer/vendor"), c.Name, L.T("{0} blocked", who), s.Blocked == PartyBlocked.None ? null : s.Blocked.Text(), b == PartyBlocked.None ? null : b.Text());
             s.Blocked = b;
         }
-        s.PersonCode = Code(r.SalespersonPurchaserCode, m.Salespeople, x => x.Code, cust ? "销售员" : "采购员", s.PersonCode);
-        s.ResponsibilityCenter = Gc(r.ResponsibilityCenter, m.ResponsibilityCenters, "责任中心", s.ResponsibilityCenter);
+        s.PersonCode = Code(r.SalespersonPurchaserCode, m.Salespeople, x => x.Code, cust ? L.T("Salesperson") : L.T("Purchaser"), s.PersonCode);
+        s.ResponsibilityCenter = Gc(r.ResponsibilityCenter, m.ResponsibilityCenters, L.T("Responsibility center"), s.ResponsibilityCenter);
         if (r.BillPayToNo != null)
         {
-            if (r.BillPayToNo != "" && m.Contacts.ScanAll().All(x => (cust ? x.Cust.No : x.Vend.No) != r.BillPayToNo)) throw new ArgumentException($"找不到{who}编号：{r.BillPayToNo}");
+            if (r.BillPayToNo != "" && m.Contacts.ScanAll().All(x => (cust ? x.Cust.No : x.Vend.No) != r.BillPayToNo)) throw new ArgumentException(L.T("{0} no. not found: {1}", who, r.BillPayToNo));
             s.BillPayToNo = r.BillPayToNo;
         }
         if (r.PricesIncludingVat is { } piv) s.PricesIncludingVat = piv;
-        if (r.PrepaymentPercent is { } pp) s.PrepaymentPct = pp is < 0 or > 100 ? throw new ArgumentException("预付款 % 要在 0 ~ 100") : pp;
-        s.PaymentMethod = Code(r.PaymentMethodCode, m.PaymentMethods, x => x.Code, "付款方式", s.PaymentMethod);
+        if (r.PrepaymentPercent is { } pp) s.PrepaymentPct = pp is < 0 or > 100 ? throw new ArgumentException(L.T("Prepayment % must be between 0 and 100")) : pp;
+        s.PaymentMethod = Code(r.PaymentMethodCode, m.PaymentMethods, x => x.Code, L.T("Payment method"), s.PaymentMethod);
         if (r.PartnerType != null) s.PartnerType = PartyCardText.Partner(r.PartnerType);
         if (r.BlockPaymentTolerance is { } bpt) s.BlockPaymentTolerance = bpt;
         // 1. Bank accounts first: the preferred one must be among them.
@@ -417,36 +417,36 @@ public static class PartyCardOps
             s.BankAccounts = r.BankAccounts.Select(x => new PartyBankAccount
             {
                 Code = x.Code, Name = x.Name ?? "", BankAccountNo = x.BankAccountNo ?? "", Iban = x.Iban ?? "", SwiftCode = x.SwiftCode ?? "",
-                BankBranchNo = x.BankBranchNo ?? "", City = x.City ?? "", Country = Gc(x.Country, m.Countries, "国家/地区", ""),
-                Currency = x.CurrencyCode is null or "" ? "" : m.Currencies.Any(k => k.Code == x.CurrencyCode) || x.CurrencyCode == m.Company.Currency ? x.CurrencyCode : throw new ArgumentException($"找不到币种：{x.CurrencyCode}")
+                BankBranchNo = x.BankBranchNo ?? "", City = x.City ?? "", Country = Gc(x.Country, m.Countries, L.T("Country/region"), ""),
+                Currency = x.CurrencyCode is null or "" ? "" : m.Currencies.Any(k => k.Code == x.CurrencyCode) || x.CurrencyCode == m.Company.Currency ? x.CurrencyCode : throw new ArgumentException(L.T("Currency not found: {0}", x.CurrencyCode))
             }).ToList();
-        s.PreferredBankAccount = Code(r.PreferredBankAccountCode, s.BankAccounts, x => x.Code, $"{who}银行账户", s.PreferredBankAccount);
-        s.LocationCode = Code(r.LocationCode, m.Locations, x => x.Name, "仓库", s.LocationCode);
-        s.ShipmentMethod = Gc(r.ShipmentMethodCode, m.ShipmentMethods, "运输方式", s.ShipmentMethod);
-        s.BaseCalendar = Gc(r.BaseCalendarCode, m.BaseCalendars, "基础日历", s.BaseCalendar);
+        s.PreferredBankAccount = Code(r.PreferredBankAccountCode, s.BankAccounts, x => x.Code, L.T("{0} bank account", who), s.PreferredBankAccount);
+        s.LocationCode = Code(r.LocationCode, m.Locations, x => x.Name, L.T("Warehouse"), s.LocationCode);
+        s.ShipmentMethod = Gc(r.ShipmentMethodCode, m.ShipmentMethods, L.T("Shipment method"), s.ShipmentMethod);
+        s.BaseCalendar = Gc(r.BaseCalendarCode, m.BaseCalendars, L.T("Base calendar"), s.BaseCalendar);
         if (r.InvoiceDiscCode != null) s.InvoiceDiscCode = r.InvoiceDiscCode;
         // 2. Customer-only fields.
         if (cust)
         {
-            s.ServiceZone = Gc(r.ServiceZoneCode, m.ServiceZones, "服务区域", s.ServiceZone);
-            s.DocSendingProfile = Gc(r.DocumentSendingProfile, m.DocSendingProfiles, "单据发送方式", s.DocSendingProfile);
-            s.PriceGroup = Gc(r.PriceGroup, m.CustomerPriceGroups, "客户价格组", s.PriceGroup);
-            s.DiscGroup = Gc(r.DiscGroup, m.CustomerDiscGroups, "客户折扣组", s.DiscGroup);
+            s.ServiceZone = Gc(r.ServiceZoneCode, m.ServiceZones, L.T("Service zone"), s.ServiceZone);
+            s.DocSendingProfile = Gc(r.DocumentSendingProfile, m.DocSendingProfiles, L.T("Document sending profile"), s.DocSendingProfile);
+            s.PriceGroup = Gc(r.PriceGroup, m.CustomerPriceGroups, L.T("Customer price group"), s.PriceGroup);
+            s.DiscGroup = Gc(r.DiscGroup, m.CustomerDiscGroups, L.T("Customer discount group"), s.DiscGroup);
             if (r.AllowLineDisc is { } ald) s.AllowLineDisc = ald;
-            if (r.InvoiceCopies is { } ic) s.InvoiceCopies = ic < 0 ? throw new ArgumentException("发票份数不能为负") : ic;
+            if (r.InvoiceCopies is { } ic) s.InvoiceCopies = ic < 0 ? throw new ArgumentException(L.T("Number of invoice copies cannot be negative")) : ic;
             if (r.CopySellToAddrToQteFrom != null) s.CopySellToAddr = PartyCardText.CopyFrom(r.CopySellToAddrToQteFrom);
-            s.CashFlowPaymentTerms = Code(r.CashFlowPaymentTermsCode, m.PaymentTermsList, x => x.Code, "付款条件", s.CashFlowPaymentTerms);
+            s.CashFlowPaymentTerms = Code(r.CashFlowPaymentTermsCode, m.PaymentTermsList, x => x.Code, L.T("Payment terms"), s.CashFlowPaymentTerms);
             if (r.PrintStatements is { } ps) s.PrintStatements = ps;
             if (r.LastStatementNo is { } ls) s.LastStatementNo = ls;
             if (r.CombineShipments is { } cs) s.CombineShipments = cs;
             if (r.Reserve != null) s.Reserve = PartyCardText.Reserve(r.Reserve);
             if (r.ShippingAdvice != null) s.ShippingAdvice = PartyCardText.Advice(r.ShippingAdvice);
-            s.ShippingAgent = Code(r.ShippingAgentCode, m.ShippingAgents, x => x.Code, "承运商", s.ShippingAgent);
+            s.ShippingAgent = Code(r.ShippingAgentCode, m.ShippingAgents, x => x.Code, L.T("Carrier"), s.ShippingAgent);
             if (r.ShippingAgentServiceCode != null)
             {
                 var agent = m.ShippingAgents.FirstOrDefault(x => x.Code == s.ShippingAgent);
                 if (r.ShippingAgentServiceCode != "" && (agent == null || agent.Services.All(x => x.Code != r.ShippingAgentServiceCode)))
-                    throw new ArgumentException($"承运商 {s.ShippingAgent} 没有服务 {r.ShippingAgentServiceCode}");
+                    throw new ArgumentException(L.T("Carrier {0} has no service {1}", s.ShippingAgent, r.ShippingAgentServiceCode));
                 s.ShippingAgentService = r.ShippingAgentServiceCode;
             }
             if (r.ShippingTime != null) s.ShippingTime = r.ShippingTime;
@@ -463,10 +463,10 @@ public static class PartyCardOps
             s.Addresses = r.Addresses.Select(x => new PartyAddress
             {
                 Code = x.Code, Name = x.Name ?? "", Address = x.Address ?? "", Address2 = x.Address2 ?? "", City = x.City ?? "", PostCode = x.PostCode ?? "",
-                County = x.County ?? "", Country = Gc(x.Country, m.Countries, "国家/地区", ""), Contact = x.Contact ?? "", Phone = x.PhoneNo ?? "",
-                LocationCode = Code(x.LocationCode, m.Locations, l => l.Name, "仓库", ""), ShipmentMethod = Gc(x.ShipmentMethodCode, m.ShipmentMethods, "运输方式", "")
+                County = x.County ?? "", Country = Gc(x.Country, m.Countries, L.T("Country/region"), ""), Contact = x.Contact ?? "", Phone = x.PhoneNo ?? "",
+                LocationCode = Code(x.LocationCode, m.Locations, l => l.Name, L.T("Warehouse"), ""), ShipmentMethod = Gc(x.ShipmentMethodCode, m.ShipmentMethods, L.T("Shipment method"), "")
             }).ToList();
-        if (cust) s.ShipToCode = Code(r.ShipToCode, s.Addresses, x => x.Code, "收货地址", s.ShipToCode);
+        if (cust) s.ShipToCode = Code(r.ShipToCode, s.Addresses, x => x.Code, L.T("Ship-to address"), s.ShipToCode);
     }
 
     /// The next free customer / vendor number (C00010, C00020, ... / V00010, ...).

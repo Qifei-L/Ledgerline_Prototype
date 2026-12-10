@@ -34,25 +34,25 @@ public partial class GlBook
 
         if (given is { Count: > 0 })
         {
-            if (given.Sum(x => x.Qty) != total) throw new ArgumentException($"商品 {item.Name} 的追踪数量 {given.Sum(x => x.Qty):0.###} 和行数量 {total:0.###} 不一致");
+            if (given.Sum(x => x.Qty) != total) throw new ArgumentException(L.T("Tracking quantity {1:0.###} of item {0} does not match the line quantity {2:0.###}", item.Name, given.Sum(x => x.Qty), total));
             foreach (var g in given)
             {
-                if (t.UsesLot() && string.IsNullOrEmpty(g.Lot)) throw new ArgumentException($"商品 {item.Name} 需要批号");
-                if (t == TrackingCode.Serial && (string.IsNullOrEmpty(g.Serial) || g.Qty != 1)) throw new ArgumentException($"商品 {item.Name} 需要序列号，每个序列号数量为 1");
-                if (inbound && t == TrackingCode.LotExpiry && g.Expiry == null) throw new ArgumentException($"商品 {item.Name} 的批号 {g.Lot} 需要到期日");
-                if (inbound && t == TrackingCode.Serial && Remaining(item.Id, null, g.Serial) > 0) throw new ArgumentException($"序列号 {g.Serial} 已经在库");
+                if (t.UsesLot() && string.IsNullOrEmpty(g.Lot)) throw new ArgumentException(L.T("Item {0} needs a lot no.", item.Name));
+                if (t == TrackingCode.Serial && (string.IsNullOrEmpty(g.Serial) || g.Qty != 1)) throw new ArgumentException(L.T("Item {0} needs a serial no., with quantity 1 per serial no.", item.Name));
+                if (inbound && t == TrackingCode.LotExpiry && g.Expiry == null) throw new ArgumentException(L.T("Lot no. {1} of item {0} needs an expiry date", item.Name, g.Lot));
+                if (inbound && t == TrackingCode.Serial && Remaining(item.Id, null, g.Serial) > 0) throw new ArgumentException(L.T("Serial no. {0} is already in stock", g.Serial));
                 if (!inbound && !StockChecksOff)
                 {
                     var left = Remaining(item.Id, t.UsesLot() ? g.Lot : null, t == TrackingCode.Serial ? g.Serial : null, locationId);
-                    if (left < g.Qty) throw new ArgumentException($"{(t == TrackingCode.Serial ? $"序列号 {g.Serial}" : $"批号 {g.Lot}")} 在 {loc} 只剩 {left:0.###}");
+                    if (left < g.Qty) throw new ArgumentException(L.T("Only {2:0.###} of {0} is left in {1}", (t == TrackingCode.Serial ? L.T("Serial no. {0}", g.Serial) : L.T("Lot no. {0}", g.Lot)), loc, left));
                 }
             }
             return given.Select(g => new TrackPart(sign * g.Qty, t.UsesLot() ? g.Lot : null, t == TrackingCode.Serial ? g.Serial : null,
                 inbound ? g.Expiry : ExpiryOf(item.Id, g.Lot))).ToList();
         }
 
-        if (inbound) throw new ArgumentException($"商品 {item.Name} 需要{t.Text()}（采购和盘盈要写明）");
-        if (t == TrackingCode.Serial) throw new ArgumentException($"商品 {item.Name} 需要指定序列号");
+        if (inbound) throw new ArgumentException(L.T("Item {0} needs {1} (required for purchases and count surpluses)", item.Name, t.Text()));
+        if (t == TrackingCode.Serial) throw new ArgumentException(L.T("Item {0} needs a serial no.", item.Name));
         // FEFO: earliest expiry first, at this location.
         var parts = new List<TrackPart>();
         foreach (var lot in OnHand(item.Id).Where(x => x.Location == locationId && x.Qty > 0))
@@ -67,8 +67,8 @@ public partial class GlBook
         {
             var have = Math.Abs(qty) - total;
             throw new ArgumentException(locationId == 0
-                ? $"{item.Name} 按批号出库，要先选仓库"
-                : $"{item.Name} 库存不足：{loc} 可用 {have:0.###}，本单需要 {Math.Abs(qty):0.###}");
+                ? L.T("{0} is issued by lot no.: select a warehouse first", item.Name)
+                : L.T("Insufficient stock of {0}: {1} available {2:0.###}, this document needs {3:0.###}", item.Name, loc, have, Math.Abs(qty)));
         }
         return parts;
     }

@@ -56,51 +56,50 @@ public static class Permissions
     public const string RolesManage = "roles:manage";
     public const string AuditRead = "audit:read";
 
-    public static readonly IReadOnlyList<PermissionDef> Catalog =
-    [
-        new(GlRead, "总账", "read", "查看总账", "查看科目表、总账分录、已过账单据与过账批次"),
-        new(GlPost, "总账", "post", "过账凭证", "直接过账普通凭证与业务单据"),
-        new(GlReverse, "总账", "reverse", "冲销交易", "冲销已过账凭证交易"),
-        new(GlClose, "总账", "close", "期末结账", "执行年结损益结转与调整允许过账期间"),
-        new(GlCoaManage, "总账", "coa_manage", "管理科目表", "新增、修改科目与安全修改科目代码"),
+    public static IReadOnlyList<PermissionDef> Catalog => L.Cached<IReadOnlyList<PermissionDef>>(() => [
+        new(GlRead, L.T("General ledger"), "read", L.T("View general ledger"), L.T("View the chart of accounts, G/L entries, posted documents and posting batches")),
+        new(GlPost, L.T("General ledger"), "post", L.T("Post vouchers"), L.T("Post ordinary vouchers and business documents directly")),
+        new(GlReverse, L.T("General ledger"), "reverse", L.T("Reverse transactions"), L.T("Reverse posted voucher transactions")),
+        new(GlClose, L.T("General ledger"), "close", L.T("Period close"), L.T("Run the year-end profit and loss close and adjust the allowed posting period")),
+        new(GlCoaManage, L.T("General ledger"), "coa_manage", L.T("Manage chart of accounts"), L.T("Add and change accounts and change account codes safely")),
 
-        new(TaxRead, "税务", "read", "查看税务", "查看税种、映射规则、VAT/WHT 分录与申报表"),
-        new(TaxManage, "税务", "manage", "配置税种", "新增/修改纯配置化税种、分配行与税务映射规则"),
-        new(TaxReturn, "税务", "return", "税务申报", "建议、发布、提交与结算增值税申报表"),
+        new(TaxRead, L.T("Tax"), "read", L.T("View tax"), L.T("View tax types, mapping rules, VAT/WHT entries and returns")),
+        new(TaxManage, L.T("Tax"), "manage", L.T("Configure tax types"), L.T("Add/change configuration-only tax types, allocation lines and tax mapping rules")),
+        new(TaxReturn, L.T("Tax"), "return", L.T("Tax returns"), L.T("Suggest, release, submit and settle VAT returns")),
 
-        new(ArRead, "应收", "read", "查看应收", "查看客户档案、应收分类账与账龄"),
-        new(ArWrite, "应收", "write", "录单收款", "新增客户、开具销售发票与直接收款单"),
-        new(ArApply, "应收", "apply", "应收核销", "核销/冲销核销客户往来分录、发出催款单"),
+        new(ArRead, L.T("Receivable"), "read", L.T("View receivables"), L.T("View customer records, the receivables ledger and aging")),
+        new(ArWrite, L.T("Receivable"), "write", L.T("Enter and receive"), L.T("Add customers, issue sales invoices and direct receipt vouchers")),
+        new(ArApply, L.T("Receivable"), "apply", L.T("Receivables application"), L.T("Apply/unapply customer ledger entries and issue reminders")),
 
-        new(ApRead, "应付", "read", "查看应付", "查看供应商档案、应付分类账与账龄"),
-        new(ApWrite, "应付", "write", "录单付款", "新增供应商、录入采购发票/费用账单与直接付款单"),
-        new(ApApply, "应付", "apply", "应付核销", "核销/冲销核销供应商往来分录"),
+        new(ApRead, L.T("Payable"), "read", L.T("View payables"), L.T("View vendor records, the payables ledger and aging")),
+        new(ApWrite, L.T("Payable"), "write", L.T("Enter and pay"), L.T("Add vendors, enter purchase invoices/expense bills and direct payment vouchers")),
+        new(ApApply, L.T("Payable"), "apply", L.T("Payables application"), L.T("Apply/unapply vendor ledger entries")),
 
-        new(BankRead, "银行", "read", "查看银行", "查看银行账户、银行流水与余额"),
-        new(BankWrite, "银行", "write", "管理银行账户", "新增银行账户、修改账户代码与外币设置"),
-        new(BankReconcile, "银行", "reconcile", "银行对账", "导入对账单、自动匹配与过账银行余额调节表"),
+        new(BankRead, L.T("Bank"), "read", L.T("View bank"), L.T("View bank accounts, bank transactions and balances")),
+        new(BankWrite, L.T("Bank"), "write", L.T("Manage bank accounts"), L.T("Add bank accounts and change account codes and foreign currency settings")),
+        new(BankReconcile, L.T("Bank"), "reconcile", L.T("Bank reconciliation"), L.T("Import statements, match automatically and post bank reconciliation adjustments")),
 
-        new(InventoryRead, "存货", "read", "查看存货", "查看商品主数据、库存分类账与存货估值"),
-        new(InventoryWrite, "存货", "write", "管理存货", "维护商品档案、库存调整、调拨与盘点"),
-        new(InventoryCost, "存货", "cost", "成本核算", "运行调整成本（Adjust Cost）与分摊采购费用"),
+        new(InventoryRead, L.T("Inventory"), "read", L.T("View inventory"), L.T("View item master data, the item ledger and inventory valuation")),
+        new(InventoryWrite, L.T("Inventory"), "write", L.T("Manage inventory"), L.T("Maintain item records, inventory adjustments, transfers and counts")),
+        new(InventoryCost, L.T("Inventory"), "cost", L.T("Costing"), L.T("Run Adjust Cost and allocate purchase charges")),
 
-        new(TradeRead, "进销存", "read", "查看订单", "查看采购订单、销售订单与价格表"),
-        new(TradeWrite, "进销存", "write", "管理订单", "创建、收货、发货与开票订单"),
+        new(TradeRead, L.T("Purchasing and sales"), "read", L.T("View orders"), L.T("View purchase orders, sales orders and price lists")),
+        new(TradeWrite, L.T("Purchasing and sales"), "write", L.T("Manage orders"), L.T("Create, receive, ship and invoice orders")),
 
-        new(ReportsRead, "报表", "read", "查看报表", "查看试算平衡、利润表、资产负债表与财务报表定义"),
-        new(ReportsExport, "报表", "export", "导出报表", "导出财务报表与分类账明细"),
+        new(ReportsRead, L.T("Reports"), "read", L.T("View reports"), L.T("View the trial balance, income statement, balance sheet and financial report definitions")),
+        new(ReportsExport, L.T("Reports"), "export", L.T("Export reports"), L.T("Export financial reports and ledger details")),
 
-        new(SettingsRead, "设置", "read", "查看设置", "查看币种汇率、仓库、维度与变更日志"),
-        new(SettingsManage, "设置", "manage", "修改设置", "维护币种汇率、汇兑调整、付款条件与基础主数据"),
+        new(SettingsRead, L.T("Settings"), "read", L.T("View settings"), L.T("View currency exchange rates, warehouses, dimensions and the change log")),
+        new(SettingsManage, L.T("Settings"), "manage", L.T("Change settings"), L.T("Maintain currency exchange rates, exchange adjustments, payment terms and basic master data")),
 
-        new(BooksRead, "多账套", "read", "查看账套", "查看当前用户有权访问的账套列表与摘要"),
-        new(BooksManage, "多账套", "manage", "管理账套", "新建、复制、改码、归档与重置账套"),
+        new(BooksRead, L.T("Multiple books"), "read", L.T("View books"), L.T("View the list and summary of books the current user can access")),
+        new(BooksManage, L.T("Multiple books"), "manage", L.T("Manage books"), L.T("Create, copy, recode, archive and reset books")),
 
-        new(UsersRead, "权限管理", "read", "查看用户与成员", "查看用户列表与账套成员分配"),
-        new(UsersManage, "权限管理", "manage", "管理用户与成员", "新增/停用用户、重置密码与分配账套角色"),
-        new(RolesManage, "权限管理", "roles", "管理角色权限", "创建自定义角色并配置模块×动作权限矩阵"),
-        new(AuditRead, "安全审计", "read", "查看安全日志", "查看登录、鉴权、账套与权限变更审计记录")
-    ];
+        new(UsersRead, L.T("Permission management"), "read", L.T("View users and members"), L.T("View the user list and book member assignments")),
+        new(UsersManage, L.T("Permission management"), "manage", L.T("Manage users and members"), L.T("Add/disable users, reset passwords and assign book roles")),
+        new(RolesManage, L.T("Permission management"), "roles", L.T("Manage role permissions"), L.T("Create custom roles and configure the module × action permission matrix")),
+        new(AuditRead, L.T("Security audit"), "read", L.T("View security log"), L.T("View audit records of sign-ins, authentication, books and permission changes"))
+    ]);
 
     public static readonly HashSet<string> AllCodes =
         Catalog.Select(p => p.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -113,8 +112,8 @@ public static class Permissions
         {
             Id = 1,
             Code = "owner",
-            Name = "账套所有者",
-            Description = "拥有账套全部业务、账套治理、成员与角色权限",
+            Name = L.T("Book owner"),
+            Description = L.T("Has all business, book governance, member and role permissions of the book"),
             IsSystem = true,
             Permissions = new HashSet<string>(AllCodes, StringComparer.OrdinalIgnoreCase)
         },
@@ -122,8 +121,8 @@ public static class Permissions
         {
             Id = 2,
             Code = "admin",
-            Name = "系统管理员",
-            Description = "管理日常业务设置、用户成员与安全审计，可管理账套配置",
+            Name = L.T("System administrator"),
+            Description = L.T("Manages daily business settings, users, members and security audit; can manage book configuration"),
             IsSystem = true,
             Permissions = new HashSet<string>(AllCodes.Where(c => c != RolesManage), StringComparer.OrdinalIgnoreCase)
         },
@@ -131,8 +130,8 @@ public static class Permissions
         {
             Id = 3,
             Code = "accountant",
-            Name = "会计主管",
-            Description = "总账过账与结账、税务配置与申报、应收应付核销、银行对账、存货成本核算与报表",
+            Name = L.T("Accounting manager"),
+            Description = L.T("General ledger posting and close, tax setup and returns, receivables/payables application, bank reconciliation, inventory costing and reports"),
             IsSystem = true,
             Permissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -152,8 +151,8 @@ public static class Permissions
         {
             Id = 4,
             Code = "sales",
-            Name = "销售与应收专员",
-            Description = "维护客户、销售订单、销售开票与应收收款查看",
+            Name = L.T("Sales and receivables clerk"),
+            Description = L.T("Maintains customers, sales orders and sales invoices and views receipts"),
             IsSystem = true,
             Permissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -164,8 +163,8 @@ public static class Permissions
         {
             Id = 5,
             Code = "purchase",
-            Name = "采购与应付专员",
-            Description = "维护供应商、采购订单、收货入库与应付账单录入",
+            Name = L.T("Purchasing and payables clerk"),
+            Description = L.T("Maintains vendors, purchase orders, receipts and payable bill entry"),
             IsSystem = true,
             Permissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -176,8 +175,8 @@ public static class Permissions
         {
             Id = 6,
             Code = "viewer",
-            Name = "只读审计员",
-            Description = "只读查看所有财务账簿、税务分录、分类账与报表，不可修改或过账",
+            Name = L.T("Read-only auditor"),
+            Description = L.T("Views all financial books, tax entries, ledgers and reports read-only; cannot change or post"),
             IsSystem = true,
             Permissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {

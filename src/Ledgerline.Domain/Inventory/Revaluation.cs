@@ -54,23 +54,23 @@ public partial class GlBook
     {
         M.RequireInvFeature(InvFeature.Revaluation);
         if (r.NewUnitCost < 0m)
-            throw new ValidationDomainException("重估新单位成本不能为负数");
+            throw new ValidationDomainException(L.T("New unit cost of revaluation cannot be negative"));
 
         var item = GlOps.FindItem(M, r.Item);
         if (item.Type != ItemType.Inventory)
-            throw new ValidationDomainException($"商品 {item.Name} 不是库存商品，不能进行存货重估");
+            throw new ValidationDomainException(L.T("Item {0} is not an inventory item and cannot be revalued", item.Name));
 
         int? filterLocId = null;
         if (!string.IsNullOrWhiteSpace(r.Location))
-            filterLocId = M.RequireLocationId(r.Location, "存货重估").Value;
+            filterLocId = M.RequireLocationId(r.Location, L.T("Inventory revaluation")).Value;
 
         var varCell = ResolveRevalVarianceCell(item, r.VarianceAccountCode);
-        var varCode = M.Code(varCell.Id) ?? throw new ValidationDomainException("重估差异科目代码无效");
+        var varCode = M.Code(varCell.Id) ?? throw new ValidationDomainException(L.T("The revaluation variance account code is invalid"));
         var roundedNewUnit = Math.Round(r.NewUnitCost, 4, MidpointRounding.AwayFromZero);
 
         var openLayers = ComputeOpenLayersAsOf(item, r.Date, filterLocId, r.ApplyToIleNo);
         if (r.ApplyToIleNo is int targetIleNo && openLayers.Count == 0)
-            throw new ValidationDomainException($"入库分录 #{targetIleNo} 在 {r.Date:yyyy-MM-dd} 没有可重估的剩余库存");
+            throw new ValidationDomainException(L.T("Inbound entry #{0} has no remaining stock to revalue on {1:yyyy-MM-dd}", targetIleNo, r.Date));
 
         var previewLayers = new List<InventoryRevalLayerPreview>();
         foreach (var layer in openLayers)
@@ -120,11 +120,11 @@ public partial class GlBook
         var item = M.ItemById(preview.ItemId)!;
 
         if (preview.QtyOnHand <= 0m && !(item.Costing == CostingMethod.Standard || r.UpdateStandardCost))
-            throw new ValidationDomainException($"商品 {item.Name} 在 {r.Date:yyyy-MM-dd} 在库数量为 {preview.QtyOnHand:0.####}，无法重估");
+            throw new ValidationDomainException(L.T("Item {0} has {2:0.####} in stock on {1:yyyy-MM-dd} and cannot be revalued", item.Name, r.Date, preview.QtyOnHand));
 
         var nonZeroLayers = preview.Layers.Where(l => l.RevalDelta != 0m).ToList();
         if (nonZeroLayers.Count == 0 && !(item.Costing == CostingMethod.Standard || r.UpdateStandardCost))
-            throw new ValidationDomainException($"商品 {item.Name} 重估差额为 0，无需过账");
+            throw new ValidationDomainException(L.T("The revaluation difference of item {0} is 0; nothing to post", item.Name));
 
         var varCell = ResolveRevalVarianceCell(item, r.VarianceAccountCode);
         var doc = NewDoc(GlKind.Revaluation, r.Date.Date);
@@ -132,13 +132,13 @@ public partial class GlBook
         doc.Project = r.Project;
         if (!string.IsNullOrWhiteSpace(r.ReasonCode))
             doc.ReasonCode = M.ReasonCodes.FirstOrDefault(c => c.Code == r.ReasonCode.Trim())?.Code
-                ?? throw new ValidationDomainException($"找不到原因代码 {r.ReasonCode}");
+                ?? throw new ValidationDomainException(L.T("Reason code {0} not found", r.ReasonCode));
         doc.Origin = string.IsNullOrWhiteSpace(r.Reason)
-            ? $"存货重估 {item.Name}（{preview.OldUnitCost:0.####} → {preview.NewUnitCost:0.####}）"
-            : $"存货重估 {item.Name}：{r.Reason.Trim()}";
+            ? L.T("Inventory revaluation {0} ({1:0.####} → {2:0.####})", item.Name, preview.OldUnitCost, preview.NewUnitCost)
+            : L.T("Inventory revaluation {0}: {1}", item.Name, r.Reason.Trim());
         Docs.Add(doc);
 
-        var reg = Open($"存货重估 {doc.No}", "REVAL");
+        var reg = Open(L.T("Inventory revaluation {0}", doc.No), "REVAL");
         doc.RegisterNo = reg.No;
         var veNos = new List<int>();
 
@@ -152,8 +152,8 @@ public partial class GlBook
             veNos.Add(ve.No);
 
             var memo = string.IsNullOrWhiteSpace(r.Reason)
-                ? $"{item.Name} 存货重估（{preview.OldUnitCost:0.####} → {preview.NewUnitCost:0.####}，数量 {layer.RemainingQty:0.####}）"
-                : $"{item.Name} 存货重估：{r.Reason.Trim()}";
+                ? L.T("{0} inventory revaluation ({1:0.####} → {2:0.####}, quantity {3:0.####})", item.Name, preview.OldUnitCost, preview.NewUnitCost, layer.RemainingQty)
+                : L.T("{0} inventory revaluation: {1}", item.Name, r.Reason.Trim());
 
             Gl(doc, r.Date.Date, new Cell(layer.InventoryAccountId, InvSource(item, ile, layer.InventoryAccountId)),
                 layer.RevalDelta, memo, layer.LocationId, item.Id);
@@ -165,7 +165,7 @@ public partial class GlBook
             var oldStd = item.StandardCost;
             Touch(item);
             item.StandardCost = preview.NewUnitCost;
-            M.Log("商品", item.Name, "标准成本", oldStd.ToString("0.####"), item.StandardCost.ToString("0.####"));
+            M.Log(L.T("Item"), item.Name, L.T("Standard unit cost"), oldStd.ToString("0.####"), item.StandardCost.ToString("0.####"));
         }
 
         doc.Posted = true;
@@ -182,27 +182,27 @@ public partial class GlBook
     /// was not kept) and while a later revaluation of the item stands (it was worked out on top of this one).
     public GlDoc ReverseRevaluation(string no, DateTime date, string? reasonCode = null) => Atomic(() =>
     {
-        var orig = Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
-        if (orig.Kind != GlKind.Revaluation || !orig.Posted) throw new ArgumentException($"{no} 不是已过账的存货重估");
-        if (CorrectedBy(orig) is { } by) throw new ArgumentException($"{no} 已经被 {by.No} 冲销");
-        if (reasonCode != null && M.ReasonCodes.All(x => x.Code != reasonCode)) throw new ArgumentException($"找不到原因代码：{reasonCode}");
+        var orig = Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
+        if (orig.Kind != GlKind.Revaluation || !orig.Posted) throw new ArgumentException(L.T("{0} is not a posted inventory revaluation", no));
+        if (CorrectedBy(orig) is { } by) throw new ArgumentException(L.T("{0} has already been reversed by {1}", no, by.No));
+        if (reasonCode != null && M.ReasonCodes.All(x => x.Code != reasonCode)) throw new ArgumentException(L.T("Reason code not found: {0}", reasonCode));
         var vs = Values.OfDocNo(orig.No).Where(v => v.EntryType == ValueEntryType.Revaluation && !v.IsAdjustment).ToList();
         var item = vs.Count > 0 ? M.ItemById(vs[0].ItemId)! : null;
         if (item == null || item.Costing == CostingMethod.Standard)
-            throw new ArgumentException($"{no} 改的是标准成本：改之前的标准成本没有记下，不能照原样冲销");
+            throw new ArgumentException(L.T("{0} changed the standard cost: the standard cost before the change was not recorded, so it cannot be reversed as is", no));
         var cancelled = CancelledDocs();
         if (Values.OfItem(item.Id).FirstOrDefault(v => v.EntryType == ValueEntryType.Revaluation && v.No > vs.Max(x => x.No)
                 && v.DocNo != orig.No && Doc(v.DocNo) is { } later && !cancelled.Contains(later.Id) && later.AppliesToDocId == 0) is { } lv)
-            throw new ArgumentException($"{item.Name} 后面还有存货重估 {lv.DocNo}：它是在这次重估的基础上算的，先冲销它");
+            throw new ArgumentException(L.T("A later inventory revaluation {1} follows {0}: it was calculated on top of this one; reverse it first", item.Name, lv.DocNo));
         CheckPeriodOpen(date.Date);
 
         var d = NewDoc(GlKind.Revaluation, date.Date);
         d.AppliesToDocId = DocId.From(orig.Id);
         d.Dept = orig.Dept; d.Project = orig.Project;
         d.ReasonCode = reasonCode;
-        d.Origin = $"冲销存货重估 {orig.No}";
+        d.Origin = L.T("Reverse inventory revaluation {0}", orig.No);
         Docs.Add(d);
-        var reg = Open($"冲销存货重估 {orig.No}", "REVAL");
+        var reg = Open(L.T("Reverse inventory revaluation {0}", orig.No), "REVAL");
         d.RegisterNo = reg.No;
         foreach (var ve in vs)
         {
@@ -211,9 +211,9 @@ public partial class GlBook
             rv.EntryType = ValueEntryType.Revaluation;
             rv.ValuationDate = ve.ValuationDate;
             rv.RevalUnitCost = ve.RevalUnitCost;
-            var memo = $"{item.Name} 冲销存货重估 {orig.No}";
+            var memo = L.T("{0} reverse inventory revaluation {1}", item.Name, orig.No);
             Gl(d, date.Date, new Cell(ve.InvAccountId, InvSource(item, ile, ve.InvAccountId)), -ve.Amount, memo, ile.LocationId, item.Id);
-            Gl(d, date.Date, new Cell(ve.OffsetAccountId, $"重估差异科目（原 {orig.No}）"), ve.Amount, memo, ile.LocationId, item.Id);
+            Gl(d, date.Date, new Cell(ve.OffsetAccountId, L.T("Revaluation variance account (originally {0})", orig.No)), ve.Amount, memo, ile.LocationId, item.Id);
         }
         d.Posted = true;
         StampPosted(d);
@@ -228,8 +228,8 @@ public partial class GlBook
         {
             var accId = M.AccByCode(varianceAccountCode.Trim());
             if (InfoOf(accId).Type != AccType.Posting)
-                throw new ValidationDomainException($"重估差异科目 {varianceAccountCode} 不是过账科目");
-            return new Cell(accId, "指定存货重估差异科目");
+                throw new ValidationDomainException(L.T("Revaluation variance account {0} is not a posting account", varianceAccountCode));
+            return new Cell(accId, L.T("Specify the inventory revaluation variance account"));
         }
         return M.InventoryVariance(item);
     }

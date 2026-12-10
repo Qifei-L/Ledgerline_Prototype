@@ -73,7 +73,7 @@ public static class PostedDocOps
         // Reversed entry for entry (a journal, a credit memo / debit note, a tax payment, a 催款单).
         var es = gl.Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         if (es.Count > 0 && es.All(e => e.Reversed) && gl.Entries.Find(es[0].ReversedByNo) is { } r)
-            return ($"过账记录 #{r.RegisterNo}", 0);
+            return (L.T("Posting record #{0}", r.RegisterNo), 0);
         if (d.Kind == GlKind.Journal) return null;
         if (!gl.CancelledDocs().Contains(d.Id)) return null;
         var fix = gl.Docs.PostedAppliedTo(d.Id).LastOrDefault();
@@ -83,9 +83,9 @@ public static class PostedDocOps
     /// The name accountants know the document by: the table it was entered in, else its kind.
     public static string Title(GlDoc d)
     {
-        if (GlBook.IsBill(d)) return "费用单";
+        if (GlBook.IsBill(d)) return L.T("Expense document");
         if (d.Kind == GlKind.Journal)
-            foreach (var t in new[] { "收款单", "付款单", "转账单", "凭证单" })
+            foreach (var t in new[] { L.T("Receipt voucher"), L.T("Payment voucher"), L.T("Transfer voucher"), L.T("Voucher document") })
                 if (d.Origin.StartsWith(t)) return t;
         return d.Kind.Text();
     }
@@ -125,7 +125,7 @@ public static class PostedDocOps
         PostingPreview? preview = null;
         if (ch != null)
         {
-            preview = gl.DryRun($"冲销 {no}（{(date ?? defaultDate):yyyy-MM-dd}）", () => Execute(gl, ch, date, null));
+            preview = gl.DryRun(L.T("Reverse {0} ({1:yyyy-MM-dd})", no, (date ?? defaultDate)), () => Execute(gl, ch, date, null));
             blocked = preview.Error;
         }
         return new ReversalPlan(no, title, source, amount, currency, defaultDate, choosable, ch?.Steps ?? [], blocked, preview);
@@ -134,7 +134,7 @@ public static class PostedDocOps
     /// 冲销: the chain and the document in one atomic write; refused (nothing runs) when anything in it cannot be reversed.
     public static ReversalDone Reverse(GlBook gl, string no, PostedReverseReq? r)
     {
-        if (r?.ReasonCode != null && gl.M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException($"找不到原因代码：{r.ReasonCode}");
+        if (r?.ReasonCode != null && gl.M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException(L.T("Reason code not found: {0}", r.ReasonCode));
         var ch = Build(gl, no);
         return gl.Atomic(() => new ReversalDone(no, Execute(gl, ch, r?.Date, r?.ReasonCode)));
     }
@@ -145,11 +145,11 @@ public static class PostedDocOps
         if (AppDoc(gl.M, no) is { } ad)
         {
             var dtl = gl.DtlEntries.OfApplication(ad.Side, ad.ApplicationNo).Where(x => x.ApplicationNo != 0 && x.Type == DtlType.Application).ToList();
-            return ("核销单", ad.Side == CvSide.Customer ? PostedSource.CustomerApplication : PostedSource.VendorApplication,
+            return (L.T("Application document"), ad.Side == CvSide.Customer ? PostedSource.CustomerApplication : PostedSource.VendorApplication,
                 dtl.Where(x => !x.Unapplied).Sum(x => Math.Abs(x.AmountLcy)) / 2, cur,
                 dtl.Count == 0 ? ad.Date : dtl.Max(x => x.Date), true);
         }
-        var d = gl.Doc(no) ?? throw new NotFoundDomainException($"找不到单据：{no}");
+        var d = gl.Doc(no) ?? throw new NotFoundDomainException(L.T("Document not found: {0}", no));
         var amount = gl.Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).Sum(e => e.Debit);
         // Reversed entry for entry: on the original dates, nothing to choose.
         var onOwnDates = Way(gl, d) is ReversalWay.ReverseTransaction or ReversalWay.ReverseNote or ReversalWay.ReverseTaxPayment
@@ -177,19 +177,19 @@ public static class PostedDocOps
         var ch = new Chain();
         if (AppDoc(gl.M, no) is { } ad)
         {
-            if (ad.Status == ApplicationDocStatus.Open) throw new ArgumentException($"{no} 还没过账");
-            if (ad.Status == ApplicationDocStatus.Unapplied) throw new ArgumentException($"{no} 已经冲销过");
+            if (ad.Status == ApplicationDocStatus.Open) throw new ArgumentException(L.T("{0} is not posted yet", no));
+            if (ad.Status == ApplicationDocStatus.Unapplied) throw new ArgumentException(L.T("{0} has already been reversed", no));
             var root = (ad.ApplicationNo, ad.Side);
             Later(gl, ch, root);
             ch.Apps.Remove(root);
             AppSteps(gl, ch);
             var dtl = AppDtl(gl, ad.Side, ad.ApplicationNo);
-            Add(ch, new ChainStep(0, "核销单", ad.No, 0, ad.No, dtl.Count == 0 ? ad.Date : dtl.Max(x => x.Date),
-                dtl.Sum(x => Math.Abs(x.Amount)) / 2, "要冲销的核销单"), new Op(ReversalWay.Unapply, ad.No, ad.Side, ad.ApplicationNo, true));
+            Add(ch, new ChainStep(0, L.T("Application document"), ad.No, 0, ad.No, dtl.Count == 0 ? ad.Date : dtl.Max(x => x.Date),
+                dtl.Sum(x => Math.Abs(x.Amount)) / 2, L.T("Application document to reverse")), new Op(ReversalWay.Unapply, ad.No, ad.Side, ad.ApplicationNo, true));
             return ch;
         }
-        var d = gl.Doc(no) ?? throw new NotFoundDomainException($"找不到单据：{no}");
-        Doc(gl, ch, d, "要冲销的单据", true);
+        var d = gl.Doc(no) ?? throw new NotFoundDomainException(L.T("Document not found: {0}", no));
+        Doc(gl, ch, d, L.T("Document to reverse"), true);
         AppSteps(gl, ch);
         foreach (var (s, op) in ch.Docs) Add(ch, s, op);
         return ch;
@@ -207,13 +207,13 @@ public static class PostedDocOps
         if (!ch.Seen.Add(d.No)) return;
         var way = Check(gl, d);
         if (root && way == ReversalWay.UndoPrepaymentDeduction)
-            throw new ArgumentException($"{Title(d)} {d.No} 是订单开票时扣预付款的贷项：在它所扣的发票上点冲销，会一起冲掉");
+            throw new ArgumentException(L.T("{0} {1} is a credit memo that deducts a prepayment when the order is invoiced: reverse the invoice it deducts from and it is reversed together", Title(d), d.No));
 
         // An order invoice: the prepayment it deducted goes back first.
         if (way == ReversalWay.UndoInvoice)
             foreach (var o in gl.M.Orders.OfPostedDocNo(d.No))
                 foreach (var b in OrderOps.DeductionsOf(gl, o, d).Where(b => ReversedBy(gl, b) == null))
-                    Doc(gl, ch, b, $"{d.No} 从 {o.No} 的预付款里扣的", false);
+                    Doc(gl, ch, b, L.T("{0} deducted from the prepayment of {1}", d.No, o.No), false);
 
         // Documents made from its item ledger entries (invoiced from its receipt / shipment lines, item charges assigned to it).
         var iles = gl.Iles.OfDoc(d.Id).Select(i => i.No).ToHashSet();
@@ -221,20 +221,20 @@ public static class PostedDocOps
         {
             var cancelled = gl.CancelledDocs();
             foreach (var x in gl.Docs.PostedReferencingIles(iles).Where(x => x.Id != d.Id && x.AppliesToDocId.Value != d.Id && !cancelled.Contains(x.Id)).ToList())
-                Doc(gl, ch, x, x.Lines.Any(l => l.Assign.Any(a => iles.Contains(a.IleNo))) ? $"附加费分配到了 {d.No}" : $"从 {d.No} 开的票", false);
+                Doc(gl, ch, x, x.Lines.Any(l => l.Assign.Any(a => iles.Contains(a.IleNo))) ? L.T("Item charges were allocated to {0}", d.No) : L.T("Invoiced from {0}", d.No), false);
         }
 
         // Two-step transfer: the receipt leg goes before its shipment leg.
         if (d.Kind == GlKind.Transfer && gl.M.Transfers.ShippedBy(d.No) is { } tr)
         {
-            if (tr.Status == TransferStatus.Shipped) throw new ArgumentException($"调拨单 {tr.No} 还在途：冲销发货后它就收不了货了");
-            if (gl.Doc(tr.ReceiveDocNo) is { } rcv) Doc(gl, ch, rcv, $"调拨单 {tr.No} 的收货", false);
+            if (tr.Status == TransferStatus.Shipped) throw new ArgumentException(L.T("Transfer {0} is still in transit: after reversing the shipment it cannot be received", tr.No));
+            if (gl.Doc(tr.ReceiveDocNo) is { } rcv) Doc(gl, ch, rcv, L.T("Receipt of transfer {0}", tr.No), false);
         }
 
         // Assembly: the parent made from the components goes out before the components come back.
         var asm = AssemblyOf(gl.M, d);
         if (asm != null && asm.ConsumptionDocNo == d.No && gl.Doc(asm.OutputDocNo) is { } made)
-            Doc(gl, ch, made, $"组装 {asm.No} 的产出", false);
+            Doc(gl, ch, made, L.T("Output of assembly {0}", asm.No), false);
 
         // Applications of its customer / vendor ledger entries.
         foreach (var e in gl.CvEntries.OfDoc(d.Id, d.No).Where(e => e.ReversalOfNo == 0).ToList())
@@ -245,7 +245,7 @@ public static class PostedDocOps
 
         // Assembly output: its components come back after it (the assembly is reversed as a whole).
         if (asm != null && asm.OutputDocNo == d.No && gl.Doc(asm.ConsumptionDocNo) is { } used)
-            Doc(gl, ch, used, $"组装 {asm.No} 的组件消耗", false);
+            Doc(gl, ch, used, L.T("Component consumption of assembly {0}", asm.No), false);
     }
 
     /// Which existing reversal a document goes through, after checking that it can be reversed at all.
@@ -253,34 +253,34 @@ public static class PostedDocOps
     {
         var m = gl.M;
         var title = $"{Title(d)} {d.No}";
-        if (!d.Posted) throw new ArgumentException($"{title} 还没过账");
-        if (IsReversal(d, m)) throw new ArgumentException($"{title} 本身是冲销单");
-        if (ReversedBy(gl, d) is { } by) throw new ArgumentException($"{title} 已经被 {by.No} 冲销");
+        if (!d.Posted) throw new ArgumentException(L.T("{0} is not posted yet", title));
+        if (IsReversal(d, m)) throw new ArgumentException(L.T("{0} is itself a reversal document", title));
+        if (ReversedBy(gl, d) is { } by) throw new ArgumentException(L.T("{0} has already been reversed by {1}", title, by.No));
         if (d.Kind is GlKind.ProductionConsumption or GlKind.ProductionOutput || d.Origin.StartsWith("生产"))
-            throw new ArgumentException($"{title} 是从生产订单过账的：领料、完工的数量和成本记在生产订单上，这里冲销后生产订单对不上，没有现成的冲销");
+            throw new ArgumentException(L.T("{0} was posted from a production order: material issue and completion quantities and costs are recorded on the production order; reversing here would put the order out of line, so there is no ready-made reversal", title));
         if (d.Origin.StartsWith("直发"))
-            throw new ArgumentException($"{title} 是直发单过账的：直发单的状态记在直发单上，这里冲销后直发单对不上，没有现成的冲销");
+            throw new ArgumentException(L.T("{0} was posted from a direct shipment: its status is kept on the direct shipment; reversing here would put it out of line, so there is no ready-made reversal", title));
         if (m.Orders.ByPostedDocNo(d.No) is { } order && d.Kind is not (GlKind.PurchaseReceipt or GlKind.SalesShipment
                 or GlKind.SalesInvoice or GlKind.PurchaseInvoice)
             && !(GlBook.IsBill(d) && (d.Origin.EndsWith($"（预付款 {order.No}）") || d.Origin.EndsWith($"（扣预付款 {order.No}）"))))
-            throw new ArgumentException($"{title} 是从{order.Side.Text()} {order.No} 过账的：订单上没有现成的冲销");
+            throw new ArgumentException(L.T("{0} was posted from {1} {2}: there is no ready-made reversal on the order", title, order.Side.Text(), order.No));
         if (m.ReturnOrders.ByPostedDocNo(d.No) is { } ro && d.Kind is not (GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment))
-            throw new ArgumentException($"{title} 是从退货单 {ro.No} 过账的：退货单上没有现成的冲销");
+            throw new ArgumentException(L.T("{0} was posted from return order {1}: there is no ready-made reversal on the return order", title, ro.No));
         var way = Way(gl, d);
         switch (way)
         {
             case ReversalWay.CreditMemo:
             case ReversalWay.UndoInvoice:
                 if (gl.Docs.PostedAppliedTo(d.Id).FirstOrDefault(x => !gl.EntriesReversed(x)) is { } fix)
-                    throw new ArgumentException($"{title} 已经开过 {fix.Kind.Text()} {fix.No}：不能再整张冲销");
+                    throw new ArgumentException(L.T("{0} has already issued {1} {2}: it can no longer be reversed as a whole", title, fix.Kind.Text(), fix.No));
                 break;
             case ReversalWay.CancelBill:
-                if (d.Origin.StartsWith("费用账单贷项") || d.Origin.StartsWith("费用发票贷项")) throw new ArgumentException($"{title} 本身是贷项，没有现成的冲销");
+                if (d.Origin.StartsWith("费用账单贷项") || d.Origin.StartsWith("费用发票贷项")) throw new ArgumentException(L.T("{0} is itself a credit memo; there is no ready-made reversal", title));
                 break;
             case ReversalWay.ReverseTransaction:
                 var txns = gl.Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).Select(e => e.TransactionNo).Distinct().ToList();
                 if (txns.Count != 1 || gl.Entries.AnyOtherDocInTransaction(txns[0], d.Id))
-                    throw new ArgumentException($"{title} 和别的单据在同一笔交易里过账：不能单独冲销");
+                    throw new ArgumentException(L.T("{0} was posted in the same transaction as other documents: it cannot be reversed on its own", title));
                 break;
         }
         return way;
@@ -342,8 +342,8 @@ public static class PostedDocOps
             var dtl = AppDtl(gl, side, app);
             var docs = dtl.Select(x => gl.Cv(side, x.EntryNo).DocNo).Distinct().ToList();
             var ad = ApplicationDocOps.ByApplication(gl.M, side, app);
-            Add(ch, new ChainStep(0, "核销", ad?.No ?? $"核销 #{app}", 0, ad?.No, dtl.Count == 0 ? default : dtl.Max(x => x.Date),
-                dtl.Sum(x => Math.Abs(x.Amount)) / 2, $"{side.Text()}分录核销：{string.Join("、", docs)}"), new Op(ReversalWay.Unapply, ad?.No ?? "", side, app));
+            Add(ch, new ChainStep(0, L.T("Application"), ad?.No ?? L.T("Application #{0}", app), 0, ad?.No, dtl.Count == 0 ? default : dtl.Max(x => x.Date),
+                dtl.Sum(x => Math.Abs(x.Amount)) / 2, L.T("{0} entry application: {1}", side.Text(), string.Join(L.T(" / "), docs))), new Op(ReversalWay.Unapply, ad?.No ?? "", side, app));
         }
     }
 
@@ -371,7 +371,7 @@ public static class PostedDocOps
                 {
                     var e = dtl.Select(y => gl.Cv(op.Side, y.EntryNo)).First(y => gl.LatestApplication(y) == op.App);
                     gl.Unapply(op.Side, e.No, new UnapplyReq(on));
-                    done.Add($"核销 #{op.App}");
+                    done.Add(L.T("Application #{0}", op.App));
                 }
                 continue;
             }
@@ -382,19 +382,19 @@ public static class PostedDocOps
             {
                 ReversalWay.CreditMemo or ReversalWay.Reverse => GlOps.Reverse(gl, d.No, new ReverseReq(dt, null, reason)).No,
                 ReversalWay.CancelBill => gl.CancelBill(d.No, new CancelReq(dt, reason)).No,
-                ReversalWay.ReverseTransaction => $"过账记录 #{gl.ReverseTransaction(gl.Entries.OfDoc(d.Id).First(e => e.ReversalOfNo == 0).No, null, reason).No}",
+                ReversalWay.ReverseTransaction => L.T("Posting record #{0}", gl.ReverseTransaction(gl.Entries.OfDoc(d.Id).First(e => e.ReversalOfNo == 0).No, null, reason).No),
                 ReversalWay.UndoReceipt => OrderOps.UndoReceipt(gl, d.No, new CancelReq(dt, reason)).No,
                 ReversalWay.UndoShipment => OrderOps.UndoShipment(gl, d.No, new UndoLinesReq(dt, null, reason)).No,
                 ReversalWay.UndoReturnReceipt => ReturnOrderOps.UndoReturnReceipt(gl, d.No, new UndoLinesReq(dt, null, reason)).No,
                 ReversalWay.UndoReturnShipment => ReturnOrderOps.UndoReturnShipment(gl, d.No, new UndoLinesReq(dt, null, reason)).No,
                 ReversalWay.UndoInvoice => OrderOps.UndoInvoice(gl, d.No, new CancelReq(dt, reason)).No,
                 ReversalWay.CancelPrepayment => OrderOps.CancelPrepayment(gl, d.No, new CancelReq(dt, reason)).No,
-                ReversalWay.UndoPrepaymentDeduction => $"过账记录 #{OrderOps.UndoPrepaymentDeduction(gl, d.No, reason).No}",
-                ReversalWay.ReverseNote => $"过账记录 #{gl.ReverseNote(d.No, reason).No}",
+                ReversalWay.UndoPrepaymentDeduction => L.T("Posting record #{0}", OrderOps.UndoPrepaymentDeduction(gl, d.No, reason).No),
+                ReversalWay.ReverseNote => L.T("Posting record #{0}", gl.ReverseNote(d.No, reason).No),
                 ReversalWay.ReverseRevaluation => gl.ReverseRevaluation(d.No, dt, reason).No,
-                ReversalWay.ReverseTaxPayment => $"过账记录 #{gl.ReverseTaxPayment(d.No, reason).No}",
-                ReversalWay.ReverseReminder => $"过账记录 #{gl.ReverseIssued(d.No, reason).No}",
-                _ => throw new ArgumentException($"{d.No} 没有现成的冲销")
+                ReversalWay.ReverseTaxPayment => L.T("Posting record #{0}", gl.ReverseTaxPayment(d.No, reason).No),
+                ReversalWay.ReverseReminder => L.T("Posting record #{0}", gl.ReverseIssued(d.No, reason).No),
+                _ => throw new ArgumentException(L.T("{0} has no ready-made reversal", d.No))
             };
             // 递延：这张单据的整张递延计划跟着一起冲回（没有递延计划的单据什么也不做）。
             gl.ReverseDeferrals(d, dt, reason);
@@ -462,12 +462,12 @@ public static class PostedDocOps
     static IEnumerable<CorrectionDraftRef> AllCorrections(BcMaster m)
     {
         foreach (var x in m.Vouchers.Corrections())
-            yield return new(CorrectionDraftKind.Voucher, "凭证单", x.No, x.CorrectsDocNo!, x.Status == VoucherStatus.Open);
+            yield return new(CorrectionDraftKind.Voucher, L.T("Voucher document"), x.No, x.CorrectsDocNo!, x.Status == VoucherStatus.Open);
         foreach (var x in m.PaymentDocs.Corrections())
             yield return new(x.Direction == PaymentDirection.Receipt ? CorrectionDraftKind.Receipt : CorrectionDraftKind.Payment,
                 BankDocOps.TableOf(x.Direction), x.No, x.CorrectsDocNo!, x.Status == BankDocStatus.Open);
         foreach (var x in m.TransferDocs.Corrections())
-            yield return new(CorrectionDraftKind.BankTransfer, "转账单", x.No, x.CorrectsDocNo!, x.Status == BankDocStatus.Open);
+            yield return new(CorrectionDraftKind.BankTransfer, L.T("Transfer voucher"), x.No, x.CorrectsDocNo!, x.Status == BankDocStatus.Open);
         foreach (var x in m.InvoiceDrafts.Corrections())
             yield return new(x.Side == OrderSide.Sales ? CorrectionDraftKind.SalesInvoice : CorrectionDraftKind.PurchaseInvoice,
                 InvoiceDraftOps.InvoiceText(x.Side), x.No, x.CorrectsDocNo!, x.Status == InvoiceDraftStatus.Open);
@@ -475,9 +475,9 @@ public static class PostedDocOps
             yield return new(x.Kind == InvDocKind.Receipt ? CorrectionDraftKind.InvReceipt : CorrectionDraftKind.InvShipment,
                 x.Kind.KindText(), x.No, x.CorrectsDocNo!, x.Status == InvDocStatus.Open);
         foreach (var x in m.Transfers.Corrections())
-            yield return new(CorrectionDraftKind.Transfer, "调拨单", x.No, x.CorrectsDocNo!, x.Status == TransferStatus.Open);
+            yield return new(CorrectionDraftKind.Transfer, L.T("Transfer order"), x.No, x.CorrectsDocNo!, x.Status == TransferStatus.Open);
         foreach (var x in m.ApplicationDocs.Corrections())
-            yield return new(CorrectionDraftKind.Application, "核销单", x.No, x.CorrectsDocNo!, x.Status == ApplicationDocStatus.Open);
+            yield return new(CorrectionDraftKind.Application, L.T("Application document"), x.No, x.CorrectsDocNo!, x.Status == ApplicationDocStatus.Open);
         foreach (var x in m.NoteDrafts.Corrections())
             yield return new(x.Kind.IsDebitNote() ? CorrectionDraftKind.DebitNote : CorrectionDraftKind.CreditMemo, x.Kind.Text(), x.No, x.CorrectsDocNo!,
                 x.Status == NoteStatus.Draft);
@@ -496,20 +496,20 @@ public static class PostedDocOps
         if (OpenCorrection(m, no) != null || AppDoc(m, no) != null || gl.Doc(no) is not { } d) return null;
         var t = $"{Title(d)} {d.No}";
         if (m.Orders.ByPostedDocNo(d.No) is { } od)
-            return $"{t} 是从{od.Side.Text()} {od.No} 过账的：订单没有更正草稿，冲销后在订单上重新过账";
+            return L.T("{0} was posted from {1} {2}: the order has no correction draft; reverse it and post again on the order", t, od.Side.Text(), od.No);
         if (d.Lines.Any(l => l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0))
-            return $"{t} 是从收货 / 发货行开的票：发票草稿记不下这种行，冲销后重新从收货 / 发货行开票";
+            return L.T("{0} was invoiced from receipt / shipment lines: an invoice draft cannot hold such lines; reverse it and invoice again from the receipt / shipment lines", t);
         if (m.Vouchers.HasPostedDocNo(d.No) || m.PaymentDocs.HasPostedDocNo(d.No) || m.TransferDocs.HasPostedDocNo(d.No)
             || m.InvoiceDrafts.HasPostedDocNo(d.No) || m.NoteDrafts.HasPostedDocNo(d.No) || m.InvDocs.HasPostedDocNo(d.No)
             || m.Transfers.AnyShipDocNo(d.No))
             return null;
         if (d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
             return d.Lines.FirstOrDefault(l => l.ChargeNo != null && l.AssignMethod == ChargeAssignMethod.Manual) is { } manual
-                ? $"{t} 的附加费 {manual.ChargeNo} 是逐条分录手工分配的：发票草稿记不下这种分配，请冲销后直接录一张新单" : null;
+                ? L.T("The item charge {1} of {0} was assigned entry by entry by hand: an invoice draft cannot hold such an assignment; reverse it and enter a new document directly", t, manual.ChargeNo) : null;
         if (GlBook.IsBill(d))
         {
-            if (d.Currency != "") return $"{t} 是外币单据：过账时只记下了本位币的不含税金额，不能照原样复制，请冲销后直接录一张新单";
-            if (d.Lines.Any(l => l.AccType == LineAccountType.GL && l.VatBaseOnLine != null)) return $"{t} 有全额税行：不能照原样复制，请冲销后直接录一张新单";
+            if (d.Currency != "") return L.T("{0} is a foreign-currency document: only the local-currency amount excluding tax was recorded at posting, so it cannot be copied as is; reverse it and enter a new document directly", t);
+            if (d.Lines.Any(l => l.AccType == LineAccountType.GL && l.VatBaseOnLine != null)) return L.T("{0} has full-tax lines: it cannot be copied as is; reverse it and enter a new document directly", t);
             return null;
         }
         if (d.Kind == GlKind.Journal && d.Origin == "" && d.Currency == "" && !gl.CvEntries.OfDoc(d.Id, d.No).Any()
@@ -517,8 +517,8 @@ public static class PostedDocOps
                                 && l.VatPostingType == null && l.TaxIds.Count == 0 && l.AccType is null or LineAccountType.GL))
             return null;
         if (m.ReturnOrders.ByPostedDocNo(d.No) is { } ro)
-            return $"{t} 是从退货单 {ro.No} 过账的：退货单没有更正草稿，冲销后在退货单上重新过账";
-        return $"{t} 没有可以照原样复制的草稿：冲销后直接录一张新单";
+            return L.T("{0} was posted from return order {1}: the return order has no correction draft; reverse it and post again on the return order", t, ro.No);
+        return L.T("{0} has no draft that can be copied as is: reverse it and enter a new document directly", t);
     }
 
     /// 更正: a correction draft that copies the document as posted (更正自 no). The original stays as it is until the draft
@@ -542,9 +542,9 @@ public static class PostedDocOps
         var d = gl.Doc(no)!;
         // Posted from an order (receipt, shipment, invoice, prepayment): 冲销, then post again on the order.
         if (m.Orders.ByPostedDocNo(d.No) is { } od)
-            throw new ArgumentException($"{Title(d)} {d.No} 是从{od.Side.Text()} {od.No} 过账的：订单没有更正草稿，冲销后在订单上重新过账");
+            throw new ArgumentException(L.T("{0} {1} was posted from {2} {3}: the order has no correction draft; reverse it and post again on the order", Title(d), d.No, od.Side.Text(), od.No));
         if (d.Lines.Any(l => l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0))
-            throw new ArgumentException($"{Title(d)} {d.No} 是从收货 / 发货行开的票：发票草稿记不下这种行，冲销后重新从收货 / 发货行开票");
+            throw new ArgumentException(L.T("{0} {1} was invoiced from receipt / shipment lines: an invoice draft cannot hold such lines; reverse it and invoice again from the receipt / shipment lines", Title(d), d.No));
         string? draftNo = null;
         if (m.Vouchers.ByPostedDocNo(d.No) is { } vd)
         {
@@ -611,7 +611,7 @@ public static class PostedDocOps
             // Posted straight (API / MCP), without a draft: its lines as they posted.
             var side = d.Kind == GlKind.SalesInvoice ? "sales" : "purchase";
             if (d.Lines.FirstOrDefault(l => l.ChargeNo != null && l.AssignMethod == ChargeAssignMethod.Manual) is { } manual)
-                throw new ArgumentException($"{Title(d)} {d.No} 的附加费 {manual.ChargeNo} 是逐条分录手工分配的：发票草稿记不下这种分配，请冲销后直接录一张新单");
+                throw new ArgumentException(L.T("The item charge {2} of {0} {1} was assigned entry by entry by hand: an invoice draft cannot hold such an assignment; reverse it and enter a new document directly", Title(d), d.No, manual.ChargeNo));
             var x = InvoiceDraftOps.SaveDraft(gl, null, new InvoiceDraftReq(side, m.ContactById(d.ContactId)?.Name, d.Date, d.DueDate,
                 d.LocationId.Value == 0 ? null : m.LocName(d.LocationId), d.Currency, d.ExtDocNo == "" ? null : d.ExtDocNo, d.Comment == "" ? null : d.Comment,
                 d.Lines.Select(l => l.ChargeNo != null
@@ -630,9 +630,9 @@ public static class PostedDocOps
         else if (GlBook.IsBill(d))
         {
             // A bill posted without a draft: its G/L lines at their net amounts (the draft adds the tax on top, as it posted).
-            if (d.Currency != "") throw new ArgumentException($"{Title(d)} {d.No} 是外币单据：过账时只记下了本位币的不含税金额，不能照原样复制，请直接录一张新单");
+            if (d.Currency != "") throw new ArgumentException(L.T("{0} {1} is a foreign-currency document: only the local-currency amount excluding tax was recorded at posting, so it cannot be copied as is; enter a new document directly", Title(d), d.No));
             var gls = d.Lines.Where(l => l.AccType == LineAccountType.GL).ToList();
-            if (gls.Any(l => l.VatBaseOnLine != null)) throw new ArgumentException($"{Title(d)} {d.No} 有全额税行：不能照原样复制，请直接录一张新单");
+            if (gls.Any(l => l.VatBaseOnLine != null)) throw new ArgumentException(L.T("{0} {1} has full-tax lines: it cannot be copied as is; enter a new document directly", Title(d), d.No));
             var x = InvoiceDraftOps.SaveDraft(gl, null, new InvoiceDraftReq(GlBook.IsCustomerBill(d) ? "sales" : "purchase", m.ContactById(d.ContactId)?.Name,
                 d.Date, d.DueDate, null, d.Currency, d.ExtDocNo == "" ? null : d.ExtDocNo, d.Comment == "" ? null : d.Comment,
                 gls.Select(l => new InvoiceDraftLineReq("Account", null, m.Code(l.AccountId), l.Memo, 1, null, l.NetAmount, TaxCodes(m, l.TaxIds),
@@ -654,10 +654,10 @@ public static class PostedDocOps
         if (draftNo == null)
         {
             if (m.Orders.ByPostedDocNo(d.No) is { } o)
-                throw new ArgumentException($"{Title(d)} {d.No} 是从{o.Side.Text()} {o.No} 过账的：订单没有更正草稿，冲销后在订单上重新过账");
+                throw new ArgumentException(L.T("{0} {1} was posted from {2} {3}: the order has no correction draft; reverse it and post again on the order", Title(d), d.No, o.Side.Text(), o.No));
             if (m.ReturnOrders.ByPostedDocNo(d.No) is { } ro)
-                throw new ArgumentException($"{Title(d)} {d.No} 是从退货单 {ro.No} 过账的：退货单没有更正草稿，冲销后在退货单上重新过账");
-            throw new ArgumentException($"{Title(d)} {d.No} 没有可以照原样复制的草稿：冲销后直接录一张新单");
+                throw new ArgumentException(L.T("{0} {1} was posted from return order {2}: the return order has no correction draft; reverse it and post again on the return order", Title(d), d.No, ro.No));
+            throw new ArgumentException(L.T("{0} {1} has no draft that can be copied as is: reverse it and enter a new document directly", Title(d), d.No));
         }
         return CorrectionOf(m, draftNo)!;
     }
@@ -680,5 +680,5 @@ public static class PostedDocOps
         itemId == 0 ? null : m.ItemById(itemId) is { } i ? (i.No != "" ? i.No : i.Name) : null;
 
     static List<string> TaxCodes(BcMaster m, List<int> ids) =>
-        ids.Select(id => m.Tax(id)?.Code ?? throw new ArgumentException($"税种 #{id} 已不存在")).ToList();
+        ids.Select(id => m.Tax(id)?.Code ?? throw new ArgumentException(L.T("Tax #{0} no longer exists", id))).ToList();
 }
