@@ -31,15 +31,16 @@ Goal: English is the working language in code, Chinese stays available, and no C
 | start | 5642 | 4934 | 3640 |
 | after stage 1 | 5642 | 4849 | 3640 |
 | after stage 3 | 0 | 0 | 3640 |
+| after stage 4 | 0 | 0 | 0 |
 
 Run `python D:/repos/Ledgerline_Prototype-i18n-harness/i18n/count.py [-v]`.
 
 ## Status
 
 - Stages 1-3 done: no Chinese string literal remains in any .cs / .razor outside `zh.json` and `mud-zh.json`. Static assets: `wwwroot/app.css` ("not built" label comes from `data-todo`), `datatable.css` (CSS escapes), `table-ux.js` (toasts follow `<html lang>`); `App.razor` sets `<html lang>` from the language.
-- Stage 4 (comments to English) in progress, see "Next step".
+- Stage 4 done: every comment in .cs / .razor is English (about 3,640 lines, verified per batch by stripping comments before and after: identical), plus the comments in `wwwroot/app.css`, `wwwroot/datatable.css`, `Infrastructure/Sql/*.sql` and `Ledgerline.Infrastructure.csproj`. No Chinese remains outside `zh.json`, `mud-zh.json`, `Assets/i18n/*.json`, the AI skill documents under `Assets/Skills`, `docs/` and the `yyyy年M月d日` input formats.
 
-## Verification at the end of stage 3
+## Verification at the end of stage 4 (same results as stage 3)
 
 - `bash cmp.sh json` and `bash cmp.sh direct` under zh: IDENTICAL to baseline. `bash i18n/runen.sh json|direct`: same 13-failure pattern, ledger balanced (debit = credit = 23156725.51), Chinese in the en dump outside script-typed data: 0.
 - `missing-zh` empty; `python i18n/checknorm.py`: 0 mismatches.
@@ -112,14 +113,10 @@ Known wording issue: 附加费 maps to the single English "Item charge" everywhe
 
 ## Next step (exact)
 
-Stage 4, comments to English. Tool: `i18ntool cmscan|cmapply|cmstrip` (`i18n/tool/Comments.cs`). Work dir `i18n/work/cm`:
-1. `cmscan` writes `work/cm/comments.tsv` (`id<TAB>file:line<TAB>text`, one row per comment line containing CJK) and (by a small script) `view.tsv`.
-2. Write English into `work/cm/cen.tsv` (`id<TAB>English`). Plain technical English, same meaning; UI names use the English wording from zh.json.
-3. `cmapply` rewrites only those lines (comment prefix and closing marker kept).
-4. Verify: `cmstrip` into `work/cm-after`, then `diff -r work/cm-before work/cm-after` must be empty (`work/cm-before` is the stripped baseline taken before any comment edit). Then build repo and harness, `bash cmp.sh json`.
-5. Commit per batch. Ids change on rescan, so write `cen.tsv` only against the current `comments.tsv`.
-6. Also left: comments in `wwwroot/*.css`, `wwwroot/*.js`, `*.razor.css`, `ReconnectModal.razor.js` (not covered by the tool; by hand).
-7. Final: counters 0 / 0 / 0, `cmp.sh json|direct`, `runen.sh`, `pagecheck.py en|zh`.
+All four stages are done. What is left is outside this task:
+1. The wording issue above (附加费 in the reminder context reads "Item charge", should be "Additional fee"): give that call site its own English and its own zh entry.
+2. Decide whether the AI skill documents (`Assets/Skills/**/*.md`), `Assets/i18n/zh-CN.json` / `km-KH.json` and `docs/*.md` get English counterparts; they are content, not code, and were left untouched.
+3. Re-run `bash i18n/verify.sh` after any change (builds both, zh json compare, missing-zh, counters), and `python i18n/pagecheck.py en|zh` before a release.
 
 ## Scripts (outside the repo, in `D:\repos\Ledgerline_Prototype-i18n-harness`)
 
