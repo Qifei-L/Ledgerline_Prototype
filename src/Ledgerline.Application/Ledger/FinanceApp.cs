@@ -261,8 +261,10 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, ReadPerm(side), gl => (side == CvSide.Customer ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).Select(x => Party(gl, x, side)).ToList());
 
     public IReadOnlyList<CvEntryView> LedgerEntries(Caller c, CvSide side, string? name, bool? open, DateTime? from, DateTime? to) =>
-        exec.Read(c, ReadPerm(side), gl => gl.CvOf(side)
-            .Where(e => (name == null || gl.M.ContactById(e.ContactId)?.Name == name) && (open == null || e.Open == open)
+        exec.Read(c, ReadPerm(side), gl => (name == null ? gl.CvOf(side)
+                // 按名称筛时只取这些往来方自己的分录（数据库里不必读整个分类账）。
+                : gl.M.Contacts.AllByName(name).SelectMany(x => gl.CvEntries.OfParty(side, x.Id)).OrderBy(e => e.No))
+            .Where(e => (open == null || e.Open == open)
                 && (from == null || e.Date >= from) && (to == null || e.Date <= to))
             .Select(e => LedgerViews.Cv(gl, e)).ToList());
 

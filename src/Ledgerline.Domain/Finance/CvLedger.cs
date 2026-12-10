@@ -711,16 +711,21 @@ public partial class GlBook
     /// The FactBox figures of a customer / vendor card (LCY), as of a date.
     public CvStats Stats(CvSide side, int contactId, DateTime asOf)
     {
-        var es = CvEntries.OfParty(side, contactId).Where(e => !e.Reversed && e.ReversalOfNo == 0).ToList();
+        var all = CvEntries.OfParty(side, contactId);
+        var es = all.Where(e => !e.Reversed && e.ReversalOfNo == 0).ToList();
         var year = new DateTime(asOf.Year, 1, 1);
-        var bal = CvEntries.OfParty(side, contactId).Sum(e => RemainingLcyAt(e, asOf));
-        var due = es.Where(e => e.DueDate < asOf).Sum(e => RemainingLcyAt(e, asOf));
+        // 一次取出这个往来方所有分录的明细分录（不必每条分录查一次）。
+        var dtl = DtlEntries.OfEntries(side, all.Select(e => e.No).ToList()).ToLookup(x => x.EntryNo);
+        decimal RemLcy(CvEntry e) => dtl[e.No].Where(x => x.Date <= asOf).Sum(x => x.AmountLcy);
+        decimal Rem(CvEntry e) => dtl[e.No].Where(x => x.Date <= asOf).Sum(x => x.Amount);
+        var bal = all.Sum(e => RemLcy(e));
+        var due = es.Where(e => e.DueDate < asOf).Sum(e => RemLcy(e));
         var inv = es.Where(e => e.DocType is CvDocType.Invoice && e.Date >= year && e.Date <= asOf).Sum(e => e.AmountLcy);
         var pays = es.Where(e => e.DocType == CvDocType.Payment && e.Date <= asOf).ToList();
         var last = pays.MaxBy(e => e.Date);
-        var disc = es.SelectMany(DtlOf).Where(x => x.Type == DtlType.PaymentDiscount && x.Date >= year && x.Date <= asOf).Sum(x => x.AmountLcy);
+        var disc = es.SelectMany(e => dtl[e.No]).Where(x => x.Type == DtlType.PaymentDiscount && x.Date >= year && x.Date <= asOf).Sum(x => x.AmountLcy);
         return new CvStats(bal, due, inv, pays.Where(e => e.Date >= year).Sum(e => e.AmountLcy), last?.Date, last?.AmountLcy ?? 0,
-            es.Count(e => e.DocType == CvDocType.Invoice && RemainingAt(e, asOf) != 0),
-            es.Count(e => e.DocType == CvDocType.Invoice && RemainingAt(e, asOf) != 0 && e.DueDate < asOf), disc);
+            es.Count(e => e.DocType == CvDocType.Invoice && Rem(e) != 0),
+            es.Count(e => e.DocType == CvDocType.Invoice && Rem(e) != 0 && e.DueDate < asOf), disc);
     }
 }

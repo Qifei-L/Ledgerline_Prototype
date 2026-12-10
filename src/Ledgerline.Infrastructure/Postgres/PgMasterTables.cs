@@ -39,6 +39,7 @@ public sealed class PgContactTable(PgOpContext ctx) : PgRowTable<Contact>(ctx, "
 {
     public Contact? ById(int id) => Loaded(id) ?? QueryOne("where id = @i", "pos", ("i", id));
     public Contact? ByName(string name) => QueryOne("where name = @n", "pos", ("n", name));
+    public List<Contact> AllByName(string name) => Query("where name = @n", "pos", ("n", name));
     public Contact? ByNameIgnoreCase(string name) => QueryOne("where lower(name) = lower(@n)", "pos", ("n", name));
     public Contact? ByCode(string code) => QueryOne("where code = @c", "pos", ("c", code));
     public Contact? ByCodeIgnoreCase(string code) => QueryOne("where lower(code) = lower(@c)", "pos", ("c", code));

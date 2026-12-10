@@ -503,6 +503,8 @@ public sealed class PgDtlTable : PgAppendTable<DtlEntry>, IDtlTable
     public DtlEntry Get(int no) => GetOrThrow(no);
     public List<DtlEntry> OfEntry(CvSide side, int entryNo) =>
         Query("where side = @s and entry_no = @e", null, ("s", Db("side", side)), ("e", entryNo)).ToList();
+    public List<DtlEntry> OfEntries(CvSide side, ICollection<int> entryNos) =>
+        entryNos.Count == 0 ? [] : Query("where side = @s and entry_no = any(@e)", null, ("s", Db("side", side)), ("e", entryNos.ToArray()));
     public IReadOnlyList<DtlEntry> OfSide(CvSide side) => Query("where side = @s", null, ("s", Db("side", side)));
     public IReadOnlyList<DtlEntry> OfApplication(CvSide side, int applicationNo) =>
         Query("where side = @s and application_no = @a", null, ("s", Db("side", side)), ("a", applicationNo));

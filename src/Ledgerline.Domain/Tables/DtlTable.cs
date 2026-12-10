@@ -17,6 +17,8 @@ public interface IDtlTable : IAppendTable<DtlEntry>
     Dictionary<int, decimal> LiveApplications(CvSide side, int entryNo);
     /// 某条分录的全部明细分录，按 No 排。
     List<DtlEntry> OfEntry(CvSide side, int entryNo);
+    /// 这些分录的全部明细分录（一条语句），按 No 排。
+    List<DtlEntry> OfEntries(CvSide side, ICollection<int> entryNos);
 }
 
 public sealed class MemDtlTable : MemAppendTable<DtlEntry>, IDtlTable
@@ -37,6 +39,7 @@ public sealed class MemDtlTable : MemAppendTable<DtlEntry>, IDtlTable
         }
         return _idx.GetValueOrDefault((side, entryNo)) ?? [];
     }
+    public List<DtlEntry> OfEntries(CvSide side, ICollection<int> entryNos) => entryNos.SelectMany(n => OfEntry(side, n)).OrderBy(x => x.No).ToList();
     public IReadOnlyList<DtlEntry> OfSide(CvSide side) => Rows.Where(x => x.Side == side).ToList();
     public IReadOnlyList<DtlEntry> OfApplication(CvSide side, int applicationNo) => Rows.Where(x => x.Side == side && x.ApplicationNo == applicationNo).ToList();
     public int CountOfParty(CvSide side, int contactId) => Rows.Count(d => d.Side == side && d.ContactId == contactId);

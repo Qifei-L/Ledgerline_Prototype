@@ -69,6 +69,8 @@ public interface IContactTable : IRowTable<Contact>
 {
     Contact? ById(int id);
     Contact? ByName(string name);
+    /// 名称完全相同的全部往来方（名称可以重复）。
+    List<Contact> AllByName(string name);
     Contact? ByNameIgnoreCase(string name);
     Contact? ByCode(string code);
     Contact? ByCodeIgnoreCase(string code);
@@ -94,6 +96,7 @@ public sealed class MemContactTable : MemRowTable<Contact>, IContactTable
 {
     public Contact? ById(int id) => Rows.FirstOrDefault(c => c.Id == id);
     public Contact? ByName(string name) => Rows.FirstOrDefault(c => c.Name == name);
+    public List<Contact> AllByName(string name) => Rows.Where(c => c.Name == name).ToList();
     public Contact? ByNameIgnoreCase(string name) => Rows.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     public Contact? ByCode(string code) => Rows.FirstOrDefault(c => c.Code == code);
     public Contact? ByCodeIgnoreCase(string code) => Rows.FirstOrDefault(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
