@@ -1248,6 +1248,7 @@ h1:focus { outline: none; }
 /* ---------- edit dialogs ---------- */
 .ll-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 12px; align-items: start; } /* 顶端对齐：带说明文字的框（如汇率）不会把同一行别的框顶歪 */
 .ll-form-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ll-form-grid > .ll-span-2 { grid-column: span 2; }
 /* 「点进框里才显示」的说明：没点时不占位置（Mud 默认只是藏起来、位置还留着，行就高出一截） */
 .mud-input-control:not(:focus-within):not(.mud-input-error) .mud-input-control-helper-container:has(.mud-input-helper-onfocus) { height: 0; margin-top: 0; }
 .ll-form-sec { font-weight: 600; color: var(--ll-ink); font-size: var(--ll-fs-sm); margin: 16px 0 4px; }
@@ -1393,21 +1394,6 @@ h1:focus { outline: none; }
 .ll-nav-dialog .mud-dialog-content { min-height: 70vh; max-height: 80vh; overflow-y: auto; }
 .ll-adj-none { padding: 12px 16px; border: 1px solid var(--ll-border); border-radius: 6px; background: var(--ll-surface); color: var(--ll-muted); font-size: var(--ll-fs-sm); }
 
-/* Voucher document: one header row + white entry card + bottom totals bar, no sideways scrolling */
-.ll-vch-head { background: var(--ll-surface); border: 1px solid var(--ll-border); border-radius: 8px; padding: 12px 16px; box-shadow: var(--ll-shadow-xs); }
-.ll-vch-head-row { display: flex; align-items: center; gap: 12px; }
-.ll-vch-head-row .mud-input-control { margin: 0; }
-.ll-vch-facts { display: flex; flex-wrap: wrap; gap: 10px 32px; }
-.ll-vch-facts > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ll-vch-facts span { font-size: var(--ll-fs-xs); color: var(--ll-muted); }
-.ll-vch-facts b { font-size: var(--ll-fs-base); font-weight: 500; color: var(--ll-text); }
-.ll-vch-lines { margin-top: 16px; background: var(--ll-surface); border: 1px solid var(--ll-border); border-radius: 8px; box-shadow: var(--ll-shadow-xs); }
-.ll-vch-lines-title { padding: 12px 16px 4px; font-size: var(--ll-fs-md); font-weight: 600; color: var(--ll-text); }
-.ll-vch-lines-title span { margin-left: 6px; font-size: var(--ll-fs-xs); font-weight: 500; color: var(--ll-muted); }
-.ll-vch-foot { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: 20px; padding: 8px 16px; background: var(--ll-surface-subtle); border-top: 1px solid var(--ll-border); border-radius: 0 0 8px 8px; }
-.ll-vch-sum { display: flex; align-items: baseline; gap: 8px; font-size: var(--ll-fs-sm); color: var(--ll-muted); }
-.ll-vch-sum b { font-size: var(--ll-fs-base); font-weight: 600; color: var(--ll-text); font-variant-numeric: tabular-nums; }
-
 /* The box for adding files in the attachment dialog: drag in or click to choose */
 .ll-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 16px; border: 1.5px dashed var(--ll-border-strong); border-radius: 8px;
     background: var(--ll-surface-subtle); color: var(--ll-text-2); font-size: var(--ll-fs-sm); text-align: center; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
@@ -1434,6 +1420,8 @@ h1:focus { outline: none; }
 .ll-line-table th.ll-lc-amt { width: 120px; }
 .ll-line-table th.ll-lc-defer { width: 130px; }
 .ll-line-table th.ll-lc-dim { width: 200px; }
+.ll-line-table th.ll-lc-acct { width: 28%; }
+.ll-line-table th.ll-lc-act { width: 76px; }
 /* Totals row: the invoice discount % on the left (a small underlined input), the totals on the right. */
 .ll-line-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ll-line-disc { display: inline-flex; align-items: center; gap: 8px; font-weight: 400; color: var(--ll-gray-600); }
@@ -1454,6 +1442,7 @@ h1:focus { outline: none; }
     .ll-line-table th.ll-lc-amt { width: 110px; }
     .ll-line-table th.ll-lc-defer { width: 110px; }
     .ll-line-table th.ll-lc-dim { width: 130px; }
+    .ll-line-table th.ll-lc-acct { width: 26%; }
 }
 /* Window narrower than 1400: columns are tightened again, so that it also fits on a tablet in landscape (1024) without a horizontal scrollbar. */
 @media (max-width: 1399.95px) {
@@ -1468,6 +1457,7 @@ h1:focus { outline: none; }
     .ll-line-table th.ll-lc-amt { width: 96px; }
     .ll-line-table th.ll-lc-defer { width: 104px; }
     .ll-line-table th.ll-lc-dim { width: 90px; }
+    .ll-line-table th.ll-lc-acct { width: 26%; }
     /* At this small size: the tag has no border and no left / right space, only the text, so the two tax codes still fit. */
     .ll-line-table .mud-chip.ll-tag { padding: 0; border: 0; }
     .ll-line-table .ll-tags { gap: 6px; }
