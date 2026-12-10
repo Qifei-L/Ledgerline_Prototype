@@ -2,21 +2,21 @@ namespace Ledgerline.Domain.GeneralLedger;
 
 public record CurrencyReq(string? Description = null, int? Decimals = null, string? UnrealizedGainsAccount = null, string? RealizedGainsAccount = null,
     string? UnrealizedLossesAccount = null, string? RealizedLossesAccount = null);
-/// 1 unit of the currency = rate LCY from the starting date; the adjustment rate (for 汇率调整) is the rate unless given.
-/// Amount + RelationalAmount (BC 汇率金额 / 相关汇率金额): Amount units of the currency = RelationalAmount LCY, kept as typed;
+/// 1 unit of the currency = rate LCY from the starting date; the adjustment rate (for exchange rate adjustment) is the rate unless given.
+/// Amount + RelationalAmount (BC Exchange Rate Amount / Relational Exch. Rate Amount): Amount units of the currency = RelationalAmount LCY, kept as typed;
 /// when both are given they are the rate (Rate is then not read) — any direction: 1 / 7.12, 100 / 4.80, 4081 / 1.
 public record ExchRateReq(DateTime StartingDate, decimal Rate, decimal? AdjustmentRate = null, decimal? Amount = null, decimal? RelationalAmount = null)
 {
-    /// Amount 外币 = Relational 本位币.
+    /// Amount foreign = Relational local.
     public static ExchRateReq Pair(DateTime date, decimal amount, decimal relational) =>
         new(date, amount > 0 ? relational / amount : 0, null, amount, relational);
 
-    /// 两个金额：给了就用给的，否则 (1, Rate)。
+    /// Two amounts: use those given, otherwise (1, Rate).
     public (decimal Amount, decimal Relational) Amounts => Amount is { } a && RelationalAmount is { } r ? (a, r) : (1m, Rate);
 }
 public record PaymentTermsReq(string? Description, string? DueDateCalculation, string? DiscountDateCalculation = null, decimal DiscountPercent = 0);
 public record PaymentToleranceReq(decimal? Percent = null, decimal? MaxAmount = null);
-/// 客户 / 供应商过账组 with the accounts applications, reminders and finance charge memos post to.
+/// Customer / vendor posting group with the accounts applications, reminders and finance charge memos post to.
 public record PartyGroupFullReq(string Code, string Account, string? PaymentDiscDebit = null, string? PaymentDiscCredit = null,
     string? PaymentToleranceDebit = null, string? PaymentToleranceCredit = null, string? InterestAccount = null, string? AdditionalFeeAccount = null,
     string? InvoiceRoundingAccount = null);
@@ -50,8 +50,8 @@ public static class FinanceOps
         return c;
     }
 
-    /// 汇率表一天一行，两个值：自动下载值（汇率源给的）和手工值（会计填的）。用的汇率 = 手工值 ?? 自动下载值。
-    /// 自动下载只改自动下载值；手工录入只改手工值。每次保存更新「更新时间」，来源跟着用的那个值走。
+    /// The rate table has one row per day with two values: the downloaded value (given by the rate source) and the manual value (filled in by the accountant). The rate in use = manual value ?? downloaded value.
+    /// Automatic download only changes the downloaded value; manual entry only changes the manual value. Every save updates "Updated at", and the source follows the value in use.
     public static List<ExchRate> PutRates(BcMaster m, string code, List<ExchRateReq> rows, RateSource source = RateSource.Manual, string? provider = null)
     {
         var cur = m.Currencies.FirstOrDefault(c => c.Code == code) ?? throw new ArgumentException(L.T("Currency not found: {0}", code));
@@ -93,7 +93,7 @@ public static class FinanceOps
         return m.ExchRates.OfCurrency(code).ToList();
     }
 
-    /// 清掉一天的手工值，改用自动下载值；那天没有自动下载值就不能清（清了就没有汇率了）。
+    /// Clear a day's manual value and use the downloaded value instead; if that day has no downloaded value it cannot be cleared (clearing it would leave no rate).
     public static ExchRate ClearManualRate(BcMaster m, string code, DateTime date)
     {
         var r = m.ExchRates.OfDate(code, date.Date)
@@ -109,7 +109,7 @@ public static class FinanceOps
         return r;
     }
 
-    /// 删掉一天的汇率（手工值、自动下载值一起）：那天起改用之前最近一天的。已过账的分录存的是金额，不受影响。
+    /// Delete a day's exchange rate (manual and downloaded values together): from that day on the nearest earlier day's is used. Posted entries store amounts, so they are not affected.
     public static ExchRate DeleteRate(BcMaster m, string code, DateTime date)
     {
         var r = m.ExchRates.OfDate(code, date.Date)
@@ -119,7 +119,7 @@ public static class FinanceOps
         return r;
     }
 
-    /// 用的汇率 = 手工值 ?? 自动下载值；来源、更新时间跟着改。调整汇率给了就用给的，否则等于汇率。
+    /// The rate in use = manual value ?? downloaded value; the source and updated-at change with it. If an adjustment rate is given it is used, otherwise it equals the rate.
     static void Apply(ExchRate r, decimal? adjustment)
     {
         var manual = r.ManualRate != null;
@@ -249,13 +249,13 @@ public static class FinanceOps
         return g;
     }
 
-    /// 银行账户卡片: create or change. The G/L account comes from the posting group; the currency can't change once it has entries.
+    /// Bank Account card: create or change. The G/L account comes from the posting group; the currency can't change once it has entries.
     public static BankAccount PutBank(GlBook gl, string code, BankReq r)
     {
         var m = gl.M;
         var b = m.BankAccounts.FirstOrDefault(x => x.Code == code);
         var isNew = b == null;
-        // 多币种 (往来与购销功能开关) first, before anything changes.
+        // Multiple currencies (party and trade feature switch) first, before anything changes.
         if (r.CurrencyCode != null) m.CheckCurrency(r.CurrencyCode, L.T("Bank account {0} ", code));
         if (b == null)
         {

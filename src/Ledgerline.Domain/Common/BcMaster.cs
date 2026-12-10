@@ -26,7 +26,7 @@ public static class Money
 
     static readonly AsyncLocal<Ledgerline.Domain.BcConfig.VatRoundingType?> _vatType = new();
 
-    /// 增值税舍入方式 (总账设置) for the taxes computed inside the scope; outside one, VAT rounds like any amount.
+    /// VAT rounding method (G/L setup) for the taxes computed inside the scope; outside one, VAT rounds like any amount.
     public static IDisposable VatScope(Ledgerline.Domain.BcConfig.VatRoundingType t)
     {
         var prev = _vatType.Value;
@@ -36,7 +36,7 @@ public static class Money
 
     public static bool VatNearest => (_vatType.Value ?? Ledgerline.Domain.BcConfig.VatRoundingType.Nearest) == Ledgerline.Domain.BcConfig.VatRoundingType.Nearest;
 
-    /// A VAT amount rounded to the current decimals: 四舍五入 (half away from zero), or 向上 / 向下 on the absolute amount.
+    /// A VAT amount rounded to the current decimals: half away from zero, or up / down on the absolute amount.
     public static decimal VatRound(decimal v) =>
         VatNearest ? Round(v) : Ledgerline.Domain.BcConfig.RoundingTypeText.RoundTo(_vatType.Value!.Value, v, 1m / (decimal)Math.Pow(10, Decimals));
 
@@ -53,18 +53,18 @@ public static class Money
     }
 }
 
-/// 公司信息 (Company Information) plus the 总账设置 fields that differ per country.
+/// Company Information plus the G/L setup fields that differ per country.
 public class CompanyInfo
 {
     public string Code { get; set; } = "DEMO";
     public string Name { get; set; } = L.T("Demo Company (China)");
     /// Two-letter country code.
     public string Country { get; set; } = "CN";
-    /// 本位币 (LCY Code).
+    /// Local currency (LCY Code).
     public string Currency { get; set; } = "CNY";
-    /// 金额小数位: amounts round to this many decimals.
+    /// Amount decimals: amounts round to this many decimals.
     public int AmountDecimals { get; set; } = 2;
-    /// 增值税申报截止日: day of the month after the period.
+    /// VAT return due day: day of the month after the period.
     public int VatDueDay { get; set; } = 15;
 }
 
@@ -89,7 +89,7 @@ public static class CostingMethodText
     };
 }
 
-/// 类型: only 库存 items keep stock (item ledger, value entries, COGS).
+/// Type: only inventory items keep stock (item ledger, value entries, COGS).
 [JsonConverter(typeof(CodeEnumJsonConverter<ItemType>))]
 public enum ItemType
 {
@@ -98,7 +98,7 @@ public enum ItemType
     [JsonStringEnumMemberName("non-inventory"), CodeAlias("noninventory"), CodeAliasText("Non-inventory item")] NonInventory
 }
 
-/// 追踪代码: what each item ledger entry must carry.
+/// Tracking code: what each item ledger entry must carry.
 [JsonConverter(typeof(CodeEnumJsonConverter<TrackingCode>))]
 public enum TrackingCode
 {
@@ -108,7 +108,7 @@ public enum TrackingCode
     [JsonStringEnumMemberName("lot-expiry"), CodeAliasText("Lot no. + expiry date")] LotExpiry
 }
 
-/// 价格/利润计算: which of price and profit % is derived from the other.
+/// Price / profit calculation: which of price and profit % is derived from the other.
 [JsonConverter(typeof(CodeEnumJsonConverter<PriceProfitCalc>))]
 public enum PriceProfitCalc
 {
@@ -140,7 +140,7 @@ public class Account : IMasterEntity
     public string Label => $"{Code} {Name}";
 }
 
-/// A posting group / lookup code (一般业务/一般产品/存货/增值税业务/增值税产品过账组、来源代码、原因代码等).
+/// A posting group / lookup code (general business / general product / inventory / VAT business / VAT product posting groups, source codes, reason codes etc.).
 public class GroupCode : IMasterEntity
 {
     public int Id { get; set; }
@@ -148,7 +148,7 @@ public class GroupCode : IMasterEntity
     public string Description { get; set; } = "";
 }
 
-/// 商品类别 (Item Category): classification only, hierarchical; it posts nothing.
+/// Item Category: classification only, hierarchical; it posts nothing.
 public class ItemCategory : IMasterEntity
 {
     public int Id { get; set; }
@@ -163,30 +163,30 @@ public class Location : IMasterEntity
     public int Id { get; set; }
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
-    // ---------- 常规 (General), as on the BC location card ----------
+    // ---------- General, as on the BC location card ----------
     public string Name2 { get; set; } = "";
     public string Address { get; set; } = "";
     public string Address2 { get; set; } = "";
     public string City { get; set; } = "";
     public string PostCode { get; set; } = "";
-    /// 省/州 (County / State).
+    /// County / State.
     public string County { get; set; } = "";
-    /// 国家/地区 (Country/Region Code): one of BcMaster.Countries.
+    /// Country/Region Code: one of BcMaster.Countries.
     public string Country { get; set; } = "";
-    /// 联系人 (Contact): a name, free text.
+    /// Contact: a name, free text.
     public string Contact { get; set; } = "";
-    // ---------- 通信 (Communication) ----------
+    // ---------- Communication ----------
     public string Phone { get; set; } = "";
     public string Fax { get; set; } = "";
     public string Email { get; set; } = "";
     public string HomePage { get; set; } = "";
 }
 
-/// 商品卡片 (Item Card): immutable system Id primary key; No is the user-facing business code.
+/// Item Card: immutable system Id primary key; No is the user-facing business code.
 public class Item : IMasterEntity
 {
     public int Id { get; set; }
-    /// 编号 (No.): user-editable business code (10001, 10002, ...).
+    /// No.: user-editable business code (10001, 10002, ...).
     public string No { get; set; } = "";
     [System.Text.Json.Serialization.JsonIgnore]
     public string Code { get => No; set => No = value; }
@@ -201,29 +201,29 @@ public class Item : IMasterEntity
     public List<int> SalesTaxIds { get; set; } = new();
     public List<int> PurchaseTaxIds { get; set; } = new();
     public ItemType Type { get; set; }
-    // 成本
+    // Cost
     public decimal StandardCost { get; set; }
-    /// 间接成本 %: a purchase puts this % of its direct cost into inventory as an 间接成本 value entry, against
-    /// 一般过账设置 · 已分摊间接费用 (Standard items: into the purchase variance instead).
+    /// Indirect cost %: a purchase puts this % of its direct cost into inventory as an indirect cost value entry, against
+    /// General posting setup - Overhead applied (Standard items: into the purchase variance instead).
     public decimal IndirectCostPercent { get; set; }
-    // 价格
+    // Price
     public decimal UnitPrice { get; set; }
     public decimal ProfitPercent { get; set; }
     public PriceProfitCalc PriceCalc { get; set; }
-    // 冻结
+    // Blocked
     public bool Blocked { get; set; }
     public bool SalesBlocked { get; set; }
     public bool PurchaseBlocked { get; set; }
     public TrackingCode Tracking { get; set; }
-    /// 毛重 / 净重 (kg) and 单位体积 (m³) per base unit: 按重量 / 按体积 item charge assignment reads them (BC: Gross Weight, Net Weight, Unit Volume).
+    /// Gross / net weight (kg) and unit volume (m3) per base unit: the by-weight / by-volume item charge assignment reads them (BC: Gross Weight, Net Weight, Unit Volume).
     public decimal GrossWeight { get; set; }
     public decimal NetWeight { get; set; }
     public decimal UnitVolume { get; set; }
-    /// 条码 (BC: GTIN): EAN / UPC printed on the goods; blank = none. Unique across items, so a scan finds one item.
+    /// Barcode (BC: GTIN): EAN / UPC printed on the goods; blank = none. Unique across items, so a scan finds one item.
     public string Barcode { get; set; } = "";
 }
 
-/// 商品附加费 (Item Charge): freight, insurance, customs duty ... added to the cost of items already received.
+/// Item Charge: freight, insurance, customs duty ... added to the cost of items already received.
 /// Its general product posting group picks the purchase / direct cost applied accounts, its VAT product posting group the VAT.
 public class ItemCharge : IMasterEntity
 {
@@ -236,7 +236,7 @@ public class ItemCharge : IMasterEntity
     public List<int> TaxIds { get; set; } = new();
 }
 
-/// 平均成本计算类型 (BC: Average Cost Calc. Type): per (Item, Location) by default, or company-wide per Item.
+/// Average cost calc. type (BC: Average Cost Calc. Type): per (Item, Location) by default, or company-wide per Item.
 [JsonConverter(typeof(CodeEnumJsonConverter<AverageCostCalcType>))]
 public enum AverageCostCalcType
 {
@@ -244,30 +244,30 @@ public enum AverageCostCalcType
     [JsonStringEnumMemberName("item"), CodeAlias("company"), CodeAliasText("Whole company")] Item
 }
 
-/// 存货设置 (Inventory Setup), the fields this prototype uses.
+/// Inventory Setup, the fields this prototype uses.
 public class InventorySettings
 {
-    /// 预期成本过账到总账 (Expected Cost Posting to G/L): receipts/shipments not yet invoiced post their expected cost to the interim accounts.
+    /// Expected cost posting to G/L (Expected Cost Posting to G/L): receipts/shipments not yet invoiced post their expected cost to the interim accounts.
     public bool ExpectedCostPostingToGl { get; set; }
-    /// 默认仓库 Id: required when a document omits an explicit warehouse; 0 = none (throws explicit validation error, never silently picks first location).
+    /// Default warehouse Id: required when a document omits an explicit warehouse; 0 = none (throws explicit validation error, never silently picks first location).
     public int DefaultLocationId { get; set; }
-    /// 平均成本核算维度: 默认按商品+仓库独立核算，防止跨仓串池拉偏单位成本.
+    /// Average cost dimension: by default costed independently per item + warehouse, so that pooling across warehouses does not skew the unit cost.
     public AverageCostCalcType AverageCostCalcType { get; set; } = AverageCostCalcType.ItemLocation;
-    /// 必须指定仓库 (Location Mandatory): every stock line names its warehouse; the default warehouse is not used.
+    /// Location Mandatory: every stock line names its warehouse; the default warehouse is not used.
     public bool LocationMandatory { get; set; }
-    /// 禁止负库存 (Prevent Negative Inventory): an outbound line can't take an item's stock at a warehouse below 0.
+    /// Prevent Negative Inventory: an outbound line can't take an item's stock at a warehouse below 0.
     public bool PreventNegativeInventory { get; set; }
-    /// 默认成本核算方法 (Default Costing Method): for a new item that doesn't say.
+    /// Default Costing Method: for a new item that doesn't say.
     public CostingMethod DefaultCostingMethod { get; set; } = CostingMethod.Average;
-    /// 有变体必须选变体 (Variant Mandatory if Exists).
+    /// Variant Mandatory if Exists.
     public bool VariantMandatoryIfExists { get; set; }
-    /// 调拨步数: 1 = 调拨单直接过账（调出 → 调入）；2 = 先发货到在途仓库，再收货（BC: Transfer Order with In-Transit Code）.
+    /// Transfer steps: 1 = the transfer order posts directly (transfer out -> transfer in); 2 = first ship to the in-transit warehouse, then receive (BC: Transfer Order with In-Transit Code).
     public int TransferSteps { get; set; } = 1;
-    /// 在途仓库 Id for two-step transfers; 0 = none chosen.
+    /// In-transit warehouse Id for two-step transfers; 0 = none chosen.
     public int InTransitLocationId { get; set; }
 }
 
-/// 商品模板 (Item Template): pre-fills a new item's fields.
+/// Item Template: pre-fills a new item's fields.
 public class ItemTemplate : IMasterEntity
 {
     public int Id { get; set; }
@@ -281,7 +281,7 @@ public class ItemTemplate : IMasterEntity
     public List<int> PurchaseTaxIds { get; set; } = new();
 }
 
-/// 客户 / 供应商卡片: immutable system Id primary key; Code is the user-editable business code.
+/// Customer / vendor card: immutable system Id primary key; Code is the user-editable business code.
 public class Contact : IMasterEntity
 {
     public int Id { get; set; }
@@ -290,12 +290,12 @@ public class Contact : IMasterEntity
     public bool IsCustomer { get; set; }
     public bool IsVendor { get; set; }
     public string GenBus { get; set; } = "";
-    /// 税务映射规则 (Fiscal Position): null = standard domestic taxes on item; set for export, foreign vendor, individual, customs, etc.
+    /// Fiscal Position: null = standard domestic taxes on item; set for export, foreign vendor, individual, customs, etc.
     public int? FiscalPositionId { get; set; }
     public string? CustomerGroup { get; set; }
     public string? VendorGroup { get; set; }
 
-    /// 过账用的一份副本：换上单据上改的一般业务过账组、客户（sales）/ 供应商过账组；卡片本身不变。null = 用卡片上的。
+    /// A copy used for posting: with the general business posting group and customer (sales) / vendor posting group changed on the document swapped in; the card itself does not change. null = use those on the card.
     public Contact WithPostingGroups(string? genBus, string? partyGroup, bool sales)
     {
         var c = (Contact)MemberwiseClone();
@@ -303,57 +303,57 @@ public class Contact : IMasterEntity
         if (partyGroup != null) { if (sales) c.CustomerGroup = partyGroup; else c.VendorGroup = partyGroup; }
         return c;
     }
-    /// 增值税登记号 (纳税人识别号).
+    /// VAT registration number (taxpayer identification number).
     public string VatRegNo { get; set; } = "";
-    /// 国家 (two-letter code).
+    /// Country (two-letter code).
     public string Country { get; set; } = "";
-    /// 币种 (Currency Code): blank = LCY. Documents for this customer / vendor default to it.
+    /// Currency Code: blank = LCY. Documents for this customer / vendor default to it.
     public string Currency { get; set; } = "";
-    /// 付款条件代码 (Payment Terms Code): due date, payment discount date and %.
+    /// Payment Terms Code: due date, payment discount date and %.
     public string PaymentTerms { get; set; } = "";
-    /// 催款条件代码 (Reminder Terms Code) and 财务费用条件代码 (Fin. Charge Terms Code); customers only.
+    /// Reminder Terms Code and Fin. Charge Terms Code; customers only.
     public string ReminderTerms { get; set; } = "";
     public string FinChargeTerms { get; set; } = "";
-    /// 信用额度 (LCY) (Credit Limit (LCY)): shown on the card; 0 = no limit. Nothing is blocked by it (no internal control).
+    /// Credit Limit (LCY): shown on the card; 0 = no limit. Nothing is blocked by it (no internal control).
     public decimal CreditLimit { get; set; }
-    /// 核销方法 (Application Method): false = 手动 (Manual), true = 核销到最早 (Apply to Oldest).
+    /// Application Method: false = Manual, true = Apply to Oldest.
     public bool ApplyToOldest { get; set; }
     // ---------- the rest of the card (stored and shown; posting does not read them yet) ----------
     public string Name2 { get; set; } = "";
-    /// 搜索名称 (Search Name): blank = the name.
+    /// Search Name: blank = the name.
     public string SearchName { get; set; } = "";
     public string Address { get; set; } = "";
     public string Address2 { get; set; } = "";
     public string City { get; set; } = "";
     public string PostCode { get; set; } = "";
-    /// 省/州 (County / State).
+    /// County / State.
     public string County { get; set; } = "";
     public string Phone { get; set; } = "";
     public string Mobile { get; set; } = "";
     public string Email { get; set; } = "";
     public string Fax { get; set; } = "";
     public string HomePage { get; set; } = "";
-    /// 语言代码 (Language Code) and 格式区域 (Format Region, e.g. zh-CN): the language and number / date format of printed documents.
+    /// Language Code and Format Region (e.g. zh-CN): the language and number / date format of printed documents.
     public string Language { get; set; } = "";
     public string FormatRegion { get; set; } = "";
-    /// 主要联系人编号 (Primary Contact No.): one of People.
+    /// Primary Contact No.: one of People.
     public string PrimaryContactNo { get; set; } = "";
-    /// EORI 号 (Economic Operators Registration and Identification) and GLN (Global Location Number).
+    /// EORI number (Economic Operators Registration and Identification) and GLN (Global Location Number).
     public string Eori { get; set; } = "";
     public string Gln { get; set; } = "";
-    /// 隐私冻结 (Privacy Blocked).
+    /// Privacy Blocked.
     public bool PrivacyBlocked { get; set; }
-    /// 上次修改日期 (Last Date Modified).
+    /// Last Date Modified.
     public DateTime? LastModified { get; set; }
-    /// 客户卡片 / 供应商卡片 fields of each side.
+    /// Customer card / vendor card fields of each side.
     public PartySide Cust { get; set; } = new();
     public PartySide Vend { get; set; } = new();
-    /// 联系人 (contact persons) and the value posting rules of the default dimensions.
+    /// Contacts (contact persons) and the value posting rules of the default dimensions.
     public List<PartyPerson> People { get; set; } = new();
     public List<PartyDimRule> DimRules { get; set; } = new();
 }
 
-/// 一般过账设置 row: gen. bus × gen. prod → sales, COGS, purchase, inventory adjustment.
+/// General posting setup row: gen. bus x gen. prod -> sales, COGS, purchase, inventory adjustment.
 public class GeneralSetup
 {
     public int Id { get; set; }
@@ -363,24 +363,24 @@ public class GeneralSetup
     public int CogsAccountId { get; set; }
     public int PurchaseAccountId { get; set; }
     public int InvAdjAccountId { get; set; }
-    /// 直接成本应用科目 (Direct Cost Applied Account): the other side of the inventory debit for item charges.
+    /// Direct Cost Applied Account: the other side of the inventory debit for item charges.
     public int DirectCostAppliedAccountId { get; set; }
-    /// 已分摊间接费用科目 (Overhead Applied Account): the credit side of the indirect cost (商品「间接成本 %」) put into
+    /// Overhead Applied Account: the credit side of the indirect cost (item "indirect cost %") put into
     /// inventory on a purchase; set against the real overhead expenses at period end by the accountant.
     public int OverheadAppliedAccountId { get; set; }
-    /// 存货应计科目（暂估）(Invt. Accrual Acc. (Interim)): the credit side of a receipt's expected cost.
+    /// Invt. Accrual Acc. (Interim): the credit side of a receipt's expected cost.
     public int InvtAccrualInterimAccountId { get; set; }
-    /// 销售成本科目（暂估）(COGS Account (Interim)): expected cost side for uninvoiced sales shipments.
+    /// COGS Account (Interim): expected cost side for uninvoiced sales shipments.
     public int CogsInterimAccountId { get; set; }
-    /// 采购价格差异科目 (Purchase Variance Account): standard cost inbound purchase variance.
+    /// Purchase Variance Account: standard cost inbound purchase variance.
     public int PurchaseVarianceAccountId { get; set; }
-    /// 存货/重估差异科目 (Inventory Variance Account): revaluation and standard cost adjustment variance.
+    /// Inventory Variance Account: revaluation and standard cost adjustment variance.
     public int InventoryVarianceAccountId { get; set; }
-    /// 生产成本差异科目 (Manufacturing Variance Account): production order standard vs actual variance.
+    /// Manufacturing Variance Account: production order standard vs actual variance.
     public int MfgVarianceAccountId { get; set; }
 }
 
-/// 存货过账设置 row: location × inventory posting group → inventory account.
+/// Inventory posting setup row: location x inventory posting group -> inventory account.
 public class InventorySetup
 {
     public int Id { get; set; }
@@ -388,11 +388,11 @@ public class InventorySetup
     public string Location { get; set; } = "";
     public string InvGroup { get; set; } = "";
     public int InventoryAccountId { get; set; }
-    /// 存货科目（暂估）(Inventory Account (Interim)): the debit side of a receipt's expected cost.
+    /// Inventory Account (Interim): the debit side of a receipt's expected cost.
     public int InterimAccountId { get; set; }
 }
 
-/// 模块 a book can turn off. 总账、税务、应收应付、银行 are the core and always on.
+/// Modules a book can turn off. G/L, tax, receivables and payables, and bank are the core and always on.
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
 public enum BookModule { Trade, Inventory, Manufacturing, Service, Warehouse, FixedAssets, Projects, Approvals, BankRec }
 
@@ -413,7 +413,7 @@ public static class BookModuleText
     }
 }
 
-/// 用户过账时间登记 (BC User Time Register): per user and day, the first and last posting time and how many documents posted.
+/// BC User Time Register: per user and day, the first and last posting time and how many documents posted.
 public class TimeRegisterEntry
 {
     public string User { get; set; } = "";
@@ -425,20 +425,20 @@ public class TimeRegisterEntry
     public int Minutes => (int)(LastAt - FirstAt).TotalMinutes;
 }
 
-/// 总账设置里的增值税字段.
+/// The VAT fields in the G/L setup.
 public class VatSettings
 {
-    /// 增值税舍入: always to 0.01, half away from zero (Money.Round); shown, not configurable.
+    /// VAT rounding: always to 0.01, half away from zero (Money.Round); shown, not configurable.
     public string Rounding => L.T("0.01, round half away from zero");
-    /// 最大增值税差额: how far a user may change a calculated VAT amount. This prototype doesn't let anyone change it.
+    /// Max VAT difference: how far a user may change a calculated VAT amount. This prototype doesn't let anyone change it.
     public decimal MaxVatDifference { get; set; }
-    /// 使用增值税日期: documents may carry a VAT date different from the posting date.
+    /// Use VAT date: documents may carry a VAT date different from the posting date.
     public bool UseVatDate { get; set; }
-    /// 增值税结算科目: the net VAT payable / receivable after settlement.
+    /// VAT settlement account: the net VAT payable / receivable after settlement.
     public int SettlementAccountId { get; set; }
 }
 
-/// 增值税报表模板 / 名称 / 行 (VAT Statement Template, Name, Line).
+/// VAT Statement Template / Name / Line.
 public enum VatStmtLineType { AccountTotaling, VatEntryTotaling, RowTotaling, Description, TagTotaling, Formula, CarryForward }
 public enum VatAmountType { Base, Amount, NonDeductible }
 
@@ -465,40 +465,40 @@ public class VatStatementLine
     public string Template { get; set; } = "";
     public string Statement { get; set; } = "";
     public int LineNo { get; set; }
-    /// 行号: what 行合计 lines refer to.
+    /// Row number: what row-total lines refer to.
     public string RowNo { get; set; } = "";
     public string Description { get; set; } = "";
     public VatStmtLineType Type { get; set; }
-    /// 科目汇总: account filter (222101|222102, 222101..222104).
+    /// Account totaling: account filter (222101|222102, 222101..222104).
     public string AccountTotaling { get; set; } = "";
-    /// 税务分录汇总: 过账类型 (销售 / 采购), 税码筛选 (e.g. VAT13|VAT13C, blank = any), 金额类型.
+    /// VAT entry totaling: posting type (Sales / Purchases), tax code filter (e.g. VAT13|VAT13C, blank = any), amount type.
     public VatEntryType? PostingType { get; set; }
     public string TaxCodes { get; set; } = "";
     public VatAmountType AmountType { get; set; } = VatAmountType.Amount;
-    /// 行合计: row filter (50|60|70, 10..40).
+    /// Row totaling: row filter (50|60|70, 10..40).
     public string RowTotaling { get; set; } = "";
-    /// 标签汇总: tag filter (4|5): adds up the VAT entries (and WHT entries) carrying one of the tags.
+    /// Tag totaling: tag filter (4|5): adds up the VAT entries (and WHT entries) carrying one of the tags.
     public string Tags { get; set; } = "";
-    /// 公式: rows in brackets, numbers, + − × ÷, parentheses, max(a, b), min(a, b): "max(0, [50] - [70])", "[10] * 0.01".
+    /// Formula: rows in brackets, numbers, + - x /, parentheses, max(a, b), min(a, b): "max(0, [50] - [70])", "[10] * 0.01".
     public string Formula { get; set; } = "";
-    /// 上期结转: the amount of this box on the previous period's submitted return (e.g. excess credit carried forward).
+    /// Carried forward from the previous period: the amount of this box on the previous period's submitted return (e.g. excess credit carried forward).
     public string CarryBox { get; set; } = "";
-    /// 按相反符号计算: entries carry the G/L sign (sales VAT is negative); flip it to show a positive amount.
+    /// Calculate with the opposite sign: entries carry the G/L sign (sales VAT is negative); flip it to show a positive amount.
     public bool CalcOpposite { get; set; }
-    /// 打印: show the line on the statement.
+    /// Print: show the line on the statement.
     public bool Print { get; set; } = true;
-    /// 栏号: the box on the VAT return this line fills.
+    /// Box number: the box on the VAT return this line fills.
     public string BoxNo { get; set; } = "";
 }
 
-/// 客户过账组 / 供应商过账组: the receivables or payables account, and the accounts applications, reminders and
-/// finance charge memos post to (BC: 付款折扣借方/贷方科目, 付款容差借方/贷方科目, 利息科目, 附加费科目).
+/// Customer posting group / vendor posting group: the receivables or payables account, and the accounts applications, reminders and
+/// finance charge memos post to (BC: payment discount debit / credit account, payment tolerance debit / credit account, interest account, additional fee account).
 public class PartyGroup : IMasterEntity
 {
     public int Id { get; set; }
     public string Code { get; set; } = "";
     public string Description { get; set; } = "";
-    /// 备选组 (BC: Alt. Customer / Vendor Posting Groups): the groups a document of a party in this group may switch to; any
+    /// Alternative groups (BC: Alt. Customer / Vendor Posting Groups): the groups a document of a party in this group may switch to; any
     /// number, other groups of the same kind. Empty = a document keeps the card's group.
     public List<string> Alternatives { get; set; } = new();
     public int AccountId { get; set; }
@@ -508,29 +508,29 @@ public class PartyGroup : IMasterEntity
     public int PmtTolCreditAccId { get; set; }
     public int InterestAccId { get; set; }
     public int AddFeeAccId { get; set; }
-    /// 发票舍入科目 (Invoice Rounding Account): the difference when a sales document's total is rounded (Sales Setup 发票舍入).
+    /// Invoice Rounding Account: the difference when a sales document's total is rounded (Sales Setup invoice rounding).
     public int InvRoundingAccId { get; set; }
 }
 
-/// 变更日志 row: one changed field of master data or setup, or one change of a draft document. Rows are only ever added.
+/// Change log row: one changed field of master data or setup, or one change of a draft document. Rows are only ever added.
 public class ChangeLogEntry
 {
     public int No { get; set; }
-    /// 账本时钟上的时间（账套时区；演示数据生成时是补的历史时间）。实际发生的时刻看 AtUtc。
+    /// The time on the ledger clock (book time zone; for demo data generation it is the filled-in historical time). For the instant it actually happened see AtUtc.
     public DateTime Time { get; set; }
-    /// 实际发生的时刻（UTC）；早先的行没有。
+    /// The instant it actually happened (UTC); earlier rows do not have it.
     public DateTime? AtUtc { get; set; }
-    /// 操作人：用户号和当时的名称；早先的行没有（页面显示「—」）。
+    /// Operator: the user id and the name at that time; earlier rows do not have it (the page shows "-").
     public int? UserId { get; set; }
     public string User { get; set; } = "";
-    /// 从哪条路进来；早先的行没有。
+    /// Which route it came in through; earlier rows do not have it.
     public ActorChannel? Channel { get; set; }
     public string Table { get; set; } = "";
     public string Record { get; set; } = "";
     public string Field { get; set; } = "";
     public string? Old { get; set; }
     public string? New { get; set; }
-    /// 新增 / 修改 / 删除
+    /// Add / Change / Delete
     public string Type { get; set; } = "";
 }
 
@@ -547,7 +547,7 @@ public partial class BcMaster
     public List<Location> Locations { get; set; } = new();
     [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
     public Ledgerline.Domain.Tables.IItemTable Items { get; set; } = new Ledgerline.Domain.Tables.MemItemTable();
-    /// 商品附加费 (Item Charges) and 存货设置 (Inventory Setup).
+    /// Item Charges and Inventory Setup.
     public List<ItemCharge> ItemCharges { get; set; } = new();
     public InventorySettings InvSetup { get; set; } = new();
     public List<ItemTemplate> Templates { get; set; } = new();
@@ -555,40 +555,40 @@ public partial class BcMaster
     public Ledgerline.Domain.Tables.IContactTable Contacts { get; set; } = new Ledgerline.Domain.Tables.MemContactTable();
     public List<GeneralSetup> GeneralSetups { get; set; } = new();
     public List<InventorySetup> InventorySetups { get; set; } = new();
-    /// 纯配置化税种主数据 (Taxes) 与 税务映射规则 (Fiscal Positions).
+    /// Master data of purely configurable taxes (Taxes) and tax mapping rules (Fiscal Positions).
     public List<Tax> Taxes { get; set; } = new();
     public List<FiscalPosition> FiscalPositions { get; set; } = new();
     public List<PartyGroup> CustomerGroups { get; set; } = new();
     public List<PartyGroup> VendorGroups { get; set; } = new();
     public List<BankAccount> BankAccounts { get; set; } = new();
-    /// 银行账户过账组 (Bank Account Posting Groups): bank account → G/L account.
+    /// Bank Account Posting Groups: bank account -> G/L account.
     public List<PartyGroup> BankGroups { get; set; } = new();
-    /// 币种 (Currencies) and 货币汇率 (Currency Exchange Rates).
+    /// Currencies and Currency Exchange Rates.
     public List<Currency> Currencies { get; set; } = new();
     [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
     public Ledgerline.Domain.Tables.IExchRateTable ExchRates { get; set; } = new Ledgerline.Domain.Tables.MemExchRateTable();
-    /// 付款条件 (Payment Terms), 催款条件 (Reminder Terms), 财务费用条件 (Finance Charge Terms).
+    /// Payment Terms, Reminder Terms, Finance Charge Terms.
     public List<PaymentTerms> PaymentTermsList { get; set; } = new();
     public List<ReminderTerms> ReminderTermsList { get; set; } = new();
     public List<FinChargeTerms> FinChargeTermsList { get; set; } = new();
-    /// 总账设置 · 付款容差 % / 最大付款容差金额 (Payment Tolerance %, Max. Payment Tolerance Amount); 0 = none.
+    /// G/L setup - Payment Tolerance % / Max. Payment Tolerance Amount; 0 = none.
     public decimal PaymentTolerancePct { get; set; }
     public decimal MaxPaymentTolerance { get; set; }
-    /// 来源代码 (Source Codes) and 原因代码 (Reason Codes).
+    /// Source Codes and Reason Codes.
     public List<GroupCode> SourceCodes { get; set; } = new();
     public List<GroupCode> ReasonCodes { get; set; } = new();
     [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
     public Ledgerline.Domain.Tables.IChangeLogTable ChangeLog { get; set; } = new Ledgerline.Domain.Tables.MemChangeLogTable();
-    /// 总账设置 / 销售与应收设置 / 采购与应付设置 (BC 表 98 / 311 / 312): the book's switches, written by the template when the book is made.
+    /// G/L setup / Sales and receivables setup / Purchases and payables setup (BC tables 98 / 311 / 312): the book's switches, written by the template when the book is made.
     public Ledgerline.Domain.BcConfig.GlSetup GlSetup { get; set; } = new();
     public Ledgerline.Domain.BcConfig.SalesReceivablesSetup SalesSetup { get; set; } = new();
     public Ledgerline.Domain.BcConfig.PurchasesPayablesSetup PurchaseSetup { get; set; } = new();
-    /// 用户过账时间登记 (User Time Register), kept when 总账设置 or the user's setup turns 登记时间 on.
+    /// User Time Register, kept when G/L setup or the user's setup turns registration time on.
     [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
     public Ledgerline.Domain.Tables.ITimeRegisterTable TimeRegister { get; set; } = new Ledgerline.Domain.Tables.MemTimeRegisterTable();
     /// The setups above have been written for this book (when it was made, or once for a book made before they lived here).
     public bool SetupsWritten { get; set; }
-    /// 模块开关: the modules turned off in this book (none listed = all on). Their documents don't post and their API refuses.
+    /// Module switches: the modules turned off in this book (none listed = all on). Their documents don't post and their API refuses.
     public List<BookModule> ModulesOff { get; set; } = new();
     public bool ModuleOn(BookModule m) => !ModulesOff.Contains(m);
 
@@ -633,13 +633,13 @@ public partial class BcMaster
     public List<GroupCode> ServiceZones { get; set; } = new();
     public List<GroupCode> DocSendingProfiles { get; set; } = new();
     public List<GroupCode> BaseCalendars { get; set; } = new();
-    /// 财务报表 (Financial Reports): row definitions, column definitions and the reports that pair them.
+    /// Financial Reports: row definitions, column definitions and the reports that pair them.
     public List<FrRowDef> FinRowDefs { get; set; } = new();
     public List<FrColDef> FinColDefs { get; set; } = new();
     public List<FinancialReport> FinReports { get; set; } = new();
     /// Demo only: the time stamp to use for change log rows while seeding history.
     public DateTime? Clock { get; set; }
-    /// 这次写入是谁在做：入口在写入期间设上，写完拿走（不存进账本）。没有时记录上的操作人留空。
+    /// Who is doing this write: the entry sets it during the write and takes it away afterwards (it is not stored in the ledger). When there is none the operator on the record is left empty.
     [System.Text.Json.Serialization.JsonIgnore] public BookActor? Actor { get; set; }
     /// Bulk generation: no row per field (one summary row is logged instead).
     [System.Text.Json.Serialization.JsonIgnore] public bool Quiet { get; set; }
@@ -653,7 +653,7 @@ public partial class BcMaster
         AppendChange(table, record, field, old, @new, type);
     }
 
-    /// 变更日志只追加：加一行，盖上时间和操作人（入口交来的 Actor）。不提供改行、删行的方法。
+    /// The change log is append-only: add a row, stamped with the time and the operator (the Actor handed over by the entry). There is no method to change or delete a row.
     public void AppendChange(string table, string record, string field, string? old, string? @new, string type)
     {
         ChangeLog.Add(new ChangeLogEntry
@@ -668,7 +668,7 @@ public partial class BcMaster
 
     public int NextId() => NextIdValue++;
 
-    /// 重置账本（M 换成新的起始数据）时：旧 M 里的数据库表对象（直连模式）保留，内容换成新 M 的起始数据行；内存表照旧用新的。
+    /// When the ledger is reset (M replaced by new starting data): the database table objects in the old M (direct mode) are kept, and their content is replaced by the starting data rows of the new M; in-memory tables just use the new one as before.
     public void KeepDbTables(BcMaster? old)
     {
         if (old == null) return;
@@ -720,7 +720,7 @@ public partial class BcMaster
         return set;
     }
 
-    /// Root-to-leaf path of a category ("原材料", "黑色金属", ...).
+    /// Root-to-leaf path of a category ("Raw materials", "Ferrous metals", ...).
     public List<string> CategoryPath(string? code)
     {
         var path = new List<string>();
@@ -734,7 +734,7 @@ public partial class BcMaster
     }
     public Contact? ContactById(int id) => Contacts.ById(id);
 
-    /// 过账一张单据时用的往来方：卡片，换上单据上改的过账组（GlDoc.GenBus / PartyGroup；没改 = 卡片本身）。
+    /// The party used when posting a document: the card, with the posting groups changed on the document swapped in (GlDoc.GenBus / PartyGroup; unchanged = the card itself).
     public Contact? PostingContact(GlDoc d)
     {
         var c = ContactById(d.ContactId);
@@ -779,8 +779,8 @@ public partial class BcMaster
         throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("No warehouse specified and the book's inventory setup has no default warehouse ({0})", context));
     }
 
-    /// The warehouse a new document starts with: the default one (or the only one, when 多仓库 is off),
-    /// unless 存货设置 says 必须指定仓库 (then none).
+    /// The warehouse a new document starts with: the default one (or the only one, when multi-warehouse is off),
+    /// unless Inventory setup says Location mandatory (then none).
     public int DefaultLocationForNew => InvSetup.LocationMandatory ? 0 : InvSetup.DefaultLocationId != 0 ? InvSetup.DefaultLocationId : SingleLocationId;
     public Tax? Tax(int id) => Taxes.FirstOrDefault(t => t.Id == id);
     public Tax TaxByCode(string code) => Taxes.FirstOrDefault(t => t.Code.Equals(code, StringComparison.OrdinalIgnoreCase))

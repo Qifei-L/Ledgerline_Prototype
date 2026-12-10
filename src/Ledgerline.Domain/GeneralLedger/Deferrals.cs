@@ -3,40 +3,40 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 递延 (BC: Deferrals)：收入或费用不在过账当天全部确认，按月分期确认。
-//   递延模板：代码、说明、递延科目（销售一边 = 预收，采购一边 = 待摊）、期数（月）、从过账当月还是下月开始。
-//   在销售 / 采购发票的行上、收款单 / 付款单的科目行上由会计选模板；行上可以改开始日期和期数。不选 = 不递延。
-//   过账（同 BC）：单据照原样过账（行金额记到行自己的收入 / 费用科目），同一次写入里再把整张递延计划一次过完：
-//     过账日期：行的科目 → 递延科目（行金额转进递延科目）；
-//     每一期：递延科目 → 行的科目，日期在各自的月份（第一期 = 开始日期，以后每期 = 各月 1 日）。
-//   每期金额相等，尾差放最后一期。不是每月跑一次的任务：未来月份的分录在单据过账时就已经记好，
-//   所以要有「允许递延过账起 / 止」，让未来日期的分录能过期间检查。
-//   冲销：单据冲销时（PostedDocOps），它的整张递延计划一起冲回。
-//   递延分录不挂在单据的系统号上（DocId = 0，单据号相同）：单据原有的冲销、贷项、金额统计都按单据系统号找分录，不受影响。
+// Deferrals (BC: Deferrals): income or expense is not all recognized on the posting day but recognized in monthly periods.
+//   Deferral template: code, description, deferral account (sales side = prepayment, purchase side = prepaid), number of periods (months), start in the posting month or the next month.
+//   The accountant picks a template on the lines of sales / purchase invoices and on the account lines of receipt / payment documents; the start date and number of periods can be changed on the line. Not picked = no deferral.
+//   Posting (as BC): the document posts as it is (the line amount goes to the line's own income / expense account), and in the same write the whole deferral schedule is posted in one go:
+//     posting date: the line's account -> the deferral account (the line amount moves into the deferral account);
+//     each period: the deferral account -> the line's account, dated in its own month (first period = start date, later periods = the 1st of each month).
+//   Each period has the same amount, with the rounding difference in the last period. It is not a task that runs once a month: the entries of future months are already recorded when the document posts,
+//   so "allowed deferral posting from / to" is needed, so that entries with future dates pass the period check.
+//   Reversal: when the document is reversed (PostedDocOps), its whole deferral schedule is reversed with it.
+//   Deferral entries are not attached to the document's system id (DocId = 0, same document number): the document's existing reversal, credit and amount statistics all find entries by the document system id, and are not affected.
 
 public enum DeferralStart { PostingMonth, NextMonth }
 
-/// 递延模板。
+/// Deferral template.
 public class DeferralTemplate
 {
     public int Id { get; set; }
     public string Code { get; set; } = "";
     public string Description { get; set; } = "";
-    /// 递延科目：销售一边是预收（负债），采购一边是待摊（资产）。
+    /// Deferral account: on the sales side prepayment (liability), on the purchase side prepaid (asset).
     public int AccountId { get; set; }
-    /// 期数（月）。
+    /// Number of periods (months).
     public int Periods { get; set; } = 12;
     public DeferralStart Start { get; set; }
 }
 
-/// 递延计划的一期：确认日期、金额（和 DeferralSchedule.Amount 同号）。
+/// One period of a deferral schedule: recognition date, amount (the same sign as DeferralSchedule.Amount).
 public class DeferralPeriod
 {
     public DateTime Date { get; set; }
     public decimal Amount { get; set; }
 }
 
-/// 一张已过账单据的一行的递延计划。Amount = 单据记在行科目上的金额（借方为正：费用为正，收入为负），本位币、不含税。
+/// The deferral schedule of one line of a posted document. Amount = the amount the document recorded on the line's account (debit positive: expense positive, income negative), local currency, excluding tax.
 public class DeferralSchedule
 {
     public int Id { get; set; }

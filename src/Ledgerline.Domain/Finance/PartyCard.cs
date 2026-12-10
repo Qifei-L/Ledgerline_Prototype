@@ -7,22 +7,22 @@ namespace Ledgerline.Domain.GeneralLedger;
 // These fields are stored and shown; posting does not read them yet (blocked, bill-to / pay-to, payment method,
 // prices including VAT, prepayment %, value posting rules and so on change nothing in this step).
 
-/// 冻结 (Blocked). Customers: 发货 / 开票 / 全部; vendors: 付款 / 全部.
+/// Blocked. Customers: Ship / Invoice / All; vendors: Payment / All.
 public enum PartyBlocked { None, Ship, Invoice, Payment, All }
 
-/// 维度值过账 (Value Posting) of a default dimension.
+/// Value Posting of a default dimension.
 public enum DimValuePosting { None, CodeMandatory, SameCode, NoCode }
 
-/// 预留 (Reserve).
+/// Reserve.
 public enum ReserveMode { Never, Optional, Always }
 
-/// 发货通知 (Shipping Advice): ship what is available, or only the whole order.
+/// Shipping Advice: ship what is available, or only the whole order.
 public enum ShippingAdvice { Partial, Complete }
 
-/// 合作伙伴类型 (Partner Type), used by direct debit / SEPA formats.
+/// Partner Type, used by direct debit / SEPA formats.
 public enum PartnerType { None, Company, Person }
 
-/// 从何处复制销售地址到报价单 (Copy Sell-to Addr. to Qte From).
+/// Copy Sell-to Addr. to Qte From.
 public enum CopySellToAddr { Company, Person }
 
 public static class PartyCardText
@@ -80,7 +80,7 @@ public static class PartyCardText
     };
 }
 
-/// 收货地址 (Ship-to Address) of a customer, or 订单地址 (Order Address) of a vendor.
+/// Ship-to Address of a customer, or Order Address of a vendor.
 public class PartyAddress
 {
     public string Code { get; set; } = "";
@@ -93,12 +93,12 @@ public class PartyAddress
     public string Country { get; set; } = "";
     public string Contact { get; set; } = "";
     public string Phone { get; set; } = "";
-    /// Ship-to only: 仓库代码 (Location Code) and 运输方式 (Shipment Method Code) for orders shipped there.
+    /// Ship-to only: Location Code and Shipment Method Code for orders shipped there.
     public string LocationCode { get; set; } = "";
     public string ShipmentMethod { get; set; } = "";
 }
 
-/// 客户银行账户 / 供应商银行账户 (Customer / Vendor Bank Account).
+/// Customer / Vendor Bank Account.
 public class PartyBankAccount
 {
     public string Code { get; set; } = "";
@@ -112,7 +112,7 @@ public class PartyBankAccount
     public string Currency { get; set; } = "";
 }
 
-/// 联系人 (Contact person of a company contact).
+/// Contact person of a company contact.
 public class PartyPerson
 {
     public string No { get; set; } = "";
@@ -123,10 +123,10 @@ public class PartyPerson
     public string Email { get; set; } = "";
 }
 
-/// 默认维度的维度值过账规则 (the value itself is the contact's default dimension, Gl.ContactDims).
+/// The value posting rule of a default dimension (the value itself is the contact's default dimension, Gl.ContactDims).
 public class PartyDimRule
 {
-    /// 部门 or 项目.
+    /// Department or project.
     public string Dimension { get; set; } = "";
     public DimValuePosting ValuePosting { get; set; }
 }
@@ -134,13 +134,13 @@ public class PartyDimRule
 /// One side of a contact: the customer card or the vendor card. Fields that only one side has stay empty on the other.
 public class PartySide
 {
-    /// 编号 (No.): C00010, ... / V00010, ...
+    /// No.: C00010, ... / V00010, ...
     public string No { get; set; } = "";
     public PartyBlocked Blocked { get; set; }
-    /// 销售员代码 / 采购员代码 (Salesperson / Purchaser Code).
+    /// Salesperson / Purchaser Code.
     public string PersonCode { get; set; } = "";
     public string ResponsibilityCenter { get; set; } = "";
-    /// 账单客户编号 / 付款供应商编号 (Bill-to Customer No. / Pay-to Vendor No.).
+    /// Bill-to Customer No. / Pay-to Vendor No.
     public string BillPayToNo { get; set; } = "";
     public bool PricesIncludingVat { get; set; }
     public decimal PrepaymentPct { get; set; }
@@ -151,7 +151,7 @@ public class PartySide
     public string LocationCode { get; set; } = "";
     public string ShipmentMethod { get; set; } = "";
     public string BaseCalendar { get; set; } = "";
-    /// 发票折扣代码 (Invoice Disc. Code).
+    /// Invoice Disc. Code.
     public string InvoiceDiscCode { get; set; } = "";
     // ---------- customer only ----------
     public string ServiceZone { get; set; } = "";
@@ -170,22 +170,22 @@ public class PartySide
     public ShippingAdvice ShippingAdvice { get; set; }
     public string ShippingAgent { get; set; } = "";
     public string ShippingAgentService { get; set; } = "";
-    /// 运输时间 (Shipping Time), a date formula (2D, 1W).
+    /// Shipping Time, a date formula (2D, 1W).
     public string ShippingTime { get; set; } = "";
     // ---------- vendor only ----------
     public int Priority { get; set; }
-    /// 债权人编号 (Creditor No.).
+    /// Creditor No.
     public string CreditorNo { get; set; } = "";
-    /// 提前期计算 (Lead Time Calculation), a date formula.
+    /// Lead Time Calculation, a date formula.
     public string LeadTime { get; set; } = "";
-    /// 收货地址 (customer) or 订单地址 (vendor).
+    /// Ship-to address (customer) or order address (vendor).
     public List<PartyAddress> Addresses { get; set; } = new();
     public List<PartyBankAccount> BankAccounts { get; set; } = new();
 }
 
 // ---------- lookup tables (starter data per company) ----------
 
-/// 销售员/采购员 (Salesperson/Purchaser).
+/// Salesperson/Purchaser.
 public class Salesperson : IMasterEntity
 {
     public int Id { get; set; }
@@ -196,19 +196,19 @@ public class Salesperson : IMasterEntity
     public string Phone { get; set; } = "";
 }
 
-/// 付款方式 (Payment Method): the balancing account is shown only.
+/// Payment Method: the balancing account is shown only.
 public class PaymentMethod : IMasterEntity
 {
     public int Id { get; set; }
     public string Code { get; set; } = "";
     public string Description { get; set; } = "";
-    /// 对方科目类型 (Bal. Account Type): 总账科目 / 银行账户, or blank.
+    /// Bal. Account Type: G/L account / bank account, or blank.
     public string BalAccountType { get; set; } = "";
     public string BalAccountNo { get; set; } = "";
     public bool DirectDebit { get; set; }
 }
 
-/// 承运商 (Shipping Agent) and its services.
+/// Shipping Agent and its services.
 public class ShippingAgent : IMasterEntity
 {
     public int Id { get; set; }
@@ -250,7 +250,7 @@ public record PartyAddressReq(string Code, string? Name = null, string? Address 
 public record PartyBankAccountReq(string Code, string? Name = null, string? BankAccountNo = null, string? Iban = null, string? SwiftCode = null,
     string? BankBranchNo = null, string? City = null, string? Country = null, string? CurrencyCode = null);
 public record PartyPersonReq(string No, string Name, string? JobTitle = null, string? PhoneNo = null, string? MobilePhoneNo = null, string? Email = null);
-/// dimension: 部门 / 项目 (or dept / project); value: the default value (blank clears); valuePosting: code-mandatory / same-code / no-code / "".
+/// dimension: department / project (or dept / project); value: the default value (blank clears); valuePosting: code-mandatory / same-code / no-code / "".
 public record DefaultDimReq(string Dimension, string? Value = null, string? ValuePosting = null);
 
 /// One row of a lookup table. Which fields count depends on the table.
@@ -330,7 +330,7 @@ public static class PartyCardOps
     public static Contact SetCard(GlBook gl, Contact c, PartyCardReq r)
     {
         var m = gl.M;
-        // 维度规则 (模块功能开关) first, before anything changes: a default dimension value or a value-posting rule.
+        // Dimension rules (module feature switch) first, before anything changes: a default dimension value or a value-posting rule.
         if ((r.DefaultDimensions ?? []).Any(d => !string.IsNullOrEmpty(d.Value) || d.ValuePosting != null))
             m.RequireModuleFeature(ModuleFeature.DimensionRules, L.T("Customer/vendor {0} cannot have default dimensions", c.Name));
         // 1. Common fields: names, address, communication, tax identifiers.

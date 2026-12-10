@@ -2,18 +2,18 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 期末外币重估 (month-end FX valuation), SAP style (owner 2026-12-08, the Rust version's design of 2026-12-05): a run values the
+// Month-end foreign-currency revaluation, SAP style (owner 2026-12-08, the Rust version's design of 2026-12-05): a run values the
 // foreign-currency balances on a key date (the end date), posts the difference on the key date and reverses it on the next day, so
 // every month values from the book amounts again and nothing keeps a "last valuation".
 // - Customer / vendor open items: remaining × adjustment rate − remaining (LCY). The open items are not touched (no detailed entries):
-//   receivables / payables take subledger lines only, so the difference goes to the control account's 汇率重估调整科目 (account
+//   receivables / payables take subledger lines only, so the difference goes to the control account's exchange rate revaluation adjustment account (account
 //   setting, a balance sheet account shown next to receivables / payables), against the currency's unrealized gain / loss account.
 //   An application later realizes the gain / loss against the original LCY.
 // - Foreign-currency bank accounts: balance × rate − balance (LCY) as a bank ledger entry of 0 in the currency (the bank ledger and
 //   its G/L account stay equal), against the currency's unrealized gain / loss account.
 // - Run again on the same key date (a wrong month-end rate corrected): the whole valuation is computed afresh; only the change is
 //   posted, on the key date and on the reversal day, so the key date shows the new valuation and the next day reverses it whole.
-// Each run writes 汇率调整登记 rows: the valuation now in effect per bucket and what this run changed.
+// Each run writes exchange rate adjustment register rows: the valuation now in effect per bucket and what this run changed.
 // - Per currency type: the run values in LCY and in each parallel currency of the book (or those asked for), each on its own: in a
 //   parallel currency, an open item's remaining amount at the key date's adjustment rate into it against its carrying amount in it
 //   (base-currency items too; an item in that very currency is already right), a bank account's balance against its G/L account's
@@ -26,12 +26,12 @@ public class ExchAdjRegister
     public DateTime PostingDate { get; set; }
     public DateTime EndDate { get; set; }
     public string DocNo { get; set; } = "";
-    /// 账户类型: 客户 / 供应商 / 银行账户; 过账组 (or the bank account).
+    /// Account type: customer / vendor / bank account; posting group (or the bank account).
     public string AccountType { get; set; } = "";
     public string Group { get; set; } = "";
     public string Currency { get; set; } = "";
     public decimal Rate { get; set; }
-    /// 调整基数 / 调整基数（本位币，重估前）/ 重估金额（本位币，本次之后在关键日生效的数）.
+    /// Adjustment base / adjustment base (LCY, before revaluation) / revaluation amount (LCY, the figure in effect from the key date after this run).
     public decimal AdjustedBase { get; set; }
     public decimal AdjustedBaseLcy { get; set; }
     public decimal AdjustedAmount { get; set; }
@@ -41,7 +41,7 @@ public class ExchAdjRegister
     public int AccountId { get; set; }
     /// What this run posted for the bucket on the key date (the change against the key date's earlier runs).
     public decimal Change { get; set; }
-    /// 冲回日期 (the day after the key date) and the register of the reversal.
+    /// Reversal date (the day after the key date) and the register of the reversal.
     public DateTime ReversalDate { get; set; }
     public int ReversalRegisterNo { get; set; }
     /// The currency type valued: 0 = LCY, otherwise the parallel currency's slot (amounts above are then in that currency).
@@ -58,7 +58,7 @@ public record ExchAdjReq(DateTime EndDate, DateTime? PostingDate = null, string?
 public record ExchAdjLine(string AccountType, string Group, string Name, string Currency, string DocNo, int EntryNo, DateTime? DueDate,
     decimal Remaining, decimal RemainingLcy, decimal Rate, decimal NewLcy, decimal Diff, int ControlAccountId, int Slot = 0);
 
-/// 一组待重估：Now 是现在算出的重估差额（本位币或平行币种），Posted 是这个截止日已过账、仍在生效的，要过账的是 Now − Posted。
+/// One group to be revalued: Now is the revaluation difference worked out now (local currency or parallel currency), Posted is what was posted at this cut-off date and is still in effect; what is posted is Now - Posted.
 public record ExchAdjPending(int Slot, string AccountType, string Group, string Currency, int ControlAccountId, int PostAccountId,
     List<ExchAdjLine> Lines, decimal Now, decimal Posted, decimal Rate, string ValuedIn);
 
@@ -158,7 +158,7 @@ public partial class GlBook
         return lines;
     }
 
-    /// The control account's 汇率重估调整科目, which takes the open items' valuation.
+    /// The control account's exchange rate revaluation adjustment account, which takes the open items' valuation.
     int ValuationAccountOf(int controlAccountId)
     {
         var id = InfoOf(controlAccountId).FxValuationAccountId;
@@ -166,9 +166,9 @@ public partial class GlBook
         return id;
     }
 
-    /// 待重估：截止日每一组（币种类型、账户类型、过账组或银行、币种、控制科目）现在算出的重估差额（Now）和这天以前几次已过账、
-    /// 仍在生效的（Posted）不同的，连同组里的分录行。运行外币重估就过账 Now − Posted。PostAccountId 是重估差额记的科目：
-    /// 客户 / 供应商是控制科目的汇率重估调整科目（没设为 0），银行是银行科目。
+    /// To be revalued: at the cut-off date for each group (currency type, account type, posting group or bank, currency, control account), the revaluation difference worked out now (Now) that differs from what earlier postings before this date
+    /// that are still in effect (Posted), together with the entry lines of the group. Running foreign-currency revaluation posts Now - Posted. PostAccountId is the account the revaluation difference is recorded to:
+    /// for customers / vendors the control account's exchange rate revaluation adjustment account (0 if not set), for banks the bank account.
     public List<ExchAdjPending> PendingExchAdj(ExchAdjReq r)
     {
         var key = r.EndDate.Date;
@@ -268,6 +268,6 @@ public partial class GlBook
         return made;
     });
 
-    /// 预览过账 of the valuation (both the key date and the reversal).
+    /// Preview posting of the valuation (both the key date and the reversal).
     public PostingPreview PreviewExchAdj(ExchAdjReq r) => DryRun(L.T("Foreign currency revaluation (key date {0:yyyy-MM-dd}, reversed next day)", r.EndDate), () => AdjustExchRates(r));
 }

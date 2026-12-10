@@ -1,49 +1,49 @@
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 银行交易: 收款单 / 付款单 / 转账单, saved as drafts (未过账) first like the 凭证单, edited, then posted.
-// 收款单 / 付款单 have lines (客户 or 供应商 payments, or amounts straight to G/L accounts) against one bank account and post
+// Bank transactions: receipt document / payment document / transfer voucher, saved as drafts (Unposted) first like the voucher document, edited, then posted.
+// Receipt documents / payment documents have lines (customer or vendor payments, or amounts straight to G/L accounts) against one bank account and post
 // as one document through PostPaymentVoucher (next to PostDirectPayment). A party line may name the open entries it pays
-// (核销到, BC Applies-to): posting applies the line's payment entry to them in the same posting; anything left, or a line
-// without them, is applied later on the 核销单. 转账单 posts money from one bank account to another (PostBankTransfer below) as one
-// 普通凭证 through the same posting pipeline (Post), with a bank ledger entry on each bank account.
+// (apply to, BC Applies-to): posting applies the line's payment entry to them in the same posting; anything left, or a line
+// without them, is applied later on the application document. A transfer voucher posts money from one bank account to another (PostBankTransfer below) as one
+// ordinary voucher through the same posting pipeline (Post), with a bank ledger entry on each bank account.
 
 public enum BankDocStatus { Open, Posted }
 
-/// 收款单 (money in) or 付款单 (money out).
+/// Receipt document (money in) or payment document (money out).
 public enum PaymentDirection { Receipt, Payment }
 
-/// What a 收款单 / 付款单 line is: a customer (收款单 only), a vendor (付款单 only) or a G/L account (both).
+/// What a receipt / payment document line is: a customer (receipt document only), a vendor (payment document only) or a G/L account (both).
 /// The direct payment takes money in from customers and pays vendors only, so each direction has one party side.
 public enum PaymentLineKind { Customer, Vendor, Account }
 
-/// 收款单 / 付款单: date, 银行账户, 币种, 说明, 外部单据号, 原因代码, and lines. Total = the lines' amounts.
+/// Receipt document / payment document: date, bank account, currency, description, external document no., reason code, and lines. Total = the lines' amounts.
 public class PaymentDoc
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public PaymentDirection Direction { get; set; }
     public DateTime Date { get; set; }
-    /// 单据日期 (blank = the posting date).
+    /// Document date (blank = the posting date).
     public DateTime? DocumentDate { get; set; }
     /// 0 while not chosen.
     public int BankAccountId { get; set; }
     /// The document's currency (blank = LCY); every line is in it. A foreign-currency bank account only takes its own currency.
     public string Currency { get; set; } = "";
-    /// 汇率 typed on the document (null = the rate table's on the posting date).
+    /// Exchange rate typed on the document (null = the rate table's on the posting date).
     public decimal? CurrencyRate { get; set; }
     public string Description { get; set; } = "";
     public string ExtDocNo { get; set; } = "";
     public string? ReasonCode { get; set; }
     public BankDocStatus Status { get; set; }
-    /// The 普通凭证 it posted (blank while open).
+    /// The ordinary voucher it posted (blank while open).
     public string PostedDocNo { get; set; } = "";
-    /// 更正自: the posted document this draft corrects (its posting first 冲销es it); null = an ordinary draft.
+    /// Corrected from: the posted document this draft corrects (its posting reverses it first); null = an ordinary draft.
     public string? CorrectsDocNo { get; set; }
     public List<PaymentLine> Lines { get; set; } = new();
 
-    // A draft saved before 收付款单 had lines kept one party and amount on the document itself. Read as its one line
+    // A draft saved before receipt / payment documents had lines kept one party and amount on the document itself. Read as its one line
     // (BankDocOps.LinesOf); cleared when the draft is saved or posted again.
     public int ContactId { get; set; }
     public decimal Amount { get; set; }
@@ -52,7 +52,7 @@ public class PaymentDoc
     public int PostedEntryNo { get; set; }
 }
 
-/// A 收款单 / 付款单 line: the customer / vendor (ContactId) or the G/L account (AccountId), 说明, 部门, 项目, 金额.
+/// A receipt / payment document line: the customer / vendor (ContactId) or the G/L account (AccountId), description, department, project, amount.
 public class PaymentLine
 {
     public int LineNo { get; set; }
@@ -67,16 +67,16 @@ public class PaymentLine
     public string? Project { get; set; }
     /// The customer / vendor ledger entry the line wrote when posted (0 otherwise).
     public int PostedEntryNo { get; set; }
-    /// 核销到: the party's open ledger entries the line's payment entry is applied to when the document posts (empty = left
+    /// Apply to: the party's open ledger entries the line's payment entry is applied to when the document posts (empty = left
     /// unapplied, as before). Kept as chosen after posting.
     public List<PaymentApply> Applies { get; set; } = new();
-    /// 递延（科目行）：会计选的递延模板代码（空 = 不递延），和行上改的开始日期、期数（空 = 按模板）。过账时整张递延计划一次过完。
+    /// Deferral (account lines): the deferral template code picked by the accountant (empty = no deferral), and the start date and number of periods changed on the line (empty = per template). At posting the whole deferral schedule is posted in one go.
     public string? DeferralCode { get; set; }
     public DateTime? DeferralStart { get; set; }
     public int? DeferralPeriods { get; set; }
 }
 
-/// One 核销到 choice on a 收款单 / 付款单 line: the customer / vendor ledger entry and how much of it (blank = all of it, as
+/// One "apply to" choice on a receipt / payment document line: the customer / vendor ledger entry and how much of it (blank = all of it, as
 /// far as the line's payment reaches). Applied by the application engine (ApplySet) when the document posts.
 public class PaymentApply
 {
@@ -84,16 +84,16 @@ public class PaymentApply
     public decimal? Amount { get; set; }
 }
 
-/// 转账单: money from one bank account to another. Amount is what leaves the 转出 account (its currency); AmountIn is
-/// what arrives on the 转入 account when the two accounts are in different currencies (blank when the same).
+/// Transfer voucher: money from one bank account to another. Amount is what leaves the transfer-out account (its currency); AmountIn is
+/// what arrives on the transfer-in account when the two accounts are in different currencies (blank when the same).
 public class BankTransferDoc
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public DateTime Date { get; set; }
-    /// 单据日期 (blank = the posting date).
+    /// Document date (blank = the posting date).
     public DateTime? DocumentDate { get; set; }
     public int FromBankAccountId { get; set; }
     public int ToBankAccountId { get; set; }
@@ -105,7 +105,7 @@ public class BankTransferDoc
     public string? Project { get; set; }
     public BankDocStatus Status { get; set; }
     public string PostedDocNo { get; set; } = "";
-    /// 更正自: the posted document this draft corrects (its posting first 冲销es it); null = an ordinary draft.
+    /// Corrected from: the posted document this draft corrects (its posting reverses it first); null = an ordinary draft.
     public string? CorrectsDocNo { get; set; }
 }
 
@@ -117,10 +117,10 @@ public partial class BcMaster
     public Ledgerline.Domain.Tables.ITransferDocTable TransferDocs { get; set; } = new Ledgerline.Domain.Tables.MemTransferDocTable();
 }
 
-/// A line to save: Type "customer" / "vendor" / "account" (客户 / 供应商 / 科目; blank = account when Account is given, else
+/// A line to save: Type "customer" / "vendor" / "account" (customer / vendor / account; blank = account when Account is given, else
 /// the direction's party), Contact = code or name, Account = account code. Anything may still be missing on a draft.
-/// AppliesTo (party lines only): 核销到, the open entries the line is applied to when it posts (amount blank = all).
-/// Deferral（科目行）：递延模板代码（空 = 不递延）；DeferralStart / DeferralPeriods：行上改的开始日期、期数（空 = 按模板）。
+/// AppliesTo (party lines only): apply to, the open entries the line is applied to when it posts (amount blank = all).
+/// Deferral (account lines): deferral template code (empty = no deferral); DeferralStart / DeferralPeriods: the start date and number of periods changed on the line (empty = per template).
 public record PaymentLineReq(string? Type = null, string? Contact = null, string? Account = null, decimal? Amount = null,
     string? Description = null, string? Dept = null, string? Project = null, List<ApplyEntryReq>? AppliesTo = null,
     string? Deferral = null, DateTime? DeferralStart = null, int? DeferralPeriods = null);
@@ -132,7 +132,7 @@ public record PaymentDocReq(DateTime Date, string? Bank = null, string? Currency
 public record TransferDocReq(DateTime Date, string? FromBank = null, string? ToBank = null, decimal? Amount = null, decimal? AmountIn = null,
     string? Description = null, string? ReasonCode = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null, int? Version = null);
 
-/// 转账单 posting: from one bank account to another on a date.
+/// Transfer voucher posting: from one bank account to another on a date.
 public record BankTransferReq(string FromBank, string ToBank, DateTime Date, decimal Amount, decimal? AmountIn = null,
     string? Description = null, string? DocNo = null, string? ReasonCode = null, string? Dept = null, string? Project = null,
     DateTime? DocumentDate = null);
@@ -154,7 +154,7 @@ public static class BankDocOps
     public static string TableOf(PaymentDirection d) => d == PaymentDirection.Receipt ? ReceiptTable : PaymentTable;
     public static CvSide SideOf(PaymentDirection d) => d == PaymentDirection.Receipt ? CvSide.Customer : CvSide.Vendor;
 
-    /// The direction a 收款单 / 付款单 number belongs to (each has its own prefix); null for any other number.
+    /// The direction a receipt document / payment document number belongs to (each has its own prefix); null for any other number.
     public static PaymentDirection? DirectionOf(string no) =>
         no.StartsWith(ReceiptPrefix + "-") ? PaymentDirection.Receipt : no.StartsWith(PaymentPrefix + "-") ? PaymentDirection.Payment : null;
 
@@ -169,7 +169,7 @@ public static class BankDocOps
         Blank(code) is not { } c ? null
             : m.BankAccounts.FirstOrDefault(b => b.Code == c) ?? throw new ArgumentException(L.T("Bank account not found: {0}", c));
 
-    // ---------- 收款单 / 付款单 ----------
+    // ---------- Receipt documents / Payment documents ----------
 
     public static string KindText(this PaymentLineKind k) => k switch
     {
@@ -182,7 +182,7 @@ public static class BankDocOps
         PaymentLineKind.Customer => "customer", PaymentLineKind.Vendor => "vendor", _ => "account"
     };
 
-    /// The party a direction's party lines are: customers on a 收款单, vendors on a 付款单.
+    /// The party a direction's party lines are: customers on a receipt document, vendors on a payment document.
     public static PaymentLineKind PartyKind(PaymentDirection d) => d == PaymentDirection.Receipt ? PaymentLineKind.Customer : PaymentLineKind.Vendor;
 
     /// A saved line's type: as given, else an account line when an account is given, else the direction's party.
@@ -195,7 +195,7 @@ public static class BankDocOps
         var t => throw new ArgumentException(L.T("Line type can only be customer, vendor or account: {0}", t))
     };
 
-    /// The draft's lines. A draft saved before 收付款单 had lines reads as one line with its party, amount, 部门 and 项目.
+    /// The draft's lines. A draft saved before receipt / payment documents had lines reads as one line with its party, amount, department and project.
     public static List<PaymentLine> LinesOf(PaymentDoc d) =>
         d.Lines.Count > 0 || (d.ContactId == 0 && d.Amount == 0 && d.Dept == null && d.Project == null) ? d.Lines
             : [new PaymentLine { LineNo = 1, Kind = PartyKind(d.Direction), ContactId = d.ContactId, Amount = d.Amount, Dept = d.Dept, Project = d.Project, PostedEntryNo = d.PostedEntryNo }];
@@ -221,7 +221,7 @@ public static class BankDocOps
                 LineNo = n, Kind = kind, Amount = l.Amount ?? 0, Description = l.Description?.Trim() ?? "",
                 Dept = Blank(l.Dept), Project = Blank(l.Project)
             };
-            // 草稿可以先不选往来方或科目、先不填金额；过账时再查（PaymentReq）。
+            // A draft may leave the party or account unpicked and the amount unfilled; they are checked at posting (PaymentReq).
             if (kind == PaymentLineKind.Account)
             {
                 if (Blank(l.Account) is { } acc) line.AccountId = m.AccByCode(acc);
@@ -236,7 +236,7 @@ public static class BankDocOps
                 if (kind == PaymentLineKind.Vendor && !c.IsVendor) throw new ArgumentException(L.T("Line {0}: {1} is not a vendor", n, c.Name));
                 line.ContactId = c.Id;
             }
-            // 核销到: kept as chosen; whether each entry is this party's, open and in the document's currency is checked when
+            // Apply to: kept as chosen; whether each entry is this party's, open and in the document's currency is checked when
             // it posts (the application engine). Here only what makes the choice itself unreadable.
             foreach (var a in l.AppliesTo ?? [])
             {
@@ -258,7 +258,7 @@ public static class BankDocOps
         CheckReason(m, reason);
         var bank = BankOf(m, r.Bank);
         var lines = PaymentLines(m, dir, r.Lines ?? []);
-        // 币种: as given; otherwise a foreign-currency bank account's own, else the first party's.
+        // Currency: as given; otherwise a foreign-currency bank account's own, else the first party's.
         var party = lines.FirstOrDefault(l => l.ContactId != 0) is { } pl ? m.ContactById(pl.ContactId) : null;
         var cur = r.Currency != null ? r.Currency.Trim()
             : bank is { Currency.Length: > 0 } ? bank.Currency : party?.Currency ?? "";
@@ -310,7 +310,7 @@ public static class BankDocOps
         return d;
     }
 
-    /// What an open draft posts as, with each party line's 核销到. Used for the preview and the posting itself. The rest (party is a
+    /// What an open draft posts as, with each party line's apply to. Used for the preview and the posting itself. The rest (party is a
     /// customer / vendor, the account takes direct postings and is no bank account's, bank currency, posting window) is
     /// checked by PostPaymentVoucher.
     public static PaymentVoucherReq PaymentReq(BcMaster m, string no)
@@ -361,8 +361,8 @@ public static class BankDocOps
         return d;
     }
 
-    /// 按草稿过账成一张单据（PostPaymentVoucher 不改），再把选了递延的科目行的整张递延计划一次过完（GlBook.PostDeferrals）；
-    /// 一起成功或一起不过账。过账和过账前的预览都走这里，预览里就能看到递延分录。
+    /// Post one document from the draft (PostPaymentVoucher unchanged), then post in one go the whole deferral schedule of account lines that picked a deferral (GlBook.PostDeferrals);
+    /// they succeed together or none is posted. Posting and the preview before posting both go through here, so the deferral entries can be seen in the preview.
     public static PaymentVoucherPosted PostWithDeferrals(GlBook gl, string no) => gl.Atomic(() =>
     {
         var d = OpenPayment(gl.M, no);
@@ -371,7 +371,7 @@ public static class BankDocOps
         return posted;
     });
 
-    // ---------- 转账单 ----------
+    // ---------- Transfer vouchers ----------
 
     /// Save a draft: a new one when no is blank, else replace the open draft's fields. Accounts and amounts may still be
     /// missing; they are checked when it posts.
@@ -401,7 +401,7 @@ public static class BankDocOps
         d.FromBankAccountId = from?.Id ?? 0;
         d.ToBankAccountId = to?.Id ?? 0;
         d.Amount = r.Amount ?? 0;
-        // 转入金额 only means something between accounts of different currencies.
+        // Transfer-in amount only means something between accounts of different currencies.
         d.AmountIn = from != null && to != null && from.Currency == to.Currency ? null : r.AmountIn;
         d.Description = r.Description?.Trim() ?? "";
         d.ReasonCode = reason;
@@ -454,11 +454,11 @@ public static class BankDocOps
 
 public partial class GlBook
 {
-    /// 转账单: money leaves one bank account and arrives on another, as one 普通凭证 through Post: debit the 转入 account's
-    /// G/L account, credit the 转出 one, each line a bank line so both accounts get their bank ledger entry.
+    /// Transfer voucher: money leaves one bank account and arrives on another, as one ordinary voucher through Post: debit the transfer-in account's
+    /// G/L account, credit the transfer-out one, each line a bank line so both accounts get their bank ledger entry.
     /// Same currency: one amount. Different currencies: the amount out and the amount in are both entered. The transfer is
-    /// valued in LCY at the 转出 side (its exchange rate on the date); the 转入 side takes that value, except an LCY 转入
-    /// account, which takes what actually arrived: the difference is a realized exchange gain or loss on the 转出 currency's
+    /// valued in LCY at the transfer-out side (its exchange rate on the date); the transfer-in side takes that value, except an LCY transfer-in
+    /// account, which takes what actually arrived: the difference is a realized exchange gain or loss on the transfer-out currency's
     /// accounts (the accounts its currency card names, the same the customer / vendor applications use).
     public GlDoc PostBankTransfer(BankTransferReq r) => Atomic(() =>
     {
@@ -513,7 +513,7 @@ public partial class GlBook
         if (diff != 0)
         {
             // Worked out by the posting, not entered: like the realized gain / loss of an application, it does not go
-            // through the 直接过账 check of the accountant's own lines.
+            // through the direct posting check of the accountant's own lines.
             var acc = GainAcc(from.Currency, true, diff > 0);
             d.Lines.Add(new GlLine
             {

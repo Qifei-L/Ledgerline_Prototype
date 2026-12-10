@@ -2,7 +2,7 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// 档位: one click for a group of feature switches (存货, 往来与购销). 自定义 = the switches match no level.
+/// Level: one click for a group of feature switches (inventory, party and trade). Custom = the switches match no level.
 public enum FeatureLevel { Simple, Standard, Full, Custom }
 
 /// What the feature-switch groups share: levels, parsing, and turning switches on / off with the "still in use" check.
@@ -29,7 +29,7 @@ public static class FeatureSwitches
         throw new ArgumentException(L.T("No {0} feature: {1} (available: {2})", group, s, string.Join(" / ", Enum.GetValues<T>().Select(text))));
     }
 
-    /// The level the switches match, or 自定义.
+    /// The level the switches match, or Custom.
     public static FeatureLevel LevelOf<T>(List<T> off, Func<FeatureLevel, HashSet<T>> levelOn) where T : struct, Enum
     {
         var on = Enum.GetValues<T>().Where(f => !off.Contains(f)).ToHashSet();
@@ -45,7 +45,7 @@ public static class FeatureSwitches
         return Enum.GetValues<T>().Where(f => !on.Contains(f)).ToList();
     }
 
-    /// Five names and "等 N 个" for longer lists.
+    /// Five names and "and N more" for longer lists.
     public static List<string> Few(IEnumerable<string> xs)
     {
         var l = xs.ToList();

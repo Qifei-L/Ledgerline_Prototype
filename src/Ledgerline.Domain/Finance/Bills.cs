@@ -2,7 +2,7 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 费用单 (vendor bill / customer non-item invoice) with several G/L lines and taxes, its cancellation, and Update Document
+// Expense document (vendor bill / customer non-item invoice) with several G/L lines and taxes, its cancellation, and Update Document
 // for posted invoices (BC: Purchase Invoice with G/L Account lines, Cancel / Correct, Update Document).
 
 public enum BillDocType { Invoice, CreditMemo }
@@ -72,7 +72,7 @@ public partial class GlBook
         d.ParallelRates = ParallelRatesOf(M, r.ParallelRates);
         d.PaymentTerms = contact.PaymentTerms;
         d.Dept = r.Dept; d.Project = r.Project; d.ReasonCode = r.ReasonCode;
-        // 单据上改的客户 / 供应商过账组（只有科目行，不用一般业务过账组）：应收 / 应付和往来分录都按它。
+        // The customer / vendor posting group changed on the document (only account lines, the general business posting group is not used): the receivable / payable and the party entry both follow it.
         d.PartyGroup = GlOps.DocGroups(M, contact, side == CvSide.Customer, null, r.PartyGroup).Party;
         contact = M.PostingContact(d)!;
 

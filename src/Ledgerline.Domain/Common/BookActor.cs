@@ -1,6 +1,6 @@
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// 操作从哪条路进来：页面、接口、MCP、AI、后台任务。由各入口自己说明，账本只照抄。
+/// Which route the operation came in through: page, API, MCP, AI, background task. Each entry point states it itself, and the ledger only copies it.
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
 public enum ActorChannel { Page, Api, Mcp, Ai, Job }
 
@@ -13,6 +13,6 @@ public static class ActorChannelText
     };
 }
 
-/// 这次写入是谁在做：入口在写入期间交给账本（和时钟一样，写完就拿走）。账本不查用户、不管权限，只把这些值抄到自己的记录上。
-/// 名称是当时的名称，之后用户改名或停用也不改。后台任务没有人点时，名称是「系统」加任务名，用户号为空。
+/// Who is doing this write: the entry hands it to the ledger during the write (like the clock, it is taken away after the write). The ledger does not check users or permissions, it only copies these values onto its own records.
+/// The name is the name at that time and does not change if the user is renamed or disabled later. When a background task has no person who clicked, the name is "System" plus the task name, and the user id is empty.
 public sealed record BookActor(int? UserId, string Name, ActorChannel Channel);

@@ -12,7 +12,7 @@ public enum VatRoundingType
     Down = 2
 }
 
-/// 默认发货 / 收货数量 (BC: Default Quantity to Ship / Receive): the order's remaining quantity, or blank (every line says how much).
+/// Default quantity to ship / receive (BC: Default Quantity to Ship / Receive): the order's remaining quantity, or blank (every line says how much).
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum DefaultQtyMode
 {
@@ -108,11 +108,11 @@ public sealed class GlSetup
     public bool RegisterTime { get; set; }
     public bool CheckGlAccountUsage { get; set; } = true;
     public decimal InvoiceRoundingPrecision { get; set; } = 0.01m;
-    /// 发票舍入方式 (Inv. Rounding Type (LCY)).
+    /// Invoice rounding type (Inv. Rounding Type (LCY)).
     public VatRoundingType InvRoundingType { get; set; } = VatRoundingType.Nearest;
-    /// 本位币: the same as 公司信息's currency (GetGlSetup fills it from there; it is not kept separately).
+    /// Local currency: the same as the company information's currency (GetGlSetup fills it from there; it is not kept separately).
     public string LocalCurrencyCode { get; set; } = "CNY";
-    /// 允许未实现增值税: off = tax codes recognised on payment (not on the invoice) can't post.
+    /// Allow unrealized VAT: off = tax codes recognised on payment (not on the invoice) can't post.
     public bool UnrealizedVatEnabled { get; set; }
     public VatRoundingType VatRoundingType { get; set; } = VatRoundingType.Nearest;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
@@ -145,17 +145,17 @@ public sealed class SalesReceivablesSetup
     public bool AllowDirectCreditMemo { get; set; } = true;
     public bool AllowDirectDebitNote { get; set; } = true;
     public bool CopyCommentsToInvoice { get; set; } = true;
-    /// 逾期余额提醒 (Credit Warnings: Overdue Balance).
+    /// Overdue balance warning (Credit Warnings: Overdue Balance).
     public bool OverdueWarning { get; set; } = true;
-    /// 缺货提醒 (Stockout Warning).
+    /// Stock-out warning (Stockout Warning).
     public bool StockoutWarning { get; set; } = true;
-    /// 贷项通知单时自动退货收货 (Return Receipt on Credit Memo): off = stock lines come from posted return receipts.
+    /// Automatic return receipt on credit memo (Return Receipt on Credit Memo): off = stock lines come from posted return receipts.
     public bool ReturnReceiptOnCreditMemo { get; set; } = true;
-    /// 外部单据号必填 (Ext. Doc. No. Mandatory).
+    /// External document no. mandatory (Ext. Doc. No. Mandatory).
     public bool ExtDocNoMandatory { get; set; }
-    /// 过账时检查预付款 (Check Prepmt. when Posting): an order's prepayment must be paid before it ships or is invoiced.
+    /// Check prepayment when posting (Check Prepmt. when Posting): an order's prepayment must be paid before it ships or is invoiced.
     public bool CheckPrepmtWhenPosting { get; set; }
-    /// 默认发货数量 (Default Quantity to Ship).
+    /// Default quantity to ship (Default Quantity to Ship).
     public DefaultQtyMode DefaultQtyToShip { get; set; } = DefaultQtyMode.Remainder;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 
@@ -190,15 +190,15 @@ public sealed class PurchasesPayablesSetup
     public bool AllowDirectCreditMemo { get; set; } = true;
     public bool AllowDirectDebitNote { get; set; } = true;
     public bool StrictPurchasePricing { get; set; }
-    /// 发票舍入 (Invoice Rounding): the purchase document's total rounds like a sales one, to the vendor group's rounding account.
+    /// Invoice rounding (Invoice Rounding): the purchase document's total rounds like a sales one, to the vendor group's rounding account.
     public bool InvoiceRounding { get; set; } = true;
-    /// 贷项通知单时自动退货发货 (Return Shipment on Credit Memo): off = stock lines come from posted return shipments.
+    /// Automatic return shipment on credit memo (Return Shipment on Credit Memo): off = stock lines come from posted return shipments.
     public bool ReturnShipmentOnCreditMemo { get; set; } = true;
-    /// 订单备注带到发票 (Copy Comments Order to Invoice).
+    /// Copy order comments to the invoice (Copy Comments Order to Invoice).
     public bool CopyCommentsToInvoice { get; set; } = true;
-    /// 过账时检查预付款 (Check Prepmt. when Posting).
+    /// Check prepayment when posting (Check Prepmt. when Posting).
     public bool CheckPrepmtWhenPosting { get; set; }
-    /// 默认收货数量 (Default Qty. to Receive).
+    /// Default quantity to receive (Default Qty. to Receive).
     public DefaultQtyMode DefaultQtyToReceive { get; set; } = DefaultQtyMode.Remainder;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 

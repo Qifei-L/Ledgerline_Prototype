@@ -3,15 +3,15 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 客户分类账 / 供应商分类账 (Customer / Vendor Ledger Entries) and their 明细分录 (Detailed Ledger Entries), BC style.
+// Customer Ledger / Vendor Ledger (Customer / Vendor Ledger Entries) and their detailed ledger entries, BC style.
 // A ledger entry is written once, when its document or journal line posts; what happens to it afterwards (applications,
 // payment discounts, exchange rate adjustments, realized gains and losses, unapplications) is appended as detailed entries.
 // Remaining Amount and Remaining Amt. (LCY) are the sums of the detailed entries (FlowFields in BC).
 //
 // Application of an amount A between an entry being paid (O, e.g. an invoice) and the paying entry (N, e.g. a payment), same currency:
-//   O: 核销 −A at O's original rate;  N: 核销 +A at the same LCY amount (applications post nothing to the G/L);
-//   O: 付款折扣 / 付款容差 (the rest of O that is let go), at N's rate, to the posting group's discount / tolerance account;
-//   N: 已实现收益/损失 = what N really gave in LCY − what O was booked at (to the currency's realized gains / losses account);
+//   O: apply -A at O's original rate;  N: apply +A at the same LCY amount (applications post nothing to the G/L);
+//   O: payment discount / payment tolerance (the rest of O that is let go), at N's rate, to the posting group's discount / tolerance account;
+//   N: realized gain / loss = what N really gave in LCY - what O was booked at (to the currency's realized gains / losses account);
 //   O and N: the unrealized gain / loss earlier exchange rate adjustments put on them is reversed in proportion (BC behaviour).
 // Positive LCY on a gain / loss detailed entry = more receivable or less payable = a gain.
 
@@ -47,42 +47,42 @@ public static class CvText
     };
 }
 
-/// 客户分类账分录 / 供应商分类账分录. Amounts carry the G/L sign: a customer invoice and a vendor payment are positive.
+/// Customer ledger entry / vendor ledger entry. Amounts carry the G/L sign: a customer invoice and a vendor payment are positive.
 public class CvEntry
 {
     public int No { get; set; }
     public CvSide Side { get; set; }
     public int ContactId { get; set; }
     public DateTime Date { get; set; }
-    /// 单据日期 (Document Date) of the document that made it; blank = the posting date.
+    /// Document Date of the document that made it; blank = the posting date.
     public DateTime? DocumentDate { get; set; }
-    /// 销售员 / 采购员代码 of the document that made it (blank = none).
+    /// Salesperson / purchaser code of the document that made it (blank = none).
     public string? Salesperson { get; set; }
     public CvDocType DocType { get; set; }
     public string DocNo { get; set; } = "";
     public int DocId { get; set; }
     public string ExtDocNo { get; set; } = "";
     public string Description { get; set; } = "";
-    /// 币种 (blank = LCY), 原始汇率 (the rate it posted at) and 调整后汇率 (the last exchange rate adjustment's).
+    /// Currency (blank = LCY), original rate (the rate it posted at) and adjusted rate (the last exchange rate adjustment's).
     public string Currency { get; set; } = "";
     public decimal Rate { get; set; } = 1;
     public decimal AdjustedRate { get; set; } = 1;
-    /// 原始金额 / 原始金额（本位币）: the initial entry.
+    /// Original amount / original amount (LCY): the initial entry.
     public decimal Amount { get; set; }
     public decimal AmountLcy { get; set; }
-    /// 剩余金额 / 剩余金额（本位币）: the sums of the detailed entries (recomputed when the book is loaded).
+    /// Remaining amount / remaining amount (LCY): the sums of the detailed entries (recomputed when the book is loaded).
     public decimal Remaining { get; set; }
     public decimal RemainingLcy { get; set; }
     public DateTime DueDate { get; set; }
     public string PaymentTerms { get; set; } = "";
-    /// 付款折扣日期, 原始可享付款折扣, 剩余可享付款折扣 (in the entry's currency, with the entry's sign).
+    /// Payment discount date, original payment discount possible, remaining payment discount possible (in the entry's currency, with the entry's sign).
     public DateTime? PmtDiscDate { get; set; }
     public decimal OrigPmtDiscPossible { get; set; }
     public decimal RemPmtDiscPossible { get; set; }
-    /// 最大付款容差 (positive, in the entry's currency).
+    /// Max. payment tolerance (positive, in the entry's currency).
     public decimal MaxPaymentTolerance { get; set; }
     public bool Open { get; set; } = true;
-    /// 结清分录号 / 结清日期 / 结清金额 (Closed by Entry No., Closed at Date, Closed by Amount).
+    /// Closed by Entry No., Closed at Date, Closed by Amount.
     public int ClosedByNo { get; set; }
     public DateTime? ClosedAt { get; set; }
     public decimal ClosedByAmount { get; set; }
@@ -91,7 +91,7 @@ public class CvEntry
     public string PostingGroup { get; set; } = "";
     public int TransactionNo { get; set; }
     public int RegisterNo { get; set; }
-    /// 上次催款级别 and the issued reminder's due date (the next level's grace period counts from it); last finance charge date.
+    /// Last reminder level and the issued reminder's due date (the next level's grace period counts from it); last finance charge date.
     public int LastReminderLevel { get; set; }
     public DateTime? LastReminderDue { get; set; }
     public DateTime? LastFinChargeDate { get; set; }
@@ -99,7 +99,7 @@ public class CvEntry
     public int ReversalOfNo { get; set; }
 }
 
-/// 明细客户 / 供应商分类账分录 (Detailed Cust. / Vendor Ledg. Entry): appended, never changed (an unapplication appends the opposite).
+/// Detailed Cust. / Vendor Ledg. Entry: appended, never changed (an unapplication appends the opposite).
 public class DtlEntry
 {
     public int No { get; set; }
@@ -113,7 +113,7 @@ public class DtlEntry
     public decimal Amount { get; set; }
     public decimal AmountLcy { get; set; }
     public int ContactId { get; set; }
-    /// 已核销分录号 (Applied Cust./Vend. Ledger Entry No.) and the application this belongs to.
+    /// Applied Cust./Vend. Ledger Entry No. and the application this belongs to.
     public int AppliedEntryNo { get; set; }
     public int ApplicationNo { get; set; }
     public int TransactionNo { get; set; }
@@ -127,14 +127,14 @@ public class DtlEntry
     public int OffsetAccountId { get; set; }
     /// On the paid entry's application: the payment discount it still had (restored by an unapplication).
     public decimal? RemPmtDiscBefore { get; set; }
-    /// 平行币种金额 by slot, signed like AmountLcy; missing = 0.
+    /// Parallel-currency amount by slot, signed like AmountLcy; missing = 0.
     public Dictionary<int, decimal>? Parallel { get; set; }
 }
 
 public record ApplyTarget(CvEntry Entry, decimal? Max = null);
 public record ApplyEntryReq(int EntryNo, decimal? Amount = null);
-/// 过账核销 (Post Application): the applying entry and the entries it is applied to (amount = how much of each; blank = all).
-/// Memo (核销单的摘要): added to the posting batch's description (过账批次 / 登记簿上「核销…」那一行后面); blank = as before.
+/// Post Application: the applying entry and the entries it is applied to (amount = how much of each; blank = all).
+/// Memo (the description of the application document): added to the posting batch's description (after the "Application ..." line of the posting batch / register); blank = as before.
 public record ApplyReq(string Side, int EntryNo, List<ApplyEntryReq> Entries, DateTime? Date = null, string? Memo = null);
 public record UnapplyReq(DateTime? Date = null);
 
@@ -148,7 +148,7 @@ public partial class GlBook
     int _depth;
     static readonly MethodInfo Mwc = typeof(object).GetMethod("MemberwiseClone", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    /// 直连模式：被 Touch 的行告诉数据库表对象"这一行可能变了"（见 PgAppendTable 的脏行）。
+    /// Direct mode: a row that was Touched tells the database table object "this row may have changed" (see the dirty rows of PgAppendTable).
     public Action<object>? OnTouched { get; set; }
 
     /// Remember an object's fields before changing them.
@@ -163,7 +163,7 @@ public partial class GlBook
         });
     }
 
-    /// 原地改一行但不要撤销记录（它是这次过账里刚新增的，撤销靠裁掉追加的行）：只告诉数据库表对象这一行变了。
+    /// Change a row in place without an undo record (it was just added in this posting, and undoing works by trimming the appended rows): only tell the database table object that this row changed.
     internal void Dirty(object o) => OnTouched?.Invoke(o);
 
     internal void OnUndo(Action a) => _undo.Add(a);
@@ -192,12 +192,12 @@ public partial class GlBook
         else if (Iles.Count > 0) Replay();
     }
 
-    /// 一个异常正在往外抛时回滚：回滚自己也失败（数据库模式下事务已被一条出错的语句中止，回滚要发的 SQL 会得到 25P02「事务已中止」）时，
-    /// 不能让它盖掉原来的异常，否则调用方认不出原来的错误（比如可重复读下的 40001 冲突不会被重试）。
+    /// Roll back while an exception is being thrown outward: if the rollback itself also fails (in database mode the transaction was aborted by a statement that failed, and the SQL the rollback has to send gets 25P02 "transaction aborted"),
+    /// it must not cover the original exception, otherwise the caller cannot recognize the original error (for example a 40001 conflict under repeatable read would not be retried).
     void RollbackQuietly(BookMark mark)
     {
         try { Rollback(mark, false); }
-        catch { /* 原来的异常更有用，由调用方的 throw 继续往外抛 */ }
+        catch { /* The original exception is more useful, and is thrown on by the caller's throw */ }
     }
 
     /// Run a write as one unit: if ANY exception is thrown (ArgumentException, DomainException, or unexpected),
@@ -262,8 +262,8 @@ public partial class GlBook
     }
 
     // ---------- writing entries ----------
-    /// 冻结 (BC Blocked) on a new customer / vendor ledger entry. Customer 全部: nothing posts; 开票: no invoice or debit note
-    /// (credit memos, payments and refunds still post). Vendor 全部: nothing posts; 付款: no payment. 隐私冻结 stops everything.
+    /// Blocked (BC Blocked) on a new customer / vendor ledger entry. Customer All: nothing posts; Invoice: no invoice or debit note
+    /// (credit memos, payments and refunds still post). Vendor All: nothing posts; Payment: no payment. Privacy blocked stops everything.
     void CheckPartyBlocked(CvSide side, Contact c, CvDocType type)
     {
         if (c.PrivacyBlocked) throw new ArgumentException(L.T("{0} {1} is frozen for privacy and cannot be posted", side.Text(), c.Name));
@@ -473,7 +473,7 @@ public partial class GlBook
             DtlGl(d, date, n, 0, acc, L.T("Parallel currency {0} realized exchange {1} {2}↔{3}", p.Currency, (v > 0 ? L.T("gain") : L.T("loss")), n.DocNo, o.DocNo), par);
         }
 
-        // 5. Unrealized VAT of either document is realized in proportion (BC: 未实现增值税 on partial payments).
+        // 5. Unrealized VAT of either document is realized in proportion (BC: unrealized VAT on partial payments).
         RealizeVatPart(d, o, a + x, closeO, date, appNo);
         RealizeVatPart(d, n, a, closeN, date, appNo);
 
@@ -499,7 +499,7 @@ public partial class GlBook
         e.Open = false; e.ClosedByNo = by.No; e.ClosedAt = date; e.ClosedByAmount = amount;
     }
 
-    /// Unrealized VAT (收付款时实现) of the entry's document: realized in proportion to what was applied (all of what is left when it closes).
+    /// Unrealized VAT (realized on receipt / payment) of the entry's document: realized in proportion to what was applied (all of what is left when it closes).
     void RealizeVatPart(GlDoc d, CvEntry e, decimal applied, bool closing, DateTime date, int appNo)
     {
         if (e.DocId == 0 || e.Amount == 0) return;
@@ -528,7 +528,7 @@ public partial class GlBook
         }
     }
 
-    // ---------- 过账核销 / 撤销核销 ----------
+    // ---------- Post application / Unapply ----------
     /// Post Application: apply posted entries to each other (no new document). Gains / losses and discounts post on the application date.
     public int PostApplication(ApplyReq r) => Atomic(() =>
     {
@@ -616,7 +616,7 @@ public partial class GlBook
     }
 
     // ---------- reversal of journal transactions ----------
-    /// 冲销交易 of a payment or journal line with customer / vendor / bank entries: must be unapplied first; the reversing entries
+    /// Reversal transaction of a payment or journal line with customer / vendor / bank entries: must be unapplied first; the reversing entries
     /// close the originals (BC).
     void CheckCvReversible(HashSet<int> txns)
     {
@@ -656,11 +656,11 @@ public partial class GlBook
     public record AgingItem(CvEntry Entry, decimal Remaining, decimal RemainingLcy, int DaysOverdue, int Bucket);
     public record AgingRow(Contact Contact, decimal[] Buckets, decimal Total, decimal TotalFcy, string Currency, List<AgingItem> Items);
 
-    /// 账龄 (Aged Accounts Receivable / Payable) by due date, in LCY: bucket 0 = not due, then periods of `days` days overdue, last = older.
+    /// Aging (Aged Accounts Receivable / Payable) by due date, in LCY: bucket 0 = not due, then periods of `days` days overdue, last = older.
     public List<AgingRow> Aging(CvSide side, DateTime asOf, int days = 30, int periods = 3)
     {
         var rows = new List<AgingRow>();
-        // 截至这一天还有余额的分录和余额。数据库实现一次取回（不读已结清的分录，也不是每条分录再查一次明细分录）。
+        // The entries that still have a balance as of this day, and the balances. The database implementation fetches them in one go (settled entries are not read, and the detailed entries are not queried once per entry).
         var open = CvEntries is Ledgerline.Domain.Tables.ICvOpenAt bulk
             ? bulk.OpenAt(side, asOf)
             : CvEntries.OfSide(side).Where(e => e.Date <= asOf).Select(e => (Entry: e, Rem: RemainingAt(e, asOf)))
@@ -689,7 +689,7 @@ public partial class GlBook
     public record Statement(Contact Contact, string Currency, DateTime From, DateTime To, decimal Opening, List<StatementLine> Lines, decimal Closing,
         List<AgingItem> Overdue);
 
-    /// 对账单 (Customer / Vendor Statement) in each currency the contact uses: opening balance, the period's movements (documents,
+    /// Statement (Customer / Vendor Statement) in each currency the contact uses: opening balance, the period's movements (documents,
     /// discounts, tolerance), closing balance and what is overdue at the end.
     public List<Statement> Statements(CvSide side, int contactId, DateTime from, DateTime to)
     {
@@ -726,7 +726,7 @@ public partial class GlBook
         var all = CvEntries.OfParty(side, contactId);
         var es = all.Where(e => !e.Reversed && e.ReversalOfNo == 0).ToList();
         var year = new DateTime(asOf.Year, 1, 1);
-        // 一次取出这个往来方所有分录的明细分录（不必每条分录查一次）。
+        // Fetch the detailed entries of all this party's entries in one go (no need to query once per entry).
         var dtl = DtlEntries.OfEntries(side, all.Select(e => e.No).ToList()).ToLookup(x => x.EntryNo);
         decimal RemLcy(CvEntry e) => dtl[e.No].Where(x => x.Date <= asOf).Sum(x => x.AmountLcy);
         decimal Rem(CvEntry e) => dtl[e.No].Where(x => x.Date <= asOf).Sum(x => x.Amount);
@@ -743,7 +743,7 @@ public partial class GlBook
 
     static readonly CvStats NoStats = new(0, 0, 0, 0, null, 0, 0, 0, 0);
 
-    /// 一批往来方的 Stats（contactIds 为 null = 这一方全部往来方）。数据库实现一条 SQL 汇总；内存实现一个个算。没有分录的往来方给全零。
+    /// The Stats of a batch of parties (contactIds null = all parties of this side). The database implementation sums them in one SQL; the in-memory one works them out one by one. A party with no entries gets all zeros.
     public Dictionary<int, CvStats> StatsOf(CvSide side, DateTime asOf, IReadOnlyCollection<int> contactIds, bool all = false)
     {
         if (CvEntries is Ledgerline.Domain.Tables.ICvPartyStats bulk)

@@ -9,13 +9,13 @@ public record DirectPaymentReq(string Side, string Contact, DateTime Date, decim
     string? Description = null, string? DocNo = null, string? CurrencyCode = null, string? AppliesToDocNo = null,
     List<int>? AppliesToEntries = null, string? Dept = null, string? Project = null, string? ReasonCode = null, decimal? CurrencyRate = null);
 
-/// One line of a 收款单 / 付款单: Side = the customer / vendor it pays (Code = its code or name), or null for a G/L account
-/// (Code = the account code). Amount is in the document's currency, positive. AppliesTo (party lines only): 核销到, the
+/// One line of a receipt / payment document: Side = the customer / vendor it pays (Code = its code or name), or null for a G/L account
+/// (Code = the account code). Amount is in the document's currency, positive. AppliesTo (party lines only): apply to, the
 /// party's open entries the line's payment entry is applied to in the same posting (amount = how much of each; blank = all).
 public record PaymentVoucherLine(CvSide? Side, string Code, decimal Amount, string? Description = null, string? Dept = null, string? Project = null,
     List<ApplyEntryReq>? AppliesTo = null);
 
-/// 收款单 (Receipt: money in) or 付款单 (money out) with lines, all against one bank account in one currency.
+/// Receipt document (money in) or payment document (money out) with lines, all against one bank account in one currency.
 public record PaymentVoucherReq(bool Receipt, DateTime Date, string Bank, string? CurrencyCode, List<PaymentVoucherLine> Lines,
     string? Description = null, string? ExtDocNo = null, string? DocNo = null, string? ReasonCode = null, DateTime? DocumentDate = null,
     decimal? CurrencyRate = null);
@@ -37,7 +37,7 @@ public partial class GlBook
     /// The old name (POST /api/wht/payments, the country books): now a payment applied to the invoice.
     public GlDoc PostWhtPayment(WhtPaymentReq r) => PostPayment(r);
 
-    /// 付款 / 收款 of one invoice: a payment entry applied to the invoice's entry. The amount it settles includes WHT, which is kept
+    /// Payment / receipt of one invoice: a payment entry applied to the invoice's entry. The amount it settles includes WHT, which is kept
     /// back (vendor) or left with the customer (prepaid WHT) in proportion; the last payment takes what is left of the WHT.
     public GlDoc PostPayment(WhtPaymentReq r) => Atomic(() =>
     {
@@ -197,11 +197,11 @@ public partial class GlBook
         return d;
     });
 
-    /// 收款单 / 付款单 with lines: one bank account, one currency, one posted document. Each line is a customer (收款单) or
-    /// vendor (付款单) payment, written like PostDirectPayment writes one (receivables / payables line, a payment ledger entry
-    /// in the document's currency, applied to the entries the line names (核销到), else — the party set to 自动核销最早 — to its
+    /// Receipt / payment document with lines: one bank account, one currency, one posted document. Each line is a customer (receipt document) or
+    /// vendor (payment document) payment, written like PostDirectPayment writes one (receivables / payables line, a payment ledger entry
+    /// in the document's currency, applied to the entries the line names (apply to), else - the party set to apply automatically to the oldest - to its
     /// oldest open entries), or an amount straight to a G/L account the accountant chose (no tax). The bank account gets ONE
-    /// line, the total, so one bank ledger entry. A 核销到 the engine refuses fails the whole posting.
+    /// line, the total, so one bank ledger entry. An apply to that the engine refuses fails the whole posting.
     /// EntryNos: the ledger entry each line wrote (0 on an account line), in line order.
     public PaymentVoucherPosted PostPaymentVoucher(PaymentVoucherReq r) => Atomic(() =>
     {
@@ -244,7 +244,7 @@ public partial class GlBook
                 if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException(L.T("Line {0}: {1} is not a vendor", n, contact.Name));
                 var control = side == CvSide.Customer ? M.Receivables(contact) : M.Payables(contact);
                 var memo = l.Description ?? r.Description ?? $"{table} {contact.Name}";
-                // The party's own 部门 / 项目 when the line has none (the direct payment gets them through its document's party).
+                // The party's own department / project when the line has none (the direct payment gets them through its document's party).
                 var cd = ContactDims.Get(contact.Id);
                 d.Lines.Add(new GlLine
                 {
@@ -278,7 +278,7 @@ public partial class GlBook
         d.Origin = only.Count == 1 ? $"{table} {only[0].Name}" : table;
 
         // 2. The bank: one line for the total (in the bank's currency on its bank ledger entry).
-        // 部门 / 项目 only when every line has the same.
+        // Department / project only when every line has the same.
         var depts = d.Lines.Select(x => x.Dept).Distinct().ToList();
         var projects = d.Lines.Select(x => x.Project).Distinct().ToList();
         d.Lines.Add(new GlLine
@@ -290,7 +290,7 @@ public partial class GlBook
             AccType = LineAccountType.Bank, AccNo = bank.Code
         });
 
-        // 3. After the lines: each party line's payment entry, applied to the entries the line names (核销到), each up to its
+        // 3. After the lines: each party line's payment entry, applied to the entries the line names (apply to), each up to its
         // amount; a line naming none is applied to the oldest open entries when its party says so.
         var entryNos = new int[r.Lines.Count];
         _hook = doc =>
@@ -384,6 +384,6 @@ public partial class GlBook
     public decimal DueOn(CvEntry e, DateTime date) =>
         Math.Abs(e.Remaining) - (e.PmtDiscDate is { } dd && date <= dd ? Math.Abs(e.RemPmtDiscPossible) : 0);
 
-    /// 工作日期 (Work Date): book today, kept inside the allowed posting period (the pages' default "as of" date).
+    /// Work Date: book today, kept inside the allowed posting period (the pages' default "as of" date).
     public DateTime WorkDate => Today() > AllowTo ? AllowTo : Today() < AllowFrom ? AllowFrom : Today();
 }

@@ -1,15 +1,15 @@
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 催款单 (Reminders) and 财务费用通知单 (Finance Charge Memos), BC style.
-// 创建催款单 (Create Reminders) looks at each customer with reminder terms: open invoices past their due date plus the next level's
+// Reminders and Finance Charge Memos, BC style.
+// Create Reminders looks at each customer with reminder terms: open invoices past their due date plus the next level's
 // grace period (level 1: from the due date; later levels: from the previous reminder's due date) go on a draft reminder at that level,
-// with the level's additional fee. 发出 (Issue) posts the fee (receivables / the posting group's additional fee account) as a ledger
-// entry of type 催款单 and raises the invoices' reminder level. Finance charge memos charge interest (到期余额 × 利率 × 天数 ÷ 利息期间)
+// with the level's additional fee. Issue posts the fee (receivables / the posting group's additional fee account) as a ledger
+// entry of type reminder and raises the invoices' reminder level. Finance charge memos charge interest (balance due x rate x days / interest period)
 // from the due date (or the last memo) to the memo date, plus the fee; issuing posts it to the posting group's interest account.
 
 public class ReminderLine
 {
-    /// 类型: 客户分类账分录 / 附加费 / 利息.
+    /// Type: customer ledger entry / additional fee / interest.
     public string Type { get; set; } = "";
     public int EntryNo { get; set; }
     public string DocNo { get; set; } = "";
@@ -23,7 +23,7 @@ public class ReminderLine
     public string Description { get; set; } = "";
 }
 
-/// 催款单 / 财务费用通知单: a draft until issued (已发出催款单 / 已发出财务费用通知单).
+/// Reminder / finance charge memo: a draft until issued (reminder issued / finance charge memo issued).
 public class ReminderDoc
 {
     public bool FinCharge { get; set; }
@@ -54,7 +54,7 @@ public partial class GlBook
     public Tables.IReminderTable Reminders { get; private set; } = new Tables.MemReminderTable();
     public Tables.IReminderTable FinChargeMemos { get; private set; } = new Tables.MemReminderTable();
 
-    /// 创建催款单: one draft per customer and currency with something to remind (none if a draft for the customer is still open).
+    /// Create reminders: one draft per customer and currency with something to remind (none if a draft for the customer is still open).
     public List<ReminderDoc> CreateReminders(CreateRemindersReq r) => Atomic(() =>
     {
         M.RequireTradeFeature(TradeFeature.Reminders);
@@ -100,7 +100,7 @@ public partial class GlBook
         return made;
     });
 
-    /// 创建财务费用通知单: interest on each overdue open invoice past the grace period, for the days since its due date or the last memo.
+    /// Create finance charge memos: interest on each overdue open invoice past the grace period, for the days since its due date or the last memo.
     public List<ReminderDoc> CreateFinChargeMemos(CreateRemindersReq r) => Atomic(() =>
     {
         M.RequireTradeFeature(TradeFeature.Reminders);
@@ -149,7 +149,7 @@ public partial class GlBook
         Reminders.ByNoOrIssuedNo(no) ?? FinChargeMemos.ByNoOrIssuedNo(no)
         ?? throw new ArgumentException(L.T("Reminder / finance charge memo not found: {0}", no));
 
-    /// 发出 (Issue): fee / interest to the customer (a ledger entry of type 催款单 / 财务费用通知单) and the posting group's account;
+    /// Issue: fee / interest to the customer (a ledger entry of type reminder / finance charge memo) and the posting group's account;
     /// the reminded invoices move up a level.
     public ReminderDoc Issue(string no, IssueReq? r) => Atomic(() =>
     {
@@ -199,7 +199,7 @@ public partial class GlBook
         return doc;
     });
 
-    /// 冲销 of an issued 催款单 / 财务费用通知单: its fee / interest transaction reversed entry for entry on its own date (G/L and the
+    /// Reversal of an issued reminder / finance charge memo: its fee / interest transaction reversed entry for entry on its own date (G/L and the
     /// customer entry), and the invoices it reminded back to the level / last interest date they had before it. Only the latest
     /// one on those invoices can be reversed (an earlier one's level is what a later one built on).
     public GlRegister ReverseIssued(string issuedNo, string? reason = null)

@@ -5,7 +5,7 @@ using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// 读的时候也认的别名（旧写法、中文写法），写出去只用代码。
+/// Aliases also recognized when reading (old spellings, Chinese spellings); only the code is written out.
 [AttributeUsage(AttributeTargets.Field)]
 public sealed class CodeAliasAttribute(params string[] aliases) : Attribute
 {
@@ -19,8 +19,8 @@ public sealed class CodeAliasTextAttribute(params string[] texts) : Attribute
     public IReadOnlyList<string> Texts { get; } = texts;
 }
 
-/// 带固定代码的枚举：代码就是 JSON、账本存档、API 里的那个字符串（如 "amount"、"gl:read"），程序里只用枚举。
-/// 成员用 [JsonStringEnumMemberName("代码")] 标代码；没标代码的成员代码是空串，表示"没有"（只给 0 号成员用）。
+/// Enums with fixed codes: the code is the string in JSON, in the ledger archive and in the API (such as "amount", "gl:read"), and the program only uses the enum.
+/// Members are marked with their code by [JsonStringEnumMemberName("code")]; a member without a code has an empty-string code, meaning "none" (only for member 0).
 public static class CodeEnum
 {
     static class Table<T> where T : struct, Enum
@@ -46,29 +46,29 @@ public static class CodeEnum
         }
     }
 
-    /// 枚举值的代码。
+    /// The code of an enum value.
     public static string Code<T>(this T value) where T : struct, Enum =>
         Table<T>.ToCode.TryGetValue(value, out var code) ? code : throw new InvalidOperationException(L.T("{0} has no value {1}", typeof(T).Name, value));
 
-    /// 按代码找枚举值（不分大小写）；空串找到 0 号"没有"成员（如果有）。
+    /// Find an enum value by code (case-insensitive); the empty string finds member 0, the "none" member (if there is one).
     public static bool TryParse<T>(string? code, out T value) where T : struct, Enum =>
         Table<T>.FromCode.TryGetValue((code ?? "").Trim(), out value);
 
-    /// 按代码找枚举值，找不到报校验错误。
+    /// Find an enum value by code, and report a validation error if it is not found.
     public static T Parse<T>(string? code) where T : struct, Enum =>
         TryParse<T>(code, out var value)
             ? value
             : throw new ValidationDomainException(L.T("Unknown {0} code: {1}; available: {2}", typeof(T).Name, code, string.Join(" / ", Table<T>.ToCode.Values.Where(c => c != ""))));
 
-    /// 没给（null）就是 null，给了就按代码找。
+    /// If not given (null) it is null; if given it is looked up by code.
     public static T? ParseOptional<T>(string? code) where T : struct, Enum => code == null ? null : Parse<T>(code);
 
-    /// 全部有代码的值。
+    /// All the values that have a code.
     public static IReadOnlyList<T> All<T>() where T : struct, Enum =>
         Table<T>.ToCode.Where(p => p.Value != "").Select(p => p.Key).ToList();
 }
 
-/// 带代码枚举的 JSON：读写都用代码（读也认别名）；null 读成 0 号成员；旧存档里的数字照样读。
+/// JSON of enums with codes: reading and writing both use the code (reading also accepts aliases); null is read as member 0; numbers in old archives are still read.
 public sealed class CodeEnumJsonConverter<T> : JsonConverter<T> where T : struct, Enum
 {
     public override bool HandleNull => true;

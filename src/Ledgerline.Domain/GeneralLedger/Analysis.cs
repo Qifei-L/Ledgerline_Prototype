@@ -30,7 +30,7 @@ public class AnaFilter
     public List<string> Values { get; set; } = new();
 }
 
-/// What sits in the four drop zones: 行 / 列 / 值 / 筛选.
+/// What sits in the four drop zones: Rows / Columns / Values / Filters.
 public class AnaLayout
 {
     public List<string> Rows { get; set; } = new();
@@ -209,7 +209,7 @@ public static class Analysis
         _ => throw new ArgumentException(L.T("No such list: {0} (items / ile / values / gl-entries)", page))
     };
 
-    /// The page's rows before any analysis filter (reversed pairs hidden unless 显示已冲销 is on).
+    /// The page's rows before any analysis filter (reversed pairs hidden unless Show reversed is on).
     public static IEnumerable<object> RowsOf(GlBook gl, string page, Dictionary<string, string>? filters)
     {
         var cancelled = gl.CancelledDocs();
@@ -262,7 +262,7 @@ public static class Analysis
 
     static AnaSet IleSet(GlBook gl)
     {
-        // 每行用到才查（成本合计按分录、单据种类按单据），不把全部价值分录 / 单据读进来。
+        // Looked up for each row only when used (total cost by entry, document kind by document), without reading all value entries / documents.
         var costOf = new Dictionary<int, decimal>();
         decimal Cost(int ileNo) { if (!costOf.TryGetValue(ileNo, out var c)) costOf[ileNo] = c = gl.Values.OfIle(ileNo).Sum(v => v.Amount); return c; }
         var kindOf = new Dictionary<int, string?>();
@@ -385,7 +385,7 @@ public class ItemFilter
         var none = Category == NoCategory;
         var cats = Category == null || none ? null : gl.M.CategoryAndBelow(Category);
         var s = Search?.Trim();
-        // 数据库先筛掉能筛的条件（只多不少），下面照旧在内存里按全部条件过一遍：结果和整表过滤一样，但大账套不读不相干的商品。
+        // The database first filters out what it can (it only ever gives more, never less), and below everything is still checked in memory against all conditions: the result is the same as filtering the whole table, but a large book does not read unrelated items.
         var candidates = gl.M.Items.Candidates(new Ledgerline.Domain.Tables.ItemPrefilter(s, cats?.ToArray(), none,
             Type == null ? null : Enum.GetValues<ItemType>().Where(t => t.Text() == Type).ToArray(),
             Costing == null ? null : Enum.GetValues<CostingMethod>().Where(t => t.Text() == Costing).ToArray(),
@@ -406,7 +406,7 @@ public class ItemFilter
             Is(GenProd, i.GenProd) && Is(InvGroup, i.InvGroup) && (Tax == null || i.SalesTaxIds.Concat(i.PurchaseTaxIds).Any(id => gl.M.Tax(id)?.Code == Tax))).ToList();
     }
 
-    /// Built-in views of the item list (BC: 全部 plus a few predefined ones).
+    /// Built-in views of the item list (BC: All plus a few predefined ones).
     public static (string Name, Dictionary<string, string> Filters)[] Predefined => L.Cached<(string Name, Dictionary<string, string> Filters)[]>(() => [
         (L.T("All"), new()), (L.T("In stock"), new() { ["hasStock"] = "true" }), (L.T("Is blocked"), new() { ["blocked"] = "any" }), (L.T("Service"), new() { ["type"] = L.T("Service") }),
     ]);

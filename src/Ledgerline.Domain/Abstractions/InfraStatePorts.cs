@@ -306,13 +306,13 @@ public sealed class InMemoryRetentionPolicyStore : IRetentionPolicyStore
 }
 
 // ============================================================
-// 保留策略的清理标记
+// Retention policy cleanup marks
 // ============================================================
 
-/// 按保留策略"清理过"的登录审计 / 后台任务的 id（这两样不真删，只记一笔，之后不再算候选）。kind 是 "AuthAudit" 或 "BackgroundJobs"。
+/// The ids of login audit entries / background jobs that have been "cleaned" by the retention policy (these are not really deleted, only one record is made, and they are no longer candidates afterwards). kind is "AuthAudit" or "BackgroundJobs".
 public interface IRetentionPurgeStore
 {
-    /// 这一类里已经标记过的 id。
+    /// The ids already marked in this kind.
     IReadOnlySet<long> Marked(string kind);
     void Mark(string kind, IEnumerable<long> ids);
 }
@@ -338,31 +338,31 @@ public sealed class InMemoryRetentionPurgeStore : IRetentionPurgeStore
 }
 
 // ============================================================
-// Webhook 订阅与投递记录
+// Webhook subscriptions and delivery records
 // ============================================================
 
-/// 一条订阅和它的签名密钥原文（订阅对象里只有掩码）。
+/// One subscription and the plain text of its signing secret (the subscription object only holds a mask).
 public sealed record StoredWebhook(WebhookSubscription Model, string RawSecret);
 
-/// Webhook 订阅和投递记录的存放处。返回的对象都是副本；Id 由存储分配。
+/// The store of webhook subscriptions and delivery records. The objects returned are all copies; the Id is assigned by the store.
 public interface IWebhookStore
 {
-    /// 这个账套的订阅，按 Id。
+    /// This book's subscriptions, by Id.
     IReadOnlyList<WebhookSubscription> ListSubscriptions(int bookId);
-    /// 按 Id 取一条（不看账套，调用方自己核对 BookId）。
+    /// Get one by Id (the book is not checked, the caller checks BookId itself).
     StoredWebhook? FindSubscription(int subscriptionId);
-    /// 启用的订阅；bookId = null 取所有账套的。
+    /// Enabled subscriptions; bookId = null takes those of all books.
     IReadOnlyList<StoredWebhook> ActiveSubscriptions(int? bookId);
-    /// 新增（Id 由存储分配），返回存好的。
+    /// Add (the Id is assigned by the store), and return the one that was stored.
     WebhookSubscription AddSubscription(WebhookSubscription model, string rawSecret);
     void SaveSubscription(WebhookSubscription model, string rawSecret);
     bool DeleteSubscription(int subscriptionId);
 
-    /// 投递编号在发请求前就要用（签名的报文里有），所以先取号、投完再记录。
+    /// The delivery number is needed before the request is sent (it is in the signed payload), so the number is taken first and recorded after delivery.
     long NextDeliveryId();
-    /// 记一条投递；只留最近 keep 条。
+    /// Record one delivery; keep only the latest keep.
     void AddDelivery(WebhookDeliveryLog log, int keep);
-    /// 新的在前（时间、Id 从大到小）。
+    /// Newest first (time, Id from large to small).
     IReadOnlyList<WebhookDeliveryLog> ListDeliveries(int bookId, int? subscriptionId, int take);
 }
 
@@ -441,17 +441,17 @@ public sealed class InMemoryWebhookStore : IWebhookStore
 }
 
 // ============================================================
-// 运行时密钥库
+// The runtime secret store
 // ============================================================
 
-/// 密钥库里的一条：加密后的内容（AES-256-GCM），密钥名是大写规范名。
+/// One entry in the secret store: the encrypted content (AES-256-GCM); the secret name is the upper-case canonical name.
 public sealed record StoredSecret(string CanonicalKey, byte[] Nonce, byte[] Ciphertext, byte[] Tag, DateTime UpdatedAtUtc);
 
 public interface ISecretVaultStore
 {
     StoredSecret? Find(string canonicalKey);
     IReadOnlyList<StoredSecret> List();
-    /// 存一条（同一个密钥名就覆盖）。
+    /// Store one (the same secret name overwrites).
     void Put(StoredSecret secret);
     bool Delete(string canonicalKey);
 }
@@ -483,24 +483,24 @@ public sealed class InMemorySecretVaultStore : ISecretVaultStore
 }
 
 // ============================================================
-// 邮件：发件账户、账套的场景模板、已发记录
+// Email: sender accounts, the book's scenario templates, sent records
 // ============================================================
 
-/// 邮件服务的存放处：发件账户（全平台）、每个账套的场景模板、已发记录。返回的对象都是副本；Id 由存储分配。
+/// The store of the email service: sender accounts (platform-wide), the scenario templates of each book, sent records. The objects returned are all copies; the Id is assigned by the store.
 public interface IEmailStore
 {
-    /// 全部发件账户，按 Id（加入的先后）。
+    /// All sender accounts, by Id (the order they were added).
     List<EmailAccount> Accounts();
-    /// 一次写完：先删 deleteId 那个（有的话），再把 save 里的逐个存（Id ≤ 0 的新增并回填 Id，否则按 Id 覆盖），同一个事务。
+    /// Write in one go: first delete deleteId (if any), then store each one in save (those with Id <= 0 are added and the Id is filled in, otherwise overwritten by Id), in the same transaction.
     void ApplyAccounts(IReadOnlyList<EmailAccount> save, int? deleteId = null);
 
-    /// 这个账套自己设置过的场景（没设置过的不在里面）。
+    /// The scenarios this book itself has set (those not set are not in it).
     IReadOnlyList<EmailScenarioMapping> Scenarios(int bookId);
     void PutScenario(EmailScenarioMapping mapping);
 
-    /// 记一封已发邮件（Id 由存储分配）；只留最近 keep 条。
+    /// Record one sent email (the Id is assigned by the store); keep only the latest keep.
     SentEmailRecord AddSent(SentEmailRecord record, int keep);
-    /// 新的在前（时间、Id 从大到小）。bookId = 只要这个账套的。
+    /// Newest first (time, Id from large to small). bookId = only this book's.
     IReadOnlyList<SentEmailRecord> ListSent(int? bookId, int take);
 }
 
@@ -584,16 +584,16 @@ public sealed class InMemoryEmailStore : IEmailStore
 }
 
 // ============================================================
-// MCP 两步确认票据
+// MCP two-step confirmation tickets
 // ============================================================
 
-/// 票据的存放处（有效期 5 分钟，到期的由调用方清）。
+/// The store of tickets (valid for 5 minutes; expired ones are cleaned by the caller).
 public interface IMcpTicketStore
 {
     Ledgerline.Domain.Ai.McpConfirmationTicket? Find(string token);
-    /// 存一张（同一个 token 就覆盖）。
+    /// Store one (the same token overwrites).
     void Put(Ledgerline.Domain.Ai.McpConfirmationTicket ticket);
-    /// 删掉 expiresAtUtc 早于 nowUtc 的，返回删掉的张数。
+    /// Delete those whose expiresAtUtc is earlier than nowUtc, and return the number deleted.
     int RemoveExpired(DateTime nowUtc);
 }
 

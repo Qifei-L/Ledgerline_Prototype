@@ -3,17 +3,17 @@ using System.Text.Json.Serialization;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// 单据上的地址（收货地址、开票地址 / 供应商地址）：按明细分栏存的一份快照。选地址时从往来方卡片或仓库抄过来，可以在单据上逐栏改；
-/// 之后卡片上的地址再变，单据上的不跟着变。对过账没有影响。
-/// 以前单据上的地址是一段文字：读到旧数据（JSON 里是字符串）时按行拆进各栏（DocAddressJsonConverter）。
+/// The address on a document (ship-to address, invoice address / vendor address): a snapshot stored by detail columns. When an address is picked it is copied from the party card or the warehouse, and can be changed field by field on the document;
+/// after that, changes to the address on the card do not change the one on the document. It has no effect on posting.
+/// Earlier the address on a document was one piece of text: when old data is read (a string in the JSON) it is split into the fields by line (DocAddressJsonConverter).
 [JsonConverter(typeof(DocAddressJsonConverter))]
 public sealed record DocAddress(string Name = "", string Address = "", string Address2 = "", string PostCode = "", string City = "",
     string County = "", string Country = "", string Contact = "", string Phone = "")
 {
-    /// 各栏都空 = 没有地址。
+    /// All fields empty = no address.
     public bool IsBlank => new[] { Name, Address, Address2, PostCode, City, County, Country, Contact, Phone }.All(string.IsNullOrWhiteSpace);
 
-    /// 各栏去掉首尾空格；都空 = null。
+    /// Each field is trimmed of leading and trailing spaces; all empty = null.
     public DocAddress? Clean()
     {
         static string T(string? s) => s?.Trim() ?? "";
@@ -21,7 +21,7 @@ public sealed record DocAddress(string Name = "", string Address = "", string Ad
         return a.IsBlank ? null : a;
     }
 
-    /// 排成几行的地址（显示、打印用）：名称；地址 1；地址 2；邮编 城市 省 国家；联系人 电话。空的行不出。
+    /// The address arranged in several lines (for display and printing): name; address 1; address 2; postal code city state country; contact phone. Empty lines are not output.
     public IReadOnlyList<string> Lines() => new[]
     {
         Name, Address, Address2,
@@ -29,11 +29,11 @@ public sealed record DocAddress(string Name = "", string Address = "", string Ad
         string.Join(" ", new[] { Contact, Phone }.Where(s => !string.IsNullOrWhiteSpace(s)))
     }.Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
 
-    /// 一段文字（多行）；修改记录里也用它。
+    /// One piece of text (multiple lines); also used in the change records.
     public override string ToString() => string.Join("\n", Lines());
 }
 
-/// DocAddress 的 JSON：写成对象；读时对象、或旧数据的一段文字（第一行名称，第二、三行地址，其余并进地址 2）都认。
+/// JSON of DocAddress: written as an object; when reading, both an object and the old data of one piece of text (first line the name, second and third lines the address, the rest merged into address 2) are accepted.
 public sealed class DocAddressJsonConverter : JsonConverter<DocAddress>
 {
     static readonly string[] Fields = ["name", "address", "address2", "postCode", "city", "county", "country", "contact", "phone"];

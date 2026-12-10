@@ -2,7 +2,7 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// 模块功能开关: parts of 总账, 税务, 生产, 服务, 仓储, 固定资产, 项目 and 审批 a book can leave off (存货 and 往来与购销 have
+/// Module feature switches: parts of G/L, tax, manufacturing, service, warehouse, fixed assets, projects and approval that a book can leave off (inventory and party and trade have
 /// their own groups). Off = new use is refused; data already there stays. A feature that data still uses can't be turned off.
 /// A feature of a module that is off is not reachable anyway; its switch only matters once the module is on.
 public enum ModuleFeature
@@ -61,8 +61,8 @@ public static class ModuleFeatureText
 
     public static ModuleFeature ParseFeature(string s) => FeatureSwitches.Parse<ModuleFeature>(s, Text, L.T("Module"));
 
-    /// The features a level turns on. 简单: none. 标准: 预算、维度规则、预扣税、税务映射规则、增值税申报、组装、服务合同、保修、库位、
-    /// 减值与增值、资源、代理审批人. 完整: all.
+    /// The features a level turns on. Simple: none. Standard: budgets, dimension rules, withholding tax, tax mapping rules, VAT returns, assembly, service contracts, warranty, bins,
+    /// impairment and appreciation, resources, approval delegates. Full: all.
     public static HashSet<ModuleFeature> On(FeatureLevel l) => l switch
     {
         FeatureLevel.Simple => [],
@@ -75,7 +75,7 @@ public static class ModuleFeatureText
 
 public partial class BcMaster
 {
-    /// 模块功能开关: the features turned off in this book (none listed = all on).
+    /// Module feature switches: the features turned off in this book (none listed = all on).
     public List<ModuleFeature> ModuleFeaturesOff { get; set; } = new();
     public bool ModuleFeatureOn(ModuleFeature f) => !ModuleFeaturesOff.Contains(f);
 
@@ -95,8 +95,8 @@ public partial class BcMaster
 
 public partial class GlBook
 {
-    /// What in this book still uses a feature (empty = nothing; it can be turned off). The module services (生产, 服务, 仓储,
-    /// 固定资产, 项目, 审批, dimension setup) keep their own data, so the caller adds what they hold.
+    /// What in this book still uses a feature (empty = nothing; it can be turned off). The module services (manufacturing, service, warehouse,
+    /// fixed assets, projects, approval, dimension setup) keep their own data, so the caller adds what they hold.
     public List<string> ModuleFeatureUse(ModuleFeature f)
     {
         var m = M;

@@ -3,12 +3,12 @@ using System.Reflection;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// 草稿单据（还没过账的凭证单、收货单、发货单、调拨单、盘点单、存货重估、贷项 / 借项通知单、退货订单、订单、催款单）的变更日志：
-/// 新建一行（谁、何时、哪张单据），之后每改一个字段（含行上的字段）一行、写原值和新值，加一行、删一行各一行，删除单据一行。
-/// 新建时不按字段逐个记。行按行号（没有行号时按顺序）对上；编号、科目、商品、仓库、往来方显示成名称。只追加，不改不删。
+/// The change log of draft documents (voucher documents, receipts, shipments, transfer orders, counts, inventory revaluations, credit / debit memos, return orders, orders and reminders that are not posted yet):
+/// one row when created (who, when, which document), after that one row for each field changed (including fields on lines) with the old and new value, one row each for a line added and a line deleted, and one row for deleting the document.
+/// Creation does not record field by field. Lines are matched by line number (by order when there is no line number); numbers, accounts, items, warehouses and parties are shown as names. Append-only, no changes or deletions.
 public static class DraftLog
 {
-    /// 单据和行上要记的字段和它们的中文名；不在这里的（状态、过账后的单号、内部关联号）不记。
+    /// The fields to record on the document and its lines, and their display names; those not here (status, the number after posting, internal link numbers) are not recorded.
     static Dictionary<string, string> Labels => L.Cached<Dictionary<string, string>>(() => new()
     {
         ["Date"] = L.T("Date"), ["ReceiptDate"] = L.T("Receipt date"), ["PostingDate"] = L.T("Posting date"), ["DocumentDate"] = L.T("Document date"), ["DueDate"] = L.T("Due date"),
@@ -36,19 +36,19 @@ public static class DraftLog
         ["DeferralCode"] = L.T("Deferral template"), ["DeferralStart"] = L.T("Deferral start date"), ["DeferralPeriods"] = L.T("Deferral periods"),
     });
 
-    /// 新建草稿：一行。
+    /// Create a draft: one row.
     public static void Created(BcMaster m, string table, string no)
     {
         if (!m.Quiet) m.AppendChange(table, no, L.T("Document"), null, no, L.T("Created"));
     }
 
-    /// 删除草稿：一行。
+    /// Delete a draft: one row.
     public static void Deleted(BcMaster m, string table, string no)
     {
         if (!m.Quiet) m.AppendChange(table, no, L.T("Document"), no, null, L.T("Deleted"));
     }
 
-    /// 改前的样子：单据头和每一行上要记的字段（显示文字）。
+    /// The state before the change: the fields to record on the document header and each line (display text).
     public static Dictionary<string, string?> Snap(BcMaster m, object doc)
     {
         var d = new Dictionary<string, string?>();
@@ -73,7 +73,7 @@ public static class DraftLog
         return d;
     }
 
-    /// 改了以后：和改前比，每个改了的字段一行（原值、新值），加的行、删的行各一行。
+    /// After the change: compared with before, one row for each field changed (old value, new value), and one row each for a line added and a line deleted.
     public static void Changed(BcMaster m, string table, string no, Dictionary<string, string?> before, object doc)
     {
         if (m.Quiet) return;
@@ -94,7 +94,7 @@ public static class DraftLog
     static IEnumerable<PropertyInfo> Props(Type t) =>
         t.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanRead && p.GetIndexParameters().Length == 0);
 
-    /// 显示文字：编号换成名称（科目、商品、仓库、往来方），日期按日，金额数量去掉多余的零。
+    /// Display text: numbers are replaced by names (accounts, items, warehouses, parties), dates by the day, and amounts and quantities with the extra zeros removed.
     static string? Text(BcMaster m, string name, object? v)
     {
         if (v == null) return null;
@@ -112,7 +112,7 @@ public static class DraftLog
                 _ => m.LocationById(x)?.Name ?? $"#{x}",
             };
         }
-        // 列表（税种、分摊、逐条分摊）：每项一段文字，顿号隔开；税种按代码显示。
+        // Lists (tax codes, allocation, entry-by-entry allocation): one piece of text per item, separated by commas; tax codes are shown by code.
         if (v is IEnumerable list and not string)
         {
             var parts = list.Cast<object?>().Select(o => o switch

@@ -2,7 +2,7 @@ using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Domain.Abstractions.ManagementStore;
 
-// 管理库：组织、个人 API 令牌、同步设备、后台任务队列。
+// Management database: organizations, personal API tokens, sync devices, background job queue.
 
 /// Storage port for organizations and organization memberships.
 public interface IOrgStore

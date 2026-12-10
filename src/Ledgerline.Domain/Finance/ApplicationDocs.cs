@@ -1,34 +1,34 @@
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 核销单 (application document): the only way the accountant applies customer / vendor ledger entries to each other.
-// Saved as a draft (未过账) first, edited, then posted: posting calls GlBook.PostApplication unchanged with the document's
+// Application document: the only way the accountant applies customer / vendor ledger entries to each other.
+// Saved as a draft (Unposted) first, edited, then posted: posting calls GlBook.PostApplication unchanged with the document's
 // values (the applying entry, the entries it is applied to with an amount or blank = all that is open, the date) and keeps
-// the application number it returns. 撤销核销 calls GlBook.Unapply unchanged for that application and keeps the document
-// (status 已撤销). All real checks are made when it posts; saving only refuses what cannot be stored.
+// the application number it returns. Unapply calls GlBook.Unapply unchanged for that application and keeps the document
+// (status Unapplied). All real checks are made when it posts; saving only refuses what cannot be stored.
 
 public enum ApplicationDocStatus { Open, Posted, Unapplied }
 
-/// 核销单: side (客户 / 供应商), party, 过账日期, 摘要, the applying entry (核销分录, usually a payment or credit memo),
+/// Application document: side (customer / vendor), party, posting date, description, the applying entry (application entry, usually a payment or credit memo),
 /// the entries it is applied to, and after posting the application it produced.
 public class ApplicationDoc
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public CvSide Side { get; set; }
-    /// 往来方 (0 = not picked yet).
+    /// Party (0 = not picked yet).
     public int ContactId { get; set; }
     public DateTime Date { get; set; }
     public string Memo { get; set; } = "";
-    /// 核销分录: the applying ledger entry's number (0 = not picked yet).
+    /// Application entry: the applying ledger entry's number (0 = not picked yet).
     public int EntryNo { get; set; }
     public ApplicationDocStatus Status { get; set; }
     /// The application number GlBook.PostApplication gave (0 while open).
     public int ApplicationNo { get; set; }
-    /// The date the application was undone (set when 撤销核销).
+    /// The date the application was undone (set when unapplying).
     public DateTime? UnappliedDate { get; set; }
-    /// 更正自: the posted 核销单 this draft corrects (its posting first 冲销es it); null = an ordinary draft.
+    /// Corrected from: the posted application document this draft corrects (its posting reverses it first); null = an ordinary draft.
     public string? CorrectsDocNo { get; set; }
     public List<ApplicationDocLine> Lines { get; set; } = new();
 }
@@ -48,7 +48,7 @@ public partial class BcMaster
 }
 
 public record ApplicationDocLineReq(int EntryNo, decimal? Amount = null);
-/// Save a 核销单 draft. Side: customer / vendor (fixed once the draft exists).
+/// Save an application document draft. Side: customer / vendor (fixed once the draft exists).
 public record ApplicationDocReq(string Side, DateTime Date, int? ContactId = null, int? EntryNo = null, string? Memo = null,
     List<ApplicationDocLineReq>? Lines = null, int? Version = null);
 public record ApplicationDocUnapplyReq(DateTime? Date = null);
@@ -127,7 +127,7 @@ public static class ApplicationDocOps
         return d;
     }
 
-    /// The request an open draft posts as: the same ApplyReq the direct 过账核销 takes. Used for the preview and for the
+    /// The request an open draft posts as: the same ApplyReq the direct post application takes. Used for the preview and for the
     /// posting itself. Everything about the entries (same party, same currency, open, dates, amounts, discount, tolerance,
     /// period) is checked by GlBook.PostApplication.
     public static ApplyReq PostReq(GlBook gl, string no)
@@ -151,7 +151,7 @@ public static class ApplicationDocOps
             d.Memo == "" ? null : d.Memo);
     }
 
-    /// 过账: GlBook.PostApplication with the draft's values; the document keeps the application number it returns.
+    /// Post: GlBook.PostApplication with the draft's values; the document keeps the application number it returns.
     public static ApplicationDoc Post(GlBook gl, string no)
     {
         var d = OpenDoc(gl.M, no);
@@ -162,7 +162,7 @@ public static class ApplicationDocOps
         return d;
     }
 
-    /// What 撤销核销 undoes: GlBook.Unapply works on the latest application of an entry, so this is an entry of the document
+    /// What Unapply undoes: GlBook.Unapply works on the latest application of an entry, so this is an entry of the document
     /// that took part in its application (the applying entry first; with several entries to apply from, the applying one
     /// is used last and may have given nothing), and it must still have this document's application as its latest one.
     public static (CvSide Side, int EntryNo) UnapplyTarget(GlBook gl, string no)
@@ -180,7 +180,7 @@ public static class ApplicationDocOps
         return (d.Side, took);
     }
 
-    /// 撤销核销: GlBook.Unapply for the document's application; the document stays, marked 已撤销.
+    /// Unapply: GlBook.Unapply for the document's application; the document stays, marked Unapplied.
     public static ApplicationDoc Unapply(GlBook gl, string no, ApplicationDocUnapplyReq? r)
     {
         var d = Find(gl.M, no);
@@ -192,7 +192,7 @@ public static class ApplicationDocOps
         return d;
     }
 
-    /// The posted 核销单 that produced an application, if any.
+    /// The posted application document that produced an application, if any.
     public static ApplicationDoc? ByApplication(BcMaster m, CvSide side, int applicationNo) =>
         applicationNo == 0 ? null
             : m.ApplicationDocs.PostedOfApplication(side, applicationNo);

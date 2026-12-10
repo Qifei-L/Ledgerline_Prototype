@@ -3,7 +3,7 @@ using Ledgerline.Domain.Abstractions;
 
 namespace Ledgerline.Domain.Abstractions.ManagementStore;
 
-// 管理库：账套登记、用户、角色、成员、刷新令牌、偏好、登录审计。
+// Management database: book registry, users, roles, members, refresh tokens, preferences, login audit.
 
 /// Storage port for multi-book metadata registry (in-memory today; PostgreSQL table later).
 public interface IBookRegistryStore

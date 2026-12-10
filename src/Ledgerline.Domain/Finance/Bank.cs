@@ -4,28 +4,28 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 银行 (Cash Management). Every G/L entry on a bank account's G/L account writes a bank account ledger entry (in the
+// Bank (Cash Management). Every G/L entry on a bank account's G/L account writes a bank account ledger entry (in the
 // bank's currency); a foreign-currency bank can only be posted through bank lines that carry that currency.
-// 银行账户对账 (Bank Account Reconciliation): statement lines imported, matched to open bank ledger entries (automatically by amount
+// Bank Account Reconciliation: statement lines imported, matched to open bank ledger entries (automatically by amount
 // and date, or by hand), posted when every line is matched and the ending balance agrees; the matched entries are then closed.
-// 付款对账 (Payment Reconciliation): imported lines are matched straight to open customer / vendor entries (by amount,
+// Payment Reconciliation: imported lines are matched straight to open customer / vendor entries (by amount,
 // document no., name) or to a G/L account; posting it posts the payments (applied) and closes them on the statement at once.
 
-/// 银行账户卡片 (Bank Account): immutable system Id primary key + user-editable Code.
+/// Bank Account card: immutable system Id primary key + user-editable Code.
 public class BankAccount : IMasterEntity
 {
     public int Id { get; set; }
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public string BankAccountNo { get; set; } = "";
-    /// 币种: blank = LCY.
+    /// Currency: blank = LCY.
     public int? CurrencyId { get; set; }
     public string Currency { get; set; } = "";
-    /// 银行账户过账组 (Bank Acc. Posting Group) and the G/L account it resolves to.
+    /// Bank Acc. Posting Group and the G/L account it resolves to.
     public int PostingGroupId { get; set; }
     public string PostingGroup { get; set; } = "";
     public int AccountId { get; set; }
-    /// 上次对账单号 / 上次对账单余额 (Last Statement No., Balance Last Statement).
+    /// Last Statement No., Balance Last Statement.
     public string LastStatementNo { get; set; } = "";
     public decimal BalanceLastStatement { get; set; }
 }
@@ -33,7 +33,7 @@ public class BankAccount : IMasterEntity
 public enum BankStmtStatus { Open, Applied, Closed }
 public enum BankRecType { BankRec, PaymentRec }
 
-/// 银行账户分类账分录 (Bank Account Ledger Entry). Foreign key is BankAccountId (immutable Id); Bank is display code.
+/// Bank Account Ledger Entry. Foreign key is BankAccountId (immutable Id); Bank is display code.
 public class BankEntry
 {
     public int No { get; set; }
@@ -45,11 +45,11 @@ public class BankEntry
     public int DocId { get; set; }
     public string Description { get; set; } = "";
     public string Currency { get; set; } = "";
-    /// 金额 (bank currency) / 金额（本位币）. An exchange rate adjustment writes 0 / the LCY difference.
+    /// Amount (bank currency) / Amount (LCY). An exchange rate adjustment writes 0 / the LCY difference.
     public decimal Amount { get; set; }
     public decimal AmountLcy { get; set; }
     public bool Open { get; set; } = true;
-    /// 对账单状态 / 对账单号 / 对账单行号 (Statement Status, Statement No., Statement Line No.).
+    /// Statement Status, Statement No., Statement Line No.
     public BankStmtStatus StatementStatus { get; set; }
     public string StatementNo { get; set; } = "";
     public int StatementLineNo { get; set; }
@@ -60,7 +60,7 @@ public class BankEntry
     public int ReversalOfNo { get; set; }
 }
 
-/// 银行账户对账 (Bank Acc. Reconciliation) or 付款对账 (Payment Reconciliation); posted = 银行账户对账单.
+/// Bank Acc. Reconciliation or Payment Reconciliation; posted = bank account statement.
 public class BankRec
 {
     public BankRecType Type { get; set; }
@@ -80,14 +80,14 @@ public class BankRecLine
     public int LineNo { get; set; }
     public DateTime Date { get; set; }
     public string Description { get; set; } = "";
-    /// 对账单金额 (bank currency, + = money in).
+    /// Statement amount (bank currency, + = money in).
     public decimal Amount { get; set; }
-    /// 交易文本 / 相关方名称 / 参考号 from the bank file.
+    /// Transaction text / related party name / reference no. from the bank file.
     public string Reference { get; set; } = "";
     public string Name { get; set; } = "";
     /// Bank rec: the bank ledger entries it is matched to.
     public List<int> BankEntryNos { get; set; } = new();
-    /// Payment rec: 账户类型 / 账户号 and the customer / vendor entries it applies to; 匹配置信度 and the rule that matched.
+    /// Payment rec: account type / account no. and the customer / vendor entries it applies to; match confidence and the rule that matched.
     public string AccountType { get; set; } = "";
     public string AccountNo { get; set; } = "";
     public List<int> AppliesTo { get; set; } = new();
@@ -251,7 +251,7 @@ public partial class GlBook
         }).ToList();
     }
 
-    /// 匹配银行分录 (Match Automatically): each unmatched line to one open, unmatched bank entry with the same amount whose date is
+    /// Match Automatically: each unmatched line to one open, unmatched bank entry with the same amount whose date is
     /// within the tolerance (the closest date first; a document no. in the line text breaks ties).
     public int MatchBankRec(string bank, string no, MatchReq r) => Atomic(() =>
     {
@@ -344,7 +344,7 @@ public partial class GlBook
     });
 
     // ---------- payment reconciliation ----------
-    /// 自动核销 (Apply Automatically): a line with money in looks at open customer entries, money out at open vendor entries.
+    /// Apply Automatically: a line with money in looks at open customer entries, money out at open vendor entries.
     public int MatchPaymentRec(string bank, string no) => Atomic(() =>
     {
         M.RequireModule(BookModule.BankRec);

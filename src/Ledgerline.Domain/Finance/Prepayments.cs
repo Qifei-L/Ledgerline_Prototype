@@ -1,10 +1,10 @@
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 预付款 (BC: Prepayments). An order with a prepayment % gets a prepayment invoice: the share of each line to the prepayment
+// Prepayments (BC: Prepayments). An order with a prepayment % gets a prepayment invoice: the share of each line to the prepayment
 // account (customer prepayments = liability, vendor prepayments = asset), VAT on it, receivables / payables for the gross.
 // Each later invoice from the order deducts prepayment with a prepayment credit memo applied to that invoice, until used up.
 
-/// 预付款科目 (BC: General Posting Setup, Sales / Purchase Prepayments Account), one pair per book in this prototype.
+/// Prepayment accounts (BC: General Posting Setup, Sales / Purchase Prepayments Account), one pair per book in this prototype.
 public class PrepaymentSetup
 {
     public int SalesPrepaymentAccountId { get; set; }
@@ -145,7 +145,7 @@ public partial class GlBook
         var ids = vatIds ?? line.PrepaidTaxIds;
         var vat = ids.Select(id => M.Tax(id)!).ToList();
         if (vat.Count == 0) return net;
-        // 价格含税的订单：行金额本身就是含税金额。
+        // Order with prices including tax: the line amount is itself the amount including tax.
         if (o.PricesIncludeTax) return RoundIn(o.Currency, net);
         var use = o.Side == OrderSide.Sales ? TaxUse.Sale : TaxUse.Purchase;
         using (Money.Scope(DecimalsOf(o.Currency)))
