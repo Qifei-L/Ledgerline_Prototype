@@ -49,14 +49,20 @@ else
         </div>
         <TopNav Current="cur" />
         @* Current user: my settings, the console (organization administrators), the language, and sign-out (sign-out is an ordinary form submit; the server clears the cookie). *@
-        @* The menu's own button opens it (with MudBlazor 9 a plain ActivatorContent span no longer reacts to a click). *@
-        <MudMenu Label="@_user" StartIcon="@Icons.Material.Outlined.AccountCircle" EndIcon="@Icons.Material.Filled.KeyboardArrowDown"
-                 Variant="Variant.Text" Size="Size.Small" Color="Color.Inherit" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
-                 Class="ml-2 ll-user-menu" Dense="true">
+        @* The activator is our own button (same box as the company picker and search); MudBlazor 9 passes the menu context to toggle it.
+           The name is cut with an ellipsis inside its own span, so the icon and the caret always show. *@
+        <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" Class="ll-user-menu" PopoverClass="ll-user-menu-list">
+            <ActivatorContent Context="menu">
+                <button type="button" class="ll-bar-ctl ll-user-btn" @onclick="@(e => menu.ToggleAsync(e))" title="@_user">
+                    <MudIcon Icon="@Icons.Material.Outlined.AccountCircle" Size="Size.Small" />
+                    <span class="ll-user-name">@_user</span>
+                    <MudIcon Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small" Class="ll-user-caret" />
+                </button>
+            </ActivatorContent>
             <ChildContent>
                 <MudMenuItem Href="/settings/my">@L.T("My settings")</MudMenuItem>
                 @if (Book.IsOrgAdmin) { <MudMenuItem Href="/console">@L.T("Console")</MudMenuItem> }
-                <div class="ll-lang-menu"><LangSwitch /></div>
+                <div class="ll-lang-menu"><span>@L.T("Language")</span><LangSwitch /></div>
                 <form method="post" action="/ui/logout" class="ll-logout">
                     <AntiforgeryToken />
                     <button type="submit">@L.T("Sign out")</button>

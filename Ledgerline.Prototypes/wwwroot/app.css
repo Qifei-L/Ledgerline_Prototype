@@ -1691,9 +1691,8 @@ html[lang="en"] .ll-line-table th.ll-lc-rqty { white-space: nowrap; }
 .ll-login-field input { width: 100%; box-sizing: border-box; border: 1px solid var(--ll-border); border-radius: 8px; padding: 8px 10px; font-size: var(--ll-fs-base); color: var(--ll-text); background: var(--ll-surface); outline: none; }
 .ll-login-field input:focus { border-color: var(--ll-accent); }
 .ll-login-err { color: var(--ll-danger); font-size: var(--ll-fs-sm); margin-bottom: 8px; }
-.ll-user-menu .mud-button-root { font-size: var(--ll-fs-sm); font-weight: 400; color: var(--ll-text); text-transform: none; }
-.ll-user-menu .mud-button-label { white-space: nowrap; }
-.ll-logout button { width: 100%; text-align: left; background: none; border: 0; padding: 6px 16px; font: inherit; font-size: var(--ll-fs-sm); color: var(--ll-text); cursor: pointer; }
+.ll-logout { margin-top: 4px; border-top: 1px solid var(--ll-border); padding-top: 4px; }
+.ll-logout button { display: flex; justify-content: flex-start; align-items: center; width: 100%; height: 31px; background: none; border: 0; padding: 0 12px; font: inherit; font-size: var(--ll-fs-sm); color: var(--ll-ink); cursor: pointer; }
 .ll-logout button:hover { background: var(--ll-surface-subtle); }
 .ll-lang { display: inline-flex; margin: 0 8px; border: 1px solid var(--ll-border); border-radius: 6px; overflow: hidden; }
 .ll-lang button { background: none; border: 0; padding: 3px 8px; font: inherit; font-size: var(--ll-fs-sm); color: var(--ll-muted); cursor: pointer; }
