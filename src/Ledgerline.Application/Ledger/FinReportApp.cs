@@ -9,7 +9,7 @@ namespace Ledgerline.Application.Ledger;
 
 public record FrRowLineReq(string? RowNo, string? Description, string? TotalingType, string? Totaling, string? RowType, string? AmountType, string? Show,
     bool ShowOppositeSign = false, bool Bold = false, bool Italic = false, bool Underline = false, bool DoubleUnderline = false, bool NewPage = false,
-    int Indentation = 0, string? Dimension1Totaling = null, string? Dimension2Totaling = null);
+    int Indentation = 0, string? Dimension1Totaling = null, string? Dimension2Totaling = null, bool ExpandAccounts = false);
 public record FrRowDefReq(string? Description, List<FrRowLineReq> Lines);
 public record FrColLineReq(string? ColumnNo, string? Header, string? ColumnType, string? LedgerEntryType, string? AmountType, string? Formula,
     bool ShowOppositeSign = false, string? ComparisonDateFormula = null, string? ComparisonPeriodFormula = null, string? Show = null,
@@ -42,7 +42,7 @@ public sealed record FinReportView(string Name, string Description, string RowDe
     string ProjectFilter);
 public sealed record FrRowLineView(string RowNo, string Description, string TotalingType, string Totaling, string RowType, string AmountType, string Show,
     bool ShowOppositeSign, bool Bold, bool Italic, bool Underline, bool DoubleUnderline, bool NewPage, int Indentation, string Dimension1Totaling,
-    string Dimension2Totaling);
+    string Dimension2Totaling, bool ExpandAccounts);
 public sealed record FrColLineView(string ColumnNo, string Header, string ColumnType, string LedgerEntryType, string AmountType, string Formula,
     bool ShowOppositeSign, string ComparisonDateFormula, string ComparisonPeriodFormula, string Show, string RoundingFactor, string Dimension1Totaling,
     string Dimension2Totaling);
@@ -162,7 +162,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
         RowType = FrText.Parse(l.RowType, FrRowType.NetChange, FrText.Text), AmountType = FrText.Parse(l.AmountType, FrAmountType.Net, FrText.Text),
         Show = FrText.Parse(l.Show, FrRowShow.Yes, FrText.Text), ShowOppositeSign = l.ShowOppositeSign, Bold = l.Bold, Italic = l.Italic,
         Underline = l.Underline, DoubleUnderline = l.DoubleUnderline, NewPage = l.NewPage, Indentation = Math.Max(0, l.Indentation),
-        Dim1Totaling = l.Dimension1Totaling ?? "", Dim2Totaling = l.Dimension2Totaling ?? ""
+        Dim1Totaling = l.Dimension1Totaling ?? "", Dim2Totaling = l.Dimension2Totaling ?? "", ExpandAccounts = l.ExpandAccounts
     };
 
     static FrColLine Col(FrColLineReq l, DateTime today)
@@ -291,7 +291,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
 
     static FrRowLineView RowLine(FrRowLine l) => new(
         l.RowNo, l.Description, l.TotalingType.ToString(), l.Totaling, l.RowType.ToString(), l.AmountType.ToString(), l.Show.ToString(),
-        l.ShowOppositeSign, l.Bold, l.Italic, l.Underline, l.DoubleUnderline, l.NewPage, l.Indentation, l.Dim1Totaling, l.Dim2Totaling);
+        l.ShowOppositeSign, l.Bold, l.Italic, l.Underline, l.DoubleUnderline, l.NewPage, l.Indentation, l.Dim1Totaling, l.Dim2Totaling, l.ExpandAccounts);
 
     static FrColLineView ColLine(FrColLine l) => new(
         l.ColumnNo, l.Header, l.ColumnType.ToString(), l.LedgerEntryType.ToString(), l.AmountType.ToString(), l.Formula, l.ShowOppositeSign,

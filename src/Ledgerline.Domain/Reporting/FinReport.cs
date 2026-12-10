@@ -36,6 +36,9 @@ public class FrRowLine
     /// Department / project totaling: "Sales|Administration"; "(blank)" = entries without that dimension.
     public string Dim1Totaling { get; set; } = "";
     public string Dim2Totaling { get; set; } = "";
+    /// Posting-account rows only: above this row, one line for every posting account the filter picks (lines with no amount are
+    /// hidden); this row then reads as their total. Accounts added to the chart later show up by themselves.
+    public bool ExpandAccounts { get; set; }
 }
 
 public class FrRowDef
@@ -191,8 +194,29 @@ public class FrCalc
             : null;
         _slot = par?.Slot;
         Decimals = par?.Decimals ?? gl.M.Company.AmountDecimals;
-        Rows = gl.M.FinRowDefs.FirstOrDefault(r => r.Name == report.RowDefinition) ?? throw new ArgumentException(L.T("No row definition: {0}", report.RowDefinition));
+        Rows = Expand(gl.M.FinRowDefs.FirstOrDefault(r => r.Name == report.RowDefinition) ?? throw new ArgumentException(L.T("No row definition: {0}", report.RowDefinition)));
         Cols = gl.M.FinColDefs.FirstOrDefault(c => c.Name == report.ColumnDefinition) ?? throw new ArgumentException(L.T("No column definition: {0}", report.ColumnDefinition));
+    }
+
+    /// The rows the report runs on: each "expand accounts" row gets one line per posting account its filter picks, in code order,
+    /// just above it, indented one step further. The lines have no row number, so formulas still see only the defined rows.
+    FrRowDef Expand(FrRowDef def)
+    {
+        if (!def.Lines.Any(l => l.ExpandAccounts)) return def;
+        var lines = new List<FrRowLine>();
+        foreach (var l in def.Lines)
+        {
+            if (l.ExpandAccounts && l.TotalingType == FrTotalingType.PostingAccounts)
+                foreach (var a in _gl.M.Accounts.Where(a => _gl.InfoOf(a.Id).Type == AccType.Posting && AccFilter(a.Code, l.Totaling)).OrderBy(a => a.Code, StringComparer.Ordinal))
+                    lines.Add(new FrRowLine
+                    {
+                        Description = a.Label, TotalingType = FrTotalingType.PostingAccounts, Totaling = a.Code, RowType = l.RowType, AmountType = l.AmountType,
+                        Show = FrRowShow.IfAnyColumnNotZero, ShowOppositeSign = l.ShowOppositeSign, Indentation = l.Indentation + 1,
+                        Dim1Totaling = l.Dim1Totaling, Dim2Totaling = l.Dim2Totaling,
+                    });
+            lines.Add(l);
+        }
+        return new FrRowDef { Name = def.Name, Description = def.Description, Lines = lines };
     }
 
     public static FrCalc For(GlBook gl, string report, FrFilters f) =>
@@ -525,10 +549,18 @@ public class FrCalc
     public IEnumerable<int> VisibleCols => Enumerable.Range(0, Cols.Lines.Count).Where(c => Cols.Lines[c].Show != FrColShow.Never);
 
     /// BC's Show: No never; If Any Column Not Zero / If Positive / If Negative look at the shown columns.
+    /// A heading not set to Yes shows when any row under it shows: the rows that follow indented further than the heading,
+    /// up to the next heading. So an empty section drops out whole.
     public bool ShowRow(int r)
     {
         var row = Rows.Lines[r];
         if (row.Show == FrRowShow.No) return false;
+        if (IsHeading(row) && row.Show != FrRowShow.Yes)
+        {
+            for (var i = r + 1; i < Rows.Lines.Count && !IsHeading(Rows.Lines[i]) && Rows.Lines[i].Indentation > row.Indentation; i++)
+                if (ShowRow(i)) return true;
+            return false;
+        }
         if (row.Show == FrRowShow.Yes || IsHeading(row)) return true;
         // Never hide a row if any visible cell has a calculation error so the user always sees broken formulas.
         if (VisibleCols.Any(c => Cell(r, c).Error != null)) return true;
@@ -655,19 +687,25 @@ public static class FinReports
     static FrRowLine F(string no, string desc, string formula, bool bold = true) =>
         new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.Formula, Totaling = formula, Bold = bold };
 
-    /// Account rows shown only when they have figures.
-    static FrRowLine Opt(string no, string desc, string filter, bool opp = false, int indent = 1) =>
-        new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, ShowOppositeSign = opp, Indentation = indent, Show = FrRowShow.IfAnyColumnNotZero };
     static FrRowLine Hidden(string no, string desc, string filter, bool opp = false) =>
         new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, ShowOppositeSign = opp, Show = FrRowShow.No };
     /// "Other ...": the total minus the rows listed above, shown only when it has figures, so that the detail adds up to the total.
     static FrRowLine Rest(string no, string desc, string formula, int indent = 1) =>
         new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.Formula, Totaling = formula, Indentation = indent, Show = FrRowShow.IfAnyColumnNotZero };
-    /// Total row: figures taken by account, in bold.
-    static FrRowLine Sum(string no, string desc, string filter, bool opp = false) =>
-        new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, ShowOppositeSign = opp, Bold = true };
+    /// Section heading, without a line no. (no formula points at it; the argument only names it in this file); a sub-heading (not bold)
+    /// drops out when nothing under it shows.
+    static FrRowLine H(string name, string desc, bool bold = false, int indent = 0) =>
+        new() { Description = desc, TotalingType = FrTotalingType.Formula, Totaling = "", Bold = bold, Indentation = indent, Show = bold ? FrRowShow.Yes : FrRowShow.IfAnyColumnNotZero };
+    /// Section total: every posting account of the filter is listed above it, one line each (accounts without figures hidden).
+    static FrRowLine Tot(string no, string desc, string filter, bool opp = false, int indent = 0, bool always = true) =>
+        new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, ShowOppositeSign = opp, Indentation = indent, Bold = true,
+                ExpandAccounts = true, Show = always ? FrRowShow.Yes : FrRowShow.IfAnyColumnNotZero };
+    /// The accounts of the filter listed one per line, without a total row of their own.
+    static FrRowLine List(string no, string filter, bool opp = false) =>
+        new() { RowNo = no, Description = filter, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, ShowOppositeSign = opp, ExpandAccounts = true, Show = FrRowShow.No };
 
-    /// Starter reports: balance sheet, income statement, cash flow statement, statement of changes in equity (Chinese format, figures taken by account code prefix). Written when a new book is created;
+    /// Starter reports: balance sheet, income statement, cash flow statement, statement of changes in equity (figures taken by account code prefix,
+    /// every account listed under its section). Written when a new book is created;
     /// when a saved book is opened the missing ones are added (by report name), and existing ones are left alone.
     public static void Seed(GlBook gl)
     {
@@ -685,52 +723,26 @@ public static class FinReports
         m.FinRowDefs.RemoveAll(d => L.Norm(d.Name) == "Balance sheet");
         m.FinRowDefs.Add(new FrRowDef
         {
-            Name = L.T("Balance sheet"), Description = L.T("Balance sheet (China format, taken by account code prefix)"),
+            Name = L.T("Balance sheet"), Description = L.T("Balance sheet (taken by account code prefix)"),
             Lines =
             [
-                new() { RowNo = "A", Description = L.T("Assets"), TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
-                Acc("A10", L.T("Cash and cash equivalents"), "1001*|1002*|1012*", indent: 1),
-                Opt("A20", L.T("Trading financial assets"), "1101*"),
-                Opt("A30", L.T("Notes receivable"), "1121*"),
-                Opt("A40", L.T("Accounts receivable"), "1122*|1231*"),
-                Opt("A50", L.T("Prepayments"), "1123*"),
-                Opt("A60", L.T("Other receivables"), "1131*|1132*|1221*"),
-                Opt("A70", L.T("Inventory"), "14*|5*"),
-                Rest("A80", L.T("Other current assets"), "A100-A10-A20-A30-A40-A50-A60-A70"),
-                Sum("A100", L.T("Total current assets"), "10*|11*|12*|13*|14*|19*|5*"),
-                Opt("A110", L.T("Long-term equity investments"), "15*"),
-                Opt("A120", L.T("Fixed assets"), "1601*|1602*|1603*"),
-                Opt("A130", L.T("Construction in progress"), "1604*|1605*"),
-                Opt("A140", L.T("Fixed assets pending disposal"), "1606*"),
-                Opt("A150", L.T("Intangible assets"), "1701*|1702*|1703*|1711*"),
-                Opt("A160", L.T("Long-term prepaid expenses"), "1801*"),
-                Rest("A170", L.T("Other non-current assets"), "A180-A110-A120-A130-A140-A150-A160"),
-                Sum("A180", L.T("Total non-current assets"), "15*|16*|17*|18*"),
+                H("A", L.T("Assets"), bold: true),
+                H("AC", L.T("Current assets")),
+                Tot("A100", L.T("Total current assets"), "10*|11*|12*|13*|14*|19*|5*"),
+                H("AN", L.T("Non-current assets")),
+                Tot("A180", L.T("Total non-current assets"), "15*|16*|17*|18*", always: false),
                 new() { RowNo = "A190", Description = L.T("Total assets"), TotalingType = FrTotalingType.Formula, Totaling = "A100+A180", Bold = true, DoubleUnderline = true },
-                new() { RowNo = "L", Description = L.T("Liabilities and owner's equity"), TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
-                Opt("L10", L.T("Short-term borrowings"), "2001*", opp: true),
-                Opt("L20", L.T("Notes payable"), "2201*", opp: true),
-                Opt("L30", L.T("Accounts payable"), "2202*", opp: true),
-                Opt("L40", L.T("Advances from customers"), "2203*", opp: true),
-                Opt("L50", L.T("Employee compensation payable"), "2211*", opp: true),
-                Opt("L60", L.T("Taxes payable"), "2221*", opp: true),
-                Opt("L70", L.T("Other payables"), "2231*|2232*|2241*", opp: true),
-                Rest("L80", L.T("Other current liabilities"), "L100-L10-L20-L30-L40-L50-L60-L70"),
-                Sum("L100", L.T("Total current liabilities"), "20*|21*|22*|23*|24*|3*", opp: true),
-                Opt("L110", L.T("Long-term borrowings"), "2501*", opp: true),
-                Opt("L120", L.T("Bonds payable"), "2502*", opp: true),
-                Opt("L130", L.T("Long-term payables"), "2701*|2702*", opp: true),
-                Rest("L140", L.T("Other non-current liabilities"), "L150-L110-L120-L130"),
-                Sum("L150", L.T("Total non-current liabilities"), "25*|26*|27*|28*|29*", opp: true),
+                H("L", L.T("Liabilities"), bold: true),
+                H("LC", L.T("Current liabilities")),
+                Tot("L100", L.T("Total current liabilities"), "20*|21*|22*|23*|24*|3*", opp: true),
+                H("LN", L.T("Non-current liabilities")),
+                Tot("L150", L.T("Total non-current liabilities"), "25*|26*|27*|28*|29*", opp: true, always: false),
                 F("L160", L.T("Total liabilities"), "L100+L150"),
-                Opt("E10", L.T("Paid-in capital"), "4001*", opp: true),
-                Opt("E20", L.T("Capital reserve"), "4002*", opp: true),
-                Opt("E30", L.T("Surplus reserve"), "4101*", opp: true),
-                Acc("E40", L.T("Retained earnings (including unclosed profit and loss for the year)"), "4103*|4104*|6*", opp: true, indent: 1),
-                Rest("E50", L.T("Other equity"), "E60-E10-E20-E30-E40"),
-                Sum("E60", L.T("Total owner's equity"), "4*|6*", opp: true),
-                new() { RowNo = "E70", Description = L.T("Total liabilities and owner's equity"), TotalingType = FrTotalingType.Formula, Totaling = "L160+E60", Bold = true, DoubleUnderline = true },
-                new() { RowNo = "E80", Description = L.T("Check: total assets − total liabilities and owner's equity (should be 0)"), TotalingType = FrTotalingType.Formula, Totaling = "A190-E70", Italic = true },
+                H("E", L.T("Equity"), bold: true),
+                List("E10", "4*", opp: true),
+                Acc("E20", L.T("Current year earnings"), "6*", opp: true, indent: 1),
+                F("E60", L.T("Total equity"), "E10+E20"),
+                new() { RowNo = "E70", Description = L.T("Total liabilities and equity"), TotalingType = FrTotalingType.Formula, Totaling = "L160+E60", Bold = true, DoubleUnderline = true },
             ]
         });
         m.FinColDefs.RemoveAll(d => L.Norm(d.Name) == "Closing − opening");
@@ -757,31 +769,40 @@ public static class FinReports
         m.FinRowDefs.RemoveAll(d => L.Norm(d.Name) == "Cash flow statement");
         m.FinRowDefs.Add(new FrRowDef
         {
-            Name = L.T("Cash flow statement"), Description = L.T("Cash flow statement (indirect method, China format, taken by account code prefix)"),
+            Name = L.T("Cash flow statement"), Description = L.T("Cash flow statement (indirect method, taken by account code prefix)"),
             Lines =
             [
-                new() { RowNo = "O", Description = L.T("I. Cash flows from operating activities"), TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
-                Acc("O10", L.T("Net profit"), "6*", opp: true, indent: 1),
-                Opt("O20", L.T("Add: impairment provisions"), "1231*|1471*|1603*|1703*", opp: true),
-                Opt("O30", L.T("Depreciation of fixed assets and amortization of intangible assets and long-term prepaid expenses"), "1602*|1702*|1801*", opp: true),
-                Acc("O40", L.T("Decrease in inventories (increase marked \"-\")"), "140*|141*|5*", opp: true, indent: 1),
-                Acc("O50", L.T("Decrease in operating receivables (increase marked \"-\")"), "1121*|1122*|1123*|1131*|1132*|1221*", opp: true, indent: 1),
-                Acc("O60", L.T("Increase in operating payables (decrease marked \"-\")"), "2201*|2202*|2203*|2211*|2221*|2231*|2241*", opp: true, indent: 1),
+                H("O", L.T("Cash flows from operating activities"), bold: true),
+                Acc("O10", L.T("Profit for the period"), "6*", opp: true, indent: 1),
+                H("OD", L.T("Depreciation and amortisation"), indent: 1),
+                Tot("O30", L.T("Total depreciation and amortisation"), "1602*|1702*|1801*", opp: true, indent: 1, always: false),
+                H("OP", L.T("Impairment provisions"), indent: 1),
+                Tot("O20", L.T("Total impairment provisions"), "1231*|1471*|1603*|1703*", opp: true, indent: 1, always: false),
+                H("OI", L.T("Change in inventories"), indent: 1),
+                Tot("O40", L.T("Total change in inventories"), "140*|141*|5*", opp: true, indent: 1, always: false),
+                H("OR", L.T("Change in receivables"), indent: 1),
+                Tot("O50", L.T("Total change in receivables"), "1121*|1122*|1123*|1131*|1132*|1221*", opp: true, indent: 1, always: false),
+                H("OY", L.T("Change in payables"), indent: 1),
+                Tot("O60", L.T("Total change in payables"), "2201*|2202*|2203*|2211*|2221*|2231*|2241*", opp: true, indent: 1, always: false),
                 Rest("O70", L.T("Other"), "X10-X20-O20-O30-O40-O50-O60-I10-I20-F10-F20-F30"),
-                F("O80", L.T("Net cash flows from operating activities"), "O10+O20+O30+O40+O50+O60+O70"),
-                new() { RowNo = "I", Description = L.T("II. Cash flows from investing activities"), TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
-                Opt("I10", L.T("Acquisition and disposal of fixed assets, intangible assets and other long-term assets"), "1601*|1604*|1605*|1606*|1701*|1711*", opp: true),
-                Opt("I20", L.T("Investment payments and recoveries"), "1101*|15*", opp: true),
-                F("I80", L.T("Net cash flows from investing activities"), "I10+I20"),
-                new() { RowNo = "F", Description = L.T("III. Cash flows from financing activities"), TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
-                Opt("F10", L.T("Borrowings obtained and repaid"), "2001*|25*|2701*", opp: true),
-                Opt("F20", L.T("Investments received"), "4001*|4002*", opp: true),
-                Opt("F30", L.T("Profit distributed"), "4101*|4103*|4104*|2232*", opp: true),
-                F("F80", L.T("Net cash flows from financing activities"), "F10+F20+F30"),
-                F("N10", L.T("IV. Net increase in cash"), "O80+I80+F80"),
-                new() { RowNo = "N20", Description = L.T("Add: opening cash balance"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "1001*|1002*|1012*", RowType = FrRowType.BeginningBalance, Indentation = 1 },
-                new() { RowNo = "N30", Description = L.T("V. Closing cash balance"), TotalingType = FrTotalingType.Formula, Totaling = "N10+N20", Bold = true, DoubleUnderline = true },
-                new() { RowNo = "N40", Description = L.T("Check: closing cash in the books"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "1001*|1002*|1012*", RowType = FrRowType.BalanceAtDate, Italic = true },
+                F("O80", L.T("Net cash from operating activities"), "O10+O20+O30+O40+O50+O60+O70"),
+                H("I", L.T("Cash flows from investing activities"), bold: true),
+                H("IL", L.T("Long-term assets"), indent: 1),
+                Tot("I10", L.T("Total long-term assets"), "1601*|1604*|1605*|1606*|1701*|1711*", opp: true, indent: 1, always: false),
+                H("IV", L.T("Investments"), indent: 1),
+                Tot("I20", L.T("Total investments"), "1101*|15*", opp: true, indent: 1, always: false),
+                F("I80", L.T("Net cash from investing activities"), "I10+I20"),
+                H("F", L.T("Cash flows from financing activities"), bold: true),
+                H("FB", L.T("Borrowings"), indent: 1),
+                Tot("F10", L.T("Total borrowings"), "2001*|25*|2701*", opp: true, indent: 1, always: false),
+                H("FC", L.T("Capital"), indent: 1),
+                Tot("F20", L.T("Total capital"), "4001*|4002*", opp: true, indent: 1, always: false),
+                H("FD", L.T("Profit distributed"), indent: 1),
+                Tot("F30", L.T("Total profit distributed"), "4101*|4103*|4104*|2232*", opp: true, indent: 1, always: false),
+                F("F80", L.T("Net cash from financing activities"), "F10+F20+F30"),
+                F("N10", L.T("Net increase in cash"), "O80+I80+F80"),
+                new() { RowNo = "N20", Description = L.T("Cash at beginning of period"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "1001*|1002*|1012*", RowType = FrRowType.BeginningBalance },
+                new() { RowNo = "N30", Description = L.T("Cash at end of period"), TotalingType = FrTotalingType.Formula, Totaling = "N10+N20", Bold = true, DoubleUnderline = true },
                 Hidden("X10", L.T("Changes in all balance sheet accounts (negated)"), "1*|2*|3*|4*|5*", opp: true),
                 Hidden("X20", L.T("Changes in cash (negated)"), "1001*|1002*|1012*", opp: true),
             ]
@@ -811,13 +832,9 @@ public static class FinReports
             Name = L.T("Statement of changes in owner's equity"), Description = L.T("Statement of changes in owner's equity (taken by account code prefix)"),
             Lines =
             [
-                Opt("E10", L.T("Paid-in capital"), "4001*", opp: true, indent: 0),
-                Opt("E20", L.T("Capital reserve"), "4002*", opp: true, indent: 0),
-                Opt("E30", L.T("Surplus reserve"), "4101*", opp: true, indent: 0),
-                Acc("E40", L.T("Retained earnings (including unclosed profit and loss for the year)"), "4103*|4104*|6*", opp: true),
-                Opt("E45", L.T("Of which: net profit for the year"), "6*", opp: true, indent: 1),
-                Rest("E50", L.T("Other equity"), "E60-E10-E20-E30-E40", indent: 0),
-                new() { RowNo = "E60", Description = L.T("Total owner's equity"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "4*|6*", ShowOppositeSign = true, Bold = true, DoubleUnderline = true },
+                List("E10", "4*", opp: true),
+                Acc("E20", L.T("Current year earnings"), "6*", opp: true, indent: 1),
+                new() { RowNo = "E60", Description = L.T("Total equity"), TotalingType = FrTotalingType.Formula, Totaling = "E10+E20", Bold = true, DoubleUnderline = true },
             ]
         });
         m.FinColDefs.RemoveAll(d => L.Norm(d.Name) == "Opening - change - closing");
@@ -843,29 +860,21 @@ public static class FinReports
         m.FinColDefs.RemoveAll(d => L.Norm(d.Name) is "This period - cumulative - budget" or "This period - cumulative - last year");
         m.FinRowDefs.Add(new FrRowDef
         {
-            Name = L.T("Income statement"), Description = L.T("Income statement (China format, taken by account code prefix)"),
+            Name = L.T("Income statement"), Description = L.T("Income statement (taken by account code prefix)"),
             Lines =
             [
-                Acc("R10", L.T("I. Operating revenue"), "6001*|6051", opp: true),
-                Acc("R20", L.T("Less: operating costs"), "6401*|6402*", indent: 1),
-                Acc("R30", L.T("Taxes and surcharges"), "6403*", indent: 1),
-                Acc("R40", L.T("Selling expenses"), "6601*", indent: 1),
-                Acc("R50", L.T("Administrative expenses"), "6602*", indent: 1),
-                new() { RowNo = "R55", Description = L.T("Of which: administrative expenses allocated to the sales department"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "6602*",
-                        Dim1Totaling = L.T("Sales department"), Italic = true, Indentation = 2, Show = FrRowShow.IfAnyColumnNotZero },
-                Acc("R60", L.T("Finance costs"), "6603*", indent: 1),
-                new() { RowNo = "R65", Description = L.T("Of which: exchange gains and losses"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "660302|660303",
-                        Italic = true, Indentation = 2, Show = FrRowShow.IfAnyColumnNotZero },
-                F("R70", L.T("II. Operating profit"), "R10-R20-R30-R40-R50-R60"),
-                Acc("R80", L.T("Add: non-operating income"), "6301*", opp: true, indent: 1),
-                Acc("R90", L.T("Less: non-operating expenses"), "6711*", indent: 1),
-                F("R100", L.T("III. Total profit"), "R70+R80-R90"),
-                Acc("R110", L.T("Less: income tax expense"), "6801*", indent: 1),
-                new() { RowNo = "R120", Description = L.T("IV. Net profit"), TotalingType = FrTotalingType.Formula, Totaling = "R100-R110", Bold = true, DoubleUnderline = true },
-                new() { RowNo = "R130", Description = L.T("Percentage base: operating revenue"), TotalingType = FrTotalingType.SetBaseForPercent, Totaling = "R10", Show = FrRowShow.No },
-                new() { RowNo = "R140", Description = L.T("Gross margin %"), TotalingType = FrTotalingType.Formula, Totaling = "R10-R20%", Italic = true },
-                new() { RowNo = "R150", Description = L.T("Check: chart of accounts 6999 total profit and loss (total account, negated)"), TotalingType = FrTotalingType.TotalAccounts, Totaling = "6999",
-                        ShowOppositeSign = true, Italic = true },
+                H("RH", L.T("Revenue")),
+                Tot("R10", L.T("Total revenue"), "6001*|6051", opp: true),
+                H("CH", L.T("Cost of sales")),
+                Tot("R20", L.T("Total cost of sales"), "6401*|6402*"),
+                F("R30", L.T("Gross profit"), "R10-R20"),
+                H("OH", L.T("Other income")),
+                Tot("R40", L.T("Total other income"), "6301*", opp: true, always: false),
+                H("EH", L.T("Expenses")),
+                Tot("R50", L.T("Total expenses"), "6403*|6601*|6602*|6603*|6711*"),
+                F("R60", L.T("Profit before tax"), "R30+R40-R50"),
+                Acc("R70", L.T("Income tax expense"), "6801*"),
+                new() { RowNo = "R80", Description = L.T("Profit for the period"), TotalingType = FrTotalingType.Formula, Totaling = "R60-R70", Bold = true, DoubleUnderline = true },
             ]
         });
         m.FinColDefs.Add(new FrColDef
