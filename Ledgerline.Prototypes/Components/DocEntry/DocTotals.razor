@@ -5,12 +5,13 @@
    and the reason is written at the bottom. *@
 @{
     var t0 = Totals;
-    var cur = t0?.Currency is { } tc ? $" {tc}" : "";
+    var cur = (t0?.Currency ?? Currency) is { } tc ? $" {tc}" : "";
 }
 <dl class="ll-doc-totals">
     <dt>@(Included ? L.T("Line amount (incl. tax)") : L.T("Line amount"))</dt><dd>@((t0?.LineNet ?? LineNet).ToString("N2"))@cur</dd>
     @Extra
-    @if (t0 is { Error: null } t)
+    @if (LineOnly) { }
+    else if (t0 is { Error: null } t)
     {
         if (t.Currency != null)
         {
@@ -41,6 +42,10 @@
     [Parameter] public decimal LineNet { get; set; }
     /// Prices include tax: the first row says "(incl. tax)".
     [Parameter] public bool Included { get; set; }
+    /// Only the line amount row: for a document that has no trial totals (nothing is shown for tax).
+    [Parameter] public bool LineOnly { get; set; }
+    /// Currency shown after the line amount when there are no totals.
+    [Parameter] public string? Currency { get; set; }
     /// Rows the page adds under the line amount (each a dt / dd pair).
     [Parameter] public RenderFragment? Extra { get; set; }
 
