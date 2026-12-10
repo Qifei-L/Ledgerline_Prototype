@@ -5,10 +5,10 @@
 
 <div class="ll-date" style="@($"width:{Width}")" title="@DateInput.Hint" @onkeydown="Key">
     <MudDatePicker @key="_gen" @ref="_picker" Date="Value" DateChanged="Picked" TextChanged="Typed" Label="@Label" Disabled="Disabled"
-                   Editable="true" Error="_error != null" ErrorText="@_error" Culture="DateInput.Zh" DateFormat="yyyy-MM-dd"
+                   Variant="Variant.Outlined" Editable="true" Error="_error != null" ErrorText="@_error" Culture="DateInput.Zh" DateFormat="yyyy-MM-dd"
                    FirstDayOfWeek="DayOfWeek.Monday" ShowToolbar="false" PickerVariant="PickerVariant.Inline"
                    AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" AutoClose="true"
-                   ShowAdjacentMonthDays="true" Margin="Margin.Dense" IconSize="Size.Small" Placeholder="yyyy-mm-dd">
+                   ShowAdjacentMonthDays="true" Margin="Margin.Dense" IconSize="Size.Small">
         <PickerActions>
             @if (!Required) { <MudButton Size="Size.Small" OnClick="@(() => Set(null))">清除</MudButton> }
             <MudButton Size="Size.Small" Color="Color.Primary" OnClick="@(() => Set(DateTime.Today))">今天</MudButton>

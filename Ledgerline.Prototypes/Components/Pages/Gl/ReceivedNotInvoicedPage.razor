@@ -28,10 +28,7 @@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
-        <div class="ll-search" style="width:142px">
-            <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
-        </div>
+        <DateField Value="_asOf" ValueChanged="OnAsOfChanged" Required="true" Width="142px" />
     </div>
 
     <div class="ll-rep-bar-right">
@@ -58,7 +55,7 @@
             暂估科目核对：
             @if (!expectedToGl)
             {
-                <span style="color:#64748b;font-weight:500">未开启「预期成本过账到总账」</span>
+                <span style="color:var(--ll-muted);font-weight:500">未开启「预期成本过账到总账」</span>
             }
             else if (reconciled)
             {
@@ -133,11 +130,11 @@
     }
 
     @* ---------- Interim G/L (1409 / 220202) Reconciliation Strip ---------- *@
-    <div style="margin-top:22px;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;font-size:var(--ll-fs-sm);color:#334155">
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 18px;padding-bottom:8px;border-bottom:1px solid #e2e8f0;margin-bottom:8px">
-            <span style="font-weight:700;color:#0f172a">暂估总账科目勾稽（截至 @asOf.ToString("yyyy-MM-dd")）</span>
+    <div style="margin-top:22px;padding:12px 16px;background:var(--ll-surface-subtle);border:1px solid var(--ll-border);border-radius:5px;font-size:var(--ll-fs-sm);color:var(--ll-text-2)">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 18px;padding-bottom:8px;border-bottom:1px solid var(--ll-border);margin-bottom:8px">
+            <span style="font-weight:700;color:var(--ll-text)">暂估总账科目勾稽（截至 @asOf.ToString("yyyy-MM-dd")）</span>
             <span>
-                明细表未开票预期成本合计：<b class="ll-num" style="color:#0f172a">@sumExpOpen.ToString("N2")</b>
+                明细表未开票预期成本合计：<b class="ll-num" style="color:var(--ll-text)">@sumExpOpen.ToString("N2")</b>
             </span>
         </div>
 
@@ -156,7 +153,7 @@
                     <tr class="data-row">
                         <td class="ll-rep-code">@a.Code</td>
                         <td>@a.Name</td>
-                        <td style="color:#64748b">存货科目（暂估）</td>
+                        <td style="color:var(--ll-muted)">存货科目（暂估）</td>
                         <td class="ll-rep-num gl-sep">
                             <a href="@a.Href" class="ll-rep-drill" title="查看暂估存货科目分录">@a.Balance.ToString("N2")</a>
                         </td>
@@ -167,7 +164,7 @@
                     <tr class="data-row">
                         <td class="ll-rep-code">@a.Code</td>
                         <td>@a.Name</td>
-                        <td style="color:#64748b">存货应计科目（暂估）</td>
+                        <td style="color:var(--ll-muted)">存货应计科目（暂估）</td>
                         <td class="ll-rep-num gl-sep">
                             <a href="@a.Href" class="ll-rep-drill" title="查看应计暂估科目分录">@a.Balance.ToString("N2")</a>
                         </td>
@@ -176,7 +173,7 @@
                 @if (interim.Count == 0 && accruals.Count == 0)
                 {
                     <tr>
-                        <td colspan="4" style="text-align:center;color:#94a3b8;padding:12px">尚未配置存货暂估及应计科目</td>
+                        <td colspan="4" style="text-align:center;color:var(--ll-muted-2);padding:12px">尚未配置存货暂估及应计科目</td>
                     </tr>
                 }
             </tbody>

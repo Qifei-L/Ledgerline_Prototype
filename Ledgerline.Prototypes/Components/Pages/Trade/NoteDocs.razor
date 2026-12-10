@@ -46,6 +46,7 @@ else
     <PageTitle>@title</PageTitle>
     <CardPage Title="@title">
         <Actions>
+            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Note" No="@_no" />
             @if (open)
             {
                 <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="AfterSave" />
@@ -86,6 +87,8 @@ else
                             @foreach (var c in ctx.Currencies.Where(c => c != ctx.BaseCurrency)) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
                         </MudSelect>
                         <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
+                        <ParallelRateFields Date="_date" DocumentDate="_docDate" Values="_parRates" Totals="_totals?.Parallel"
+                                            ValuesChanged="@(v => { _parRates = v; _auto?.EditedNow(); })" />
                         <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="价格含税" Color="Color.Primary" Dense="true" />
                         <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="外部单据号" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="原因代码" Clearable="true"
@@ -126,6 +129,7 @@ else
                     <Field Label="仓库" Value="@doc.Location" />
                     <Field Label="币种" Value="@(doc.Currency ?? $"本位币（{ctx.BaseCurrency}）")" />
                     @if (doc.CurrencyRate != null) { <Field Label="汇率（手填）" Value="@doc.CurrencyRate.Value.ToString("0.######")" /> }
+                    <ParallelRateFields ReadOnly="true" Date="@DateTime.Parse(doc.Date)" Values="doc.ParallelRates" />
                     <Field Label="价格含税" Value="@(doc.PricesIncludeTax ? "是" : "否")" />
                     <Field Label="外部单据号" Value="@doc.ExternalDocumentNo" />
                     <Field Label="原因代码" Value="@doc.ReasonCode" />
@@ -148,7 +152,6 @@ else
                 </FastTab>
                 <AddressSection ReadOnly="true" Sales="IsSales" ShipTo="@doc.ShipTo" BillTo="@doc.BillTo" />
             }
-            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Note" No="@_no" />
         </ChildContent>
     </CardPage>
 
@@ -176,201 +179,167 @@ else
             }
         </span>
     </div>
-    <div class="ll-adj-wrap" @onfocusout="@(() => _auto?.Flush())">
-        <table class="ll-adj-table">
-            <thead>
-                <tr>
-                    <th style="width:36px">行</th>
-                    <th style="width:100px">类型</th>
-                    <th style="min-width:240px">@(Debit ? "商品 / 附加费 / 科目" : "商品 / 科目")</th>
-                    <th style="min-width:150px">说明</th>
-                    @if (tracked) { <th style="width:150px">批号 / 序列号</th> }
-                    @if (variants) { <th style="width:120px">变体</th> }
-                    <th style="width:60px">单位</th>
-                    <th class="num" style="width:100px">数量</th>
-                    <th class="num" style="width:120px">单价</th>
-                    <th class="num" style="width:90px">折扣%</th>
-                    <th style="width:170px">税</th>
-                    <th class="num" style="width:120px">金额</th>
-                    <th style="width:110px">部门</th>
-                    <th style="width:110px">项目</th>
-                    @if (open) { <th style="width:40px"></th> }
-                </tr>
-            </thead>
-            <tbody>
-                @if (open)
-                {
-                    @for (var n = 0; n < _lines.Count; n++)
-                    {
-                        var line = _lines[n];
-                        <tr>
-                            <td class="muted">@(n + 1)</td>
-                            <td>
-                                <MudSelect T="string" Value="line.Type" ValueChanged="@(v => SetType(line, v))" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                           ToStringFunc="TypeText">
-                                    <MudSelectItem T="string" Value="@("Item")">商品</MudSelectItem>
-                                    @if (Debit) { <MudSelectItem T="string" Value="@("Charge")">附加费</MudSelectItem> }
-                                    <MudSelectItem T="string" Value="@("Account")">科目</MudSelectItem>
-                                </MudSelect>
-                            </td>
-                            <td>
+    @* 通知单行：MudDataGrid 格子编辑（EditMode=Cell），输入框在各列的 EditTemplate 里；过账后用同样的表格只读显示。 *@
+    <div @onfocusout="@(() => _auto?.Flush())">
+        @if (open)
+        {
+            <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
+                         SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
+                <Columns>
+                    <TemplateColumn T="LineEdit" Title="行" Editable="false" HeaderStyle="width:36px">
+                        <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="类型" HeaderStyle="width:100px;min-width:100px">
+                        <EditTemplate Context="c">
+                            <MudSelect T="string" Value="c.Item.Type" ValueChanged="@(v => SetType(c.Item, v))" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                       ToStringFunc="TypeText">
+                                <MudSelectItem T="string" Value="@("Item")">商品</MudSelectItem>
+                                @if (Debit) { <MudSelectItem T="string" Value="@("Charge")">附加费</MudSelectItem> }
+                                <MudSelectItem T="string" Value="@("Account")">科目</MudSelectItem>
+                            </MudSelect>
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="@(Debit ? "商品 / 附加费 / 科目" : "商品 / 科目")" HeaderStyle="min-width:240px">
+                        <EditTemplate Context="c">
+                                @{ var line = c.Item; }
                                 @if (line.Type == "Item")
                                 {
-                                    <ItemPicker Value="line.Item" ValueChanged="@(i => PickItem(line, i))" Label="" Class="ll-adj-item" Where="@(i => !i.Blocked)" />
+                                    <ItemPicker Value="line.Item" ValueChanged="@(i => PickItem(line, i))" Label="" Where="@(i => !i.Blocked)" />
                                     @if (line.OrigLine >= 0 && _appliesTo != null)
                                     {
-                                        <div class="muted">@_appliesTo 第 @(line.OrigLine + 1) 行</div>
+                                        <MudText Typo="Typo.caption">@_appliesTo 第 @(line.OrigLine + 1) 行</MudText>
                                     }
                                 }
                                 else if (line.Type == "Charge")
                                 {
-                                    <MudSelect T="string" Value="line.Charge" ValueChanged="@(v => PickCharge(line, v))" Placeholder="商品附加费" Clearable="true"
-                                               Variant="Variant.Outlined" Margin="Margin.Dense">
-                                        @foreach (var ch in ctx.Charges) { <MudSelectItem T="string" Value="ch.No">@ch.No @ch.Description</MudSelectItem> }
-                                    </MudSelect>
-                                    @if (!IsSales)
-                                    {
-                                        <MudSelect T="ChargeAssignMethod?" Value="line.AssignMethod" ValueChanged="@(v => { line.AssignMethod = v; _auto?.EditedNow(); })"
-                                                   Placeholder="分摊方式" Clearable="true" ToStringFunc="MethodLabel" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-1">
-                                            @foreach (var am in AssignMethods) { <MudSelectItem T="ChargeAssignMethod?" Value="am">@MethodLabel(am)</MudSelectItem> }
+                                    <div class="d-flex align-center gap-1">
+                                        <MudSelect T="string" Value="line.Charge" ValueChanged="@(v => PickCharge(line, v))" Placeholder="商品附加费" Clearable="true"
+                                                   Variant="Variant.Outlined" Margin="Margin.Dense" Style="flex:1">
+                                            @foreach (var ch in ctx.Charges) { <MudSelectItem T="string" Value="ch.No">@ch.No @ch.Description</MudSelectItem> }
                                         </MudSelect>
-                                        <MudSelect T="string" SelectedValues="line.AssignTo" SelectedValuesChanged="@(v => { line.AssignTo = v.ToList(); _auto?.EditedNow(); })" MultiSelection="true"
-                                                   Placeholder="分摊到哪些收货单 / 采购发票" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-1">
-                                            @foreach (var pd in ctx.InboundDocs) { <MudSelectItem T="string" Value="pd.No">@pd.No · @pd.Type · @pd.Contact · @pd.Date</MudSelectItem> }
-                                        </MudSelect>
-                                    }
-                                }
-                                else
-                                {
-                                    <AccountPicker Value="@line.Account" ValueChanged="@(a => PickAccount(line, a))" Label="" Class="ll-adj-item" />
-                                }
-                            </td>
-                            <td>
-                                <MudTextField T="string" Value="line.Description" ValueChanged="@(v => { line.Description = v; _auto?.EditedNow(); })"
-                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            </td>
-                            @if (tracked)
-                            {
-                                <td>
-                                    @if (line.Type == "Item" && line.Item?.Tracking is { } t && t != TrackingCode.None)
-                                    {
-                                        <MudTextField T="string" Value="line.Track" ValueChanged="@(v => { line.Track = v; _auto?.EditedNow(); })"
-                                                      Placeholder="@(t == TrackingCode.Serial ? "序列号" : "批号")" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                                        @if (t == TrackingCode.LotExpiry)
+                                        @if (!IsSales)
                                         {
-                                            <DateField Value="line.Expiry" ValueChanged="@(d => { line.Expiry = d; _auto?.EditedNow(); })" Label="到期日期" Width="100%" />
+                                            var (st, stDone) = ChargeAssignDialog.Status(line.AssignMethod, line.AssignTo.Count, 0, line.Qty);
+                                            @* 借项通知单不选单据时分摊到参考的原发票 *@
+                                            if (line.AssignMethod is { } am0 && am0 != ChargeAssignMethod.None && line.AssignTo.Count == 0 && _appliesTo != null)
+                                                (st, stDone) = ($"{ChargeAssignDialog.Label(am0).Replace("分摊", "")} · 原发票", true);
+                                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="@(stDone ? Color.Primary : Color.Warning)" StartIcon="@Icons.Material.Outlined.CallSplit"
+                                                       Disabled="@(line.Charge == null)" OnClick="@(() => OpenAssign(line))" Style="white-space:nowrap">@st</MudButton>
                                         }
-                                    }
-                                </td>
-                            }
-                            @if (variants)
-                            {
-                                <td>
-                                    @if (line.Type == "Item" && line.Item != null && VariantsOf(line.Item.Id) is { Count: > 0 } vs)
-                                    {
-                                        <MudSelect T="string" Value="line.Variant" ValueChanged="@(v => { line.Variant = v; _auto?.EditedNow(); })" Clearable="true"
-                                                   Variant="Variant.Outlined" Margin="Margin.Dense">
-                                            @foreach (var v in vs) { <MudSelectItem T="string" Value="v.Code">@v.Code @v.Description</MudSelectItem> }
-                                        </MudSelect>
-                                    }
-                                </td>
-                            }
-                            <td class="muted">@(line.Type == "Item" ? line.Unit ?? line.Item?.Unit : "")</td>
-                            <td class="num">
-                                @if (line.Type != "Account")
-                                {
-                                    <MudNumericField T="decimal" Value="line.Qty" ValueChanged="@(v => { line.Qty = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
-                                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
-                                }
-                            </td>
-                            <td class="num">
-                                @if (line.Type != "Account")
-                                {
-                                    <MudNumericField T="decimal?" Value="line.Price" ValueChanged="@(v => { line.Price = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
-                                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
-                                }
-                            </td>
-                            <td class="num">
-                                @if (line.Type != "Account")
-                                {
-                                    <MudNumericField T="decimal" Value="line.Disc" ValueChanged="@(v => { line.Disc = v; _auto?.Edited(); })" Min="0" Max="100" HideSpinButtons="true" Immediate="true"
-                                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
-                                }
-                            </td>
-                            <td>
-                                <MudSelect T="string" SelectedValues="line.Taxes" SelectedValuesChanged="@(v => PickTaxes(line, v))" MultiSelection="true"
-                                           Placeholder="不带税" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                    @foreach (var tx in ctx.Taxes) { <MudSelectItem T="string" Value="tx.Code">@tx.Code @tx.Name</MudSelectItem> }
-                                </MudSelect>
-                                @if (line.TaxFromItem)
-                                {
-                                    <div class="muted">@(line.Type == "Charge" ? "附加费默认的税" : "商品默认的税")</div>
-                                }
-                            </td>
-                            <td class="num">
-                                @if (line.Type != "Account")
-                                {
-                                    @(Amount(line) is var a && a != 0 ? a.ToString("N2") : "")
+                                    </div>
                                 }
                                 else
                                 {
-                                    <MudNumericField T="decimal?" Value="line.Amount" ValueChanged="@(v => { line.Amount = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
-                                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                    <AccountPicker Value="@line.Account" ValueChanged="@(a => PickAccount(line, a))" Label="" />
                                 }
-                            </td>
-                            <td>
-                                <DimPicker Dimension="DEPT" Value="@line.Dept" ValueChanged="@(v => { line.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" />
-                            </td>
-                            <td>
-                                <DimPicker Dimension="PROJECT" Value="@line.Project" ValueChanged="@(v => { line.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" />
-                            </td>
-                            <td><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(line))" /></td>
-                        </tr>
-                    }
-                }
-                else
-                {
-                    @foreach (var l in doc!.Lines)
-                    {
-                        <tr>
-                            <td class="muted">@l.LineNo</td>
-                            <td>@TypeText(l.LineType)</td>
-                            <td>
-                                @(l.LineType switch { "Item" => l.Item, "Charge" => ChargeText(ctx, l.ChargeNo), _ => l.Account })
-                                @if (l.LineType == "Charge" && (l.AssignMethod != null || l.AssignToDocs.Count > 0))
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="说明" HeaderStyle="min-width:150px">
+                        <EditTemplate Context="c">
+                            <MudTextField T="string" Value="c.Item.Description" ValueChanged="@(v => { c.Item.Description = v; _auto?.EditedNow(); })"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="批号 / 序列号" Hidden="@(!tracked)" HeaderStyle="width:150px;min-width:150px">
+                        <EditTemplate Context="c">
+                            @{ var line = c.Item; }
+                            @if (line.Type == "Item" && line.Item?.Tracking is { } t && t != TrackingCode.None)
+                            {
+                                <MudTextField T="string" Value="line.Track" ValueChanged="@(v => { line.Track = v; _auto?.EditedNow(); })"
+                                              Placeholder="@(t == TrackingCode.Serial ? "序列号" : "批号")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                @if (t == TrackingCode.LotExpiry)
                                 {
-                                    <div class="muted">@MethodLabel(l.AssignMethod)@(l.AssignToDocs.Count > 0 ? $" · {string.Join("、", l.AssignToDocs)}" : "")</div>
+                                    <DateField Value="line.Expiry" ValueChanged="@(d => { line.Expiry = d; _auto?.EditedNow(); })" Label="到期日期" Width="100%" />
                                 }
-                                @if (l.OrigLine is { } ol && doc.AppliesToDocNo != null) { <div class="muted">@doc.AppliesToDocNo 第 @ol 行</div> }
-                            </td>
-                            <td>@l.Description</td>
-                            <td>@(string.Join(" ", new[] { l.LotNo, l.SerialNo, l.Expiry, l.VariantCode }.Where(x => !string.IsNullOrEmpty(x))))</td>
-                            <td class="muted">@l.UnitOfMeasure</td>
-                            <td class="num">@(l.LineType != "Account" ? l.Qty.ToString("0.###") : "")</td>
-                            <td class="num">@(l.LineType != "Account" ? l.UnitPrice.ToString("N2") : "")</td>
-                            <td class="num">@(l.LineDiscountPct != 0 ? l.LineDiscountPct.ToString("0.##") : "")</td>
-                            <td>@(l.Taxes.Count == 0 ? "不带税" : string.Join("、", l.Taxes))</td>
-                            <td class="num">@l.Amount.ToString("N2")</td>
-                            <td>@l.Dept</td>
-                            <td>@l.Project</td>
-                        </tr>
-                    }
-                }
-            </tbody>
-        </table>
-        @if (open)
-        {
+                            }
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="变体" Hidden="@(!variants)" HeaderStyle="width:120px;min-width:120px">
+                        <EditTemplate Context="c">
+                            @{ var line = c.Item; }
+                            @if (line.Type == "Item" && line.Item != null && VariantsOf(line.Item.Id) is { Count: > 0 } vs)
+                            {
+                                <MudSelect T="string" Value="line.Variant" ValueChanged="@(v => { line.Variant = v; _auto?.EditedNow(); })" Clearable="true"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    @foreach (var v in vs) { <MudSelectItem T="string" Value="v.Code">@v.Code @v.Description</MudSelectItem> }
+                                </MudSelect>
+                            }
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="单位" Editable="false" HeaderStyle="width:60px">
+                        <CellTemplate Context="c">@(c.Item.Type == "Item" ? c.Item.Unit ?? c.Item.Item?.Unit : "")</CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="数量" HeaderStyle="width:100px;min-width:100px">
+                        <EditTemplate Context="c">
+                            @if (c.Item.Type != "Account")
+                            {
+                                <MudNumericField T="decimal" Value="c.Item.Qty" ValueChanged="@(v => { c.Item.Qty = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            }
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="单价" HeaderStyle="width:120px;min-width:120px">
+                        <EditTemplate Context="c">
+                            @if (c.Item.Type != "Account")
+                            {
+                                <MudNumericField T="decimal?" Value="c.Item.Price" ValueChanged="@(v => { c.Item.Price = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            }
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="折扣%" HeaderStyle="width:90px;min-width:90px">
+                        <EditTemplate Context="c">
+                            @if (c.Item.Type != "Account")
+                            {
+                                <MudNumericField T="decimal" Value="c.Item.Disc" ValueChanged="@(v => { c.Item.Disc = v; _auto?.Edited(); })" Min="0" Max="100" HideSpinButtons="true" Immediate="true"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            }
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="税" HeaderStyle="width:170px;min-width:170px">
+                        <EditTemplate Context="c">
+                            @{ var line = c.Item; }
+                            <MudSelect T="string" SelectedValues="line.Taxes" SelectedValuesChanged="@(v => PickTaxes(line, v))" MultiSelection="true"
+                                       Placeholder="不带税" Variant="Variant.Outlined" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive" Dense="true">
+                                @foreach (var tx in ctx.Taxes) { <MudSelectItem T="string" Value="tx.Code">@tx.Code @tx.Name</MudSelectItem> }
+                            </MudSelect>
+                            @if (line.TaxFromItem)
+                            {
+                                <MudText Typo="Typo.caption">@(line.Type == "Charge" ? "附加费默认的税" : "商品默认的税")</MudText>
+                            }
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="金额" HeaderStyle="width:120px;min-width:120px">
+                        <EditTemplate Context="c">
+                            @if (c.Item.Type != "Account")
+                            {
+                                @(Amount(c.Item) is var a && a != 0 ? a.ToString("N2") : "")
+                            }
+                            else
+                            {
+                                <MudNumericField T="decimal?" Value="c.Item.Amount" ValueChanged="@(v => { c.Item.Amount = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            }
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="部门" HeaderStyle="width:110px;min-width:110px">
+                        <EditTemplate Context="c"><DimPicker Dimension="DEPT" Value="@c.Item.Dept" ValueChanged="@(v => { c.Item.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" /></EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="项目" HeaderStyle="width:110px;min-width:110px">
+                        <EditTemplate Context="c"><DimPicker Dimension="PROJECT" Value="@c.Item.Project" ValueChanged="@(v => { c.Item.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" /></EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="" Editable="false" HeaderStyle="width:40px">
+                        <CellTemplate Context="c"><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(c.Item))" /></CellTemplate>
+                    </TemplateColumn>
+                </Columns>
+            </MudDataGrid>
             <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine" Class="mt-1">加一行</MudButton>
         }
+        else
+        {
+            <DataTable T="DraftNoteLineView" Items="@doc!.Lines" Columns="@PostedCols(ctx, doc.AppliesToDocNo)" ShowToolbar="false" Paging="false" MaxHeight="none" />
+        }
     </div>
-    @if (open)
-    {
-        <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
-            边填边自动存成草稿，过账时才检查。科目、税由您在每行选；商品行、附加费行的税不动时按商品 / 附加费默认的税，清空就是不带税；商品单价不填按价格表取。
-            @if (Debit && !IsSales) { <span>附加费行分摊到已过账的收货单或采购发票上的商品；不选分摊到的单据时，分摊到参考的原发票。</span> }
-            @if (!Debit) { <span>选了冲减的原发票时，过账后自动核销到那张发票。</span> }
-        </MudText>
-    }
 
     <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
         <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账@(SideText)</MudText></TitleContent>
@@ -384,6 +353,11 @@ else
                 <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 过账@(_contact == null ? "" : $"，{PartyText} {_contact}")：</MudText>
                 <MudText>@Lines().Count() 行，不含税 <b>@t.Net.ToString("N2")</b>，税额 <b>@t.Tax.ToString("N2")</b>，含税合计 <b>@t.Total.ToString("N2")</b> @t.Currency</MudText>
                 @if (t.TotalLcy is { } lcy) { <MudText>本位币 <b>@lcy.ToString("N2")</b> @t.BaseCurrency</MudText> }
+                @foreach (var pt in t.Parallel ?? [])
+                {
+                    var pr = _parRates != null && _parRates.TryGetValue(pt.Currency, out var typedRate) ? $"按单据上填的汇率 {typedRate:#,0.######}" : "按汇率表";
+                    <MudText Typo="Typo.body2">@pt.Currency 合计 <b>@pt.Gross.ToString($"N{pt.Decimals}")</b>，税额 <b>@pt.Tax.ToString($"N{pt.Decimals}")</b>（@pr）</MudText>
+                }
             }
             <CorrectionBanner DraftNo="@_no" Chain="true" />
         </DialogContent>
@@ -392,6 +366,10 @@ else
             <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_totals?.Error != null)">过账</MudButton>
         </DialogActions>
     </MudDialog>
+
+    @* 附加费分摊弹窗：分摊方式、分到哪些收货单 / 采购发票（不选 = 参考的原发票）。 *@
+    <ChargeAssignDialog @bind-Visible="_assignOpen" Charge="@_assignLine?.Charge" Qty="@(_assignLine?.Qty ?? 0)" Method="_assignLine?.AssignMethod"
+                        AssignTo="@(_assignLine?.AssignTo ?? [])" Methods="AssignMethods" Docs="@Ctx().InboundDocs" OnDone="ApplyAssign" />
 }
 
 @* ---------- 从已过账发票复制 ---------- *@
@@ -418,36 +396,25 @@ else
                 <MudText Typo="Typo.subtitle2" Style="font-weight:600">选要复制的行和数量</MudText>
                 <MudButton Size="Size.Small" OnClick="FillCopy">全部填入@(Debit ? "开票数量" : "还能冲减的数量")</MudButton>
             </div>
-            <table class="ll-adj-table">
-                <thead>
-                    <tr>
-                        <th style="width:44px">行</th>
-                        <th>商品</th>
-                        <th class="num" style="width:90px">开票数量</th>
-                        @if (!Debit) { <th class="num" style="width:110px">还能冲减</th> }
-                        <th class="num" style="width:110px">单价</th>
-                        <th style="width:120px">税</th>
-                        <th class="num" style="width:120px">本次数量</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var cl in _copyLines)
-                    {
-                        <tr>
-                            <td class="muted">@cl.Line.LineNo</td>
-                            <td>@cl.Line.Item</td>
-                            <td class="num">@cl.Line.Qty.ToString("0.###")</td>
-                            @if (!Debit) { <td class="num">@cl.Line.Open.ToString("0.###")</td> }
-                            <td class="num">@cl.Line.UnitPrice.ToString("N2")</td>
-                            <td>@(cl.Line.Taxes.Count == 0 ? "不带税" : string.Join("、", cl.Line.Taxes))</td>
-                            <td class="num">
-                                <MudNumericField T="decimal" @bind-Value="cl.Qty" Min="0" Max="@cl.Line.Open" HideSpinButtons="true" Immediate="true"
-                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
+            <MudDataGrid T="CopyLine" Items="@_copyLines" Dense="true" Elevation="0" Outlined="true" Hover="true"
+                         SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
+                <Columns>
+                    <TemplateColumn T="CopyLine" Title="行" HeaderStyle="width:44px"><CellTemplate Context="c">@c.Item.Line.LineNo</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="CopyLine" Title="商品"><CellTemplate Context="c">@c.Item.Line.Item</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="CopyLine" Title="开票数量" HeaderStyle="width:90px"><CellTemplate Context="c">@c.Item.Line.Qty.ToString("0.###")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="CopyLine" Title="还能冲减" Hidden="@Debit" HeaderStyle="width:110px"><CellTemplate Context="c">@c.Item.Line.Open.ToString("0.###")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="CopyLine" Title="单价" HeaderStyle="width:110px"><CellTemplate Context="c">@c.Item.Line.UnitPrice.ToString("N2")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="CopyLine" Title="税" HeaderStyle="width:120px">
+                        <CellTemplate Context="c">@(c.Item.Line.Taxes.Count == 0 ? "不带税" : string.Join("、", c.Item.Line.Taxes))</CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="CopyLine" Title="本次数量" HeaderStyle="width:120px;min-width:120px">
+                        <CellTemplate Context="c">
+                            <MudNumericField T="decimal" @bind-Value="c.Item.Qty" Min="0" Max="@c.Item.Line.Open" HideSpinButtons="true" Immediate="true"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </CellTemplate>
+                    </TemplateColumn>
+                </Columns>
+            </MudDataGrid>
         }
         else if (_copyInvoice != null)
         {
@@ -579,8 +546,11 @@ else
     List<LineEdit> _lines = [new()];
     DateTime? _date, _vatDate, _due, _docDate;
     decimal? _rate;
+    /// 平行币种汇率：币种 → 1 本位币 = ? 该币种（只放手填的）。
+    Dictionary<string, decimal>? _parRates;
     bool _incl;
-    string? _person, _shipTo, _billTo;
+    string? _person;
+    Ledgerline.Domain.GeneralLedger.DocAddress? _shipTo, _billTo;
     bool InclNow(bool open, DraftNoteView? doc) => open ? _incl : doc?.PricesIncludeTax == true;
     string? _contact, _location, _currency, _ext, _appliesTo, _reason, _dept, _project, _comment, _err;
     bool _exact = true;
@@ -618,6 +588,7 @@ else
             _due = d.DueDate == null ? null : DateTime.Parse(d.DueDate);
             _docDate = d.DocumentDate == null ? null : DateTime.Parse(d.DocumentDate); _rate = d.CurrencyRate; _incl = d.PricesIncludeTax; _person = d.Salesperson;
             _shipTo = d.ShipTo; _billTo = d.BillTo;
+            _parRates = d.ParallelRates?.ToDictionary(kv => kv.Key, kv => kv.Value);
             var items = Inventory.ItemChoices(Book.Me);
             _lines = d.Lines.Select(l => new LineEdit
             {
@@ -644,6 +615,7 @@ else
             var ctx = Ctx();
             _date = ctx.PostDate; _contact = null; _currency = null; _ext = null; _appliesTo = null; _reason = null; _exact = true;
             _dept = null; _project = null; _comment = null; _vatDate = null; _due = null; _docDate = null; _rate = null; _incl = false; _person = null; _shipTo = null; _billTo = null; _lines = [new()];
+            _parRates = null;
             _location = ctx.DefaultLocation;
         }
     }
@@ -810,6 +782,24 @@ else
         _auto?.EditedNow();
     }
 
+    bool _assignOpen;
+    LineEdit? _assignLine;
+
+    void OpenAssign(LineEdit line)
+    {
+        _assignLine = line;
+        _assignOpen = true;
+    }
+
+    /// 分摊弹窗点「完成」：方式、单据写回这一行。
+    void ApplyAssign(ChargeAssignDialog.Result r)
+    {
+        if (_assignLine is not { } line) return;
+        line.AssignMethod = r.Method;
+        line.AssignTo = r.AssignTo;
+        _auto?.EditedNow();
+    }
+
     void PickCharge(LineEdit line, string? no)
     {
         line.Charge = no;
@@ -872,7 +862,7 @@ else
                 OrigLine: l.OrigLine >= 0 ? l.OrigLine : null, OrigIleNo: l.OrigIleNo != 0 ? l.OrigIleNo : null, Dept: dept, Project: project,
                 LineDiscountPct: l.Disc == 0 ? null : l.Disc);
         }).ToList(),
-        false, _dept, _project, _vatDate, _comment, Debit ? _due : null, _docDate, string.IsNullOrEmpty(_currency) ? null : _rate, _incl, _person, _shipTo, _billTo);
+        false, _dept, _project, _vatDate, _comment, Debit ? _due : null, _docDate, string.IsNullOrEmpty(_currency) ? null : _rate, _incl, _person, _shipTo, _billTo, _parRates);
 
     /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address); default prices,
     /// default taxes and units come back onto the page. Returns null when saved, else the reason.

@@ -86,6 +86,7 @@ public static class DependencyInjection
         services.AddSingleton<Ledgerline.Application.Ledger.TaxApp>();
         services.AddSingleton<Ledgerline.Application.Ledger.FinanceApp>();
         services.AddSingleton<Ledgerline.Application.Ledger.BankDocsApp>();
+        services.AddSingleton<Ledgerline.Application.Ledger.DeferralApp>();
         services.AddSingleton<Ledgerline.Application.Ledger.PostedDocApp>();
         services.AddSingleton<Ledgerline.Application.Ledger.PartyCardApp>();
         services.AddSingleton<Ledgerline.Application.Ledger.FinReportApp>();

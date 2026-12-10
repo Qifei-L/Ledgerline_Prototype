@@ -70,13 +70,46 @@ public sealed class SetupApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupPostingGroupSaved,
             gl => Snapshot.Copy(GlOps.PutGroup(gl.M, r)), v => v.Code);
 
+    // ---------- 一般业务 / 一般产品 / 存货过账组（代码 + 说明） ----------
+
+    /// 过账组页：每个组的代码、说明和用到的地方。
+    public IReadOnlyList<PostingGroupRow> PostingGroups(Caller c, PostingGroupKind k) =>
+        exec.Read(c, Permissions.SettingsRead, gl => GlOps.Groups(gl.M, k).OrderBy(g => g.Code, StringComparer.Ordinal)
+            .Select(g => new PostingGroupRow(g.Code, g.Description, GlOps.GroupUses(gl, k, g.Code))).ToList());
+
+    public string AddPostingGroup(Caller c, PostingGroupKind k, string code, string? description) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupPostingGroupCreated,
+            gl => GlOps.AddGroup(gl.M, k, code, description).Code, v => $"{GlOps.GroupKindName(k)} {v}");
+
+    public string SetPostingGroupDescription(Caller c, PostingGroupKind k, string code, string? description) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupPostingGroupSaved,
+            gl => GlOps.SetGroupDescription(gl.M, k, code, description).Code, v => $"{GlOps.GroupKindName(k)} {v}");
+
+    public string DeletePostingGroup(Caller c, PostingGroupKind k, string code) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupPostingGroupDeleted,
+            gl => GlOps.DeleteGroup(gl, k, code).Code, v => $"{GlOps.GroupKindName(k)} {v}");
+
     public string PutCustomerGroup(Caller c, PartyGroupReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupCustomerGroupSaved,
-            gl => GlOps.PutPartyGroup(gl.M, gl.M.CustomerGroups, r).Code, v => v);
+            gl =>
+            {
+                gl.RequireKind(r.Account, AccKind.Receivable, "客户过账组的应收科目");
+                return GlOps.PutPartyGroup(gl.M, gl.M.CustomerGroups, r).Code;
+            }, v => v);
 
     public string PutVendorGroup(Caller c, PartyGroupReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupVendorGroupSaved,
-            gl => GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code, v => v);
+            gl =>
+            {
+                gl.RequireKind(r.Account, AccKind.Payable, "供应商过账组的应付科目");
+                return GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code;
+            }, v => v);
+
+    /// 客户 / 供应商过账组的说明和备选组。
+    public string PutPartyGroupAlternatives(Caller c, CvSide side, PartyGroupAltReq r) =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"),
+            side == CvSide.Customer ? AuditAction.SetupCustomerGroupSaved : AuditAction.SetupVendorGroupSaved,
+            gl => GlOps.PutPartyGroupAlternatives(gl.M, side == CvSide.Customer, r).Code, v => v);
 
     // ---------- 界面 ----------
 
@@ -115,6 +148,9 @@ public sealed record TermsPageData(List<PartyGroup> BankGroups, List<BankAccount
 
 /// 一般过账设置页（界面只读）：设置行、一般业务 / 产品过账组、名称表。
 public sealed record GeneralSetupListData(List<GeneralSetup> Rows, List<GroupCode> GenBusGroups, List<GroupCode> GenProdGroups, NamesView Names);
+
+/// 一般业务 / 一般产品 / 存货过账组页的一行：代码、说明、用到的地方（没用到 = 空，可以删）。
+public sealed record PostingGroupRow(string Code, string Description, IReadOnlyList<GroupUse> Uses);
 
 /// 过账组页（界面只读）：过账组、按科目系统号的科目名、按组代码的成员名。
 public sealed record PartyGroupListData(IReadOnlyList<PartyGroup> Groups, IReadOnlyDictionary<int, string> Accounts, IReadOnlyDictionary<string, string> Members);

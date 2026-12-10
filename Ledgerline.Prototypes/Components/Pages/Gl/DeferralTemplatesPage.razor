@@ -1,0 +1,118 @@
+@page "/gl/deferral-templates"
+@using Ledgerline.Application.Ledger
+@inject UiBook Book
+@inject DeferralApp Deferrals
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+@* 递延模板 (BC: Deferral Templates)：代码、说明、递延科目（销售一边选预收，采购一边选待摊）、期数（月）、从过账当月还是下月开始。
+   会计在发票行、收付款单的科目行上选模板；科目可以设默认模板（科目卡片上）。点一行打开修改，右上角新增。 *@
+
+<PageTitle>递延模板</PageTitle>
+<ActionBar Title="递延模板">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenNew">新增模板</MudButton>
+</ActionBar>
+@{ var page = Deferrals.Page(Book.Me); }
+<DataTable T="DeferralTemplateView" Items="page.Templates" Columns="Cols(page)" PageKey="deferral-templates" OnRowClick="OpenEdit" Paging="false" Totals="false"
+           Empty="还没有递延模板" />
+<MudText Typo="Typo.caption" Class="mt-2" Style="color:var(--ll-gray-600)">
+    单据过账时整张递延计划一次记好：过账当天行金额记到递延科目，每期再转回收入 / 费用科目，分录的日期在各自的月份。
+    未来月份的分录要能过账，请在<MudLink Href="/settings/bc-config" Typo="Typo.inherit">总账设置</MudLink>里填「允许递延过账起 / 止」。
+</MudText>
+
+<MudDialog @bind-Visible="_open" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_isNew ? "新增递延模板" : $"递延模板 {_f.Code}")</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="4"><MudTextField T="string" @bind-Value="_f.Code" Label="代码" Required="true" Disabled="!_isNew" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="8"><MudTextField T="string" @bind-Value="_f.Description" Label="说明" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12">
+                <AccountPicker @bind-Value="_f.Account" Label="递延科目" />
+                <div class="ll-fb-note">收入递延选预收一类的负债科目，费用递延选待摊一类的资产科目。</div>
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField T="int" @bind-Value="_f.Periods" Label="期数（月）" Min="1" Max="600" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudSelect T="string" @bind-Value="_f.Start" Label="开始" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem T="string" Value="@("posting")">过账当月（第一期在过账日期）</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("next")">下月（第一期在下月 1 日）</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        @if (!_isNew) { <MudButton Color="Color.Error" OnClick="Delete">删除模板</MudButton> }
+        <MudSpacer />
+        <MudButton OnClick="@(() => _open = false)">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save"
+                   Disabled="@(string.IsNullOrWhiteSpace(_f.Code) || _f.Account == null)">保存</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    sealed class Form
+    {
+        public string Code = "", Description = "", Start = "posting";
+        public string? Account;
+        public int Periods = 12;
+    }
+
+    bool _open, _isNew;
+    string? _err;
+    Form _f = new();
+
+    List<DataCol<DeferralTemplateView>> Cols(DeferralPageData page) =>
+    [
+        DataCol<DeferralTemplateView>.Text("code", "代码", t => t.Code, MinWidth: 90),
+        DataCol<DeferralTemplateView>.Text("desc", "说明", t => t.Description, MinWidth: 180, MaxWidth: 360),
+        DataCol<DeferralTemplateView>.Text("account", "递延科目", t => t.AccountLabel, MinWidth: 200, MaxWidth: 360),
+        DataCol<DeferralTemplateView>.Int("periods", "期数（月）", t => t.Periods),
+        DataCol<DeferralTemplateView>.Text("start", "开始", t => t.StartText, MinWidth: 90),
+        DataCol<DeferralTemplateView>.Text("defaults", "默认用它的科目", t => DefaultsOf(page, t.Code), MinWidth: 160, MaxWidth: 360, Sortable: false, Filterable: false),
+    ];
+
+    static string DefaultsOf(DeferralPageData page, string code) =>
+        string.Join("、", page.AccountDefaults.Where(kv => kv.Value == code).Select(kv => kv.Key).OrderBy(x => x, StringComparer.Ordinal));
+
+    void OpenNew()
+    {
+        _f = new Form();
+        (_isNew, _err, _open) = (true, null, true);
+    }
+
+    void OpenEdit(DeferralTemplateView t)
+    {
+        _f = new Form { Code = t.Code, Description = t.Description, Account = t.Account == "" ? null : t.Account, Periods = t.Periods, Start = t.Start };
+        (_isNew, _err, _open) = (false, null, true);
+    }
+
+    void Save()
+    {
+        try
+        {
+            _err = null;
+            var code = _f.Code.Trim();
+            if (_isNew && Deferrals.Page(Book.Me).Templates.Any(t => t.Code.Equals(code, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"已经有递延模板 {code}");
+            var saved = Deferrals.PutTemplate(Book.Me, new DeferralTemplateReq(code, _f.Description, _f.Account ?? "", _f.Periods, _f.Start));
+            _open = false;
+            Snackbar.Add($"已保存递延模板 {saved.Code}", Severity.Success);
+        }
+        catch (Exception ex) when (ex is ArgumentException or DomainException) { _err = ex.Message; }
+    }
+
+    async Task Delete()
+    {
+        var ok = await Dialogs.ShowMessageBoxAsync("删除递延模板", $"删除递延模板 {_f.Code}？已过账的递延计划不受影响。", yesText: "删除", cancelText: "取消");
+        if (ok != true) return;
+        try
+        {
+            Deferrals.DeleteTemplate(Book.Me, _f.Code);
+            _open = false;
+            Snackbar.Add($"已删除递延模板 {_f.Code}", Severity.Success);
+        }
+        catch (Exception ex) when (ex is ArgumentException or DomainException) { _err = ex.Message; }
+    }
+}

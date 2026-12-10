@@ -4,7 +4,7 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Platform;
 
-/// Coordinates registered central-bank exchange-rate providers (NBC, ECB, BOT, PBOC) and syncs rates into live GlBooks.
+/// 汇率源服务：列出注册的汇率源（IRateSourceProvider），把拉到的汇率换算成本位币写进账套。
 public sealed class RateSourceService
 {
     readonly IReadOnlyDictionary<string, IRateSourceProvider> _providers;
@@ -30,6 +30,7 @@ public sealed class RateSourceService
             .ThenBy(i => i.Code, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+    /// 不看账套取一天的汇率：按欧元，来源有的币种全部。
     public async Task<IReadOnlyList<FetchedExchangeRate>> FetchAsync(
         string sourceCode,
         DateTime date,
@@ -37,8 +38,20 @@ public sealed class RateSourceService
     {
         var provider = ResolveProvider(sourceCode);
         var effectiveDate = date == default ? DateTime.UtcNow.Date : date.Date;
-        return await provider.FetchRatesAsync(effectiveDate, ct);
+        return await provider.FetchRatesAsync(new RateQuery(effectiveDate, "EUR", []), ct);
     }
+
+    /// 账套要的汇率：按本位币；currencies 空 = 来源有的全部；带上国家和已有的币种（外币、平行币种），来源据此决定取哪家的数。
+    static RateQuery BookQuery(GlBook gl, DateTime date, IReadOnlyList<string> currencies) =>
+        new(date, gl.M.Company.Currency.Trim().ToUpperInvariant(), currencies, gl.M.Company.Country,
+            gl.M.Currencies.Select(x => x.Code).Concat(gl.M.ParallelCurrencies.Select(p => p.Currency)).Distinct().ToList());
+
+    /// 账套里存的汇率：来源给的是「1 本位币 = r 外币」，按两个金额原样存「r 外币 = 1 本位币」（如 4081 KHR = 1 USD），不舍入。
+    static ExchRateReq BookRate(FetchedExchangeRate r) => ExchRateReq.Pair(r.Date.Date, r.Rate, 1m);
+
+    /// 汇率存在哪个来源名下：来源名，带上是哪家公布的（如 Frankfurter（NBC））。
+    static string ProviderLabel(IRateSourceProvider provider, FetchedExchangeRate r) =>
+        r.Publisher == "" ? provider.Info.Name : $"{provider.Info.Name}（{r.Publisher}）";
 
     public async Task<RateSyncResult> SyncIntoBookAsync(
         Caller c,
@@ -54,7 +67,8 @@ public sealed class RateSourceService
 
         var provider = ResolveProvider(sourceCode);
         var effectiveDate = date == default ? DateTime.UtcNow.Date : date.Date;
-        var fetched = await provider.FetchRatesAsync(effectiveDate, ct);
+        var query = _exec.Read(c, Permissions.SettingsManage, gl => BookQuery(gl, effectiveDate, []));
+        var fetched = await provider.FetchRatesAsync(query, ct);
 
         if (fetched.Count == 0)
             throw new ArgumentException($"汇率源 {provider.Info.Code} 在 {effectiveDate:yyyy-MM-dd} 未返回任何汇率数据");
@@ -76,6 +90,81 @@ public sealed class RateSourceService
             DateTime.UtcNow);
     }
 
+    /// 币种汇率页「拉取汇率」：从一个汇率源取这一天的汇率，只写账套里已有的外币（不新增币种），每个币种存在来源给出的日期上
+    /// （这天或之前最近的一天）。来源里没有的外币列在 Missing 里，其他照常写；一个都没取到就报错。
+    public async Task<RatePullResult> PullIntoBookAsync(Caller c, string sourceCode, DateTime date, CancellationToken ct = default)
+    {
+        var provider = ResolveProvider(sourceCode);
+        var query = _exec.Read(c, Permissions.SettingsManage, gl => BookQuery(gl, date.Date,
+            gl.M.Currencies.Select(x => x.Code).Where(x => !x.Equals(gl.M.Company.Currency, StringComparison.OrdinalIgnoreCase)).ToList()));
+        if (query.Currencies.Count == 0) throw new ArgumentException("账套里还没有外币");
+        var fetched = await provider.FetchRatesAsync(query, ct);
+        if (fetched.Count == 0) throw new RateFetchException($"{provider.Info.Name} 在 {date:yyyy-MM-dd} 及之前两周没有这些币种的汇率：{string.Join("、", query.Currencies)}");
+        return _exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.RatesSynced, gl =>
+        {
+            var lcy = gl.M.Company.Currency.Trim().ToUpperInvariant();
+            var byQuote = fetched.Where(r => r.BaseCurrency.Equals(lcy, StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(r => r.QuoteCurrency.Trim().ToUpperInvariant(), StringComparer.OrdinalIgnoreCase);
+            List<string> saved = [], kept = [], missing = [];
+            foreach (var cur in gl.M.Currencies.Select(x => x.Code).Where(x => !x.Equals(lcy, StringComparison.OrdinalIgnoreCase)).Order())
+            {
+                if (!byQuote.TryGetValue(cur, out var r) || r.Rate <= 0) { missing.Add(cur); continue; }
+                var rateDate = r.Date.Date;
+                var row = FinanceOps.PutRates(gl.M, cur, [BookRate(r)], RateSource.Download, ProviderLabel(provider, r))
+                    .First(x => x.StartingDate == rateDate);
+                saved.Add(r.Publisher == "" ? $"{cur}（{rateDate:yyyy-MM-dd}）" : $"{cur}（{r.Publisher} {rateDate:yyyy-MM-dd}）");
+                if (row.Hand != null) kept.Add(cur);
+            }
+            return new RatePullResult(provider.Info.Name, fetched.Max(r => r.Date).Date, saved, kept, missing);
+        }, _ => provider.Info.Code);
+    }
+
+    /// 币种汇率页「按区间拉取」：补历史汇率（如账套 2024 年开账、2026 年才加平行币种，先把 2024 ~ 2026 每天的汇率补齐）。
+    /// 从一个汇率源取 from ~ to 每个公布日的汇率，只写账套里已有的外币（含平行币种），每天存在来源给出的日期上；
+    /// from 是周末、节假日时另存它之前最近的一个公布日。来源里没有的外币列在 Missing 里；一个都没取到就报错。
+    /// only：只取这一个外币（币种卡片页上拉取）；空 = 账套全部外币。
+    public async Task<RateRangePullResult> PullRangeIntoBookAsync(Caller c, string sourceCode, DateTime from, DateTime to, string? only = null,
+        CancellationToken ct = default)
+    {
+        if (from.Date > to.Date) throw new ArgumentException("开始日期不能晚于结束日期");
+        var provider = ResolveProvider(sourceCode);
+        bool Want(GlBook gl, string x) => !x.Equals(gl.M.Company.Currency, StringComparison.OrdinalIgnoreCase)
+            && (only == null || x.Equals(only, StringComparison.OrdinalIgnoreCase));
+        var query = _exec.Read(c, Permissions.SettingsManage, gl => BookQuery(gl, to.Date,
+            gl.M.Currencies.Select(x => x.Code).Where(x => Want(gl, x)).ToList()) with { From = from.Date });
+        if (query.Currencies.Count == 0) throw new ArgumentException("账套里还没有外币");
+        var fetched = await provider.FetchRatesAsync(query, ct);
+        if (fetched.Count == 0) throw new RateFetchException($"{provider.Info.Name} 在 {from:yyyy-MM-dd} ~ {to:yyyy-MM-dd} 没有这些币种的汇率：{string.Join("、", query.Currencies)}");
+        return _exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.RatesSynced, gl =>
+        {
+            var lcy = gl.M.Company.Currency.Trim().ToUpperInvariant();
+            var byQuote = fetched.Where(r => r.BaseCurrency.Equals(lcy, StringComparison.OrdinalIgnoreCase) && r.Rate > 0)
+                .GroupBy(r => r.QuoteCurrency.Trim().ToUpperInvariant(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.OrderBy(r => r.Date).ToList(), StringComparer.OrdinalIgnoreCase);
+            List<RateRangeSaved> saved = [];
+            List<string> missing = [];
+            var kept = 0;
+            foreach (var cur in gl.M.Currencies.Select(x => x.Code).Where(x => Want(gl, x)).Order())
+            {
+                if (!byQuote.TryGetValue(cur, out var rs)) { missing.Add(cur); continue; }
+                // 一个来源名下（如 Frankfurter（NBC））一批写进去。
+                foreach (var g in rs.GroupBy(r => r.Publisher))
+                {
+                    var rows = FinanceOps.PutRates(gl.M, cur, g.Select(BookRate).ToList(),
+                        RateSource.Download, ProviderLabel(provider, g.First()));
+                    var dates = g.Select(r => r.Date.Date).ToHashSet();
+                    kept += rows.Count(x => dates.Contains(x.StartingDate) && x.Hand != null);
+                    saved.Add(new RateRangeSaved(cur, g.Key, dates.Count, dates.Min(), dates.Max()));
+                }
+            }
+            return new RateRangePullResult(provider.Info.Name, from.Date, to.Date, saved, kept, missing);
+        }, _ => provider.Info.Code);
+    }
+
+    /// 账套最早一笔总账分录的日期（「按区间拉取」默认从这天起，补齐开账以来的汇率）；还没有分录时为 null。
+    public DateTime? FirstEntryDate(Caller c) =>
+        _exec.Read(c, Permissions.SettingsManage, gl => gl.Entries.Count == 0 ? (DateTime?)null : gl.Entries.Min(e => e.Date));
+
     static (string BookCurrency, DateTime RateDate, int CurrenciesAdded, int RatesRecorded, List<string> Synced) WriteRates(
         GlBook gl, IRateSourceProvider provider, IReadOnlyList<FetchedExchangeRate> fetched)
     {
@@ -89,36 +178,12 @@ public sealed class RateSourceService
             bookCurrency = gl.M.Company.Currency.Trim().ToUpperInvariant();
             rateDate = fetched.Max(r => r.Date).Date;
 
-            var baseCurrency = provider.Info.BaseCurrency.Trim().ToUpperInvariant();
-            var unitsPerBase = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase)
+            foreach (var r in fetched.OrderBy(r => r.QuoteCurrency, StringComparer.OrdinalIgnoreCase))
             {
-                [baseCurrency] = 1m
-            };
-
-            foreach (var r in fetched)
-            {
-                if (r.Rate <= 0) continue;
-                var quote = r.QuoteCurrency.Trim().ToUpperInvariant();
-                if (string.IsNullOrEmpty(quote)) continue;
-
-                // Normalize rates to the provider's base currency
-                if (r.BaseCurrency.Equals(baseCurrency, StringComparison.OrdinalIgnoreCase))
-                    unitsPerBase[quote] = r.Rate;
-            }
-
-            if (!unitsPerBase.TryGetValue(bookCurrency, out var lcyPerBase) || lcyPerBase <= 0)
-                throw new ArgumentException($"汇率源 {provider.Info.Code} 未包含账套本位币 {bookCurrency}，无法换算交叉汇率");
-
-            foreach (var (code, curPerBase) in unitsPerBase.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
-            {
-                if (code.Equals(bookCurrency, StringComparison.OrdinalIgnoreCase) || curPerBase <= 0)
+                var code = r.QuoteCurrency.Trim().ToUpperInvariant();
+                if (code.Equals(bookCurrency, StringComparison.OrdinalIgnoreCase) || r.Rate <= 0
+                    || !r.BaseCurrency.Equals(bookCurrency, StringComparison.OrdinalIgnoreCase))
                     continue;
-
-                // GlBook convention: 1 unit of foreign currency = Rate units of LCY
-                // Since 1 Base = lcyPerBase LCY and 1 Base = curPerBase Foreign => 1 Foreign = (lcyPerBase / curPerBase) LCY
-                var rawLcyRate = lcyPerBase / curPerBase;
-                var rateToLcy = RoundExchangeRate(rawLcyRate);
-                if (rateToLcy <= 0) continue;
 
                 var existingCur = gl.M.Currencies.FirstOrDefault(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
                 var targetCode = existingCur?.Code ?? code;
@@ -130,7 +195,8 @@ public sealed class RateSourceService
                     currenciesAdded++;
                 }
 
-                FinanceOps.PutRates(gl.M, targetCode, [new ExchRateReq(rateDate, rateToLcy, rateToLcy)], RateSource.Download);
+                // The source gives 1 LCY = r.Rate units of it: kept as the two amounts r.Rate (currency) = 1 (LCY).
+                FinanceOps.PutRates(gl.M, targetCode, [BookRate(r)], RateSource.Download, ProviderLabel(provider, r));
                 ratesRecorded++;
                 syncedCurrencies.Add(targetCode);
             }
@@ -142,7 +208,7 @@ public sealed class RateSourceService
     IRateSourceProvider ResolveProvider(string sourceCode)
     {
         if (string.IsNullOrWhiteSpace(sourceCode))
-            throw new ArgumentException("请指定汇率源编码（如 NBC / ECB / BOT / PBOC）");
+            throw new ArgumentException($"请指定汇率源（可用：{string.Join(" / ", _providers.Keys.OrderBy(k => k))}）");
 
         var key = sourceCode.Trim().ToUpperInvariant();
         if (!_providers.TryGetValue(key, out var provider))
@@ -151,19 +217,9 @@ public sealed class RateSourceService
         return provider;
     }
 
-    static decimal RoundExchangeRate(decimal raw)
-    {
-        var r6 = Math.Round(raw, 6, MidpointRounding.AwayFromZero);
-        if (r6 > 0) return r6;
-        return Math.Round(raw, 8, MidpointRounding.AwayFromZero);
-    }
-
     static int SourceOrder(string code) => code.ToUpperInvariant() switch
     {
-        "NBC" => 1,
-        "ECB" => 2,
-        "BOT" => 3,
-        "PBOC" => 4,
+        "FRANKFURTER" => 1,
         _ => 99
     };
 

@@ -36,17 +36,9 @@
     <div class="ll-rep-bar-left">
         @ViewSwitch()
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
-        <div class="ll-search" style="width:142px">
-            <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
-        </div>
+        <DateField Value="_asOf" ValueChanged="OnAsOfChanged" Required="true" Width="142px" />
         <MudCheckBox T="bool" @bind-Value="_includeZero" Label="含零余额库存商品" Color="Color.Primary" Dense="true" Class="ma-0" />
-        <div class="ll-seg">
-            @foreach (var (k, label) in new[] { (InvGroupBy.None, "不分组"), (InvGroupBy.Category, "按类别"), (InvGroupBy.Location, "按仓库") })
-            {
-                <button type="button" class="ll-seg-btn @(_group == k ? "active" : "")" @onclick="@(() => _group = k)">@label</button>
-            }
-        </div>
+        @GroupSwitch()
     </div>
 
     <div class="ll-rep-bar-right">
@@ -106,7 +98,7 @@
             @if (rows.Count == 0)
             {
                 <tr>
-                    <td colspan="10" style="text-align:center;padding:36px;color:#94a3b8">
+                    <td colspan="10" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
                         截至 @asOf.ToString("yyyy-MM-dd") 暂无存货余额记录
                     </td>
                 </tr>
@@ -127,8 +119,8 @@
                             <a href="@($"/gl/items/{r.Item.Id}")" class="ll-rep-drill" title="查看商品卡片">@r.Item.No</a>
                         </td>
                         <td>@r.Item.Name@(loc is string l ? $"（{l}）" : "")</td>
-                        <td style="color:#64748b">@r.Item.Unit</td>
-                        <td style="color:#64748b">@(string.IsNullOrEmpty(r.Item.InvGroup) ? "—" : r.Item.InvGroup)</td>
+                        <td style="color:var(--ll-muted)">@r.Item.Unit</td>
+                        <td style="color:var(--ll-muted)">@(string.IsNullOrEmpty(r.Item.InvGroup) ? "—" : r.Item.InvGroup)</td>
                         <td class="ll-rep-num gl-sep">@FmtQty(r.Qty)</td>
                         <td class="ll-rep-num muted">@FmtQty(r.InvoicedQty)</td>
                         <td class="ll-rep-num muted gl-sep">@FmtDrill(r.Expected, $"/gl/values?item={r.Item.Id}", "查看该商品价值分录")</td>
@@ -179,9 +171,9 @@
 
     @* ---------- G/L Inventory Accounts Reconciliation Breakdown ---------- *@
     <div style="margin-top:24px">
-        <div style="font-size:var(--ll-fs-base);font-weight:700;color:#0f172a;padding:6px 2px 8px;border-bottom:1.5px solid #cbd5e1;margin-bottom:2px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+        <div style="font-size:var(--ll-fs-base);font-weight:700;color:var(--ll-text);padding:6px 2px 8px;border-bottom:1.5px solid var(--ll-border-strong);margin-bottom:2px;display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
             <span>附表：存货明细账与总账科目核对明细</span>
-            <span style="font-size:var(--ll-fs-xs);font-weight:500;color:#64748b">截至 @asOf.ToString("yyyy-MM-dd")</span>
+            <span style="font-size:var(--ll-fs-xs);font-weight:500;color:var(--ll-muted)">截至 @asOf.ToString("yyyy-MM-dd")</span>
         </div>
         <table class="ll-rep-table">
             <thead>
@@ -202,7 +194,7 @@
                     <tr class="data-row">
                         <td class="ll-rep-code">@a.Code</td>
                         <td class="ll-rep-name">@a.Name</td>
-                        <td style="color:#64748b">存货科目（实际）</td>
+                        <td style="color:var(--ll-muted)">存货科目（实际）</td>
                         <td class="ll-rep-num gl-sep">@FmtDrill(a.Balance, a.Href, "查看该存货科目总账分录")</td>
                         <td class="ll-rep-num muted"><span class="zero">—</span></td>
                     </tr>
@@ -222,15 +214,15 @@
                     <tr class="data-row">
                         <td class="ll-rep-code">@a.Code</td>
                         <td class="ll-rep-name">@a.Name（暂估）</td>
-                        <td style="color:#64748b">存货科目（暂估）</td>
+                        <td style="color:var(--ll-muted)">存货科目（暂估）</td>
                         <td class="ll-rep-num gl-sep">@FmtDrill(a.Balance, a.Href, "查看该暂估科目总账分录")</td>
                         <td class="ll-rep-num muted"><span class="zero">—</span></td>
                     </tr>
                 }
                 <tr class="data-row">
                     <td></td>
-                    <td class="ll-rep-name" style="color:#475569">报表：成本金额（预期）合计（含未过账总账部分）</td>
-                    <td style="color:#64748b">明细汇总</td>
+                    <td class="ll-rep-name" style="color:var(--ll-text-2)">报表：成本金额（预期）合计（含未过账总账部分）</td>
+                    <td style="color:var(--ll-muted)">明细汇总</td>
                     <td class="ll-rep-num muted gl-sep"><span class="zero">—</span></td>
                     <td class="ll-rep-num muted">@sumExpected.ToString("N2")</td>
                 </tr>
@@ -288,21 +280,13 @@ else
     <div class="ll-rep-bar-left">
         @ViewSwitch()
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">估值日期</span>
-        <div class="ll-search" style="width:142px">
-            <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="估值日期" />
-        </div>
+        <DateField Value="_asOf" ValueChanged="OnAsOfChanged" Required="true" Width="142px" />
 
-        <div class="ll-seg" role="tablist" aria-label="价值分录取数日期">
-            <button type="button" class="ll-seg-btn @(_byValuation ? "active" : "")" @onclick="@(() => _byValuation = true)">按成本日期（估值日期）</button>
-            <button type="button" class="ll-seg-btn @(!_byValuation ? "active" : "")" @onclick="@(() => _byValuation = false)">按过账日期</button>
-        </div>
-        <div class="ll-seg">
-            @foreach (var (k, label) in new[] { (InvGroupBy.None, "不分组"), (InvGroupBy.Category, "按类别"), (InvGroupBy.Location, "按仓库") })
-            {
-                <button type="button" class="ll-seg-btn @(_group == k ? "active" : "")" @onclick="@(() => _group = k)">@label</button>
-            }
-        </div>
+        <MudToggleGroup T="bool" @bind-Value="_byValuation" Color="Color.Primary" Size="Size.Small" Outlined="true">
+            <MudToggleItem Value="true" Text="按成本日期（估值日期）" />
+            <MudToggleItem Value="false" Text="按过账日期" />
+        </MudToggleGroup>
+        @GroupSwitch()
     </div>
 
     <div class="ll-rep-bar-right">
@@ -365,7 +349,7 @@ else
             @if (rows.Count == 0)
             {
                 <tr>
-                    <td colspan="12" style="text-align:center;padding:36px;color:#94a3b8">
+                    <td colspan="12" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
                         截至 @asOf.ToString("yyyy-MM-dd") 暂无存货成本构成数据
                     </td>
                 </tr>
@@ -386,7 +370,7 @@ else
                             <a href="@($"/gl/items/{r.ItemId}")" class="ll-rep-drill" title="查看商品卡片">@r.ItemNo</a>
                         </td>
                         <td>@r.ItemName</td>
-                        <td style="color:#64748b">@r.Unit</td>
+                        <td style="color:var(--ll-muted)">@r.Unit</td>
                         <td class="ll-rep-num gl-sep">@FmtQty(r.Qty)</td>
                         <td class="ll-rep-num muted">@FmtQty(r.Invoiced)</td>
                         <td class="ll-rep-num gl-sep">@FmtDrill(r.Direct, valHref, "查看价值分录")</td>
@@ -445,14 +429,14 @@ else
     </table>
 
     @* ---------- G/L Inventory Account Reconciliation Strip ---------- *@
-    <div style="margin-top:20px;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:5px;font-size:var(--ll-fs-sm);color:#334155">
+    <div style="margin-top:20px;padding:12px 16px;background:var(--ll-surface-subtle);border:1px solid var(--ll-border);border-radius:5px;font-size:var(--ll-fs-sm);color:var(--ll-text-2)">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 18px;margin-bottom:6px">
-            <span style="font-weight:700;color:#0f172a">总账存货科目核对（截至 @asOf.ToString("yyyy-MM-dd")）</span>
+            <span style="font-weight:700;color:var(--ll-text)">总账存货科目核对（截至 @asOf.ToString("yyyy-MM-dd")）</span>
             <span class="@(reconciled ? "ll-rep-check-ok" : "ll-rep-check-err")">
                 总账存货科目合计 @glInv.ToString("N2") · 报表存货合计 @sumInvTotal.ToString("N2") · 差额 @diff.ToString("N2")
             </span>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px 18px;color:#475569">
+        <div style="display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--ll-text-2)">
             @foreach (var a in view.Accounts)
             {
                 <span>
@@ -498,6 +482,15 @@ else
         _cost = cost;
         Nav.NavigateTo(cost ? $"/gl/inventory-valuation?view={CostView}" : "/gl/inventory-valuation", replace: true);
     }
+
+    RenderFragment GroupSwitch() => __builder =>
+    {
+        <MudToggleGroup T="InvGroupBy" @bind-Value="_group" Color="Color.Primary" Size="Size.Small" Outlined="true">
+            <MudToggleItem Value="InvGroupBy.None" Text="不分组" />
+            <MudToggleItem Value="InvGroupBy.Category" Text="按类别" />
+            <MudToggleItem Value="InvGroupBy.Location" Text="按仓库" />
+        </MudToggleGroup>
+    };
 
     RenderFragment ViewSwitch() => __builder =>
     {

@@ -23,7 +23,6 @@
     var sheet = view.Sheet;
     var err = view.Err;
     var cols = sheet?.Cols ?? [];
-    var activePreset = MatchPreset(fromDate, toDate);
 }
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
@@ -41,23 +40,7 @@
                 </MudSelect>
             </div>
         }
-        <div class="ll-seg" role="tablist" aria-label="会计期间快捷">
-            <button type="button" class="ll-seg-btn @(activePreset == "thisMonth" ? "active" : "")" @onclick="@(() => SetPreset("thisMonth"))">本月</button>
-            <button type="button" class="ll-seg-btn @(activePreset == "prevMonth" ? "active" : "")" @onclick="@(() => SetPreset("prevMonth"))">上月</button>
-            <button type="button" class="ll-seg-btn @(activePreset == "thisQuarter" ? "active" : "")" @onclick="@(() => SetPreset("thisQuarter"))">本季</button>
-            <button type="button" class="ll-seg-btn @(activePreset == "thisYear" ? "active" : "")" @onclick="@(() => SetPreset("thisYear"))">本年</button>
-            <button type="button" class="ll-seg-btn @(activePreset == "prevYear" ? "active" : "")" @onclick="@(() => SetPreset("prevYear"))">上年</button>
-        </div>
-
-        <div class="ll-company-sel" style="width:136px">
-            <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
-        </div>
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
-        <div class="ll-company-sel" style="width:136px">
-            <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
-        </div>
+        <DateRangeFilter From="_from" FromChanged="OnFromChanged" To="_to" ToChanged="OnToChanged" Required="true" Label="" />
 
         <div class="ll-company-sel" style="width:130px">
             <MudSelect T="string" Value="_dept" ValueChanged="@(v => Set(() => _dept = v))" Placeholder="全部部门"
@@ -78,6 +61,20 @@
                 }
             </MudSelect>
         </div>
+
+        @if (view.Currencies.Count > 1)
+        {
+            @* 币种：本位币或账套的平行币种（平行币种按分录上的平行币种金额出） *@
+            <div class="ll-company-sel" style="width:110px">
+                <MudSelect T="string" Value="@(_cur ?? view.Co.Currency)" ValueChanged="@(v => Set(() => _cur = v == view.Co.Currency ? null : v))"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="币种">
+                    @foreach (var cu in view.Currencies)
+                    {
+                        <MudSelectItem T="string" Value="cu">@cu</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
+        }
 
         <MudCheckBox T="bool" Value="_toC" ValueChanged="@(v => Set(() => _toC = v))"
                      Label="@($"含结转分录(C{toDate:MM-dd})")" Color="Color.Primary" Dense="true" Class="ma-0" />
@@ -107,7 +104,7 @@
     <div class="ll-rep-meta">
         <span>统计期间：<b>@fromDate.ToString("yyyy年MM月dd日") ～ @toDate.ToString("yyyy年MM月dd日")</b>（@(_toC ? $"含结转分录 C{toDate:yyyy-MM-dd}" : "不含结转分录")）</span>
         <span>筛选维度：<b>@(_dept ?? "全部部门")</b> / <b>@(_project ?? "全部项目")</b></span>
-        <span>金额单位：<b>@view.Co.Currency</b></span>
+        <span>金额单位：<b>@(_cur ?? view.Co.Currency)</b>@(_cur != null ? "（平行币种）" : "")</span>
     </div>
 
     @if (err != null)
@@ -138,7 +135,7 @@
                             var subText = cl.ColumnType == FrColumnType.Formula
                                 ? cl.Formula
                                 : (cl.LedgerEntryType == FrLedgerType.BudgetEntries ? "预算 " : "") + h.RangeText;
-                            <th class="r gl-sep" style="font-weight:400;font-size:var(--ll-fs-xs);color:#64748b">@subText</th>
+                            <th class="r gl-sep" style="font-weight:400;font-size:var(--ll-fs-xs);color:var(--ll-muted)">@subText</th>
                         }
                     </tr>
                 </thead>
@@ -156,9 +153,9 @@
                         var rowStyleParts = new List<string>();
                         if (row.Bold) rowStyleParts.Add("font-weight:700");
                         if (row.Italic) rowStyleParts.Add("font-style:italic");
-                        if (row.DoubleUnderline) rowStyleParts.Add("background:#f8fafc");
-                        else if (row.Underline) rowStyleParts.Add("background:#fafbfd");
-                        if (row.NewPage) rowStyleParts.Add("border-top:2px dashed #cbd5e1");
+                        if (row.DoubleUnderline) rowStyleParts.Add("background:var(--ll-surface-subtle)");
+                        else if (row.Underline) rowStyleParts.Add("background:var(--ll-surface-subtle)");
+                        if (row.NewPage) rowStyleParts.Add("border-top:2px dashed var(--ll-border-strong)");
                         var rowStyle = rowStyleParts.Count > 0 ? string.Join(";", rowStyleParts) : null;
 
                         var numCellStyleParts = new List<string>();
@@ -166,25 +163,25 @@
                         if (row.Italic) numCellStyleParts.Add("font-style:italic");
                         if (row.DoubleUnderline)
                         {
-                            numCellStyleParts.Add("border-top:1px solid #334155");
-                            numCellStyleParts.Add("border-bottom:4px double #0f172a");
+                            numCellStyleParts.Add("border-top:1px solid var(--ll-text-2)");
+                            numCellStyleParts.Add("border-bottom:4px double var(--ll-text)");
                             numCellStyleParts.Add("padding-top:8px;padding-bottom:8px");
                         }
                         else if (row.Underline)
                         {
-                            numCellStyleParts.Add("border-top:1px solid #cbd5e1");
-                            numCellStyleParts.Add("border-bottom:1.5px solid #0f172a");
+                            numCellStyleParts.Add("border-top:1px solid var(--ll-border-strong)");
+                            numCellStyleParts.Add("border-bottom:1.5px solid var(--ll-text)");
                         }
                         var numCellStyle = numCellStyleParts.Count > 0 ? string.Join(";", numCellStyleParts) : null;
 
                         var labelCellStyle = $"padding-left:{10 + row.Indentation * 20}px"
-                            + (row.Bold ? ";font-weight:700;color:#0f172a" : "")
+                            + (row.Bold ? ";font-weight:700;color:var(--ll-text)" : "")
                             + (row.Italic ? ";font-style:italic" : "")
-                            + (row.DoubleUnderline ? ";border-top:1px solid #334155;border-bottom:4px double #0f172a;padding-top:8px;padding-bottom:8px" : "")
-                            + (!row.DoubleUnderline && row.Underline ? ";border-top:1px solid #cbd5e1;border-bottom:1.5px solid #0f172a" : "");
+                            + (row.DoubleUnderline ? ";border-top:1px solid var(--ll-text-2);border-bottom:4px double var(--ll-text);padding-top:8px;padding-bottom:8px" : "")
+                            + (!row.DoubleUnderline && row.Underline ? ";border-top:1px solid var(--ll-border-strong);border-bottom:1.5px solid var(--ll-text)" : "");
 
-                        var codeCellStyle = (row.DoubleUnderline ? "border-top:1px solid #334155;border-bottom:4px double #0f172a;padding-top:8px;padding-bottom:8px" : "")
-                            + (!row.DoubleUnderline && row.Underline ? "border-top:1px solid #cbd5e1;border-bottom:1.5px solid #0f172a" : "");
+                        var codeCellStyle = (row.DoubleUnderline ? "border-top:1px solid var(--ll-text-2);border-bottom:4px double var(--ll-text);padding-top:8px;padding-bottom:8px" : "")
+                            + (!row.DoubleUnderline && row.Underline ? "border-top:1px solid var(--ll-border-strong);border-bottom:1.5px solid var(--ll-text)" : "");
 
                         <tr class="data-row" style="@rowStyle">
                             <td class="ll-rep-code" style="@(string.IsNullOrEmpty(codeCellStyle) ? null : codeCellStyle)">@row.RowNo</td>
@@ -202,11 +199,11 @@
                                     }
                                     else if (cell.Value is decimal v && !cell.Hidden)
                                     {
-                                        var linkStyle = (formula ? "border-bottom:1px dotted #94a3b8;" : "") + (v == 0 ? "color:#94a3b8;" : "");
+                                        var linkStyle = (formula ? "border-bottom:1px dotted var(--ll-muted-2);" : "") + (v == 0 ? "color:var(--ll-muted-2);" : "");
                                         <a class="ll-rep-drill" style="@(string.IsNullOrEmpty(linkStyle) ? null : linkStyle)"
                                            href="@DrillHref(ri, c)"
                                            title="@(formula ? "公式：点开看它由哪些格算出" : "点开看组成这个金额的分录")">
-                                            @FrCalc.Format(v, col.RoundingFactor)
+                                            @FrCalc.Format(v, col.RoundingFactor, sheet.Decimals)
                                         </a>
                                     }
                                 </td>
@@ -216,7 +213,7 @@
                     @if (visibleRowCount == 0)
                     {
                         <tr>
-                            <td colspan="@(2 + cols.Count)" style="text-align:center;padding:36px;color:#94a3b8">
+                            <td colspan="@(2 + cols.Count)" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
                                 当前筛选条件下无可展示的报表行
                             </td>
                         </tr>
@@ -239,17 +236,20 @@
     [SupplyParameterFromQuery(Name = "c")] public bool? QToC { get; set; }
     [SupplyParameterFromQuery(Name = "dept")] public string? QDept { get; set; }
     [SupplyParameterFromQuery(Name = "project")] public string? QProject { get; set; }
+    [SupplyParameterFromQuery(Name = "cur")] public string? QCur { get; set; }
 
     DateTime? _from, _to;
     bool _toC;
     string? _dept, _project;
+    /// 出报表的平行币种；null = 本位币。
+    string? _cur;
 
-    /// 报表的列头、要显示的行和每一格：FrCalc 用到时才算，所以在账套锁里一次算完。
+    /// 报表的列头、要显示的行和每一格：FrCalc 用到时才算，所以在账套锁里一次算完。Decimals：出报表币种的金额小数位。
     record ColHead(int C, FrColLine Line, string RangeText);
     record SheetRow(int R, FrRowLine Line, List<FrCell> Cells);
-    record Sheet(List<ColHead> Cols, List<SheetRow> Rows);
+    record Sheet(List<ColHead> Cols, List<SheetRow> Rows, int Decimals);
     record View(FinancialReport? Rep, List<string> Reports, Sheet? Sheet, string? Err, UiBook.CompanyHead Co,
-        DateTime AllowFrom, DateTime AllowTo, DateTime Today, DateTime WorkDate, List<string> Depts, List<string> Projects);
+        DateTime AllowFrom, DateTime AllowTo, DateTime Today, DateTime WorkDate, List<string> Depts, List<string> Projects, List<string> Currencies);
 
     View? _view;
 
@@ -267,7 +267,7 @@
                 var cols = calc.VisibleCols.Select(c => new ColHead(c, calc.Cols.Lines[c], calc.ColRanges[c])).ToList();
                 var rows = Enumerable.Range(0, calc.Rows.Lines.Count).Where(calc.ShowRow)
                     .Select(r => new SheetRow(r, calc.Rows.Lines[r], cols.Select(h => calc.Cell(r, h.C)).ToList())).ToList();
-                sheet = new Sheet(cols, rows);
+                sheet = new Sheet(cols, rows, calc.Decimals);
             }
             catch (ArgumentException e) { err = e.Message; }
         }
@@ -275,7 +275,8 @@
         return new(rep, head.ReportNames, sheet, err,
             Book.Company(), allowFrom, allowTo, head.Today, head.WorkDate,
             head.Depts,
-            head.Projects);
+            head.Projects,
+            head.Currencies);
     }
 
     protected override void OnParametersSet()
@@ -288,46 +289,15 @@
         _toC = QToC ?? false;
         _dept = QDept ?? (x.DeptFilter == "" ? null : x.DeptFilter);
         _project = QProject ?? (x.ProjectFilter == "" ? null : x.ProjectFilter);
+        _cur = string.IsNullOrWhiteSpace(QCur) ? null : QCur;
     }
 
-    FrFilters Filters() => new(_from ?? DateTime.Today, _to ?? DateTime.Today, _toC, _dept, _project);
+    FrFilters Filters() => new(_from ?? DateTime.Today, _to ?? DateTime.Today, _toC, _dept, _project, _cur);
 
-    (DateTime From, DateTime To) PresetRange(string key)
-    {
-        var d = _view?.WorkDate ?? Book.WorkDate();
-        var monthStart = new DateTime(d.Year, d.Month, 1);
-        var qStart = new DateTime(d.Year, (d.Month - 1) / 3 * 3 + 1, 1);
-        return key switch
-        {
-            "thisMonth"   => (monthStart, monthStart.AddMonths(1).AddDays(-1)),
-            "prevMonth"   => (monthStart.AddMonths(-1), monthStart.AddDays(-1)),
-            "thisQuarter" => (qStart, qStart.AddMonths(3).AddDays(-1)),
-            "thisYear"    => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31)),
-            "prevYear"    => (new DateTime(d.Year - 1, 1, 1), new DateTime(d.Year - 1, 12, 31)),
-            _             => (new DateTime(d.Year, 1, 1), new DateTime(d.Year, 12, 31))
-        };
-    }
-
-    string MatchPreset(DateTime from, DateTime to)
-    {
-        foreach (var k in new[] { "thisMonth", "prevMonth", "thisQuarter", "thisYear", "prevYear" })
-        {
-            var r = PresetRange(k);
-            if (r.From == from.Date && r.To == to.Date) return k;
-        }
-        return "";
-    }
-
-    void SetPreset(string key)
-    {
-        var (f, t) = PresetRange(key);
-        Set(() => { _from = f; _to = t; });
-    }
-
+    // The range control sends From, then To: only To reloads, so one pick is one reload.
     void OnFromChanged(DateTime? d)
     {
-        if (d == null) return;
-        Set(() => _from = d);
+        if (d != null) _from = d;
     }
 
     void OnToChanged(DateTime? d)
@@ -338,7 +308,8 @@
 
     string Query() => $"from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}" + (_toC ? "&c=true" : "") +
         (_dept != null ? $"&dept={Uri.EscapeDataString(_dept)}" : "") +
-        (_project != null ? $"&project={Uri.EscapeDataString(_project)}" : "");
+        (_project != null ? $"&project={Uri.EscapeDataString(_project)}" : "") +
+        (_cur != null ? $"&cur={Uri.EscapeDataString(_cur)}" : "");
 
     /// Filters live in the address, so the browser's back button from a drill-down returns to the same report.
     void Set(Action change)
@@ -376,7 +347,7 @@
                 var cell = sr.Cells[k];
                 var col = sheet.Cols[k].Line;
                 if (cell.Error != null) fields.Add(Esc($"#错误: {cell.Error}"));
-                else if (cell.Value is decimal v && !cell.Hidden) fields.Add(Esc(FrCalc.Format(v, col.RoundingFactor)));
+                else if (cell.Value is decimal v && !cell.Hidden) fields.Add(Esc(FrCalc.Format(v, col.RoundingFactor, sheet.Decimals)));
                 else fields.Add("");
             }
             sb.AppendLine(string.Join(",", fields));

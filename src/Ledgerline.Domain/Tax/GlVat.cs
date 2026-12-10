@@ -39,6 +39,17 @@ public class VatEntry
     public decimal Base { get; set; }
     public decimal Amount { get; set; }
     public decimal NonDeductible { get; set; }
+    /// 交易币种 (blank = LCY) and 税基 / 税额 / 不可抵扣税额 in it (a foreign-currency document's tax lines): what the parallel
+    /// amounts are translated from, as a G/L line's AmountFcy is.
+    public string Currency { get; set; } = "";
+    public decimal BaseFcy { get; set; }
+    public decimal AmountFcy { get; set; }
+    public decimal NonDeductibleFcy { get; set; }
+    /// 平行币种金额: 税基 / 税额 / 不可抵扣税额 in each parallel currency of the book, by slot, same sign as the LCY amounts;
+    /// missing = 0. Translated at posting as the G/L lines are, each at its own date's rate (Parallel.cs).
+    public Dictionary<int, decimal>? ParBase { get; set; }
+    public Dictionary<int, decimal>? ParAmount { get; set; }
+    public Dictionary<int, decimal>? ParNonDeductible { get; set; }
     public int TaxId { get; set; }
     public string TaxCode { get; set; } = "";
     public string TaxName { get; set; } = "";
@@ -71,6 +82,9 @@ public class VatEntry
     public int ReversalOfNo { get; set; }
 
     public bool IsUnrealized => UnrealizedAmount != 0 || UnrealizedBase != 0;
+    /// 税基 / 税额 / 不可抵扣税额 in one parallel currency.
+    public decimal Par(VatAmountType t, int slot) =>
+        (t switch { VatAmountType.Base => ParBase, VatAmountType.NonDeductible => ParNonDeductible, _ => ParAmount })?.GetValueOrDefault(slot) ?? 0;
     public VatEntry Copy() { var c = (VatEntry)MemberwiseClone(); c.Tags = Tags.ToList(); return c; }
 }
 
@@ -120,7 +134,6 @@ public record VatDraft(VatEntryType Type, Tax Tax, decimal Base, decimal Amount,
     decimal UnrealBase = 0, decimal UnrealAmount = 0, int RealAccountId = 0, bool RealNonDeductible = false, string PaidWith = "");
 public record SettleLine(int AccountId, int TaxId, string TaxCode, VatEntryType Type, TaxAmountType AmountType, decimal Base, decimal Amount, int Count);
 public record SettleResult(List<SettleLine> Lines, decimal NetPayable, GlRegister? Register, string DocNo);
-public record ReturnConv(string Currency, decimal Rate, int Decimals, DateTime RateDate, string Source);
 public record TaxPaymentReq(string Form, DateTime From, DateTime To, DateTime Date, string? Bank = null, string? DocNo = null);
 
 public partial class GlBook
@@ -141,15 +154,24 @@ public partial class GlBook
         if (p is { Status: VatPeriodStatus.Closed }) throw new ArgumentException($"增值税日期 {vatDate:yyyy-MM-dd} 所在的申报期间 {p.No} 已关，不能再过账");
     }
 
-    void AddVatEntry(GlDoc d, string docType, VatDraft v, DateTime? vatDate = null)
+    /// A tax entry (merged into the transaction's entry with the same tax, account and repartition line). vatDate: a realization's
+    /// date, which its G/L lines are posted on too. f: the same draft in the document's currency (a foreign-currency document).
+    void AddVatEntry(GlDoc d, string docType, VatDraft v, DateTime? vatDate = null, VatDraft? f = null)
     {
         var c = M.ContactById(d.ContactId);
         var unreal = v.UnrealAmount != 0 || v.UnrealBase != 0;
+        var cur = f != null ? d.Currency : "";
+        var (fb, fa, fn) = f != null ? (f.Base, f.Amount, f.NonDeductible) : (v.Base, v.Amount, v.NonDeductible);
+        var par = VatParallel(M.ParallelCurrencies, d, vatDate ?? d.Date, cur, (fb, fa, fn), (v.Base, v.Amount, v.NonDeductible));
         var last = VatEntries.LastOrDefault(x => x.TransactionNo == _txn && x.DocId == d.Id && x.DocNo == d.No && x.Type == v.Type
-            && x.TaxId == v.Tax.Id && x.AccountId == v.AccountId && x.RepIndex == v.RepIndex && x.IsUnrealized == unreal && x.UnrealizedEntryNo == 0);
+            && x.TaxId == v.Tax.Id && x.AccountId == v.AccountId && x.RepIndex == v.RepIndex && x.IsUnrealized == unreal && x.UnrealizedEntryNo == 0
+            && x.Currency == cur);
         if (last != null)
         {
             last.Base += v.Base; last.Amount += v.Amount; last.NonDeductible += v.NonDeductible;
+            last.BaseFcy += fb; last.AmountFcy += fa; last.NonDeductibleFcy += fn;
+            last.ParBase = ParPlus(last.ParBase, par.Base); last.ParAmount = ParPlus(last.ParAmount, par.Amount);
+            last.ParNonDeductible = ParPlus(last.ParNonDeductible, par.NonDeductible);
             last.UnrealizedBase += v.UnrealBase; last.UnrealizedAmount += v.UnrealAmount;
             last.RemainingUnrealizedBase += v.UnrealBase; last.RemainingUnrealizedAmount += v.UnrealAmount;
             return;
@@ -158,6 +180,7 @@ public partial class GlBook
         {
             No = VatEntries.Count + 1, PostingDate = d.Date, VatDate = vatDate ?? d.VatDate ?? d.Date, DocId = d.Id, DocNo = d.No, DocType = docType,
             Type = v.Type, Base = v.Base, Amount = v.Amount, NonDeductible = v.NonDeductible,
+            Currency = cur, BaseFcy = fb, AmountFcy = fa, NonDeductibleFcy = fn, ParBase = par.Base, ParAmount = par.Amount, ParNonDeductible = par.NonDeductible,
             TaxId = v.Tax.Id, TaxCode = v.Tax.Code, TaxName = v.Tax.Name, AmountType = v.Tax.AmountType,
             RepIndex = v.RepIndex, Tags = v.Tags.ToList(),
             UnrealizedBase = v.UnrealBase, UnrealizedAmount = v.UnrealAmount, RemainingUnrealizedBase = v.UnrealBase, RemainingUnrealizedAmount = v.UnrealAmount,
@@ -235,14 +258,17 @@ public partial class GlBook
         foreach (var c in res.Calcs) Distribute(c.Tax, c, g, lineAccount, label, gl, vat);
         // A foreign-currency document: the same distribution in the document's currency gives each tax line its own amount in it.
         List<(Cell Acc, decimal Amount, string Memo)>? glF = null;
+        List<VatDraft>? vatF = null;
         if (_calcF is { } calcF)
         {
             glF = new();
-            foreach (var c in calcF.Calcs) Distribute(c.Tax, c, g, lineAccount, label, glF, new List<VatDraft>());
+            vatF = new();
+            foreach (var c in calcF.Calcs) Distribute(c.Tax, c, g, lineAccount, label, glF, vatF);
             if (glF.Count != gl.Count || glF.Where((x, i) => x.Acc.Id != gl[i].Acc.Id).Any()) glF = null;
+            if (glF == null || vatF.Count != vat.Count || vatF.Where((x, i) => x.Tax.Id != vat[i].Tax.Id || x.AccountId != vat[i].AccountId).Any()) vatF = null;
         }
         for (var i = 0; i < gl.Count; i++) Gl(d, d.Date, gl[i].Acc, gl[i].Amount, gl[i].Memo, 0, itemId, l, glF?[i].Amount);
-        foreach (var v in vat) AddVatEntry(d, d.Kind.Text(), v);
+        for (var i = 0; i < vat.Count; i++) AddVatEntry(d, d.Kind.Text(), vat[i], null, vatF?[i]);
         return (res.Charged, res.IntoLine);
     }
 
@@ -263,6 +289,7 @@ public partial class GlBook
         {
             var r = v.Copy();
             r.No = VatEntries.Count + 1; r.Base = -v.Base; r.Amount = -v.Amount; r.NonDeductible = -v.NonDeductible;
+            NegateFcyAndPar(r);
             r.UnrealizedBase = -v.UnrealizedBase; r.UnrealizedAmount = -v.UnrealizedAmount;
             r.RemainingUnrealizedBase = 0; r.RemainingUnrealizedAmount = 0; v.RemainingUnrealizedBase = 0; v.RemainingUnrealizedAmount = 0;
             r.TransactionNo = _txn; r.RegisterNo = _reg?.No ?? 0; r.Reversed = true; r.ReversalOfNo = v.No; r.ReversedByNo = 0; r.Closed = false; r.ClosedByNo = 0;
@@ -291,6 +318,7 @@ public partial class GlBook
         {
             var r = v.Copy();
             r.No = VatEntries.Count + 1; r.Base = -v.Base; r.Amount = -v.Amount; r.NonDeductible = -v.NonDeductible;
+            NegateFcyAndPar(r);
             r.TransactionNo = _txn; r.RegisterNo = _reg?.No ?? 0; r.Reversed = true; r.ReversalOfNo = v.No; r.ReversedByNo = 0;
             VatEntries.Add(r);
             Touch(v); v.Reversed = true; v.ReversedByNo = r.No;
@@ -361,6 +389,7 @@ public partial class GlBook
                 Base = -owed.Sum(v => v.Base), Amount = -owed.Sum(v => v.Amount), TaxId = owed[0].TaxId, TaxCode = TaxCodeOf(owed[0]), TaxName = owed[0].TaxName,
                 AmountType = owed[0].AmountType, AccountId = owed[0].AccountId, TransactionNo = _txn, RegisterNo = _reg?.No ?? 0, Closed = true, PaidWith = r.Form
             };
+            SettlementPar(s, owed);
             VatEntries.Add(s);
             foreach (var v in owed) { v.Closed = true; v.ClosedByNo = s.No; }
         }
@@ -413,39 +442,37 @@ public partial class GlBook
         WhtEntries.Where(w => w.Date >= from && w.Date <= to && TagMatch(w.Tags, l.Tags)
             && (l.PostingType == null || (l.PostingType == VatEntryType.Sale) == (w.Type == WhtEntryType.Sale)));
 
-    public ReturnConv? ReturnConversion(DateTime periodEnd)
-    {
-        var cur = M.Company.ReturnCurrency;
-        if (cur == "" || cur == M.Company.Currency) return null;
-        var rate = M.ReturnRates.Where(x => x.Currency == cur && x.Date <= periodEnd && (M.Company.ReturnRateSource == "" || x.Source == M.Company.ReturnRateSource))
-            .OrderByDescending(x => x.Date).FirstOrDefault()
-            ?? throw new ArgumentException($"没有 {periodEnd:yyyy-MM-dd} 或之前的 {cur} 申报汇率（来源 {M.Company.ReturnRateSource}），先录汇率");
-        return new ReturnConv(cur, rate.Rate, M.Company.ReturnCurrencyDecimals, rate.Date, rate.Source);
-    }
-
-    public List<VatStmtRow> CalcStatement(string template, string name, DateTime from, DateTime to, string selection, ReturnConv? conv = null)
+    /// 增值税报表 in LCY (slot null) or in one parallel currency: then each tax entry's own amount in it (translated at posting, at
+    /// its own date's rate), the G/L lines' amounts in it, and a withholding entry translated as a line of its date would be.
+    public List<VatStmtRow> CalcStatement(string template, string name, DateTime from, DateTime to, string selection, int? slot = null)
     {
         var lines = StatementLines(template, name);
         if (lines.Count == 0) throw new ArgumentException($"没有增值税报表：{template} / {name}");
-        var dec = conv?.Decimals ?? Money.Decimals;
-        decimal X(decimal v) => conv == null ? v : Math.Round(v * conv.Rate, dec, MidpointRounding.AwayFromZero);
+        var par = slot is { } s ? ParallelOf(s) : null;
+        var dec = par?.Decimals ?? Money.Decimals;
         var memo = new Dictionary<int, decimal>();
         decimal Calc(VatStatementLine l, int depth)
         {
             if (memo.TryGetValue(l.LineNo, out var m)) return m;
             if (depth > 30) throw new ArgumentException($"增值税报表行 {l.RowNo} 循环引用");
-            decimal Pick(VatEntry v) => l.AmountType switch { VatAmountType.Base => v.Base, VatAmountType.NonDeductible => v.NonDeductible, _ => v.Amount };
+            decimal Pick(VatEntry v) => par != null ? v.Par(l.AmountType, par.Slot)
+                : l.AmountType switch { VatAmountType.Base => v.Base, VatAmountType.NonDeductible => v.NonDeductible, _ => v.Amount };
+            decimal PickWht(WhtEntry w)
+            {
+                var v = l.AmountType switch { VatAmountType.Base => w.Base, VatAmountType.Amount => w.Amount, _ => 0 };
+                return par == null ? v : ParallelOfLcy(par.Slot, v, w.Date);
+            }
             decimal raw = l.Type switch
             {
                 VatStmtLineType.VatEntryTotaling or VatStmtLineType.TagTotaling =>
-                    LineEntries(l, from, to, selection).Sum(v => X(Pick(v)))
-                    + LineWhtEntries(l, from, to).Sum(w => X(l.AmountType switch { VatAmountType.Base => w.Base, VatAmountType.Amount => w.Amount, _ => 0 })),
-                VatStmtLineType.AccountTotaling => X(Entries.Where(e => !e.Closing && e.Date >= from && e.Date <= to && AccountMatches(e, l.AccountTotaling)).Sum(e => e.Debit - e.Credit)),
+                    LineEntries(l, from, to, selection).Sum(Pick) + LineWhtEntries(l, from, to).Sum(PickWht),
+                VatStmtLineType.AccountTotaling => Entries.Where(e => !e.Closing && e.Date >= from && e.Date <= to && AccountMatches(e, l.AccountTotaling))
+                    .Sum(e => par != null ? e.Par(par.Slot) : e.Debit - e.Credit),
                 VatStmtLineType.RowTotaling => lines.Where(x => x != l && x.RowNo != "" && RowMatch(x.RowNo, l.RowTotaling)).Sum(x => Calc(x, depth + 1)),
                 VatStmtLineType.Formula => Math.Round(new FormulaEval(l.Formula, row =>
                     Calc(lines.FirstOrDefault(x => x.RowNo == row && x != l) ?? throw new ArgumentException($"公式 {l.Formula} 引用了没有的行 [{row}]"), depth + 1)).Run(),
                     dec, MidpointRounding.AwayFromZero),
-                VatStmtLineType.CarryForward => CarriedBox(template, name, from, l.CarryBox, conv != null),
+                VatStmtLineType.CarryForward => CarriedBox(template, name, from, l.CarryBox, par?.Currency),
                 _ => 0
             };
             return memo[l.LineNo] = l.CalcOpposite ? -raw : raw;
@@ -453,12 +480,17 @@ public partial class GlBook
         return lines.Select(l => new VatStmtRow(l, l.Type == VatStmtLineType.Description ? null : Calc(l, 0))).ToList();
     }
 
-    decimal CarriedBox(string template, string name, DateTime from, string box, bool returnCurrency)
+    /// The box of the last submitted return before `from`, in LCY or (currency given) in that currency: a return keeps its
+    /// amounts in LCY, and in another currency only when it was filed in it (returns made before the 申报币种 was removed).
+    decimal CarriedBox(string template, string name, DateTime from, string box, string? currency)
     {
         var prev = VatReturns.Where(r => r.Template == template && r.Statement == name && r.Status == VatReturnStatus.Submitted && r.End < from)
             .OrderByDescending(r => r.End).FirstOrDefault();
         var line = prev?.Lines.FirstOrDefault(x => x.BoxNo == box);
-        return line == null ? 0 : returnCurrency ? line.Amount : line.AmountLcy;
+        if (line == null) return 0;
+        if (currency == null || line.AmountLcy == 0) return line.AmountLcy;
+        if (prev!.Currency == currency) return line.Amount;
+        throw new ArgumentException($"上期申报 {prev.No} 只有 {M.Company.Currency} 金额，没有 {currency} 的第 {box} 栏，结转数取不到");
     }
 
     public List<VatEntry> DrillStatement(string template, string name, int lineNo, DateTime from, DateTime to, string selection)
@@ -520,14 +552,12 @@ public partial class GlBook
     {
         var r = Return(no);
         if (r.Status != VatReturnStatus.Open) throw new ArgumentException($"{r.No} 状态是{r.Status.Text()}，只有未结的申报能建议行");
-        var conv = ReturnConversion(r.End);
         var lcy = CalcStatement(r.Template, r.Statement, r.Start, r.End, r.Selection);
-        var fx = conv == null ? lcy : CalcStatement(r.Template, r.Statement, r.Start, r.End, r.Selection, conv);
-        r.Currency = conv?.Currency ?? M.Company.Currency;
-        r.Rate = conv?.Rate ?? 1; r.RateDate = conv?.RateDate; r.RateSource = conv?.Source ?? "";
-        r.Lines = lcy.Zip(fx).Where(x => x.First.Line.BoxNo != "")
-            .Select(x => new VatReturnLine { BoxNo = x.First.Line.BoxNo, RowNo = x.First.Line.RowNo, Description = x.First.Line.Description,
-                Amount = x.Second.Amount ?? 0, AmountLcy = x.First.Amount ?? 0 }).ToList();
+        r.Currency = M.Company.Currency;
+        r.Rate = 1; r.RateDate = null; r.RateSource = "";
+        r.Lines = lcy.Where(x => x.Line.BoxNo != "")
+            .Select(x => new VatReturnLine { BoxNo = x.Line.BoxNo, RowNo = x.Line.RowNo, Description = x.Line.Description,
+                Amount = x.Amount ?? 0, AmountLcy = x.Amount ?? 0 }).ToList();
         r.SuggestedAt = Now;
         return r;
     }
@@ -597,6 +627,7 @@ public partial class GlBook
                     Base = -g.Sum(v => v.Base), Amount = -g.Sum(v => v.Amount), TaxId = first.TaxId, TaxCode = g.Key.Code, TaxName = first.TaxName,
                     AmountType = first.AmountType, AccountId = first.AccountId, TransactionNo = _txn, RegisterNo = reg.No, Closed = true
                 };
+                SettlementPar(s, g);
                 VatEntries.Add(s);
                 foreach (var v in g) { Touch(v); v.Closed = true; v.ClosedByNo = s.No; }
             }

@@ -28,6 +28,28 @@ public class ExchRate
     public DateTime? UpdatedAtUtc { get; set; }
     /// 来源: entered by hand or downloaded by the automatic rate update (rates saved before the field existed read 手工).
     public RateSource Source { get; set; }
+    /// 自动下载值是哪个汇率源给的（如 Frankfurter）。
+    public string? Provider { get; set; }
+    /// 自动下载值：汇率源给的这一天的数（1 外币 = ? 本位币，由下面两个金额相除得出）。拉取只改它。
+    public decimal? DownloadedRate { get; set; }
+    /// 手工值：会计填的。有值就用它，Rate = 手工值 ?? 自动下载值。
+    public decimal? ManualRate { get; set; }
+    /// 两个金额（BC 的 汇率金额 / 相关汇率金额）：DownloadedAmount 外币 = DownloadedRelational 本位币。原样存，不舍入，
+    /// 哪个方向都能写（1 USD = 7.12 CNY、100 JPY = 4.80 CNY、4081 KHR = 1 USD）；汇率 = 相关汇率金额 ÷ 汇率金额。
+    public decimal? DownloadedAmount { get; set; }
+    public decimal? DownloadedRelational { get; set; }
+    public decimal? ManualAmount { get; set; }
+    public decimal? ManualRelational { get; set; }
+
+    /// 自动下载值（这两个字段出现以前存的行：来源是自动下载的，Rate 就是下载值）。
+    public decimal? Auto => DownloadedRate ?? (Source == RateSource.Download ? Rate : null);
+    /// 手工值（以前存的手工行：Rate 就是手工值）。
+    public decimal? Hand => ManualRate ?? (Source == RateSource.Manual ? Rate : null);
+    /// 两个金额（外币, 本位币）；没存两个金额的旧行按 (1, 汇率)。
+    public (decimal Amount, decimal Relational)? AutoPair => DownloadedAmount is { } a && DownloadedRelational is { } r ? (a, r) : Auto is { } x ? (1m, x) : null;
+    public (decimal Amount, decimal Relational)? HandPair => ManualAmount is { } a && ManualRelational is { } r ? (a, r) : Hand is { } x ? (1m, x) : null;
+    /// 用的那对：手工 ?? 自动下载。
+    public (decimal Amount, decimal Relational) Pair => HandPair ?? AutoPair ?? (1m, Rate);
 }
 
 /// 汇率来源：手工录入 / 自动下载。
@@ -36,6 +58,8 @@ public enum RateSource { Manual, Download }
 public static class RateSourceText
 {
     public static string Text(this RateSource s) => s == RateSource.Download ? "自动下载" : "手工";
+    /// 来源列：手工 / 自动下载（Frankfurter）。
+    public static string Text(this ExchRate r) => r.Source == RateSource.Download && !string.IsNullOrEmpty(r.Provider) ? $"自动下载（{r.Provider}）" : r.Source.Text();
 }
 
 /// 付款条件 (Payment Terms): due date and payment discount date are date formulas from the document date.
@@ -146,8 +170,8 @@ public partial class GlBook
         return s.Code;
     }
 
-    /// 地址快照 typed or picked on a document: trimmed text; blank = none.
-    public static string? AddressText(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    /// 地址快照 typed or picked on a document (DocAddress, kept field by field): each field trimmed; all blank = none.
+    public static DocAddress? AddressText(DocAddress? address) => address?.Clean();
 
     /// 行折扣 % typed on a line: 0–100; null = 0.
     public static decimal DiscPct(decimal? pct) =>

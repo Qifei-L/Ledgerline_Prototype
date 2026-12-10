@@ -69,6 +69,10 @@ public static class GlApi
         api.MapPut("/setup/general", (HttpContext http, GeneralSetupReq r, SetupApp setup) => ApiExecutor.App(http, c => setup.PutGeneralSetup(c, r)));
         api.MapPut("/setup/inventory", (HttpContext http, InventorySetupReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.PutInventorySetup(c, r)));
         api.MapPut("/posting-groups", (HttpContext http, GroupReq r, SetupApp setup) => ApiExecutor.App(http, c => setup.PutGroup(c, r)));
+        // kind = gen-bus / gen-prod / inventory; the list carries where each group is used, delete refuses a used group.
+        api.MapGet("/posting-groups/{kind}", (HttpContext http, string kind, SetupApp setup) => ApiExecutor.App(http, c => setup.PostingGroups(c, GlOps.GroupKind(kind))));
+        api.MapDelete("/posting-groups/{kind}/{code}", (HttpContext http, string kind, string code, SetupApp setup) =>
+            ApiExecutor.App(http, c => setup.DeletePostingGroup(c, GlOps.GroupKind(kind), code)));
         api.MapPut("/setup/customer-groups", (HttpContext http, PartyGroupReq r, SetupApp setup) => ApiExecutor.App(http, c => setup.PutCustomerGroup(c, r)));
         api.MapPut("/setup/vendor-groups", (HttpContext http, PartyGroupReq r, SetupApp setup) => ApiExecutor.App(http, c => setup.PutVendorGroup(c, r)));
         api.MapPost("/documents", (HttpContext http, DocReq r, LedgerApp gl) => ApiExecutor.App(http, c => gl.Post(c, r)));
@@ -107,15 +111,13 @@ public static class GlApi
         api.MapPut("/vat/settings", (HttpContext http, VatSettingsReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.SetVatSettings(c, r)));
         api.MapPost("/vat/compute", (HttpContext http, TaxCalcReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.Compute(c, r)));
         api.MapPost("/vat/tax-payments", (HttpContext http, TaxPaymentReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.TaxPayment(c, r)));
-        api.MapGet("/vat/return-currency", (HttpContext http, TaxApp tax) => ApiExecutor.App(http, c => tax.ReturnCurrency(c)));
-        api.MapPut("/vat/return-currency", (HttpContext http, ReturnCurrencyReq r, TaxApp tax) => ApiExecutor.App(http, c => tax.SetReturnCurrency(c, r)));
         api.MapGet("/vat/entries", (HttpContext http, DateTime? from, DateTime? to, string? type, string? taxCode, bool? closed, string? doc, string? tag, TaxApp tax) =>
             ApiExecutor.App(http, c => tax.VatEntries(c, from, to, type, taxCode, closed, doc, tag)));
         api.MapGet("/vat/statements", (HttpContext http, TaxApp tax) => ApiExecutor.App(http, c => tax.Statements(c)));
         api.MapPut("/vat/statements/{template}/{name}", (HttpContext http, string template, string name, VatStatementReq r, TaxApp tax) =>
             ApiExecutor.App(http, c => tax.PutStatement(c, template, name, r)));
-        api.MapGet("/vat/statements/{template}/{name}/preview", (HttpContext http, string template, string name, DateTime from, DateTime to, string? selection, bool? returnCurrency, TaxApp tax) =>
-            ApiExecutor.App(http, c => tax.StatementPreview(c, template, name, from, to, selection, returnCurrency)));
+        api.MapGet("/vat/statements/{template}/{name}/preview", (HttpContext http, string template, string name, DateTime from, DateTime to, string? selection, string? currency, TaxApp tax) =>
+            ApiExecutor.App(http, c => tax.StatementPreview(c, template, name, from, to, selection, currency)));
         api.MapGet("/vat/statements/{template}/{name}/lines/{lineNo:int}/entries", (HttpContext http, string template, string name, int lineNo, DateTime from, DateTime to, string? selection, TaxApp tax) =>
             ApiExecutor.App(http, c => tax.StatementEntries(c, template, name, lineNo, from, to, selection)));
         api.MapGet("/vat/periods", (HttpContext http, TaxApp tax) => ApiExecutor.App(http, c => tax.Periods(c)));

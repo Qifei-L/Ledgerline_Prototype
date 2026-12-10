@@ -162,7 +162,7 @@ public static class InventoryCostOps
         if (d.Kind is not (GlKind.PurchaseInvoice or GlKind.PurchaseDebitNote))
             throw new ArgumentException("商品附加费行只能开在采购发票或采购借项通知单上");
         if (l.Qty <= 0) throw new ArgumentException("附加费行数量要大于 0");
-        var contact = m.ContactById(d.ContactId)!;
+        var contact = m.PostingContact(d)!;
         var line = new GlLine
         {
             ChargeId = ch.Id, ChargeNo = ch.No, Qty = l.Qty, Price = l.Price, LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct),
@@ -251,8 +251,8 @@ public static class InventoryCostOps
         var open = Math.Abs(ile.Qty) - Math.Abs(gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty));
         var qty = l.Qty > 0 ? l.Qty : open;
         if (qty <= 0 || qty > open) throw new ArgumentException($"{shp.No} 第 {idx + 1} 行剩 {open:0.####} 未开票，不能开 {qty:0.####}");
-        var contact = m.ContactById(d.ContactId)!;
-        var price = l.Price > 0 ? l.Price : sl.Price > 0 ? sl.Price : gl.PriceFor(OrderSide.Sales, item, contact.Id, d.Currency, qty, d.Date) ?? gl.EffectivePrice(item);
+        var contact = m.PostingContact(d)!;
+        var price = l.Price > 0 ? l.Price : sl.Price > 0 ? sl.Price : gl.PriceFor(OrderSide.Sales, item, contact.Id, d.Currency, qty, d.Date) ?? gl.EffectivePriceIn(item, d.Currency, d.Date, d.EnteredRate);
         return new GlLine
         {
             ItemId = ItemId.From(item.Id), Qty = qty, Price = price, ShipmentIleNo = ile.No,
@@ -284,7 +284,7 @@ public static class InventoryCostOps
         var qty = l.Qty > 0 ? l.Qty : open;
         if (qty > open) throw new ArgumentException($"{rc.No} 的这一行只剩 {open:0.###} 没开票");
         var item = m.ItemById(src.ItemId)!;
-        var contact = m.ContactById(d.ContactId);
+        var contact = m.PostingContact(d);
         return new GlLine
         {
             ItemId = ItemId.From(item.Id), Qty = qty, Price = l.Price != 0 ? l.Price : src.Price, ReceiptIleNo = src.IleNo,

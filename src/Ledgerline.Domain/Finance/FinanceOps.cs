@@ -3,7 +3,17 @@ namespace Ledgerline.Domain.GeneralLedger;
 public record CurrencyReq(string? Description = null, int? Decimals = null, string? UnrealizedGainsAccount = null, string? RealizedGainsAccount = null,
     string? UnrealizedLossesAccount = null, string? RealizedLossesAccount = null);
 /// 1 unit of the currency = rate LCY from the starting date; the adjustment rate (for 汇率调整) is the rate unless given.
-public record ExchRateReq(DateTime StartingDate, decimal Rate, decimal? AdjustmentRate = null);
+/// Amount + RelationalAmount (BC 汇率金额 / 相关汇率金额): Amount units of the currency = RelationalAmount LCY, kept as typed;
+/// when both are given they are the rate (Rate is then not read) — any direction: 1 / 7.12, 100 / 4.80, 4081 / 1.
+public record ExchRateReq(DateTime StartingDate, decimal Rate, decimal? AdjustmentRate = null, decimal? Amount = null, decimal? RelationalAmount = null)
+{
+    /// Amount 外币 = Relational 本位币.
+    public static ExchRateReq Pair(DateTime date, decimal amount, decimal relational) =>
+        new(date, amount > 0 ? relational / amount : 0, null, amount, relational);
+
+    /// 两个金额：给了就用给的，否则 (1, Rate)。
+    public (decimal Amount, decimal Relational) Amounts => Amount is { } a && RelationalAmount is { } r ? (a, r) : (1m, Rate);
+}
 public record PaymentTermsReq(string? Description, string? DueDateCalculation, string? DiscountDateCalculation = null, decimal DiscountPercent = 0);
 public record PaymentToleranceReq(decimal? Percent = null, decimal? MaxAmount = null);
 /// 客户 / 供应商过账组 with the accounts applications, reminders and finance charge memos post to.
@@ -40,23 +50,83 @@ public static class FinanceOps
         return c;
     }
 
-    /// Saves rates; each saved row gets 更新时间 (now, UTC) and 来源 (手工 unless the automatic rate update saves it).
-    public static List<ExchRate> PutRates(BcMaster m, string code, List<ExchRateReq> rows, RateSource source = RateSource.Manual)
+    /// 汇率表一天一行，两个值：自动下载值（汇率源给的）和手工值（会计填的）。用的汇率 = 手工值 ?? 自动下载值。
+    /// 自动下载只改自动下载值；手工录入只改手工值。每次保存更新「更新时间」，来源跟着用的那个值走。
+    public static List<ExchRate> PutRates(BcMaster m, string code, List<ExchRateReq> rows, RateSource source = RateSource.Manual, string? provider = null)
     {
         var cur = m.Currencies.FirstOrDefault(c => c.Code == code) ?? throw new ArgumentException($"找不到币种：{code}");
+        var lcy = m.Company.Currency;
+        string P((decimal Amount, decimal Relational)? p) => p is { } v ? $"{v.Amount:0.##########} {code} = {v.Relational:0.##########} {lcy}" : "";
         foreach (var x in rows)
         {
-            if (x.Rate <= 0 || x.AdjustmentRate <= 0) throw new ArgumentException("汇率要大于 0");
-            var old = m.ExchRates.FirstOrDefault(y => y.Currency == code && y.StartingDate == x.StartingDate);
-            m.ExchRates.RemoveAll(y => y.Currency == code && y.StartingDate == x.StartingDate);
-            m.ExchRates.Add(new ExchRate { CurrencyId = cur.Id, Currency = code, StartingDate = x.StartingDate, Rate = x.Rate, AdjustmentRate = x.AdjustmentRate ?? x.Rate,
-                UpdatedAtUtc = DateTime.UtcNow, Source = source });
-            m.Log("货币汇率", $"{code} {x.StartingDate:yyyy-MM-dd}", "汇率", old?.Rate.ToString("0.######"), $"{x.Rate:0.######}（调整 {x.AdjustmentRate ?? x.Rate:0.######}）",
-                old == null ? "新增" : "修改");
-            m.Log("货币汇率", $"{code} {x.StartingDate:yyyy-MM-dd}", "来源", old?.Source.Text(), source.Text(), old == null ? "新增" : "修改");
+            var (amt, rel) = x.Amounts;
+            if (amt <= 0 || rel <= 0 || x.AdjustmentRate <= 0) throw new ArgumentException("汇率金额、相关汇率金额都要大于 0");
+            var rate = rel / amt;
+            var key = $"{code} {x.StartingDate:yyyy-MM-dd}";
+            var r = m.ExchRates.FirstOrDefault(y => y.Currency == code && y.StartingDate == x.StartingDate);
+            var isNew = r == null;
+            if (r == null)
+            {
+                r = new ExchRate { CurrencyId = cur.Id, Currency = code, StartingDate = x.StartingDate };
+                m.ExchRates.Add(r);
+            }
+            decimal? oldAuto = isNew ? null : r.Auto, oldHand = isNew ? null : r.Hand, oldRate = isNew ? null : r.Rate;
+            var oldAutoPair = isNew ? null : r.AutoPair;
+            var oldHandPair = isNew ? null : r.HandPair;
+            if (source == RateSource.Download)
+            {
+                (r.DownloadedRate, r.DownloadedAmount, r.DownloadedRelational) = (rate, amt, rel);
+                r.Provider = provider;
+                (r.ManualRate, r.ManualAmount, r.ManualRelational) = (oldHand, oldHandPair?.Amount, oldHandPair?.Relational);
+                m.Log("货币汇率", key, "自动下载值", oldAutoPair is null ? null : P(oldAutoPair), $"{P((amt, rel))}（{provider}）", isNew ? "新增" : "修改");
+            }
+            else
+            {
+                (r.ManualRate, r.ManualAmount, r.ManualRelational) = (rate, amt, rel);
+                (r.DownloadedRate, r.DownloadedAmount, r.DownloadedRelational) = (oldAuto, oldAutoPair?.Amount, oldAutoPair?.Relational);
+                m.Log("货币汇率", key, "手工值", oldHandPair is null ? null : P(oldHandPair), P((amt, rel)), isNew ? "新增" : "修改");
+            }
+            Apply(r, x.AdjustmentRate);
+            if (oldRate != r.Rate) m.Log("货币汇率", key, "汇率", oldRate?.ToString("0.##########"), $"{r.Rate:0.##########}（{r.Text()}）", isNew ? "新增" : "修改");
         }
         m.ExchRates.Sort((a, b) => a.Currency != b.Currency ? string.CompareOrdinal(a.Currency, b.Currency) : a.StartingDate.CompareTo(b.StartingDate));
         return m.ExchRates.Where(x => x.Currency == code).ToList();
+    }
+
+    /// 清掉一天的手工值，改用自动下载值；那天没有自动下载值就不能清（清了就没有汇率了）。
+    public static ExchRate ClearManualRate(BcMaster m, string code, DateTime date)
+    {
+        var r = m.ExchRates.FirstOrDefault(y => y.Currency == code && y.StartingDate == date.Date)
+            ?? throw new ArgumentException($"{code} 在 {date:yyyy-MM-dd} 没有汇率");
+        if (r.Hand is not { } hand) throw new ArgumentException($"{code} {date:yyyy-MM-dd} 没有手工值");
+        if (r.Auto is not { } auto) throw new ArgumentException($"{code} {date:yyyy-MM-dd} 没有自动下载值，清掉手工值这天就没有汇率了");
+        var autoPair = r.AutoPair;
+        (r.ManualRate, r.ManualAmount, r.ManualRelational) = (null, null, null);
+        (r.DownloadedRate, r.DownloadedAmount, r.DownloadedRelational) = (auto, autoPair?.Amount, autoPair?.Relational);
+        Apply(r, null);
+        m.Log("货币汇率", $"{code} {date:yyyy-MM-dd}", "手工值", hand.ToString("0.##########"), null, "清除");
+        m.Log("货币汇率", $"{code} {date:yyyy-MM-dd}", "汇率", hand.ToString("0.##########"), $"{r.Rate:0.##########}（{r.Text()}）", "修改");
+        return r;
+    }
+
+    /// 删掉一天的汇率（手工值、自动下载值一起）：那天起改用之前最近一天的。已过账的分录存的是金额，不受影响。
+    public static ExchRate DeleteRate(BcMaster m, string code, DateTime date)
+    {
+        var r = m.ExchRates.FirstOrDefault(y => y.Currency == code && y.StartingDate == date.Date)
+            ?? throw new ArgumentException($"{code} 在 {date:yyyy-MM-dd} 没有汇率");
+        m.ExchRates.Remove(r);
+        m.Log("货币汇率", $"{code} {date:yyyy-MM-dd}", "汇率", $"{r.Rate:0.##########}（{r.Text()}）", null, "删除");
+        return r;
+    }
+
+    /// 用的汇率 = 手工值 ?? 自动下载值；来源、更新时间跟着改。调整汇率给了就用给的，否则等于汇率。
+    static void Apply(ExchRate r, decimal? adjustment)
+    {
+        var manual = r.ManualRate != null;
+        r.Source = manual ? RateSource.Manual : RateSource.Download;
+        r.Rate = r.ManualRate ?? r.DownloadedRate ?? r.Rate;
+        r.AdjustmentRate = manual && adjustment is { } a ? a : r.Rate;
+        r.UpdatedAtUtc = DateTime.UtcNow;
     }
 
     public static PaymentTerms PutPaymentTerms(BcMaster m, string code, PaymentTermsReq r)

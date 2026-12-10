@@ -58,6 +58,10 @@ public record ExchAdjReq(DateTime EndDate, DateTime? PostingDate = null, string?
 public record ExchAdjLine(string AccountType, string Group, string Name, string Currency, string DocNo, int EntryNo, DateTime? DueDate,
     decimal Remaining, decimal RemainingLcy, decimal Rate, decimal NewLcy, decimal Diff, int ControlAccountId, int Slot = 0);
 
+/// 一组待重估：Now 是现在算出的重估差额（本位币或平行币种），Posted 是这个截止日已过账、仍在生效的，要过账的是 Now − Posted。
+public record ExchAdjPending(int Slot, string AccountType, string Group, string Currency, int ControlAccountId, int PostAccountId,
+    List<ExchAdjLine> Lines, decimal Now, decimal Posted, decimal Rate, string ValuedIn);
+
 public partial class GlBook
 {
     public List<ExchAdjRegister> ExchAdjRegisters { get; } = new();
@@ -165,6 +169,28 @@ public partial class GlBook
         return id;
     }
 
+    /// 待重估：截止日每一组（币种类型、账户类型、过账组或银行、币种、控制科目）现在算出的重估差额（Now）和这天以前几次已过账、
+    /// 仍在生效的（Posted）不同的，连同组里的分录行。运行外币重估就过账 Now − Posted。PostAccountId 是重估差额记的科目：
+    /// 客户 / 供应商是控制科目的汇率重估调整科目（没设为 0），银行是银行科目。
+    public List<ExchAdjPending> PendingExchAdj(ExchAdjReq r)
+    {
+        var key = r.EndDate.Date;
+        var slots = ValuedSlots(r);
+        // Buckets, per currency type: the valuation now (N) against what the key date's earlier runs left in effect (P).
+        var buckets = ExchAdjLinesAll(r).GroupBy(l => (l.Slot, l.AccountType, l.Group, l.Currency, l.ControlAccountId))
+            .ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var x in ExchAdjRegisters.Where(x => x.EndDate == key && slots.Contains(x.Slot)
+                     && (r.Currencies == null || r.Currencies.Contains(x.Currency))
+                     && (x.AccountType == BankType ? r.Banks : x.AccountType == CvSide.Customer.Text() ? r.Customers : r.Vendors)))
+            buckets.TryAdd((x.Slot, x.AccountType, x.Group, x.Currency, x.AccountId), []);
+        return buckets
+            .Select(b => new ExchAdjPending(b.Key.Slot, b.Key.AccountType, b.Key.Group, b.Key.Currency, b.Key.ControlAccountId,
+                b.Key.AccountType == BankType ? b.Key.ControlAccountId : InfoOf(b.Key.ControlAccountId).FxValuationAccountId,
+                b.Value, b.Value.Sum(l => l.Diff), ValuationOn(key, b.Key.Slot, b.Key.AccountType, b.Key.Group, b.Key.Currency, b.Key.ControlAccountId),
+                b.Value.FirstOrDefault()?.Rate ?? 0, b.Key.Slot == 0 ? M.Company.Currency : ValuedInName(b.Key.Slot)))
+            .Where(b => b.Now != b.Posted).ToList();
+    }
+
     /// Run the valuation on the key date: post on the key date, reverse on the next day; a rerun posts only the change.
     public List<ExchAdjRegister> AdjustExchRates(ExchAdjReq r) => Atomic(() =>
     {
@@ -175,20 +201,7 @@ public partial class GlBook
         var back = key.AddDays(1);
         CheckPeriodOpen(key);
         CheckPeriodOpen(back);
-        var slots = ValuedSlots(r);
-        var lines = ExchAdjLinesAll(r);
-
-        // Buckets, per currency type: the valuation now (N) against what the key date's earlier runs left in effect (P).
-        var buckets = lines.GroupBy(l => (l.Slot, l.AccountType, l.Group, l.Currency, l.ControlAccountId))
-            .ToDictionary(g => g.Key, g => g.ToList());
-        foreach (var x in ExchAdjRegisters.Where(x => x.EndDate == key && slots.Contains(x.Slot)
-                     && (r.Currencies == null || r.Currencies.Contains(x.Currency))
-                     && (x.AccountType == BankType ? r.Banks : x.AccountType == CvSide.Customer.Text() ? r.Customers : r.Vendors)))
-            buckets.TryAdd((x.Slot, x.AccountType, x.Group, x.Currency, x.AccountId), []);
-        var changes = buckets
-            .Select(b => (Key: b.Key, Lines: b.Value, N: b.Value.Sum(l => l.Diff),
-                P: ValuationOn(key, b.Key.Slot, b.Key.AccountType, b.Key.Group, b.Key.Currency, b.Key.ControlAccountId)))
-            .Where(b => b.N != b.P).ToList();
+        var changes = PendingExchAdj(r).Select(x => (Key: (x.Slot, x.AccountType, x.Group, x.Currency, x.ControlAccountId), x.Lines, N: x.Now, P: x.Posted)).ToList();
         if (changes.Count == 0)
             throw new ArgumentException(ExchAdjRegisters.Any(x => x.EndDate == key)
                 ? $"{key:yyyy-MM-dd} 已经按当前汇率重估过，没有变化"

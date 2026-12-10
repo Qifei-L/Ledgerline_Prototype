@@ -34,6 +34,11 @@ public interface ITradeExtStore
     TieredPriceRule UpdatePriceRule(TieredPriceRule rule);
     bool DeletePriceRule(int bookId, int id);
 
+    // Tiered price rule -> the GL price line it was synced into (PriceLine.Id)
+    int? FindPriceRuleLine(int bookId, int ruleId);
+    void SetPriceRuleLine(int bookId, int ruleId, int priceLineId);
+    void RemovePriceRuleLine(int bookId, int ruleId);
+
     // Fulfillment undo records
     IReadOnlyList<FulfillmentUndoRecord> ListFulfillmentUndos(int bookId, string? orderNo = null);
     FulfillmentUndoRecord AddFulfillmentUndo(FulfillmentUndoRecord record);

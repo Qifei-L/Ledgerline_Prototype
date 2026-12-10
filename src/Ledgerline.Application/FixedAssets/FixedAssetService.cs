@@ -1340,7 +1340,7 @@ public sealed class FixedAssetService(
                             string retireDocNo;
                             if (retireLines.Count > 0)
                             {
-                                var retireDoc = GlOps.Post(gl, new DocReq("manual", disposalDate, null, null, null, retireLines, Dept: req.Dept, Project: req.Project));
+                                var retireDoc = PostGlVoucher(gl, disposalDate, retireLines, req.Dept, req.Project);
                                 retireDocNo = retireDoc.No;
                             }
                             else
@@ -2079,8 +2079,10 @@ public sealed class FixedAssetService(
     static LineReq JLine(string accountCode, decimal debit, decimal credit, string memo, string? dept = null, string? project = null) =>
         new(null, 0m, 0m, null, accountCode, debit, credit, memo, Dept: dept, Project: project);
 
+    /// The module's own voucher: it posts to the fixed-asset control accounts, so 直接过账 is not checked.
     static GlDoc PostGlVoucher(GlBook gl, DateTime postingDate, List<LineReq> lines, string? dept = null, string? project = null)
     {
+        using var _ = gl.SystemPosting();
         return GlOps.Post(gl, new DocReq("manual", postingDate.Date, null, null, null, lines, Dept: dept, Project: project));
     }
 

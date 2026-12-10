@@ -1,0 +1,124 @@
+@* 单据行上选商品 / 附加费 / 科目 / 全额税的框：输入编号或名字。
+   给了 Only（页面上另有「类型」一列）：只列那一类，不出切换组和类型小标签。
+   没给 Only：下拉顶上用 Mud 的切换组选只看哪一类（全部 / 商品 / 附加费 / 科目 / 全额税），每个选项前带类型小标签，
+   选中什么由页面把这一行设成那一类（Kind = "Item" / "Charge" / "Account"；选的是全额税时给 "FullTax"）。 *@
+@inject UiBook Book
+@inject Ledgerline.Application.Inventory.InventoryApp Inventory
+@inject Ledgerline.Application.Ledger.LedgerApp Ledger
+
+<MudAutocomplete @ref="_ac" T="LinePick" Value="Current" ValueChanged="Changed" SearchFunc="Find" ToStringFunc="@(p => p == null ? "" : p.Text)"
+                 Placeholder="@Placeholder" Clearable="true" ResetValueOnEmptyText="true" MaxItems="50" Disabled="Disabled"
+                 Variant="Variant" Margin="Margin.Dense" DebounceInterval="150" RelativeWidth="DropdownWidth.Adaptive">
+    <BeforeItemsTemplate>
+        @if (Only == null)
+        {
+        <div class="px-2 pt-2 pb-1">
+            <MudToggleGroup T="string" Value="_filter" ValueChanged="FilterChanged" Size="Size.Small" Color="Color.Primary">
+                <MudToggleItem T="string" Value="@All" Text="全部" />
+                <MudToggleItem T="string" Value="@("Item")" Text="商品" />
+                @if (Charges != null)
+                {
+                    <MudToggleItem T="string" Value="@("Charge")" Text="附加费" />
+                }
+                <MudToggleItem T="string" Value="@("Account")" Text="科目" />
+                @if (FullTaxes != null)
+                {
+                    <MudToggleItem T="string" Value="@("FullTax")" Text="全额税" />
+                }
+            </MudToggleGroup>
+        </div>
+        }
+    </BeforeItemsTemplate>
+    <ItemTemplate>
+        @if (Only == null)
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0 mr-2">@KindText(context.Kind)</MudChip>
+        }
+        @context.Text
+    </ItemTemplate>
+</MudAutocomplete>
+
+@code {
+    /// What this line is now: "Item" / "Charge" / "Account".
+    [Parameter] public string Kind { get; set; } = "Item";
+    [Parameter] public Item? Item { get; set; }
+    [Parameter] public string? Account { get; set; }
+    [Parameter] public string? Charge { get; set; }
+    /// The item charges to offer (null = this document takes no 附加费 lines).
+    [Parameter] public IEnumerable<(string No, string Description)>? Charges { get; set; }
+    /// 全额税的税种（null = 这张单据的行不能选全额税）；选中一个 = 全额税行（整行金额都是税）。
+    [Parameter] public IEnumerable<(string Code, string Name)>? FullTaxes { get; set; }
+    /// 这一行已经是全额税行时，它的税种代码（这时框里显示它，不看 Kind）。
+    [Parameter] public string? FullTax { get; set; }
+    /// 只列这一类（"Item" / "Charge" / "Account" / "FullTax"）；null = 全部列出，顶上可切换。
+    [Parameter] public string? Only { get; set; }
+    /// Only items this returns true for (e.g. not blocked).
+    [Parameter] public Func<Item, bool>? Where { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "";
+    /// 框的样式：默认带框；表格行内编辑用 Text（只有下划线）。
+    [Parameter] public Variant Variant { get; set; } = Variant.Outlined;
+    [Parameter] public EventCallback<LinePick?> ValueChanged { get; set; }
+
+    public sealed record LinePick(string Kind, string Code, string Text, Item? Item = null);
+
+    const string All = "All";
+    string _filter = All;
+    MudAutocomplete<LinePick>? _ac;
+
+    static string KindText(string kind) => kind switch { "Item" => "商品", "Charge" => "附加费", "FullTax" => "全额税", _ => "科目" };
+
+    LinePick? Current => FullTax != null ? FullPick(FullTax) : Kind switch
+    {
+        "Item" when Item != null => new("Item", Item.No, $"{Item.No} {Item.Name}", Item),
+        "Charge" when Charge != null => new("Charge", Charge, Charges?.FirstOrDefault(c => c.No == Charge) is { No: not null } c ? $"{c.No} {c.Description}" : Charge),
+        "Account" when Account != null => Ledger.AccountChoices(Book.Me, Permissions.BooksRead).FirstOrDefault(a => a.Code == Account) is { } a
+            ? new("Account", a.Code, a.Label) : new("Account", Account, Account),
+        _ => null,
+    };
+
+    LinePick FullPick(string code) =>
+        new("FullTax", code, FullTaxes?.FirstOrDefault(t => t.Code == code) is { Code: not null } t ? $"{t.Code} {t.Name}" : code);
+
+    Task Changed(LinePick? p) => ValueChanged.InvokeAsync(p);
+
+    /// Switching the kind re-runs the search with the text typed so far.
+    async Task FilterChanged(string v)
+    {
+        _filter = v ?? All;
+        if (_ac != null) await _ac.OpenMenuAsync();
+    }
+
+    Task<IEnumerable<LinePick>> Find(string? text, CancellationToken _)
+    {
+        var s = text?.Trim() ?? "";
+        // The box shows the picked value's text; searching with it would list only that, so an unchanged text lists everything.
+        if (Current is { } cur && s == cur.Text) s = "";
+        var list = new List<LinePick>();
+        var f = Only ?? _filter;
+        if (f is All or "Item")
+        {
+            IEnumerable<Item> items = Inventory.ItemChoices(Book.Me);
+            if (Where != null) items = items.Where(Where);
+            if (s != "") items = items.Where(i => i.No.Contains(s, StringComparison.OrdinalIgnoreCase) || i.Name.Contains(s, StringComparison.OrdinalIgnoreCase));
+            list.AddRange(items.Take(30).Select(i => new LinePick("Item", i.No, $"{i.No} {i.Name}", i)));
+        }
+        if (Charges != null && f is All or "Charge")
+        {
+            var ch = Charges.Where(c => s == "" || c.No.Contains(s, StringComparison.OrdinalIgnoreCase) || c.Description.Contains(s, StringComparison.OrdinalIgnoreCase));
+            list.AddRange(ch.Take(30).Select(c => new LinePick("Charge", c.No, $"{c.No} {c.Description}")));
+        }
+        if (f is All or "Account")
+        {
+            var acc = Ledger.AccountChoices(Book.Me, Permissions.BooksRead).Where(a => a.Posting);
+            if (s != "") acc = acc.Where(a => a.Code.StartsWith(s, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(s, StringComparison.OrdinalIgnoreCase));
+            list.AddRange(acc.Take(30).Select(a => new LinePick("Account", a.Code, a.Label)));
+        }
+        if (FullTaxes != null && f is All or "FullTax")
+        {
+            var full = FullTaxes.Where(t => s == "" || t.Code.Contains(s, StringComparison.OrdinalIgnoreCase) || t.Name.Contains(s, StringComparison.OrdinalIgnoreCase));
+            list.AddRange(full.Take(30).Select(t => FullPick(t.Code)));
+        }
+        return Task.FromResult<IEnumerable<LinePick>>(list);
+    }
+}

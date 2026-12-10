@@ -8,17 +8,17 @@
     }
     else if (t.Error != null)
     {
-        <span title="@t.Error">行金额合计 <b>@t.LineNet.ToString("N2")</b>@Cur(t)　<span class="muted">税额、含税合计：单据能过账时显示</span></span>
+        <span title="@t.Error">行金额合计 <b>@t.LineNet.ToString("N2")</b>@Cur(t)　<span class="muted">税额暂不能计算（@t.Error）</span></span>
     }
     else if (t.Currency == null)
     {
-        <span>不含税金额 <b>@(t.NetLcy?.ToString("N2"))</b>　税额 <b>@(t.TaxLcy?.ToString("N2"))</b>　含税合计 <b>@(t.GrossLcy?.ToString("N2"))</b></span>
+        <span>不含税金额 <b>@(t.NetLcy?.ToString("N2"))</b>　@Taxes(t)　含税合计 <b>@(t.GrossLcy?.ToString("N2"))</b></span>
     }
     else
     {
         <span>
             行金额合计 <b>@t.LineNet.ToString("N2")</b>@Cur(t)　含税合计 <b>@(t.Gross?.ToString("N2"))</b>@Cur(t)
-            　本位币：不含税 <b>@(t.NetLcy?.ToString("N2"))</b>　税额 <b>@(t.TaxLcy?.ToString("N2"))</b>　含税 <b>@(t.GrossLcy?.ToString("N2"))</b>
+            　本位币：不含税 <b>@(t.NetLcy?.ToString("N2"))</b>　@Taxes(t)　含税 <b>@(t.GrossLcy?.ToString("N2"))</b>
         </span>
     }
 </span>
@@ -31,4 +31,21 @@
     [Parameter] public bool Included { get; set; }
 
     static string Cur(Ledgerline.Application.Trade.DocTotalsView t) => t.Currency == null ? "" : $" {t.Currency}";
+
+    // 税额按税的类别分开（增值税、预扣税、其他税各一项）；没有税时显示「税额 0.00」。
+    static RenderFragment Taxes(Ledgerline.Application.Trade.DocTotalsView t) => __builder =>
+    {
+        if (t.TaxByCategory is not { Count: > 0 } parts)
+        {
+            <span>税额 <b>@(t.TaxLcy?.ToString("N2"))</b></span>
+        }
+        else
+        {
+            for (var i = 0; i < parts.Count; i++)
+            {
+                var part = parts[i];
+                <span>@(i > 0 ? "　" : "")@part.Category <b>@part.AmountLcy.ToString("N2")</b></span>
+            }
+        }
+    };
 }

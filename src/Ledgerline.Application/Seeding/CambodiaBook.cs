@@ -4,9 +4,9 @@ using static Ledgerline.Application.Seeding.Kit;
 
 namespace Ledgerline.Application.Seeding;
 
-/// Cambodia (books in USD, return filed in KHR): VAT 10%, 0% export, non-taxable supplies, entertainment input VAT not creditable,
+/// Cambodia (books in USD, KHR as a parallel currency): VAT 10%, 0% export, non-taxable supplies, entertainment input VAT not creditable,
 /// reverse charge on an imported service (Sub-Decree 49/2024), WHT 10% rent / 15% services to unregistered residents / 14% non-residents.
-/// October 2026 posted; the return in KHR at the NBC month-end rate. November: an import where GDCE's customs value differs from
+/// October 2026 posted; every entry in KHR at its own date's NBC rate. November: an import where GDCE's customs value differs from
 /// the invoice price (duty = item charge into cost; import VAT = Full VAT line with the customs-based VAT base, deductible).
 public static class CambodiaBook
 {
@@ -33,8 +33,8 @@ public static class CambodiaBook
         OpenReturn(gl, "2026-10");
         November(gl);
         gl.M.Clock = null;
-        gl.Notes.Add("柬埔寨公司：账用美元（USD，两位小数）记，月度申报用瑞尔（KHR，0 位小数）：公司信息里设了申报币种 KHR、汇率来源 NBC，取期间最后一天（或之前最近一天）的汇率；每条分录换成瑞尔舍入后再汇总。10 月用 2026-10-30（周五，月末最后一个工作日）NBC 4,073（演示用的数）。");
-        gl.Notes.Add("增值税看 税务 › 增值税报表（月度申报，可切换申报币种）或增值税申报 VATR-2026-10（瑞尔和美元两列）；P2 预缴利润税 = 营业额 × 1%；V12 取上期申报的 V14（留抵结转）。预扣税看增值税报表「预扣税」或 税务 › 预扣税分录（WHT-R 居民、WHT-NR 非居民）。");
+        gl.Notes.Add("柬埔寨公司：账用美元（USD，两位小数）记，瑞尔（KHR，0 位小数）是平行币种：每笔总账分录和增值税分录过账时，按它自己过账日期的 NBC 汇率（汇率表里当天的，节假日用之前最近一天的）换成瑞尔、舍入到整数；一批分录瑞尔借贷差几瑞尔的尾差、收付款时美元单据在瑞尔里的汇兑差都记 6602 管理费用（只有瑞尔金额）。汇率是 Frankfurter 取的 NBC 真实数，如 2026-10-30 1 USD = 4,081 KHR（汇率表按两个金额存 4081 KHR = 1 USD）。");
+        gl.Notes.Add("增值税看 税务 › 增值税报表（月度申报，币种选 KHR 就是瑞尔：各分录上的瑞尔金额直接加总，不再按月末汇率整月换算）或增值税申报 VATR-2026-10（美元）；P2 预缴利润税 = 营业额 × 1%；V12 取上期申报的 V14（留抵结转）。预扣税看增值税报表「预扣税」或 税务 › 预扣税分录（WHT-R 居民、WHT-NR 非居民）。试算平衡可以看 KHR 平行币种。");
         gl.Notes.Add("待定：反向征收的进项税（V9）现在当月可抵扣，所有者还没定。");
         gl.Notes.Add("进口（海关估价和发票价不一样）：11-03 从泰国 Siam Steel Coil 买进口钢卷 100 吨 × 500 = 50,000 美元（境外供应商不收柬埔寨增值税，0%），"
             + "借 1405 库存商品 50,000，贷 2202 应付账款 50,000。11-06 海关（GDCE）按完税价格 55,000（比发票高 5,000）征税："
@@ -42,7 +42,7 @@ public static class CambodiaBook
             + "进口增值税 10% × (55,000 + 3,850) = 5,885，用「全额税」的行记（整行都是税，不进成本），借 222102 进项税，增值税分录的基数填海关的 58,850。"
             + "11-10 从 ABA Bank 付海关 3,850 + 5,885 = 9,735。结果：钢卷单位成本 = (50,000 + 3,850) / 100 = 538.50；"
             + "海关多估的 5,000 不进成本，只让增值税基数变大。11 月申报 V15 进口计税价格 58,850、V16 进口增值税 5,885，算进 V10 可抵扣进项，"
-            + "本月没有销项，所以 V14 结转下月留抵（11 月申报用 2026-11-30 NBC 4,070，演示用的数）。看 增值税申报 VATR-2026-11、存货估值、入库成本明细和附加费明细；在海关单据上点「导航」能看到增值税分录、总账分录和价值分录。");
+            + "本月没有销项，所以 V14 结转下月留抵（瑞尔金额是每笔分录按自己日期的 NBC 汇率换算的，如 11-06 海关单 4,088）。看 增值税申报 VATR-2026-11、存货估值、入库成本明细和附加费明细；在海关单据上点「导航」能看到增值税分录、总账分录和价值分录。");
     }
 
     static void Setup(GlBook gl)
@@ -53,8 +53,12 @@ public static class CambodiaBook
         GlOps.PutPartyGroup(m, m.CustomerGroups, new("国外客户", "1122"));
         GlOps.PutPartyGroup(m, m.VendorGroups, new("国内供应商", "2202"));
         GlOps.PutPartyGroup(m, m.VendorGroups, new("国外供应商", "2202"));
+        Kit.Groups(m, "inventory", ("商品", "外购待售的商品"));
         foreach (var loc in new[] { "", "金边仓" }) GlOps.PutInventorySetup(m, new(loc, "商品", "1405"));
-        foreach (var bus in new[] { "国内", "出口", "境外", "" })
+        Kit.Groups(m, "gen-bus", ("国内", "境内客户、供应商"), ("出口", "境外客户（出口销售）"), ("进口", "境外供应商（进口采购）"));
+        Kit.Groups(m, "gen-prod", ("商品", "外购待售的商品"), ("农产品", "农产品（免税）"), ("服务", "提供或购买的服务"),
+            ("招待", "业务招待（进项不可抵扣）"), ("租金", "房屋、仓库租金"), ("境外服务", "境外供应商提供的服务"));
+        foreach (var bus in new[] { "国内", "出口", "进口", "" })
         {
             var sales = bus == "出口" ? "600102" : bus == "" ? null : "600101";
             GlOps.PutGeneralSetup(m, new(bus, "商品", sales, "640101", "1401", "640101"));
@@ -78,7 +82,7 @@ public static class CambodiaBook
         GlOps.PutTax(m, new("IMP10", "海关进口增值税 10%（全额税）", 10, AmountType: TaxAmountType.FullTax, Repartition: [Buy(100, "222102", "IMP")],
             Clause: "进口增值税 10%，基数 = 海关完税价格 + 关税（可抵扣进项税）"));
         GlOps.SetVatSettings(m, new(UseVatDate: true, MaxVatDifference: 0, SettlementAccount: "222103"));
-        GlOps.SetReturnCurrency(m, new("KHR", 0, "NBC", [new(new DateTime(2026, 10, 30), 4073m), new(new DateTime(2026, 11, 30), 4070m)]));
+        Riel(gl);
 
         GlOps.PutTax(m, new("WHT-R-SVC", "居民个人服务预扣税 15%", 15, Category: TaxCategory.Wht, Trigger: TaxTrigger.Payment, ReturnForm: "WHT-R", RevenueType: "服务费 15%",
             Repartition: [new(TaxUse.Purchase, 100, "222121", ["WHT-R"])]));
@@ -106,8 +110,8 @@ public static class CambodiaBook
         GlOps.AddContact(m, new("Riverside Restaurant", GenBusPostingGroup: "国内", VendorPostingGroup: "国内供应商", VatRegistrationNo: "K001-905678901", Country: "KH"));
         GlOps.AddContact(m, new("Dara Chan（仓库业主）", GenBusPostingGroup: "国内", FiscalPosition: "RES-IND", VendorPostingGroup: "国内供应商", Country: "KH"));
         GlOps.AddContact(m, new("Sophea Lim（顾问）", GenBusPostingGroup: "国内", FiscalPosition: "RES-IND", VendorPostingGroup: "国内供应商", Country: "KH"));
-        GlOps.AddContact(m, new("Bangkok IT Services Co., Ltd.", GenBusPostingGroup: "境外", FiscalPosition: "FOREIGN", VendorPostingGroup: "国外供应商", VatRegistrationNo: "0105556000888", Country: "TH"));
-        GlOps.AddContact(m, new(Steel, GenBusPostingGroup: "境外", FiscalPosition: "IMPORT", VendorPostingGroup: "国外供应商", VatRegistrationNo: "0105556000777", Country: "TH"));
+        GlOps.AddContact(m, new("Bangkok IT Services Co., Ltd.", GenBusPostingGroup: "进口", FiscalPosition: "FOREIGN", VendorPostingGroup: "国外供应商", VatRegistrationNo: "0105556000888", Country: "TH"));
+        GlOps.AddContact(m, new(Steel, GenBusPostingGroup: "进口", FiscalPosition: "IMPORT", VendorPostingGroup: "国外供应商", VatRegistrationNo: "0105556000777", Country: "TH"));
         GlOps.AddContact(m, new(Gdce, GenBusPostingGroup: "国内", FiscalPosition: "CUSTOMS", VendorPostingGroup: "国内供应商", Country: "KH"));
 
         GlOps.AddItem(m, new("水泥", "吨", GenProdPostingGroup: "商品", InventoryPostingGroup: "商品", Taxes: ["VAT10"]));
@@ -126,6 +130,30 @@ public static class CambodiaBook
             Tag("RB", "居民：所得额", "WHT-R", "base", null, "WHT-R-B"), Tag("RT", "居民：预扣税额", "WHT-R", "amount", null, "WHT-R"),
             Tag("NB", "非居民：所得额", "WHT-NR", "base", null, "WHT-NR-B"), Tag("NT", "非居民：预扣税额", "WHT-NR", "amount", null, "WHT-NR"),
         ]));
+    }
+
+    /// NBC 公布的 USD/KHR 汇率（1 USD = ? KHR，经 Frankfurter v2 取的真实数），2026-09-30 ~ 2026-12-04 的每个公布日；
+    /// 周末、节假日没有数，过账时用之前最近一天的。
+    static readonly (int M, int D, decimal Khr)[] NbcUsdKhr =
+    [
+        (9, 30, 4055), (10, 1, 4054), (10, 2, 4056), (10, 5, 4057), (10, 6, 4061), (10, 7, 4062), (10, 8, 4066), (10, 9, 4069),
+        (10, 13, 4070), (10, 14, 4070), (10, 16, 4067), (10, 19, 4067), (10, 20, 4070), (10, 21, 4072), (10, 22, 4077), (10, 23, 4079),
+        (10, 26, 4084), (10, 27, 4084), (10, 28, 4083), (10, 30, 4081), (11, 2, 4080), (11, 3, 4084), (11, 4, 4085), (11, 5, 4086),
+        (11, 6, 4088), (11, 10, 4090), (11, 11, 4084), (11, 12, 4078), (11, 13, 4073), (11, 16, 4066), (11, 17, 4065), (11, 18, 4067),
+        (11, 19, 4066), (11, 20, 4063), (11, 26, 4059), (11, 27, 4060), (11, 30, 4061), (12, 1, 4064), (12, 2, 4068), (12, 3, 4071),
+        (12, 4, 4072),
+    ];
+
+    /// 瑞尔：币种 KHR（0 位小数）和 NBC 汇率（汇率表存 1 KHR = 1/4081 USD 这种），再设成平行币种（位置 1，按交易币种金额、
+    /// 过账日期的汇率换算；尾差、汇兑差记 6602 管理费用）。在第一笔过账之前设，之后每笔分录和增值税分录都带瑞尔金额。
+    static void Riel(GlBook gl)
+    {
+        var m = gl.M;
+        // 收付款时美元单据在瑞尔里的汇兑差（各按自己日期的汇率）记在 KHR 币种卡的汇兑损益科目；账上没有单独的汇兑损益科目，也记 6602。
+        FinanceOps.PutCurrency(m, "KHR", new("柬埔寨瑞尔", 0, "6602", "6602", "6602", "6602"));
+        FinanceOps.PutRates(m, "KHR", NbcUsdKhr.Select(r => ExchRateReq.Pair(D(r.M, r.D), r.Khr, 1m)).ToList(),
+            RateSource.Download, "Frankfurter（NBC）");
+        gl.AddParallelCurrency(new(1, "KHR", 0, "transaction", "posting", "6602", "6602"));
     }
 
     /// The monthly return. The import rows (V15 / V16) were added in November, when the first import came: October's return was

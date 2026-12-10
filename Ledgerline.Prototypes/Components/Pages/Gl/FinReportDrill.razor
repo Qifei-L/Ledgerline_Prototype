@@ -15,6 +15,7 @@
 @if (cell != null && d != null)
 {
     var rf = cell.Rounding;
+    var dec = cell.Decimals;
     <div class="ll-chips">
         @foreach (var (label, value) in d.Filters)
         {
@@ -33,12 +34,12 @@
         }
         else
         {
-            <b class="ll-num">@(d.Cell.Value is decimal v ? FrCalc.Format(v, rf) : "（标题行，没有金额）")</b>
+            <b class="ll-num">@(d.Cell.Value is decimal v ? FrCalc.Format(v, rf, dec) : "（标题行，没有金额）")</b>
         }
         @if (d.Kind is "entries" or "budget")
         {
             var total = d.Lines.Sum(l => l.Amount);
-            <span>　·　下面 @d.Lines.Count 条合计 <b class="ll-num">@total.ToString("N" + Money.Decimals)</b>
+            <span>　·　下面 @d.Lines.Count 条合计 <b class="ll-num">@total.ToString("N" + dec)</b>
                 @(d.Cell.Value is decimal cv && cv == total ? "＝ 这一格" : "")</span>
             @if (rf != FrRounding.None) { <span>（这一列按舍入因子 @rf.Text() 显示）</span> }
         }
@@ -60,7 +61,7 @@
                             }
                             else if (x.Value is decimal xv)
                             {
-                                <a class="ll-dt-link" href="@Href(x.Row, x.Col)">@FrCalc.Format(xv, rf)</a>
+                                <a class="ll-dt-link" href="@Href(x.Row, x.Col)">@FrCalc.Format(xv, rf, dec)</a>
                             }
                             else
                             {
@@ -91,9 +92,12 @@
     [SupplyParameterFromQuery(Name = "c")] public bool? ToC { get; set; }
     [SupplyParameterFromQuery(Name = "dept")] public string? Dept { get; set; }
     [SupplyParameterFromQuery(Name = "project")] public string? Project { get; set; }
+    /// 报表按哪个平行币种出的（空 = 本位币）：钻取的金额也按它。
+    [SupplyParameterFromQuery(Name = "cur")] public string? Cur { get; set; }
 
     string Query => $"from={From:yyyy-MM-dd}&to={To:yyyy-MM-dd}" + (ToC == true ? "&c=true" : "") +
-        (Dept != null ? $"&dept={Uri.EscapeDataString(Dept)}" : "") + (Project != null ? $"&project={Uri.EscapeDataString(Project)}" : "");
+        (Dept != null ? $"&dept={Uri.EscapeDataString(Dept)}" : "") + (Project != null ? $"&project={Uri.EscapeDataString(Project)}" : "") +
+        (!string.IsNullOrWhiteSpace(Cur) ? $"&cur={Uri.EscapeDataString(Cur)}" : "");
     string ReportHref => $"/gl/financial-reports/{Uri.EscapeDataString(Name)}?{Query}";
     string Href(int r, int c) => $"/gl/fr-drill/{Uri.EscapeDataString(Name)}?row={r}&col={c}&{Query}";
 
@@ -106,7 +110,8 @@
     {
         try
         {
-            var cell = FinReports.DrillCell(Book.Me, Name, new(From ?? DateTime.Today, To ?? DateTime.Today, ToC ?? false, Dept, Project), Row, Col);
+            var cell = FinReports.DrillCell(Book.Me, Name, new(From ?? DateTime.Today, To ?? DateTime.Today, ToC ?? false, Dept, Project,
+                string.IsNullOrWhiteSpace(Cur) ? null : Cur), Row, Col);
             var d = cell.Drill;
             var names = Ledger.Names(Book.Me);
             _acc = d.Lines.Select(l => l.Entry?.AccountId ?? l.Budget?.AccountId ?? 0).Distinct().ToDictionary(id => id, id => names.Acc(id));

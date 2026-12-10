@@ -130,6 +130,11 @@ public static class BulkItems
     /// Posting setup rows the generated items need (created only where missing).
     static void Setup(BcMaster m)
     {
+        foreach (var (code, desc) in new[] { ("有色金属", "铜、铝等有色金属"), ("化工", "塑料粒子、涂料、溶剂等化工原料"), ("电子", "电子元器件、模块、仪器"),
+                     ("包材", "纸箱等包装材料"), ("办公", "办公用品（不入库）"), ("辅料", "包装等辅助材料（不入库）") })
+            if (m.GenProdGroups.All(g => g.Code != code)) GlOps.PutGroup(m, new("gen-prod", code, desc));
+        foreach (var (code, desc) in new[] { ("原材料", "生产用原材料"), ("库存商品", "可直接销售的商品") })
+            if (m.InvGroups.All(g => g.Code != code)) GlOps.PutGroup(m, new("inventory", code, desc));
         foreach (var gp in new[] { "有色金属", "化工", "电子", "包材" })
             foreach (var bus in new[] { "国内", "出口", "" })
                 if (!m.GeneralSetups.Any(g => g.GenBus == bus && g.GenProd == gp))
@@ -137,7 +142,7 @@ public static class BulkItems
         // Some generated items carry an 间接成本 %: their purchases need 已分摊间接费用.
         if (m.Accounts.All(a => a.Code != "640190")) GlOps.AddAccount(m, new("640190", "已分摊间接费用"));
         foreach (var gp in new[] { "钢材", "贵金属", "成品", "有色金属", "化工", "电子", "包材" })
-            foreach (var bus in new[] { "国内", "出口", "境外", "" })
+            foreach (var bus in new[] { "国内", "出口", "进口", "" })
                 if (m.GeneralSetups.FirstOrDefault(g => g.GenBus == bus && g.GenProd == gp) is { OverheadAppliedAccountId: 0 })
                     GlOps.PutGeneralSetup(m, new(bus, gp, OverheadApplied: "640190"));
         foreach (var (gp, purchase) in new[] { ("办公", "6602"), ("辅料", "6601") })

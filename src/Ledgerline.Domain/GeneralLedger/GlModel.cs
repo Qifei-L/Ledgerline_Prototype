@@ -218,13 +218,21 @@ public class GlDoc
     /// 汇率 the accountant typed on the document (null = the 货币汇率表 rate on the posting date). When set, posting takes it
     /// as Rate for every conversion to LCY.
     public decimal? EnteredRate { get; set; }
+    /// 平行币种汇率 the accountant typed on the document: parallel currency → 1 LCY = ? units of it (as shown, e.g. KHR 4,076).
+    /// A currency left out takes the 货币汇率表 rate on its translation date. Every line of the document (and its tax entries)
+    /// is translated into that parallel currency at it.
+    public Dictionary<string, decimal>? ParallelRates { get; set; }
     /// 价格含税：行金额（数量 × 单价 × (1 − 折扣 %)）是含税价，税从里面倒算出来（false = 不含税，和以前一样）。
     public bool PricesIncludeTax { get; set; }
     /// 销售员 / 采购员代码（Salespeople 里的；空 = 没有）。往来分录也带上它。
     public string? Salesperson { get; set; }
+    /// 只对这张单改的过账组（BC 单据上的「一般业务过账组」「客户 / 供应商过账组」；null = 往来方卡片上的）。
+    /// 过账取科目、以后的成本调整、收款、取消都按单据上的走（BcMaster.PostingContact）。
+    public string? GenBus { get; set; }
+    public string? PartyGroup { get; set; }
     /// 地址快照（不影响总账）：销售 = 收货地址 / 开票地址；采购 = 收货（交货）地址 / 供应商地址。空 = 没有。
-    public string? ShipTo { get; set; }
-    public string? BillTo { get; set; }
+    public DocAddress? ShipTo { get; set; }
+    public DocAddress? BillTo { get; set; }
     /// 付款条件, and what it gave: 到期日, 付款折扣日期, 付款折扣 %.
     public string PaymentTerms { get; set; } = "";
     public DateTime? DueDate { get; set; }

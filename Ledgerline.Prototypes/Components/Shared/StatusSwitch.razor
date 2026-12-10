@@ -1,0 +1,20 @@
+@* 期末清单页顶上的状态切换（调整成本、外币重估、结转损益）：「全部」加每个状态，各带行数。Value 为空 = 全部。 *@
+<MudToggleGroup T="string" Value="Value" ValueChanged="ValueChanged" Color="Color.Primary" Size="Size.Small" Outlined="true">
+    <MudToggleItem Value="@("")">全部 @_all.Count</MudToggleItem>
+    @foreach (var s in Options)
+    {
+        <MudToggleItem Value="s">@s @_all.Count(x => x == s)</MudToggleItem>
+    }
+</MudToggleGroup>
+
+@code {
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    /// 状态，按显示顺序（如 待调整、已过账）。
+    [Parameter, EditorRequired] public IReadOnlyList<string> Options { get; set; } = [];
+    /// 每一行的状态，用来数行数。
+    [Parameter, EditorRequired] public IEnumerable<string> Statuses { get; set; } = [];
+
+    List<string> _all = [];
+    protected override void OnParametersSet() => _all = Statuses.ToList();
+}

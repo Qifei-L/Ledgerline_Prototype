@@ -16,6 +16,9 @@
     var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote or GlKind.SalesReturnReceipt or GlKind.SalesShipment;
     <PageTitle>@d.No</PageTitle>
     <CardPage Title="@($"{d.Kind.Text()} {d.No}")" En="@En(d.Kind)">
+        <Actions>
+            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Posted" No="@d.No" />
+        </Actions>
         <ChildContent>
             <FastTab Title="常规">
                 @if (d.ContactId != 0)
@@ -89,7 +92,6 @@
                     <MudLink OnClick="@(() => DocNavPopup.Open(d.No, d.Date))" Typo="Typo.inherit">查找分录</MudLink>
                 </Field>
             </FastTab>
-            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Posted" No="@d.No" />
         </ChildContent>
         <FactBoxes>
             <CardFactBox Title="过账">

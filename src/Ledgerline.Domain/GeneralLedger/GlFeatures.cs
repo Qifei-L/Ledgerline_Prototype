@@ -13,10 +13,76 @@ public static class AccTypeText
     };
 }
 
+/// 科目类型 of a posting account. It says which statement the account is on (资产负债表 / 损益表) and, for the five
+/// control types (银行和现金、应收、应付、存货、固定资产), that a subledger owns it: those never take direct postings.
+/// None: not set yet (a book saved before 科目类型 existed); GlBook.KindOf infers it from the code then.
+public enum AccKind
+{
+    None,
+    Bank, Receivable, Prepayment, Inventory, FixedAsset, OtherCurrentAsset, NonCurrentAsset,
+    Payable, AdvanceReceipt, CurrentLiability, NonCurrentLiability, Equity,
+    Income, OtherIncome, Cost, Expense, Depreciation
+}
+
+public static class AccKindText
+{
+    public static string Text(this AccKind k) => k switch
+    {
+        AccKind.Bank => "银行和现金", AccKind.Receivable => "应收", AccKind.Prepayment => "预付", AccKind.Inventory => "存货",
+        AccKind.FixedAsset => "固定资产", AccKind.OtherCurrentAsset => "其他流动资产", AccKind.NonCurrentAsset => "非流动资产",
+        AccKind.Payable => "应付", AccKind.AdvanceReceipt => "预收", AccKind.CurrentLiability => "流动负债",
+        AccKind.NonCurrentLiability => "非流动负债", AccKind.Equity => "权益",
+        AccKind.Income => "收入", AccKind.OtherIncome => "其他收入", AccKind.Cost => "成本", AccKind.Expense => "费用",
+        AccKind.Depreciation => "折旧", _ => ""
+    };
+
+    /// 损益表 types: their balances close to 本年利润 at year end.
+    public static bool IsPnl(this AccKind k) => k is AccKind.Income or AccKind.OtherIncome or AccKind.Cost or AccKind.Expense or AccKind.Depreciation;
+
+    /// Control types: a subledger (bank, customers, vendors, inventory, fixed assets) posts to them; a person's G/L line never does.
+    public static bool IsControl(this AccKind k) => k is AccKind.Bank or AccKind.Receivable or AccKind.Payable or AccKind.Inventory or AccKind.FixedAsset;
+
+    /// Every type a posting account can take, in the order the chart's picker lists them.
+    public static readonly AccKind[] All = Enum.GetValues<AccKind>().Where(k => k != AccKind.None).ToArray();
+
+    public static AccKind Parse(string s) =>
+        All.FirstOrDefault(k => k.ToString().Equals(s, StringComparison.OrdinalIgnoreCase) || k.Text() == s) is var k && k != AccKind.None
+            ? k : throw new ArgumentException($"科目类型看不懂：{s}");
+
+    /// The type a code suggests, on the Chinese chart (4-digit first level, 6-digit second): used for accounts that have none yet.
+    /// pnl: the account's stored 损益 flag, so an account a person marked 损益类 stays on the income statement.
+    public static AccKind FromCode(string code, bool pnl)
+    {
+        bool Is(params string[] codes) => codes.Contains(code);
+        bool Under(params string[] prefixes) => prefixes.Any(code.StartsWith);
+        if (pnl || code.StartsWith('6'))
+            return Under("600", "605") ? AccKind.Income
+                : Under("610", "611", "613", "630") ? AccKind.OtherIncome
+                : Under("6401", "6402") ? AccKind.Cost
+                : AccKind.Expense;
+        if (Under("1001", "1002", "1012")) return AccKind.Bank;
+        if (Is("1122")) return AccKind.Receivable;
+        if (Is("1123")) return AccKind.Prepayment;
+        if (Is("1403", "1405", "1406")) return AccKind.Inventory;
+        if (Is("1601")) return AccKind.FixedAsset;
+        if (Is("2202")) return AccKind.Payable;
+        if (Is("2203")) return AccKind.AdvanceReceipt;
+        return code.Length == 0 ? AccKind.OtherCurrentAsset : code[0] switch
+        {
+            '1' => Under("15", "16", "17", "18") ? AccKind.NonCurrentAsset : AccKind.OtherCurrentAsset,
+            '2' => Under("25", "26", "27", "28", "29") ? AccKind.NonCurrentLiability : AccKind.CurrentLiability,
+            '3' or '4' => AccKind.Equity,
+            _ => AccKind.OtherCurrentAsset
+        };
+    }
+}
+
 /// Chart-of-accounts data the inventory prototype's Account doesn't carry.
 public class AccInfo
 {
     public AccType Type { get; set; }
+    /// 科目类型 (posting accounts). Set it with GlBook.SetKind, which keeps IncomeStatement in step.
+    public AccKind Kind { get; set; }
     /// e.g. "1000..1999"; several ranges with "|".
     public string Totaling { get; set; } = "";
     public bool IncomeStatement { get; set; }
@@ -51,10 +117,77 @@ public partial class GlBook
     public List<string> Notes { get; } = new();
     public int RetainedEarningsId => M.AccByCode("4104");
 
-    public AccInfo InfoOf(int accId) => Info.TryGetValue(accId, out var i) ? i : Info[accId] = new AccInfo
+    public AccInfo InfoOf(int accId)
     {
-        IncomeStatement = M.Acc(accId)?.Code.StartsWith('6') ?? false
-    };
+        if (Info.TryGetValue(accId, out var i)) return i;
+        var kind = AccKindText.FromCode(M.Acc(accId)?.Code ?? "", false);
+        return Info[accId] = new AccInfo { Kind = kind, IncomeStatement = kind.IsPnl() };
+    }
+
+    /// 科目类型 of a posting account: the one set on it, else what its code suggests (a book saved before types existed).
+    /// Heading and total rows have none.
+    public AccKind KindOf(int accId)
+    {
+        var i = InfoOf(accId);
+        if (i.Type != AccType.Posting) return AccKind.None;
+        return i.Kind != AccKind.None ? i.Kind : AccKindText.FromCode(M.Acc(accId)?.Code ?? "", i.IncomeStatement);
+    }
+
+    /// 直接过账 as it applies: never on a control type, whatever the switch says.
+    public bool DirectPostingOf(int accId) => !KindOf(accId).IsControl() && InfoOf(accId).DirectPosting;
+
+    /// The setups that make an account a subledger's control account, in the accountant's words ("客户过账组 国内客户").
+    /// Each needs the account to be of the given type.
+    public List<(AccKind Kind, string Use)> ControlUses(int accId)
+    {
+        var l = new List<(AccKind, string)>();
+        foreach (var g in M.CustomerGroups.Where(g => g.AccountId == accId)) l.Add((AccKind.Receivable, $"客户过账组 {g.Code}"));
+        foreach (var g in M.VendorGroups.Where(g => g.AccountId == accId)) l.Add((AccKind.Payable, $"供应商过账组 {g.Code}"));
+        foreach (var g in M.BankGroups.Where(g => g.AccountId == accId)) l.Add((AccKind.Bank, $"银行账户过账组 {g.Code}"));
+        foreach (var s in M.InventorySetups.Where(s => s.InventoryAccountId == accId))
+            l.Add((AccKind.Inventory, $"存货过账设置 {(s.Location == "" ? "（无仓库）" : s.Location)} × {s.InvGroup}"));
+        return l;
+    }
+
+    /// Sets an account's 科目类型 (and with it 资产负债表 / 损益表). Refused while a posting group uses it as a control account
+    /// of another type: the subledger's entries would land on an account of the wrong kind.
+    public void SetKind(int accId, AccKind kind)
+    {
+        var i = InfoOf(accId);
+        if (kind == AccKind.None) throw new ArgumentException("要选科目类型");
+        if (i.Type != AccType.Posting) throw new ArgumentException($"{M.AccLabel(accId)} 是{i.Type.Text()}行，没有科目类型");
+        if (ControlUses(accId).FirstOrDefault(u => u.Kind != kind) is { Use: not null } used)
+            throw new ArgumentException($"{M.AccLabel(accId)} 是{used.Use}的科目，类型只能是「{used.Kind.Text()}」");
+        var old = KindOf(accId);
+        if (old == kind && i.Kind == kind) return;
+        i.Kind = kind;
+        i.IncomeStatement = kind.IsPnl();
+        M.Log("科目", M.Code(accId), "科目类型", old.Text(), kind.Text());
+    }
+
+    /// A posting group or inventory setup is about to use this account as its control account: it must be of that type.
+    public void RequireKind(string accountCode, AccKind kind, string what)
+    {
+        var id = M.AccByCode(accountCode);
+        var k = KindOf(id);
+        if (k != kind) throw new ArgumentException($"{what}要选「{kind.Text()}」类型的科目：{M.AccLabel(id)} 是「{k.Text()}」");
+    }
+
+    /// Postings a module makes itself (fixed assets, manufacturing, projects, service) go through the journal but are not
+    /// a person's G/L line: inside this scope 直接过账 is not checked, as BC's system-created entries.
+    public IDisposable SystemPosting()
+    {
+        _systemPosting++;
+        return new Scope(() => _systemPosting--);
+    }
+
+    int _systemPosting;
+
+    sealed class Scope(Action done) : IDisposable
+    {
+        bool _done;
+        public void Dispose() { if (!_done) { _done = true; done(); } }
+    }
 
     /// Every G/L entry passes here: the account exists, is a posting account (合计、标题 take no entries) and is not blocked.
     void CheckPostable(int accId)
@@ -68,7 +201,7 @@ public partial class GlBook
     /// A G/L line a person picked (tagged 总账科目): the account must take direct postings.
     void CheckDirectPosting(int accId)
     {
-        if (!InfoOf(accId).DirectPosting)
+        if (_systemPosting == 0 && !DirectPostingOf(accId))
             throw new ArgumentException($"科目 {M.AccLabel(accId)} 不允许直接过账：它是控制科目，只能由单据或往来、银行、存货、固定资产等子账过账");
     }
 
@@ -309,23 +442,24 @@ public partial class GlBook
     }
 
     // ---------- year-end close ----------
-    /// Close the income statement: zero every P&L account into retained earnings on the closing date.
+    /// Close the income statement: zero every P&L account into retained earnings on the closing date. A year can be closed
+    /// again: the balance counts the earlier closings, so a rerun closes only what was posted to the year since (补结).
     public GlRegister CloseYear(int year, int retainedEarningsId) => Atomic(() =>
     {
         var date = new DateTime(year, 12, 31);
         CheckPeriodOpen(date);
-        if (Entries.Any(e => e.Closing && e.Date.Year == year)) throw new ArgumentException($"{year} 年已经结转过");
+        var runs = Registers.Count(r => r.SourceCode == "CLOSEINC" && Entries.Skip(r.From - 1).Take(r.To - r.From + 1).Any(e => e.Date.Year == year));
         // In LCY and in each parallel currency: an account with a balance in either is closed.
         var slots = M.ParallelCurrencies.Select(p => p.Slot).ToList();
         var bal = Entries.Where(e => e.Date.Year == year && InfoOf(e.AccountId).IncomeStatement)
             .GroupBy(e => e.AccountId)
             .Select(g => (Acc: g.Key, Bal: g.Sum(e => e.Debit - e.Credit), Par: slots.ToDictionary(s => s, s => g.Sum(e => e.Par(s)))))
             .Where(x => x.Bal != 0 || x.Par.Values.Any(v => v != 0)).ToList();
-        if (bal.Count == 0) throw new ArgumentException("没有损益余额");
+        if (bal.Count == 0) throw new ArgumentException(runs > 0 ? $"{year} 年损益已经全部结转，没有剩余余额" : $"{year} 年没有损益余额");
         foreach (var (acc, _, _) in bal) CheckPostable(acc);
         CheckPostable(retainedEarningsId);
         var reg = Open($"结转损益 C{date:yyyy-MM-dd}", "CLOSEINC");
-        var doc = new GlDoc { Id = 0, No = $"结转{year}" };
+        var doc = new GlDoc { Id = 0, No = runs == 0 ? $"结转{year}" : $"结转{year}-{runs + 1}" };
         void Add(int acc, decimal dmc, Dictionary<int, decimal> par, string memo) => Entries.Add(new GlEntry
         {
             No = Entries.Count + 1, Date = date, DocNo = doc.No, AccountId = AccountId.From(acc), Debit = dmc > 0 ? dmc : 0, Credit = dmc < 0 ? -dmc : 0,

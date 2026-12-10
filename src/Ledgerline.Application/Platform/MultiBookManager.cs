@@ -17,7 +17,9 @@ public sealed class MultiBookManager(
     IMembershipStore memberships,
     IRoleStore roles,
     AccessControlService access,
-    IBookStore defaultBookStore)
+    IBookStore defaultBookStore,
+    IBookStoreFactory? storeFactory = null,
+    IBookLifecycleStore? lifecycle = null)
 {
     readonly ConcurrentDictionary<int, GlBook> _liveBooks = new();
     readonly ConcurrentDictionary<int, IBookStore> _stores = new();
@@ -156,6 +158,7 @@ public sealed class MultiBookManager(
         {
             if (registry.CodeExists(code))
                 throw new ConflictDomainException($"账套代码已存在：{code}");
+            lifecycle?.CheckCodeFree(code);
 
             var tplCode = string.IsNullOrWhiteSpace(req.TemplateCode) ? "EMPTY" : req.TemplateCode.Trim().ToUpperInvariant();
             var tpl = tplCode == "EMPTY" ? null : FindTemplateOrNull(tplCode);
@@ -171,7 +174,6 @@ public sealed class MultiBookManager(
                 Currency = (req.Currency ?? tpl?.Currency ?? "CNY").Trim().ToUpperInvariant(),
                 AmountDecimals = Math.Clamp(req.AmountDecimals ?? tpl?.Decimals ?? 2, 0, 4),
                 VatDueDay = Math.Clamp(req.VatDueDay ?? tpl?.VatDueDay ?? 15, 1, 28),
-                ReturnCurrency = (req.ReturnCurrency ?? tpl?.ReturnCurrency ?? "").Trim().ToUpperInvariant(),
                 TemplateCode = tplCode,
                 TimeZone = string.IsNullOrWhiteSpace(req.TimeZone) ? DefaultTimeZone(req.Country ?? tpl?.Country ?? "CN") : req.TimeZone.Trim(),
                 Locale = string.IsNullOrWhiteSpace(req.Locale) ? DefaultLocale(req.Country ?? tpl?.Country ?? "CN") : req.Locale.Trim(),
@@ -217,7 +219,6 @@ public sealed class MultiBookManager(
         if (req.Name != null) rec.Name = AccessControlService.NormalizeRequired(req.Name, "账套名称");
         if (req.Country != null) rec.Country = AccessControlService.NormalizeRequired(req.Country, "国家").ToUpperInvariant();
         if (req.VatDueDay is int day) rec.VatDueDay = Math.Clamp(day, 1, 28);
-        if (req.ReturnCurrency != null) rec.ReturnCurrency = req.ReturnCurrency.Trim().ToUpperInvariant();
         if (req.TimeZone != null) rec.TimeZone = AccessControlService.NormalizeRequired(req.TimeZone, "时区");
         if (req.Locale != null) rec.Locale = AccessControlService.NormalizeRequired(req.Locale, "语言");
         if (req.Notes != null) rec.Notes = req.Notes.Trim();
@@ -247,6 +248,15 @@ public sealed class MultiBookManager(
             if (registry.CodeExists(code, excludeId: bookId))
                 throw new ConflictDomainException($"账套代码已被占用：{code}");
             oldCode = rec.Code;
+            // 账套数据存在数据库里时：内置账套（启动时按代码认的那几本）不能改码；新代码不能和别的账套落在同一个存储区域；
+            // 存储区域改名和登记行改码在一个事务里做完，再往下走 registry.Update（写的是同一个代码）。
+            if (lifecycle is { Persistent: true })
+            {
+                if (templates.All.Any(c => c.Code.Equals(oldCode, StringComparison.OrdinalIgnoreCase)))
+                    throw new ConflictDomainException($"内置账套 {oldCode} 启动时按这个代码认，数据存在数据库里时不能改码");
+                lifecycle.CheckCodeFree(code, bookId);
+                lifecycle.RenameBook(bookId, oldCode, code);
+            }
             rec.Code = code;
             rec.UpdatedAtUtc = DateTime.UtcNow;
             saved = registry.Update(rec);
@@ -283,6 +293,7 @@ public sealed class MultiBookManager(
         {
             if (registry.CodeExists(code))
                 throw new ConflictDomainException($"账套代码已存在：{code}");
+            lifecycle?.CheckCodeFree(code);
 
             var now = DateTime.UtcNow;
             created = registry.Add(new BookRecord
@@ -293,7 +304,6 @@ public sealed class MultiBookManager(
                 Currency = sourceRec.Currency,
                 AmountDecimals = sourceRec.AmountDecimals,
                 VatDueDay = sourceRec.VatDueDay,
-                ReturnCurrency = sourceRec.ReturnCurrency,
                 TemplateCode = sourceRec.TemplateCode,
                 TimeZone = sourceRec.TimeZone,
                 Locale = sourceRec.Locale,
@@ -304,57 +314,88 @@ public sealed class MultiBookManager(
                 UpdatedAtUtc = now
             });
 
-            var targetBook = BuildGlBook(created, seedDemoData: false);
-            lock (targetBook)
+            // 账套登记之后任何一步失败，都要把已经建出来的半成品账套（schema 和管理库里的行）清掉，再把原来的异常抛出去。
+            try
             {
-                if (req.IncludeTransactions)
+                var targetBook = BuildGlBook(created, seedDemoData: false);
+                lock (targetBook)
                 {
-                    targetBook.FromSnapshot(snap);
-                }
-                else
-                {
-                    // Copy master setup only (no historical transactions)
-                    var masterOnly = new GlSnapshot
+                    if (req.IncludeTransactions)
                     {
-                        Format = snap.Format,
-                        M = snap.M,
-                        AllowFrom = snap.AllowFrom,
-                        AllowTo = snap.AllowTo,
-                        Info = snap.Info,
-                        ItemDims = snap.ItemDims,
-                        ContactDims = snap.ContactDims,
-                        ShowReversed = snap.ShowReversed,
-                        CorrectionDefault = snap.CorrectionDefault,
-                        Views = snap.Views,
-                        Analyses = snap.Analyses,
-                        ColumnPrefs = snap.ColumnPrefs
-                    };
-                    targetBook.FromSnapshot(masterOnly);
+                        targetBook.FromSnapshot(snap);
+                    }
+                    else
+                    {
+                        // Copy master setup only (no historical transactions)
+                        var masterOnly = new GlSnapshot
+                        {
+                            Format = snap.Format,
+                            M = snap.M,
+                            AllowFrom = snap.AllowFrom,
+                            AllowTo = snap.AllowTo,
+                            Info = snap.Info,
+                            ItemDims = snap.ItemDims,
+                            ContactDims = snap.ContactDims,
+                            ShowReversed = snap.ShowReversed,
+                            CorrectionDefault = snap.CorrectionDefault,
+                            Views = snap.Views,
+                            Analyses = snap.Analyses,
+                            ColumnPrefs = snap.ColumnPrefs
+                        };
+                        targetBook.FromSnapshot(masterOnly);
+                    }
+                    ApplyCompanyInfo(targetBook, created);
+                    Save(created.Id, targetBook);
+                    // 账本快照以外的模块表（固定资产、审批、文件……）：数据库模式下一起复制，json 模式什么都不做。
+                    lifecycle?.CopyModuleData(sourceBookId, created.Id, req.IncludeTransactions);
                 }
-                ApplyCompanyInfo(targetBook, created);
-                Save(created.Id, targetBook);
+                _liveBooks[created.Id] = targetBook;
             }
-            _liveBooks[created.Id] = targetBook;
+            catch
+            {
+                DiscardNewBook(created.Id);
+                throw;
+            }
         }
 
         var ownerRole = roles.FindByCode("owner");
         if (ownerRole != null)
         {
-            memberships.Upsert(new BookMembership
+            try
             {
-                UserId = actorUserId,
-                BookId = created.Id,
-                RoleId = ownerRole.Id,
-                IsDefault = false,
-                AssignedAtUtc = DateTime.UtcNow,
-                AssignedByUserId = actorUserId
-            });
+                memberships.Upsert(new BookMembership
+                {
+                    UserId = actorUserId,
+                    BookId = created.Id,
+                    RoleId = ownerRole.Id,
+                    IsDefault = false,
+                    AssignedAtUtc = DateTime.UtcNow,
+                    AssignedByUserId = actorUserId
+                });
+            }
+            catch
+            {
+                DiscardNewBook(created.Id);
+                throw;
+            }
         }
 
         access.Log(actor, created.Id, AuditAction.BookCopied, created.Code,
             $"从 {sourceRec.Code} 复制账套 #{created.Id}（含交易分录={req.IncludeTransactions}）", true, ip);
 
         return ToSummary(created, "owner", ownerRole?.Name ?? "账套所有者");
+    }
+
+    /// 复制账套 / 从备份恢复成新账套时，账套登记之后某一步失败：数据库模式下把这个新账套整个清掉
+    /// （schema 和管理库里指向它的行，包括账套登记行），内存里的缓存也丢掉。清理自己出错不盖住原来的异常。
+    /// json 模式（lifecycle 不持久）什么都不做，和以前一样。
+    public void DiscardNewBook(int bookId)
+    {
+        if (lifecycle is not { Persistent: true }) return;
+        _liveBooks.TryRemove(bookId, out _);
+        _stores.TryRemove(bookId, out _);
+        try { lifecycle.DeleteBook(bookId); }
+        catch { /* 保留原来的异常 */ }
     }
 
     public BookSummaryView SetStatus(int actorUserId, int bookId, BookStatus status, string? ip = null)
@@ -387,6 +428,8 @@ public sealed class MultiBookManager(
             book.Reset(empty);
             ApplyCompanyInfo(book, rec);
             Save(bookId, book);
+            // 模块表也清空（数据库模式）；json 模式什么都不做。
+            lifecycle?.ClearModuleData(bookId);
         }
 
         access.Log(actor, rec.Id, AuditAction.BookReset, rec.Code, empty ? "清空账套业务数据（仅保留基础科目）" : "重置为模板演示数据", true, ip);
@@ -412,7 +455,6 @@ public sealed class MultiBookManager(
             Currency = def.Currency,
             AmountDecimals = def.Decimals,
             VatDueDay = def.VatDueDay,
-            ReturnCurrency = def.ReturnCurrency,
             TemplateCode = def.Code,
             TimeZone = DefaultTimeZone(def.Country),
             Locale = DefaultLocale(def.Country),
@@ -444,7 +486,6 @@ public sealed class MultiBookManager(
             rec.Currency,
             rec.AmountDecimals,
             rec.VatDueDay,
-            rec.ReturnCurrency,
             tpl != null ? tpl.Basic : BcMaster.Basic,
             tpl != null && seedDemoData ? tpl.Seed : _ => { },
             tpl?.AllowFrom ?? new DateTime(2026, 1, 1),
@@ -452,11 +493,15 @@ public sealed class MultiBookManager(
             // The template's switch values; an empty book gets the SME values (docs/setup-switches.md).
             tpl != null ? tpl.Setups : Ledgerline.Application.Seeding.SetupSwitches.Sme()));
 
-        var memStore = new InMemoryBookStore { CurrentCompany = rec.Code };
+        // 注册了账本存储工厂（postgres 模式）：每个账套用自己的存储，库里存过就载入，没有才用模板数据并存一份。
+        // 没注册就一直是纯内存存储，和以前一样。
+        var external = storeFactory?.Create(rec.Code);
+        IBookStore store = external ?? new InMemoryBookStore { CurrentCompany = rec.Code };
         var gl = new GlBook(singleCatalog, rec.Code);
+        _stores[rec.Id] = store;
+        if (external != null && store.TryLoad(gl)) return gl;
         ApplyCompanyInfo(gl, rec);
-        memStore.Save(gl);
-        _stores[rec.Id] = memStore;
+        store.Save(gl);
         return gl;
     }
 
@@ -480,7 +525,6 @@ public sealed class MultiBookManager(
         gl.M.Company.Currency = rec.Currency;
         gl.M.Company.AmountDecimals = rec.AmountDecimals;
         gl.M.Company.VatDueDay = rec.VatDueDay;
-        gl.M.Company.ReturnCurrency = rec.ReturnCurrency;
     }
 
     BookSummaryView ToSummary(BookRecord rec, string? roleCode = null, string? roleName = null)
@@ -500,7 +544,7 @@ public sealed class MultiBookManager(
 
         return new BookSummaryView(
             rec.Id, rec.Code, rec.Name, rec.Country, rec.Currency,
-            rec.AmountDecimals, rec.VatDueDay, rec.ReturnCurrency,
+            rec.AmountDecimals, rec.VatDueDay,
             rec.TemplateCode, rec.TimeZone, rec.Locale, rec.Status.ToString(),
             rec.Notes, rec.CreatedAtUtc, rec.UpdatedAtUtc,
             memberships.ListByBook(rec.Id).Count,

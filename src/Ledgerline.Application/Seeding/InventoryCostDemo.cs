@@ -26,10 +26,10 @@ public static class InventoryCostDemo
             [new(SourceCategory: TaxCategory.Vat, DestTax: "IMP0")]));
         GlOps.PutFiscalPosition(m, new("CUSTOMS", "海关（关税与进口增值税）", "关税不征增值税，进口增值税使用全额税",
             [new(SourceTax: "VAT13", DestTax: "NOVAT"), new(SourceTax: "VAT6", DestTax: "NOVAT")]));
-        // A foreign goods vendor posts its goods with the 境外 business group.
-        GlOps.PutGeneralSetup(m, new("境外", "钢材", null, "640103", "1401", "1901", OverheadApplied: "640190"));
+        // A foreign goods vendor posts its goods with the 进口 business group.
+        GlOps.PutGeneralSetup(m, new("进口", "钢材", null, "640103", "1401", "1901", OverheadApplied: "640190"));
         // Item charges: purchase account and direct cost applied account (the same clearing account).
-        foreach (var bus in new[] { "国内", "境外" })
+        foreach (var bus in new[] { "国内", "进口" })
             GlOps.PutGeneralSetup(m, new(bus, "附加费", null, null, "1401", null, DirectCostApplied: "1401"));
         InventoryCostOps.StarterInterim(gl, ("1409", "存货（暂估）"), ("220202", "应付账款—暂估"));
         foreach (var (no, desc, tax) in new[] { ("FREIGHT", "运费", "VAT6"), ("INSURANCE", "保险", "VAT6"), ("CUSTOMS", "关税", "NOVAT"), ("HANDLING", "装卸", "VAT6") })
@@ -40,7 +40,7 @@ public static class InventoryCostDemo
         foreach (var name in new[] { Cr, Ss, Pipe })
             GlOps.AddItem(m, new(name, "吨", Template: "钢材", GrossWeight: 1000, NetWeight: 1000, UnitVolume: 0.127m));
 
-        GlOps.AddContact(m, new(Mill, GenBusPostingGroup: "境外", FiscalPosition: "IMPORT", VendorPostingGroup: "国外供应商",
+        GlOps.AddContact(m, new(Mill, GenBusPostingGroup: "进口", FiscalPosition: "IMPORT", VendorPostingGroup: "国外供应商",
             VatRegistrationNo: "KR-DEMO-0008", Country: "KR", PaymentTermsCode: "60天"));
         GlOps.AddContact(m, new(Forwarder, GenBusPostingGroup: "国内", VendorPostingGroup: "国内供应商",
             VatRegistrationNo: "91310000DEMO00009F", Country: "CN", PaymentTermsCode: "30天"));

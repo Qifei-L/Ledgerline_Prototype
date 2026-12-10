@@ -1,4 +1,5 @@
 using Ledgerline.Domain.Abstractions;
+using Ledgerline.Domain.Abstractions.BookStore;
 using Ledgerline.Domain.Platform;
 using Ledgerline.Domain.GeneralLedger;
 
@@ -29,7 +30,8 @@ public sealed class InfraRuntimeApp(
     IBackupService backups,
     IDataResidencyService residency,
     IEmbeddedDatabaseManager embeddedDb,
-    ISnapshotUpgradeRunner upgrades)
+    ISnapshotUpgradeRunner upgrades,
+    IBookLifecycleStore? lifecycle = null)
 {
     // ---------- 运行配置 ----------
 
@@ -153,17 +155,21 @@ public sealed class InfraRuntimeApp(
                 Currency: src.Currency,
                 AmountDecimals: src.AmountDecimals,
                 VatDueDay: src.VatDueDay,
-                ReturnCurrency: src.ReturnCurrency,
                 TimeZone: src.TimeZone,
                 Locale: src.Locale,
                 SeedDemoData: false,
                 Notes: $"从备份 {meta.BackupId} 恢复（源账套 {meta.SourceBookCode}）"),
             ip);
 
-        var targetGl = books.GetLiveBook(created.Id);
         int postedDocs, entries;
+        // 新账套登记之后任何一步失败，都要把这个半成品账套清掉（数据库模式），再抛原来的异常。
+        try
+        {
+        var targetGl = books.GetLiveBook(created.Id);
         lock (targetGl)
         {
+            // 数据库模式的备份带着模块表内容：在新账套里一个事务装回去（账本快照下面照旧装）。
+            if (source.ModuleData != null) lifecycle?.ImportModuleData(created.Id, source.ModuleData);
             targetGl.FromSnapshot(source.Snapshot);
             targetGl.M.Company.Code = created.Code;
             targetGl.M.Company.Name = created.Name;
@@ -171,7 +177,6 @@ public sealed class InfraRuntimeApp(
             targetGl.M.Company.Currency = created.Currency;
             targetGl.M.Company.AmountDecimals = created.AmountDecimals;
             targetGl.M.Company.VatDueDay = created.VatDueDay;
-            targetGl.M.Company.ReturnCurrency = created.ReturnCurrency;
             // 变更日志随账套原样带过来；再加一行：谁、何时、从哪个备份恢复。
             var prevActor = targetGl.M.Actor;
             targetGl.M.Actor = new BookActor(actor.Id, actor.DisplayName != "" ? actor.DisplayName : actor.Username, ActorChannel.Api);
@@ -195,6 +200,12 @@ public sealed class InfraRuntimeApp(
             $"将备份 {meta.BackupId} 恢复为新账套 #{created.Id} {created.Code}（{created.Name}）",
             true,
             ip);
+        }
+        catch
+        {
+            books.DiscardNewBook(created.Id);
+            throw;
+        }
 
         return new BackupRestoreResult(
             BackupId: meta.BackupId,

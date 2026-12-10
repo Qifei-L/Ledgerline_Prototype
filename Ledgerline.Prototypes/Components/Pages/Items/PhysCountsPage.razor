@@ -26,6 +26,7 @@ else if ((_cur = LoadCount()) is { } count)
     <PageTitle>盘点 @count.No</PageTitle>
     <CardPage Title="@($"盘点 {count.No}")" En="Phys. Inventory">
         <Actions>
+            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.PhysCount" No="@count.No" />
             @if (open)
             {
                 <AutoSave @ref="_auto" Save="SaveCounted" AfterSave="StateHasChanged" />
@@ -71,7 +72,6 @@ else if ((_cur = LoadCount()) is { } count)
                     </MudText>
                 </FastTab>
             }
-            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.PhysCount" No="@count.No" />
         </ChildContent>
     </CardPage>
 

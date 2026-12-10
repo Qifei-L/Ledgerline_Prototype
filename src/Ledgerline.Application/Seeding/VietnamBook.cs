@@ -46,8 +46,12 @@ public static class VietnamBook
         GlOps.PutPartyGroup(m, m.CustomerGroups, new("国外客户", "1122"));
         GlOps.PutPartyGroup(m, m.VendorGroups, new("国内供应商", "2202"));
         GlOps.PutPartyGroup(m, m.VendorGroups, new("国外供应商", "2202"));
+        Kit.Groups(m, "inventory", ("商品", "外购待售的商品"));
         foreach (var loc in new[] { "", "胡志明仓" }) GlOps.PutInventorySetup(m, new(loc, "商品", "1405"));
-        foreach (var bus in new[] { "国内", "出口", "境外", "" })
+        Kit.Groups(m, "gen-bus", ("国内", "境内客户、供应商"), ("出口", "境外客户（出口销售）"), ("进口", "境外供应商（进口采购）"));
+        Kit.Groups(m, "gen-prod", ("商品", "外购待售的商品"), ("服务", "提供或购买的服务"), ("办公用品", "办公用品（不入库）"),
+            ("境外服务", "境外供应商提供的服务"));
+        foreach (var bus in new[] { "国内", "出口", "进口", "" })
         {
             GlOps.PutGeneralSetup(m, new(bus, "商品", bus == "出口" ? "600102" : bus == "" ? null : "600101", "640101", "1401", "640101"));
             if (bus == "") continue;
@@ -89,7 +93,7 @@ public static class VietnamBook
         GlOps.AddContact(m, new("Công ty CP Thép Hòa Bình", GenBusPostingGroup: "国内", VendorPostingGroup: "国内供应商", VatRegistrationNo: "0304567890", Country: "VN"));
         GlOps.AddContact(m, new("Công ty TNHH Thiết bị Y tế An Phát", GenBusPostingGroup: "国内", VendorPostingGroup: "国内供应商", VatRegistrationNo: "0305678901", Country: "VN"));
         GlOps.AddContact(m, new("Cửa hàng Văn phòng phẩm Hồng Hà", GenBusPostingGroup: "国内", VendorPostingGroup: "国内供应商", VatRegistrationNo: "0306789012", Country: "VN"));
-        GlOps.AddContact(m, new("Lion Consulting Pte. Ltd.", GenBusPostingGroup: "境外", VendorPostingGroup: "国外供应商", VatRegistrationNo: "SG201700002D", Country: "SG"));
+        GlOps.AddContact(m, new("Lion Consulting Pte. Ltd.", GenBusPostingGroup: "进口", VendorPostingGroup: "国外供应商", VatRegistrationNo: "SG201700002D", Country: "SG"));
         GlOps.AddContact(m, new("Nguyễn Văn An（自由译者）", GenBusPostingGroup: "国内", FiscalPosition: "INDIVIDUAL", VendorPostingGroup: "国内供应商", VatRegistrationNo: "079012345678", Country: "VN"));
 
         GlOps.AddItem(m, new("笔记本电脑", "台", GenProdPostingGroup: "商品", InventoryPostingGroup: "商品", Taxes: ["VAT8"]));

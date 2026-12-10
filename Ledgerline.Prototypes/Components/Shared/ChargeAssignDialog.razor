@@ -1,0 +1,168 @@
+@using Ledgerline.Application.Trade
+@* 附加费分摊弹窗（采购发票、借项通知单的附加费行，BC 的「商品附加费分摊」）：顶部选分摊方式，中间勾分到哪些已过账的收货单 /
+   采购发票（逐条分摊时改填每条入库分录分多少数量），底部是合计。只编辑这个弹窗自己的一份，点「完成」才交回页面
+   （OnDone），取消就不变。不拦任何东西：没分完、分超了只标红，过账时按分摊规则检查。 *@
+
+<MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="@(new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">分摊附加费 @Charge</MudText></TitleContent>
+    <DialogContent>
+        <div class="d-flex align-center flex-wrap gap-3 mb-3">
+            <MudToggleGroup T="ChargeAssignMethod?" Value="_method" ValueChanged="@(v => _method = v)" Color="Color.Primary" Size="Size.Small" Outlined="true">
+                @foreach (var m in Methods) { <MudToggleItem Value="m" Text="@Label(m)" /> }
+            </MudToggleGroup>
+            <MudSpacer />
+            <MudTextField T="string" @bind-Value="_q" Placeholder="搜单号、供应商或商品" Immediate="true" Clearable="true"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:280px" />
+        </div>
+        @if (_method == ChargeAssignMethod.Manual)
+        {
+            <MudTable T="InboundEntryPick" Items="ShownEntries()" Dense="true" Hover="true" Elevation="0" Height="420px" FixedHeader="true" Class="ll-apply-table">
+                <HeaderContent>
+                    <MudTh>单据号</MudTh>
+                    <MudTh>过账日期</MudTh>
+                    <MudTh>商品</MudTh>
+                    <MudTh Style="text-align:right">入库数量</MudTh>
+                    <MudTh Style="text-align:right;width:150px">分摊数量</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.DocNo</MudTd>
+                    <MudTd>@context.Date</MudTd>
+                    <MudTd>@context.Item</MudTd>
+                    <MudTd Style="text-align:right">@context.Qty.ToString("0.###")</MudTd>
+                    <MudTd>
+                        <MudNumericField T="decimal?" Value="@(_assigns.TryGetValue(context.Entry, out var q) ? q : null)" ValueChanged="@(v => SetQty(context.Entry, v))"
+                                         Min="0" HideSpinButtons="true" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent><MudText Typo="Typo.body2">没有采购入库分录</MudText></NoRecordsContent>
+            </MudTable>
+        }
+        else
+        {
+            <MudTable T="InboundDocPick" Items="ShownDocs()" Dense="true" Hover="true" Elevation="0" Height="420px" FixedHeader="true" Class="ll-apply-table">
+                <HeaderContent>
+                    <MudTh Style="width:40px"></MudTh>
+                    <MudTh>单据号</MudTh>
+                    <MudTh>类型</MudTh>
+                    <MudTh>供应商</MudTh>
+                    <MudTh>过账日期</MudTh>
+                    @if (Entries != null) { <MudTh>商品</MudTh> }
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd><MudCheckBox T="bool" Value="@_to.Contains(context.No)" ValueChanged="@(v => Tick(context.No, v))" Size="Size.Small" Dense="true" /></MudTd>
+                    <MudTd>@context.No</MudTd>
+                    <MudTd>@context.Type</MudTd>
+                    <MudTd>@context.Contact</MudTd>
+                    <MudTd>@context.Date</MudTd>
+                    @if (Entries != null) { <MudTd>@ItemsOf(context.No)</MudTd> }
+                </RowTemplate>
+                <NoRecordsContent><MudText Typo="Typo.body2">没有已过账的收货单或采购发票</MudText></NoRecordsContent>
+            </MudTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        <div class="d-flex align-center gap-4 px-4 flex-grow-1">
+            @if (_method == ChargeAssignMethod.Manual)
+            {
+                var given = _assigns.Values.Sum();
+                var rest = Qty - given;
+                <MudText Typo="Typo.body2">附加费数量 <b>@Qty.ToString("0.#####")</b></MudText>
+                <MudText Typo="Typo.body2">已分 <b>@given.ToString("0.#####")</b></MudText>
+                <MudText Typo="Typo.body2" Color="@(rest != 0 ? Color.Error : Color.Default)">剩余 <b>@rest.ToString("0.#####")</b></MudText>
+            }
+            else if (_method == null)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Warning">还没选分摊方式</MudText>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Color="@(_to.Count == 0 ? Color.Warning : Color.Default)">@Label(_method)到 <b>@_to.Count</b> 张单据</MudText>
+            }
+        </div>
+        <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Done">完成</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    /// 附加费的编号和名称（标题用）。
+    [Parameter] public string? Charge { get; set; }
+    /// 附加费行的数量（逐条分摊的合计要等于它）。
+    [Parameter] public decimal Qty { get; set; }
+    [Parameter] public ChargeAssignMethod? Method { get; set; }
+    [Parameter] public IReadOnlyList<string> AssignTo { get; set; } = [];
+    /// 逐条分摊：入库分录号 → 分摊数量。
+    [Parameter] public IReadOnlyDictionary<int, decimal>? Assigns { get; set; }
+    /// The methods this document offers (逐条分摊 only where Entries is given).
+    [Parameter] public IReadOnlyList<ChargeAssignMethod?> Methods { get; set; } = [];
+    [Parameter] public IEnumerable<InboundDocPick> Docs { get; set; } = [];
+    /// 采购入库分录（逐条分摊、显示每张单据的商品）；null = 这种单据没有。
+    [Parameter] public IEnumerable<InboundEntryPick>? Entries { get; set; }
+    [Parameter] public EventCallback<Result> OnDone { get; set; }
+
+    /// What 完成 hands back: the method, the documents (for the methods that spread by document), the 逐条分摊 quantities.
+    public sealed record Result(ChargeAssignMethod? Method, List<string> AssignTo, Dictionary<int, decimal> Assigns);
+
+    ChargeAssignMethod? _method;
+    HashSet<string> _to = [];
+    Dictionary<int, decimal> _assigns = new();
+    string? _q;
+    bool _was;
+
+    protected override void OnParametersSet()
+    {
+        // Each time it opens, start from the line's own values.
+        if (Visible && !_was)
+        {
+            _method = Method;
+            _to = AssignTo.ToHashSet();
+            _assigns = Assigns?.ToDictionary(kv => kv.Key, kv => kv.Value) ?? new();
+            _q = null;
+        }
+        _was = Visible;
+    }
+
+    public static string Label(ChargeAssignMethod? m) => m switch
+    {
+        ChargeAssignMethod.Equally => "平均分摊", ChargeAssignMethod.Amount => "按金额分摊", ChargeAssignMethod.Weight => "按重量分摊",
+        ChargeAssignMethod.Volume => "按体积分摊", ChargeAssignMethod.Manual => "逐条分摊", _ => ""
+    };
+
+    /// The line's button text and whether it is done: 去分摊 / 平均 · 2 张 / 逐条 3/5.
+    public static (string Text, bool Done) Status(ChargeAssignMethod? m, int docs, decimal given, decimal qty) => m switch
+    {
+        null or ChargeAssignMethod.None => ("去分摊", false),
+        ChargeAssignMethod.Manual => ($"逐条 {given:0.#####}/{qty:0.#####}", given == qty && qty != 0),
+        _ => ($"{Label(m).Replace("分摊", "")} · {docs} 张", docs > 0)
+    };
+
+    bool Hit(params string?[] texts) =>
+        string.IsNullOrWhiteSpace(_q) || texts.Any(t => t != null && t.Contains(_q.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    string ItemsOf(string doc) => string.Join("、", (Entries ?? []).Where(e => e.DocNo == doc).Select(e => e.Item).Distinct());
+
+    List<InboundDocPick> ShownDocs() => Docs.Where(d => _to.Contains(d.No) || Hit(d.No, d.Contact, Entries == null ? null : ItemsOf(d.No)))
+        .OrderByDescending(d => d.Date).ThenByDescending(d => d.No).ToList();
+
+    List<InboundEntryPick> ShownEntries() => (Entries ?? []).Where(e => _assigns.ContainsKey(e.Entry) || Hit(e.DocNo, e.Item))
+        .OrderByDescending(e => e.Date).ThenByDescending(e => e.Entry).ToList();
+
+    void Tick(string doc, bool on)
+    {
+        if (on) _to.Add(doc); else _to.Remove(doc);
+    }
+
+    void SetQty(int entry, decimal? qty)
+    {
+        if (qty is > 0) _assigns[entry] = qty.Value; else _assigns.Remove(entry);
+    }
+
+    async Task Done()
+    {
+        await OnDone.InvokeAsync(new Result(_method, _to.ToList(), _assigns));
+        await VisibleChanged.InvokeAsync(false);
+    }
+}

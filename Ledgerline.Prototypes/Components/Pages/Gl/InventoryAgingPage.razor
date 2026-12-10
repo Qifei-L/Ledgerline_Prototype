@@ -19,14 +19,11 @@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
-        <div class="ll-search" style="width:142px">
-            <MudDatePicker Date="asOf" DateChanged="@(d => _asOf = d)" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
-        </div>
-        <div class="ll-seg">
-            <button type="button" class="ll-seg-btn @(!_byQty ? "active" : "")" @onclick="@(() => _byQty = false)">看金额</button>
-            <button type="button" class="ll-seg-btn @(_byQty ? "active" : "")" @onclick="@(() => _byQty = true)">看数量</button>
-        </div>
+        <DateField Value="asOf" ValueChanged="@(d => _asOf = d)" Required="true" Width="142px" />
+        <MudToggleGroup T="bool" @bind-Value="_byQty" Color="Color.Primary" Size="Size.Small" Outlined="true">
+            <MudToggleItem Value="false" Text="看金额" />
+            <MudToggleItem Value="true" Text="看数量" />
+        </MudToggleGroup>
     </div>
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, labels, asOf))">
@@ -72,14 +69,14 @@
         <tbody>
             @if (rows.Count == 0)
             {
-                <tr><td colspan="@(5 + n)" style="text-align:center;padding:36px;color:#94a3b8">截至 @asOf.ToString("yyyy-MM-dd") 没有在库存货</td></tr>
+                <tr><td colspan="@(5 + n)" style="text-align:center;padding:36px;color:var(--ll-muted-2)">截至 @asOf.ToString("yyyy-MM-dd") 没有在库存货</td></tr>
             }
             @foreach (var r in rows)
             {
                 <tr class="data-row">
                     <td class="ll-rep-code"><a href="@($"/gl/stock-card?item={r.Item.Id}&to={asOf:yyyy-MM-dd}")" class="ll-rep-drill" title="查看存货明细账">@r.Item.No</a></td>
                     <td>@r.Item.Name</td>
-                    <td style="color:#64748b">@r.Item.Unit</td>
+                    <td style="color:var(--ll-muted)">@r.Item.Unit</td>
                     <td class="ll-rep-num gl-sep">@r.Qty.ToString("#,0.###")</td>
                     <td class="ll-rep-num" style="font-weight:600">@r.Value.ToString("N2")</td>
                     @for (var i = 0; i < n; i++)

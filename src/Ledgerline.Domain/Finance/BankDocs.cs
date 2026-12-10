@@ -2,8 +2,9 @@ namespace Ledgerline.Domain.GeneralLedger;
 
 // 银行交易: 收款单 / 付款单 / 转账单, saved as drafts (未过账) first like the 凭证单, edited, then posted.
 // 收款单 / 付款单 have lines (客户 or 供应商 payments, or amounts straight to G/L accounts) against one bank account and post
-// as one document through PostPaymentVoucher (next to PostDirectPayment) with nothing to apply to: applying the money to
-// invoices is the 核销单's job. 转账单 posts money from one bank account to another (PostBankTransfer below) as one
+// as one document through PostPaymentVoucher (next to PostDirectPayment). A party line may name the open entries it pays
+// (核销到, BC Applies-to): posting applies the line's payment entry to them in the same posting; anything left, or a line
+// without them, is applied later on the 核销单. 转账单 posts money from one bank account to another (PostBankTransfer below) as one
 // 普通凭证 through the same posting pipeline (Post), with a bank ledger entry on each bank account.
 
 public enum BankDocStatus { Open, Posted }
@@ -64,6 +65,21 @@ public class PaymentLine
     public string? Project { get; set; }
     /// The customer / vendor ledger entry the line wrote when posted (0 otherwise).
     public int PostedEntryNo { get; set; }
+    /// 核销到: the party's open ledger entries the line's payment entry is applied to when the document posts (empty = left
+    /// unapplied, as before). Kept as chosen after posting.
+    public List<PaymentApply> Applies { get; set; } = new();
+    /// 递延（科目行）：会计选的递延模板代码（空 = 不递延），和行上改的开始日期、期数（空 = 按模板）。过账时整张递延计划一次过完。
+    public string? DeferralCode { get; set; }
+    public DateTime? DeferralStart { get; set; }
+    public int? DeferralPeriods { get; set; }
+}
+
+/// One 核销到 choice on a 收款单 / 付款单 line: the customer / vendor ledger entry and how much of it (blank = all of it, as
+/// far as the line's payment reaches). Applied by the application engine (ApplySet) when the document posts.
+public class PaymentApply
+{
+    public int EntryNo { get; set; }
+    public decimal? Amount { get; set; }
 }
 
 /// 转账单: money from one bank account to another. Amount is what leaves the 转出 account (its currency); AmountIn is
@@ -97,8 +113,11 @@ public partial class BcMaster
 
 /// A line to save: Type "customer" / "vendor" / "account" (客户 / 供应商 / 科目; blank = account when Account is given, else
 /// the direction's party), Contact = code or name, Account = account code. Anything may still be missing on a draft.
+/// AppliesTo (party lines only): 核销到, the open entries the line is applied to when it posts (amount blank = all).
+/// Deferral（科目行）：递延模板代码（空 = 不递延）；DeferralStart / DeferralPeriods：行上改的开始日期、期数（空 = 按模板）。
 public record PaymentLineReq(string? Type = null, string? Contact = null, string? Account = null, decimal? Amount = null,
-    string? Description = null, string? Dept = null, string? Project = null);
+    string? Description = null, string? Dept = null, string? Project = null, List<ApplyEntryReq>? AppliesTo = null,
+    string? Deferral = null, DateTime? DeferralStart = null, int? DeferralPeriods = null);
 
 public record PaymentDocReq(DateTime Date, string? Bank = null, string? Currency = null, string? Description = null,
     string? ExtDocNo = null, string? ReasonCode = null, List<PaymentLineReq>? Lines = null, DateTime? DocumentDate = null,
@@ -200,7 +219,9 @@ public static class BankDocOps
             if (kind == PaymentLineKind.Account)
             {
                 if (Blank(l.Account) is { } acc) line.AccountId = m.AccByCode(acc);
+                (line.DeferralCode, line.DeferralStart, line.DeferralPeriods) = DeferralOps.LineChoice(m, l.Deferral, l.DeferralStart, l.DeferralPeriods, n);
             }
+            else if (Blank(l.Deferral) != null) throw new ArgumentException($"第 {n} 行：只有科目行能递延");
             else if (Blank(l.Contact) is { } cn)
             {
                 var c = m.Contacts.FirstOrDefault(c => c.Code == cn) ?? m.Contacts.FirstOrDefault(c => c.Name == cn)
@@ -208,6 +229,15 @@ public static class BankDocOps
                 if (kind == PaymentLineKind.Customer && !c.IsCustomer) throw new ArgumentException($"第 {n} 行：{c.Name} 不是客户");
                 if (kind == PaymentLineKind.Vendor && !c.IsVendor) throw new ArgumentException($"第 {n} 行：{c.Name} 不是供应商");
                 line.ContactId = c.Id;
+            }
+            // 核销到: kept as chosen; whether each entry is this party's, open and in the document's currency is checked when
+            // it posts (the application engine). Here only what makes the choice itself unreadable.
+            foreach (var a in l.AppliesTo ?? [])
+            {
+                if (kind == PaymentLineKind.Account) throw new ArgumentException($"第 {n} 行：科目行不能核销");
+                if (a.Amount is < 0) throw new ArgumentException($"第 {n} 行核销分录 #{a.EntryNo} 的金额不能是负数");
+                if (line.Applies.Any(x => x.EntryNo == a.EntryNo)) throw new ArgumentException($"第 {n} 行核销分录 #{a.EntryNo} 选了两次");
+                line.Applies.Add(new PaymentApply { EntryNo = a.EntryNo, Amount = a.Amount });
             }
             lines.Add(line);
         }
@@ -273,7 +303,7 @@ public static class BankDocOps
         return d;
     }
 
-    /// What an open draft posts as, with nothing to apply to. Used for the preview and the posting itself. The rest (party is a
+    /// What an open draft posts as, with each party line's 核销到. Used for the preview and the posting itself. The rest (party is a
     /// customer / vendor, the account takes direct postings and is no bank account's, bank currency, posting window) is
     /// checked by PostPaymentVoucher.
     public static PaymentVoucherReq PaymentReq(BcMaster m, string no)
@@ -300,7 +330,8 @@ public static class BankDocOps
             }
             if (l.Amount <= 0) throw new ArgumentException($"第 {n} 行金额要大于 0");
             CvSide? side = l.Kind switch { PaymentLineKind.Customer => CvSide.Customer, PaymentLineKind.Vendor => CvSide.Vendor, _ => null };
-            req.Add(new PaymentVoucherLine(side, code, l.Amount, l.Description == "" ? null : l.Description, l.Dept, l.Project));
+            req.Add(new PaymentVoucherLine(side, code, l.Amount, l.Description == "" ? null : l.Description, l.Dept, l.Project,
+                l.Applies.Count == 0 ? null : l.Applies.Select(a => new ApplyEntryReq(a.EntryNo, a.Amount)).ToList()));
         }
         return new PaymentVoucherReq(d.Direction == PaymentDirection.Receipt, d.Date, b.Code, d.Currency, req,
             d.Description == "" ? null : d.Description, d.ExtDocNo == "" ? null : d.ExtDocNo, ReasonCode: d.ReasonCode, DocumentDate: d.DocumentDate,
@@ -313,7 +344,7 @@ public static class BankDocOps
         var m = gl.M;
         var d = OpenPayment(m, no);
         if (d.CorrectsDocNo is { } fix && !gl.InCorrection) return PostedDocOps.PostCorrection(gl, fix, () => PostPayment(gl, no));
-        var posted = gl.PostPaymentVoucher(PaymentReq(m, no));
+        var posted = PostWithDeferrals(gl, no);
         posted.Doc.Origin = $"{TableOf(d.Direction)} {d.No}";
         d.Lines = LinesOf(d);
         (d.ContactId, d.Amount, d.Dept, d.Project, d.PostedEntryNo) = (0, 0, null, null, 0);
@@ -322,6 +353,16 @@ public static class BankDocOps
         d.Status = BankDocStatus.Posted;
         return d;
     }
+
+    /// 按草稿过账成一张单据（PostPaymentVoucher 不改），再把选了递延的科目行的整张递延计划一次过完（GlBook.PostDeferrals）；
+    /// 一起成功或一起不过账。过账和过账前的预览都走这里，预览里就能看到递延分录。
+    public static PaymentVoucherPosted PostWithDeferrals(GlBook gl, string no) => gl.Atomic(() =>
+    {
+        var d = OpenPayment(gl.M, no);
+        var posted = gl.PostPaymentVoucher(PaymentReq(gl.M, no));
+        gl.PostDeferrals(posted.Doc, TableOf(d.Direction), d.No, DeferralOps.ForPayment(d, posted.Doc));
+        return posted;
+    });
 
     // ---------- 转账单 ----------
 

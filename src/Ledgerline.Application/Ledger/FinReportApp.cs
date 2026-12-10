@@ -19,12 +19,15 @@ public record FrReportReq(string? Description, string RowDefinition, string Colu
 public record FrCopyReq(string NewName, bool CopyDefinitions = false);
 
 /// 报表一格的钻取（界面只读）：钻取结果、这一列的舍入因子。
-public sealed record FrCellDrill(FrDrill Drill, FrRounding Rounding);
-/// 财务报表页的抬头（界面只读）：报表、全部报表名、部门、项目、今天、工作日期。
-public sealed record FinReportHeadData(FinancialReport? Report, List<string> ReportNames, List<string> Depts, List<string> Projects, DateTime Today, DateTime WorkDate);
-/// 财务报表页的结果（界面只读，已算好）：行 / 列定义、显示的列、每行显不显示、按（行, 列）的格、按列序号的日期范围文字。
+public sealed record FrCellDrill(FrDrill Drill, FrRounding Rounding, int Decimals = 2);
+/// 财务报表页的抬头（界面只读）：报表、全部报表名、部门、项目、今天、工作日期，
+/// 和可以出报表的币种（本位币在前，然后是账套的平行币种）。
+public sealed record FinReportHeadData(FinancialReport? Report, List<string> ReportNames, List<string> Depts, List<string> Projects, DateTime Today, DateTime WorkDate,
+    List<string> Currencies);
+/// 财务报表页的结果（界面只读，已算好）：行 / 列定义、显示的列、每行显不显示、按（行, 列）的格、按列序号的日期范围文字，
+/// 和金额的小数位（按出报表的币种）。
 public sealed record FinReportResult(FrRowDef Rows, FrColDef Cols, List<int> VisibleCols, IReadOnlyList<bool> ShowRows,
-    IReadOnlyDictionary<(int, int), FrCell> Cells, IReadOnlyDictionary<int, string> ColRanges)
+    IReadOnlyDictionary<(int, int), FrCell> Cells, IReadOnlyDictionary<int, string> ColRanges, int Decimals = 2)
 {
     public FrCell Cell(int r, int c) => Cells[(r, c)];
     public bool ShowRow(int r) => ShowRows[r];
@@ -191,7 +194,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
         {
             var calc = FrCalc.For(gl, name, f);
             if (row < 0 || row >= calc.Rows.Lines.Count || col < 0 || col >= calc.Cols.Lines.Count) throw new ArgumentException("没有这一格");
-            return new FrCellDrill(calc.Drill(row, col), calc.Cols.Lines[col].RoundingFactor);
+            return new FrCellDrill(calc.Drill(row, col), calc.Cols.Lines[col].RoundingFactor, calc.Decimals);
         });
 
     /// 预算执行矩阵页（界面只读）：这一年按（科目, 月）的实际发生额（借 − 贷，不含结账分录，dept 有值时只要这个部门）、这一年的预算行、
@@ -219,7 +222,8 @@ public sealed class FinReportApp(BookCommandExecutor exec)
             gl.M.FinReports.Select(r => r.Name).ToList(),
             gl.Entries.Select(e => e.Dept).Concat(gl.Budget.Select(b => b.Dept)).OfType<string>().Distinct().Order().ToList(),
             gl.Entries.Select(e => e.Project).OfType<string>().Distinct().Order().ToList(),
-            gl.Today(), gl.WorkDate));
+            gl.Today(), gl.WorkDate,
+            [gl.Company.Currency, .. gl.M.ParallelCurrencies.OrderBy(p => p.Slot).Select(p => p.Currency)]));
 
     /// 财务报表页的结果（界面只读）：在读里把每一格、每行显不显示、每列的日期范围都算好。
     /// 行 / 列定义找不到时报 ArgumentException（页面照旧显示这条错误）。
@@ -233,7 +237,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
                 foreach (var col in visible) cells[(r, col)] = calc.Cell(r, col);
             var show = Enumerable.Range(0, calc.Rows.Lines.Count).Select(calc.ShowRow).ToList();
             var ranges = Enumerable.Range(0, calc.Cols.Lines.Count).ToDictionary(i => i, i => calc.ColRange(calc.Cols.Lines[i]).Text);
-            return new FinReportResult(calc.Rows, calc.Cols, visible, show, cells, ranges);
+            return new FinReportResult(calc.Rows, calc.Cols, visible, show, cells, ranges, calc.Decimals);
         });
 
     /// 按维度科目分析表页（界面只读）。dim 是「部门」「项目」或「期间」；months 是「期间」的各列（yyyy-MM）。

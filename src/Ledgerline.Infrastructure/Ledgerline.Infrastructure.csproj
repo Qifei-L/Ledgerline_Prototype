@@ -13,7 +13,13 @@
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.0" />
+    <PackageReference Include="Npgsql" Version="10.0.0" />
     <ProjectReference Include="..\Ledgerline.Domain\Ledgerline.Domain.csproj" />
+  </ItemGroup>
+
+  <!-- 开发阶段只有两份建表脚本：管理库一份、账套库一份（每个账套一个 schema 各应用一次）。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="Sql\*.sql" LogicalName="Ledgerline.Sql.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

@@ -39,6 +39,7 @@ else
     <PageTitle>@title</PageTitle>
     <CardPage Title="@title" En="Bank Transfer">
         <Actions>
+            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.BankTransfer" No="@_no" />
             @if (open)
             {
                 <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
@@ -108,7 +109,6 @@ else
                     </Field>
                 </FastTab>
             }
-            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.BankTransfer" No="@_no" />
         </ChildContent>
     </CardPage>
 

@@ -15,7 +15,7 @@ public sealed record DraftNoteView(int Id, string No, string Kind, string Type, 
     string? ReasonCode, bool ExactCostReversing, string? PostedDocNo, decimal TotalAmount, IReadOnlyList<DraftNoteLineView> Lines,
     string? Dept = null, string? Project = null, string? VatDate = null, string? Comment = null, string? DueDate = null,
     string? DocumentDate = null, decimal? CurrencyRate = null, bool PricesIncludeTax = false, string? Salesperson = null,
-    string? ShipTo = null, string? BillTo = null) : NoteView;
+    DocAddress? ShipTo = null, DocAddress? BillTo = null, IReadOnlyDictionary<string, decimal>? ParallelRates = null) : NoteView;
 
 public sealed record DraftNoteLineView(int LineNo, string LineType, int? ItemId, string? Item, int? AccountId, string? Account, string? ChargeNo,
     string Description, decimal Qty, decimal UnitPrice, decimal Amount, IReadOnlyList<string> Taxes, string? LotNo, string? SerialNo, string? Expiry,
@@ -43,7 +43,7 @@ public sealed record ReturnOrderView(int Id, string No, string Side, string Type
     IReadOnlyList<string> PostedDocuments, IReadOnlyList<ReturnOrderLineView> Lines,
     string? Dept = null, string? Project = null, string? VatDate = null, string? Comment = null, bool Editable = false,
     string? DocumentDate = null, decimal? CurrencyRate = null, bool PricesIncludeTax = false, string? Salesperson = null,
-    string? ShipTo = null, string? BillTo = null);
+    DocAddress? ShipTo = null, DocAddress? BillTo = null);
 
 /// OrigLine：原发票上的行号（从 1 起，没有为空）。
 public sealed record ReturnOrderLineView(int LineNo, int ItemId, string? Item, decimal Qty, decimal UnitPrice, IReadOnlyList<string> Taxes,
@@ -69,7 +69,9 @@ public sealed record NotePageData(string CompanyName, IReadOnlyList<NoteDraft> D
     IReadOnlyList<CvEntry> OpenEntries, Ledgerline.Application.Ledger.NamesView Names);
 
 /// 通知单草稿试过账得出的合计（单据币种）：不含税、税额、含税合计；外币单据另给本位币含税合计。Error = 过账会被拒绝的原因（这时金额只有不含税）。
-public sealed record NoteTotalsView(string? Error, decimal Net, decimal Tax, decimal Total, string Currency, decimal? TotalLcy, string BaseCurrency);
+/// Parallel：每个平行币种的含税合计、税额（试过账，按单据上的平行币种汇率；账套没有平行币种或过不了账时为空）。
+public sealed record NoteTotalsView(string? Error, decimal Net, decimal Tax, decimal Total, string Currency, decimal? TotalLcy, string BaseCurrency,
+    IReadOnlyList<Ledgerline.Application.Ledger.DocParallelTotalView>? Parallel = null);
 
 /// 原因代码：代码、说明。
 public sealed record ReasonPick(string Code, string Description);

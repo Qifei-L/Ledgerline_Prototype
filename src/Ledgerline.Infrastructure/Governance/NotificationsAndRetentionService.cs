@@ -23,22 +23,23 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
     ];
 
     readonly object _lock = new();
-    readonly Dictionary<long, UserNotification> _byId = new();
-    readonly Dictionary<(int UserId, string Category), MyNotificationSetting> _settings = new();
+    /// 通知和个人偏好存放处：默认在内存里；postgres 模式换成管理库的表。
+    readonly INotificationStore _store;
     readonly IUserStore? _users;
     readonly IMembershipStore? _memberships;
     readonly ILogger<InMemoryNotificationService>? _logger;
     readonly IDisposable? _eventSubscription;
 
-    long _nextId = 1;
     int _disposed;
 
     public InMemoryNotificationService(
         IDomainEventBus? eventBus = null,
         IUserStore? users = null,
         IMembershipStore? memberships = null,
-        ILogger<InMemoryNotificationService>? logger = null)
+        ILogger<InMemoryNotificationService>? logger = null,
+        INotificationStore? store = null)
     {
+        _store = store ?? new InMemoryNotificationStore();
         _users = users;
         _memberships = memberships;
         _logger = logger;
@@ -75,7 +76,6 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
 
             var item = new UserNotification
             {
-                Id = _nextId++,
                 UserId = userId,
                 BookId = bookId,
                 Category = normalizedCategory,
@@ -89,9 +89,7 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
                 ReadAtUtc = null
             };
 
-            _byId[item.Id] = item;
-            TrimIfNeededUnlocked();
-            return item.Clone();
+            return _store.Add(item, MaxStoredNotifications);
         }
     }
 
@@ -110,20 +108,7 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
 
         lock (_lock)
         {
-            IEnumerable<UserNotification> query = _byId.Values.Where(n => n.UserId == userId);
-            if (!includeDismissed)
-                query = query.Where(n => !n.Dismissed);
-            if (unreadOnly)
-                query = query.Where(n => !n.IsRead);
-            if (catFilter != null)
-                query = query.Where(n => n.Category.Equals(catFilter, StringComparison.OrdinalIgnoreCase));
-
-            return query
-                .OrderByDescending(n => n.CreatedAtUtc)
-                .ThenByDescending(n => n.Id)
-                .Take(take)
-                .Select(n => n.Clone())
-                .ToList();
+            return _store.List(userId, unreadOnly, includeDismissed, catFilter, take);
         }
     }
 
@@ -134,7 +119,7 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
 
         lock (_lock)
         {
-            return _byId.Values.Count(n => n.UserId == userId && !n.IsRead && !n.Dismissed);
+            return _store.UnreadCount(userId);
         }
     }
 
@@ -142,56 +127,26 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
     {
         lock (_lock)
         {
-            if (!_byId.TryGetValue(notificationId, out var item) || item.UserId != userId)
-                throw new NotFoundDomainException($"通知不存在：#{notificationId}");
-
-            if (!item.IsRead)
-            {
-                item.IsRead = true;
-                item.ReadAtUtc = DateTime.UtcNow;
-            }
-            return item.Clone();
+            return _store.MarkRead(userId, notificationId, DateTime.UtcNow)
+                ?? throw new NotFoundDomainException($"通知不存在：#{notificationId}");
         }
     }
 
     public int MarkAllRead(int userId, string? category = null)
     {
         var catFilter = string.IsNullOrWhiteSpace(category) ? null : NormalizeCategory(category);
-        var now = DateTime.UtcNow;
-        var updated = 0;
 
         lock (_lock)
         {
-            foreach (var item in _byId.Values)
-            {
-                if (item.UserId != userId || item.IsRead || item.Dismissed)
-                    continue;
-                if (catFilter != null && !item.Category.Equals(catFilter, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                item.IsRead = true;
-                item.ReadAtUtc = now;
-                updated++;
-            }
+            return _store.MarkAllRead(userId, catFilter, DateTime.UtcNow);
         }
-
-        return updated;
     }
 
     public bool Dismiss(int userId, long notificationId)
     {
         lock (_lock)
         {
-            if (!_byId.TryGetValue(notificationId, out var item) || item.UserId != userId)
-                return false;
-
-            item.Dismissed = true;
-            if (!item.IsRead)
-            {
-                item.IsRead = true;
-                item.ReadAtUtc = DateTime.UtcNow;
-            }
-            return true;
+            return _store.Dismiss(userId, notificationId, DateTime.UtcNow);
         }
     }
 
@@ -204,11 +159,12 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
         {
             var result = new List<MyNotificationSetting>(DefaultCategories.Count + 4);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var saved_ = _store.Settings(userId).ToDictionary(s => s.Category);
 
             foreach (var cat in DefaultCategories)
             {
                 seen.Add(cat);
-                if (_settings.TryGetValue((userId, cat), out var saved))
+                if (saved_.TryGetValue(cat, out var saved))
                 {
                     result.Add(saved.Clone());
                 }
@@ -224,8 +180,8 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
                 }
             }
 
-            foreach (var kv in _settings.Where(x => x.Key.UserId == userId && !seen.Contains(x.Key.Category))
-                         .OrderBy(x => x.Key.Category, StringComparer.OrdinalIgnoreCase))
+            foreach (var kv in saved_.Where(x => !seen.Contains(x.Key))
+                         .OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
             {
                 result.Add(kv.Value.Clone());
             }
@@ -254,7 +210,7 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
 
         lock (_lock)
         {
-            _settings[(userId, normalized)] = setting;
+            _store.PutSetting(setting);
             return setting.Clone();
         }
     }
@@ -263,18 +219,7 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
     {
         lock (_lock)
         {
-            var victims = _byId.Values
-                .Where(n => n.CreatedAtUtc < cutoffUtc && (!bookId.HasValue || n.BookId == bookId.Value))
-                .Select(n => n.Id)
-                .ToList();
-
-            if (!dryRun)
-            {
-                foreach (var id in victims)
-                    _byId.Remove(id);
-            }
-
-            return victims.Count;
+            return _store.PurgeOlderThan(cutoffUtc, dryRun, bookId);
         }
     }
 
@@ -457,26 +402,7 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
 
     bool IsCategoryEnabledUnlocked(int userId, string category)
     {
-        return !_settings.TryGetValue((userId, category), out var setting) || setting.Enabled;
-    }
-
-    void TrimIfNeededUnlocked()
-    {
-        if (_byId.Count <= MaxStoredNotifications)
-            return;
-
-        var excess = _byId.Count - MaxStoredNotifications;
-        var toRemove = _byId.Values
-            .OrderByDescending(n => n.Dismissed)
-            .ThenByDescending(n => n.IsRead)
-            .ThenBy(n => n.CreatedAtUtc)
-            .ThenBy(n => n.Id)
-            .Take(excess)
-            .Select(n => n.Id)
-            .ToList();
-
-        foreach (var id in toRemove)
-            _byId.Remove(id);
+        return _store.Setting(userId, category) is not { } setting || setting.Enabled;
     }
 
     static string NormalizeCategory(string? category)
@@ -494,10 +420,13 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
     public const int MaxRetentionDays = 3650;
 
     readonly object _lock = new();
-    readonly Dictionary<int, RetentionPolicy> _policies = new();
+    /// 保留策略存放处：默认在内存里；postgres 模式换成管理库的表。
+    readonly IRetentionPolicyStore _policies;
     readonly Dictionary<RetentionTarget, Func<DateTime, int?, bool, (int Candidates, int Purged)>> _customHandlers = new();
-    readonly HashSet<long> _purgedAuditIds = [];
-    readonly HashSet<long> _purgedJobIds = [];
+    /// "已清理"标记（登录审计、后台任务不真删，只记一笔）：默认在内存里；postgres 模式换成管理库的表。
+    readonly IRetentionPurgeStore _purged;
+    const string AuditKind = "AuthAudit";
+    const string JobKind = "BackgroundJobs";
 
     readonly INotificationService? _notifications;
     readonly IAuthAuditStore? _authAuditStore;
@@ -505,15 +434,17 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
     readonly IDomainEventBus? _eventBus;
     readonly ILogger<InMemoryRetentionPolicyService>? _logger;
 
-    int _nextPolicyId = 1;
-
     public InMemoryRetentionPolicyService(
         INotificationService? notifications = null,
         IAuthAuditStore? authAuditStore = null,
         IJobQueueStore? jobQueueStore = null,
         IDomainEventBus? eventBus = null,
-        ILogger<InMemoryRetentionPolicyService>? logger = null)
+        ILogger<InMemoryRetentionPolicyService>? logger = null,
+        IRetentionPolicyStore? policies = null,
+        IRetentionPurgeStore? purged = null)
     {
+        _policies = policies ?? new InMemoryRetentionPolicyStore();
+        _purged = purged ?? new InMemoryRetentionPurgeStore();
         _notifications = notifications;
         _authAuditStore = authAuditStore;
         _jobQueueStore = jobQueueStore;
@@ -537,7 +468,7 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
     {
         lock (_lock)
         {
-            IEnumerable<RetentionPolicy> query = _policies.Values;
+            IEnumerable<RetentionPolicy> query = _policies.All();
             if (bookId is int bid)
                 query = query.Where(p => p.BookId == bid || p.BookId == null);
 
@@ -567,27 +498,25 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
         RetentionPolicy saved;
         lock (_lock)
         {
-            var existing = _policies.Values.FirstOrDefault(p => p.Target == target && p.BookId == bookId);
+            var existing = _policies.FindByTarget(target, bookId);
             if (existing != null)
             {
                 existing.RetentionDays = retentionDays;
                 existing.Enabled = enabled;
+                _policies.Save(existing);
                 saved = existing.Clone();
             }
             else
             {
-                var created = new RetentionPolicy
+                saved = _policies.Add(new RetentionPolicy
                 {
-                    Id = _nextPolicyId++,
                     BookId = bookId,
                     Target = target,
                     RetentionDays = retentionDays,
                     Enabled = enabled,
                     LastRunAtUtc = null,
                     LastPurgedCount = 0
-                };
-                _policies[created.Id] = created;
-                saved = created.Clone();
+                });
             }
         }
 
@@ -609,8 +538,8 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
 
         lock (_lock)
         {
-            if (!_policies.TryGetValue(policyId, out var existing))
-                throw new NotFoundDomainException($"保留策略不存在：#{policyId}");
+            var existing = _policies.Find(policyId)
+                ?? throw new NotFoundDomainException($"保留策略不存在：#{policyId}");
 
             snapshot = existing.Clone();
             _customHandlers.TryGetValue(existing.Target, out customHandler);
@@ -624,10 +553,11 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
         {
             lock (_lock)
             {
-                if (_policies.TryGetValue(policyId, out var live))
+                if (_policies.Find(policyId) is { } live)
                 {
                     live.LastRunAtUtc = now;
                     live.LastPurgedCount = purged;
+                    _policies.Save(live);
                 }
             }
 
@@ -663,7 +593,7 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
 
         lock (_lock)
         {
-            IEnumerable<RetentionPolicy> candidates = _policies.Values.Where(p => p.Enabled);
+            IEnumerable<RetentionPolicy> candidates = _policies.All().Where(p => p.Enabled);
 
             if (bookId is int bid)
             {
@@ -707,19 +637,20 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
             (RetentionTarget.Backups, 30)
         };
 
+        // 库里已经有策略（postgres 模式重启）就不再补默认值，不然管理员改过的会被覆盖、删掉的会回来。
+        if (_policies.All().Count > 0) return;
+
         foreach (var (target, days) in defaults)
         {
-            var policy = new RetentionPolicy
+            _policies.Add(new RetentionPolicy
             {
-                Id = _nextPolicyId++,
                 BookId = null,
                 Target = target,
                 RetentionDays = days,
                 Enabled = true,
                 LastRunAtUtc = null,
                 LastPurgedCount = 0
-            };
-            _policies[policy.Id] = policy;
+            });
         }
     }
 
@@ -750,18 +681,16 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
                 var jobs = _jobQueueStore.List(bookId: policy.BookId, status: null, limit: 500);
                 lock (_lock)
                 {
+                    var marked = _purged.Marked(JobKind);
                     var expired = jobs
                         .Where(j =>
                             j.Status is JobStatus.Succeeded or JobStatus.Failed or JobStatus.DeadLetter or JobStatus.Cancelled
                             && (j.CompletedAtUtc ?? j.CreatedAtUtc) < cutoffUtc
-                            && !_purgedJobIds.Contains(j.Id))
+                            && !marked.Contains(j.Id))
                         .ToList();
 
                     if (!dryRun)
-                    {
-                        foreach (var j in expired)
-                            _purgedJobIds.Add(j.Id);
-                    }
+                        _purged.Mark(JobKind, expired.Select(j => j.Id));
 
                     return (expired.Count, dryRun ? 0 : expired.Count);
                 }
@@ -775,15 +704,13 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
                 var entries = _authAuditStore.Query(bookId: policy.BookId, limit: 5000);
                 lock (_lock)
                 {
+                    var marked = _purged.Marked(AuditKind);
                     var expired = entries
-                        .Where(e => e.TimestampUtc < cutoffUtc && !_purgedAuditIds.Contains(e.Id))
+                        .Where(e => e.TimestampUtc < cutoffUtc && !marked.Contains(e.Id))
                         .ToList();
 
                     if (!dryRun)
-                    {
-                        foreach (var e in expired)
-                            _purgedAuditIds.Add(e.Id);
-                    }
+                        _purged.Mark(AuditKind, expired.Select(e => e.Id));
 
                     return (expired.Count, dryRun ? 0 : expired.Count);
                 }

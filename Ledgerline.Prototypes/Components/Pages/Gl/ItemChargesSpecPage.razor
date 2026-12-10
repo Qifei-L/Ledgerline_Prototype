@@ -35,20 +35,12 @@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">过账日期</span>
-        <div class="ll-search" style="width:138px">
-            <MudDatePicker @bind-Date="_from" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Clearable="true" Placeholder="开始日期" />
-        </div>
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
-        <div class="ll-search" style="width:138px">
-            <MudDatePicker @bind-Date="_to" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Clearable="true" Placeholder="结束日期" />
-        </div>
+        <DateRangeFilter From="_from" FromChanged="@(d => _from = d)" To="_to" ToChanged="@(d => _to = d)" Label="" />
 
-        <div class="ll-seg" role="tablist" aria-label="附加费类型">
-            <button type="button" class="ll-seg-btn @(!_sales ? "active" : "")" @onclick="@(() => _sales = false)">采购附加费</button>
-            <button type="button" class="ll-seg-btn @(_sales ? "active" : "")" @onclick="@(() => _sales = true)">销售附加费</button>
-        </div>
+        <MudToggleGroup T="bool" @bind-Value="_sales" Color="Color.Primary" Size="Size.Small" Outlined="true">
+            <MudToggleItem Value="false" Text="采购附加费" />
+            <MudToggleItem Value="true" Text="销售附加费" />
+        </MudToggleGroup>
 
         <MudCheckBox T="bool" @bind-Value="_details" Label="打印分配明细" Color="Color.Primary" Dense="true" Class="ma-0" />
     </div>
@@ -98,7 +90,7 @@
             @if (rows.Count == 0)
             {
                 <tr>
-                    <td colspan="11" style="text-align:center;padding:36px;color:#94a3b8">
+                    <td colspan="11" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
                         所选期间暂无商品附加费分配记录
                     </td>
                 </tr>
@@ -143,8 +135,8 @@
                                     <td class="ll-rep-code">
                                         <a href="@v.IleHref" class="ll-rep-drill" title="查看目标入库单">@v.IleDocNo</a>
                                     </td>
-                                    <td style="color:#475569">@v.Method</td>
-                                    <td style="color:#64748b;font-size:var(--ll-fs-sm)">@v.Basis</td>
+                                    <td style="color:var(--ll-text-2)">@v.Method</td>
+                                    <td style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">@v.Basis</td>
                                     <td class="ll-rep-num gl-sep">@v.Amount.ToString("N2")</td>
                                 </tr>
                             }
@@ -163,7 +155,7 @@
                                     <a href="@($"/gl/items/{item.ItemId}")" class="ll-rep-drill" title="查看商品卡片">@item.ItemNo</a>
                                 </td>
                                 <td style="font-weight:500">@item.ItemName</td>
-                                <td colspan="8" style="color:#64748b">
+                                <td colspan="8" style="color:var(--ll-muted)">
                                     汇总 @it.Count() 笔附加费（@string.Join("、", it.Select(v => v.ChargeNo).Where(x => x != null).Distinct())）
                                 </td>
                                 <td class="ll-rep-num gl-sep" style="font-weight:600">@itemSum.ToString("N2")</td>
@@ -192,7 +184,7 @@
     @if (chargeSummary.Count > 0)
     {
         <div style="margin-top:24px">
-            <div style="font-size:var(--ll-fs-base);font-weight:700;color:#0f172a;padding:6px 2px 8px;border-bottom:1.5px solid #cbd5e1;margin-bottom:2px">
+            <div style="font-size:var(--ll-fs-base);font-weight:700;color:var(--ll-text);padding:6px 2px 8px;border-bottom:1.5px solid var(--ll-border-strong);margin-bottom:2px">
                 附表：按附加费类别汇总（运费 / 关税 / 保险等）
             </div>
             <table class="ll-rep-table" style="max-width:760px">

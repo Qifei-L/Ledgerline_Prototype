@@ -165,10 +165,12 @@ public sealed record BackupRestoreResult(
     int GlEntryCount);
 
 /// 恢复用的备份内容：已校验 SHA-256、已升级到当前格式；SourceBook 是备份时账套登记信息的副本。
+/// ModuleData = 账本快照以外的模块表内容（数据库模式的备份才有，json 模式为 null）。
 public sealed record BackupRestoreSource(
     BookBackupRecord Meta,
     GlSnapshot Snapshot,
-    Ledgerline.Domain.Platform.BookRecord SourceBook);
+    Ledgerline.Domain.Platform.BookRecord SourceBook,
+    byte[]? ModuleData = null);
 
 /// Manual & scheduled per-book snapshot backup with retention pruning and isolated restore-as-new-book.
 /// 只做技术活，不查权限、不记审计；恢复时新建账套由应用层做。

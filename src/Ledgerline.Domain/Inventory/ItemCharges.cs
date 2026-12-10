@@ -441,12 +441,12 @@ public partial class GlBook
             Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), stdVal, $"{item.Name} 存货（标准成本，{ile.DocNo}）", ile.LocationId, item.Id, l);
             if (variance != 0)
             {
-                var varCell = M.PurchaseVariance(item, M.ContactById(d.ContactId));
+                var varCell = M.PurchaseVariance(item, M.PostingContact(d));
                 var vve = AddValue(d, ile, d.Date, 0, varCell.Id, variance, false);
                 vve.EntryType = ValueEntryType.Variance;
                 Gl(d, d.Date, varCell, variance, $"{item.Name} 标准成本采购价差（{ile.DocNo}）", ile.LocationId, item.Id, l);
             }
-            if (ind != 0) Gl(d, d.Date, M.OverheadApplied(item, M.ContactById(d.ContactId)), -ind, $"{item.Name} 已分摊间接费用（{item.IndirectCostPercent:0.##}%，{ile.DocNo}）", ile.LocationId, item.Id, l);
+            if (ind != 0) Gl(d, d.Date, M.OverheadApplied(item, M.PostingContact(d)), -ind, $"{item.Name} 已分摊间接费用（{item.IndirectCostPercent:0.##}%，{ile.DocNo}）", ile.LocationId, item.Id, l);
             return;
         }
         var ve2 = AddValue(d, ile, d.Date, ile.InvAccountId, 0, actual - rev, false);
@@ -457,7 +457,7 @@ public partial class GlBook
             Gl(d, d.Date, new Cell(ile.InterimAccountId, "收货时的存货科目（暂估）"), -revGl, $"{item.Name} 冲回预期成本（{ile.DocNo}）", ile.LocationId, item.Id, l);
         }
         Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, $"{item.Name} 存货（实际成本，{ile.DocNo}）", ile.LocationId, item.Id, l);
-        PostIndirect(d, ile, item, M.ContactById(d.ContactId), l, actual, $"，{ile.DocNo}");
+        PostIndirect(d, ile, item, M.PostingContact(d), l, actual, $"，{ile.DocNo}");
     }
 
     /// Sales Return Receipt (or partial/full Undo Sales Return Receipt): expected cost posted to interim accounts (DR 1409 / CR 1406) until credited.
@@ -659,7 +659,7 @@ public partial class GlBook
             if (srcInd != 0)
             {
                 indShare = RoundLcy(srcInd * l.Qty / src.Qty);
-                Gl(d, d.Date, M.OverheadApplied(item, M.ContactById(d.ContactId)), indShare, $"{item.Name} 退货冲回已分摊间接费用（{src.DocNo}）", ile.LocationId, item.Id, l);
+                Gl(d, d.Date, M.OverheadApplied(item, M.PostingContact(d)), indShare, $"{item.Name} 退货冲回已分摊间接费用（{src.DocNo}）", ile.LocationId, item.Id, l);
             }
         }
 
@@ -668,7 +668,7 @@ public partial class GlBook
         if (lineDiff != 0)
         {
             var varCell = item.Costing == CostingMethod.Standard
-                ? M.PurchaseVariance(item, M.ContactById(d.ContactId))
+                ? M.PurchaseVariance(item, M.PostingContact(d))
                 : new Cell(ile.OffsetAccountId, "采购退货成本差额");
             Gl(d, d.Date, varCell, -lineDiff, $"{item.Name} 采购退货成本差额（{ile.DocNo}）", ile.LocationId, item.Id, l);
         }

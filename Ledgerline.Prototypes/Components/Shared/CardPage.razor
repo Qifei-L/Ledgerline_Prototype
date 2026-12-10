@@ -5,7 +5,10 @@
     @if (Actions != null) { <MudSpacer /><div class="ll-card-actions">@Actions</div> }
 </div>
 <div class="@(FactBoxes == null ? "ll-cardpage nofb" : "ll-cardpage")">
-    <div class="ll-cardmain">@ChildContent</div>
+    @* FastTabs are MudExpansionPanels; one MudExpansionPanels holds them all (as Card.razor does). *@
+    <div class="ll-cardmain">
+        <MudExpansionPanels MultiExpansion="true" Elevation="0" Outlined="true" Class="ll-ft-panels">@ChildContent</MudExpansionPanels>
+    </div>
     @if (FactBoxes != null)
     {
         <aside class="ll-fbpane">@FactBoxes</aside>

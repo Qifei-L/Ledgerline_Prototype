@@ -11,7 +11,6 @@
 </ActionBar>
 @{ var view = Load(); _view = view; }
 <DataTable T="Row" Items="view.Rows" Columns="Cols" PageKey="inventory-setup" Style="max-width:880px" />
-<GroupLists Lists="@([("存货过账组", view.Groups)])" />
 
 @* One row: location × inventory posting group → inventory account. Saved through InventoryApp.PutInventorySetup, which logs each change. *@
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
@@ -26,12 +25,12 @@
                 </MudSelect>
                 <MudSelect T="string" @bind-Value="_grp" Label="存货过账组" Variant="Variant.Outlined" Margin="Margin.Dense">
                     <MudSelectItem T="string" Value="@("")">（空）</MudSelectItem>
-                    @foreach (var g in _view.Groups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+                    @foreach (var g in _view.Groups) { <MudSelectItem T="string" Value="g.Code">@GroupText(g)</MudSelectItem> }
                 </MudSelect>
             </div>
         }
         <div class="ll-form-grid two">
-            <AccountPicker @bind-Value="_acc" Label="存货科目" />
+            <AccountPicker @bind-Value="_acc" Label="存货科目" Kind="Ledgerline.Domain.GeneralLedger.AccKind.Inventory" />
             <AccountPicker @bind-Value="_interim" Label="存货科目（暂估）" />
         </div>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
@@ -72,6 +71,8 @@
     ];
     List<DataCol<Row>>? _cols;
     static string B(string s) => s == "" ? "（空）" : s;
+    /// 下拉里的组：代码 · 说明。
+    static string GroupText(GroupCode g) => g.Description == "" ? g.Code : $"{g.Code} · {g.Description}";
 
     bool _dlg;
     Row? _row;

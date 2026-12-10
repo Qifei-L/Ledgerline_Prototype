@@ -99,7 +99,7 @@ public sealed class SnapshotUpgradeStep4To5 : ISnapshotUpgradeStep
     public int FromFormat => 4;
     public int ToFormat => 5;
     public string Name => "InventoryValuationAndReportsBackfill";
-    public string Description => "回填价值分录估值日期（ValuationDate），补齐存货设置、附加费、模板、申报汇率及财务报表定义集合。";
+    public string Description => "回填价值分录估值日期（ValuationDate），补齐存货设置、附加费、模板及财务报表定义集合。";
 
     public void Apply(GlSnapshot snap)
     {
@@ -107,7 +107,6 @@ public sealed class SnapshotUpgradeStep4To5 : ISnapshotUpgradeStep
         snap.M.InvSetup ??= new InventorySettings();
         snap.M.ItemCharges ??= [];
         snap.M.Templates ??= [];
-        snap.M.ReturnRates ??= [];
         snap.M.FinRowDefs ??= [];
         snap.M.FinColDefs ??= [];
         snap.M.FinReports ??= [];

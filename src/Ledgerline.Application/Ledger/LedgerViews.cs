@@ -13,6 +13,10 @@ public sealed record EntryView(int No, string Date, string Doc, string Account, 
     string? GenPostingType, string? TaxCode, decimal? VatAmount, int? ReversedBy, int? ReversalOf, bool Closing,
     string? Currency, decimal? AmountFcy, Dictionary<string, decimal>? Parallel, bool ParallelOnly);
 
+/// 结转损益页一行：待结转的年度（还有没结转的损益余额，结转过的就是补结），或一次已过账的结转（RegisterNo 是它的过账记录）。
+/// Accounts 是结转的损益科目个数；Amount = 转入未分配利润的利润（亏损为负）。
+public sealed record CloseListRow(string Status, string Doc, int RegisterNo, int Year, DateTime Date, int Accounts, string OffsetAccount, decimal Amount);
+
 /// 一次登记（过账批次）和它的分录。
 public sealed record RegisterView(int Register, string What, string SourceCode, int From, int To, IReadOnlyList<EntryView> Entries);
 public sealed record RegisterRowView(int No, string What, string SourceCode, int From, int To);
@@ -50,7 +54,7 @@ public sealed record DocView(string No, string Type, string Date, string? Curren
     decimal PmtDiscountPercent, string? ExternalDocumentNo, string? Comment, IReadOnlyList<CvEntryView> LedgerEntries, string? Contact, string? Location,
     string? ToLocation, string? Corrects, string? CorrectedBy, int Register, string VatDate, IReadOnlyList<VatEntryView> VatEntries,
     IReadOnlyList<DocLineView> Lines, IReadOnlyList<EntryView> Entries, string? DocumentDate = null,
-    bool PricesIncludeTax = false, string? Salesperson = null, string? ShipTo = null, string? BillTo = null);
+    bool PricesIncludeTax = false, string? Salesperson = null, DocAddress? ShipTo = null, DocAddress? BillTo = null);
 public sealed record DocLineView(string? Item, string? ItemCharge, decimal Qty, decimal Price, string? Receipt, int? ReceiptItemLedgerEntryNo,
     string? AssignmentMethod, IReadOnlyList<ChargeAssignmentView>? Assignments, IReadOnlyList<string> Taxes, string? LotNo, string? SerialNo,
     string? Expiry, string? Account, decimal Debit, decimal Credit, decimal LineDiscountPct = 0);
@@ -65,9 +69,13 @@ public sealed record ContactView(int Id, string Code, string Name, bool Customer
     string? ReminderTermsCode, string? FinChargeTermsCode, decimal CreditLimit, string ApplicationMethod);
 
 /// 公司。
-public sealed record CompanyView(string Code, string Name, string Country, string Currency, int AmountDecimals, int VatDueDay, string ReturnCurrency,
-    int ReturnCurrencyDecimals, string? ReturnRateSource);
+public sealed record CompanyView(string Code, string Name, string Country, string Currency, int AmountDecimals, int VatDueDay);
 public sealed record CompanyRowView(string Code, string Name, string Country, string Currency, int AmountDecimals, bool Open, bool Created);
+/// 单据上的一个平行币种汇率框：币种、金额小数位、本位币、换算日期和汇率表那天的「1 本位币 = Rate 平行币种」（没有为 null）；
+/// Slot = 分录上平行币种金额的位置（分录表的平行币种列用）。
+public sealed record ParallelRatePick(string Currency, int Decimals, string BaseCurrency, DateTime Date, decimal? Rate, int Slot = 0);
+/// 单据按平行币种算出的合计（试过账）：币种、金额小数位、含税合计、税额（平行币种，正数）。
+public sealed record DocParallelTotalView(string Currency, int Decimals, decimal Gross, decimal Tax);
 
 /// 界面表格上用的名称对照：科目、往来方、仓库、商品、税种按系统号查名称（读时抄下的整本账的对照）。
 public sealed record NamesView(IReadOnlyDictionary<int, string> AccountLabels, IReadOnlyDictionary<int, string> AccountCodes,
@@ -142,7 +150,29 @@ public sealed record DocEntriesView(string DocNo, int? DocId, string? DocKind, D
     IReadOnlyList<GlEntry> GlEntries, IReadOnlyList<CvEntry> CustomerEntries, IReadOnlyList<CvEntry> VendorEntries,
     IReadOnlyList<DtlEntry> CustomerDetails, IReadOnlyList<DtlEntry> VendorDetails, IReadOnlyList<BankEntry> BankEntries,
     IReadOnlyList<VatEntry> VatEntries, IReadOnlyList<WhtEntry> WhtEntries, IReadOnlyList<Ile> Iles, IReadOnlyList<ValueEntry> Values,
-    IReadOnlyDictionary<int, string> BankCodes, IReadOnlyDictionary<int, decimal> IleCost);
+    IReadOnlyDictionary<int, string> BankCodes, IReadOnlyDictionary<int, decimal> IleCost)
+{
+    /// 过账预览按查找分录的样子给：试过账（GlBook.DryRun）收集到的每张表的分录。单号、日期取试过账出的总账分录的；
+    /// 银行账户代码、商品分类账分录的成本在加锁时算好（试过账已退回，分录只在这里）。
+    public static DocEntriesView Of(GlBook gl, PostingPreview p)
+    {
+        var first = p.Entries.FirstOrDefault();
+        var docNo = first?.DocNo ?? p.Cv.FirstOrDefault()?.DocNo ?? p.Iles.FirstOrDefault()?.DocNo ?? "";
+        return new DocEntriesView(docNo, null, null, first?.Date, "", 0, "", 0, null, null,
+            p.Entries.Select(e => e.Date).Distinct().OrderBy(x => x).ToList(),
+            p.Entries, p.Cv.Where(e => e.Side == CvSide.Customer).ToList(), p.Cv.Where(e => e.Side == CvSide.Vendor).ToList(),
+            p.Dtl.Where(e => e.Side == CvSide.Customer).ToList(), p.Dtl.Where(e => e.Side == CvSide.Vendor).ToList(),
+            p.Bank, p.Vat, p.Wht, p.Iles, p.Values,
+            p.Bank.ToDictionary(e => e.No, gl.BankCodeOf),
+            p.Iles.ToDictionary(e => (int)e.No, e => p.Values.Where(v => v.IleNo == e.No).Sum(v => v.Amount)));
+    }
+}
+
+/// 过账前的强制预览（界面只读）：试过账的说明、过不了账的原因，和查找分录式的每张表的分录。
+public sealed record PostPreviewView(string What, string? Error, DocEntriesView Entries)
+{
+    public static PostPreviewView Of(GlBook gl, PostingPreview p) => new(p.What, p.Error, DocEntriesView.Of(gl, p));
+}
 
 /// 科目明细账的一个科目（界面只读）：代码、名称、期初余额（借 − 贷，截至开始日前一天）、本期借方、本期贷方、期末余额（借 − 贷）、
 /// 期间内的每笔分录（按过账顺序）。期初、本期、期末和同期间同开关的试算平衡表一致。
@@ -238,7 +268,5 @@ public static class LedgerViews
         c.ApplyToOldest ? "apply-to-oldest" : "manual");
 
     public static CompanyView Company(CompanyInfo c) => new(
-        c.Code, c.Name, c.Country, c.Currency, c.AmountDecimals, c.VatDueDay,
-        c.ReturnCurrency == "" ? c.Currency : c.ReturnCurrency, c.ReturnCurrency == "" ? c.AmountDecimals : c.ReturnCurrencyDecimals,
-        c.ReturnRateSource == "" ? null : c.ReturnRateSource);
+        c.Code, c.Name, c.Country, c.Currency, c.AmountDecimals, c.VatDueDay);
 }

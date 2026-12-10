@@ -123,7 +123,9 @@ public static class FrText
 }
 
 /// What the report runs on: the date filter, whether it ends on the closing date (C date), and the report's dimension filters.
-public record FrFilters(DateTime From, DateTime To, bool ToClosingDate, string? Dept, string? Project);
+/// Currency: a parallel currency of the book (平行币种) to report in — the G/L lines' amounts in it instead of LCY; null (or
+/// the company's own currency) = LCY.
+public record FrFilters(DateTime From, DateTime To, bool ToClosingDate, string? Dept, string? Project, string? Currency = null);
 
 /// A date range on the G/L. Closing entries sit on the C date, after the normal day: a closing entry dated D is inside
 /// when D ≥ From and (D < To, or D = To and the range ends on C To).
@@ -174,11 +176,21 @@ public class FrCalc
     readonly Dictionary<(int, int), decimal> _rowVals = new();
     readonly HashSet<(int, int, bool)> _busy = new();
 
+    /// The parallel currency's slot when the report runs in one (Filters.Currency); null = LCY.
+    readonly int? _slot;
+    /// Amount decimals of the currency the report is in.
+    public int Decimals { get; }
+
     public FrCalc(GlBook gl, FinancialReport report, FrFilters f)
     {
         _gl = gl;
         Report = report;
         Filters = f;
+        var par = f.Currency is { } cur && cur != "" && cur != gl.Company.Currency
+            ? gl.M.ParallelCurrencies.FirstOrDefault(p => p.Currency == cur) ?? throw new ArgumentException($"没有平行币种：{cur}")
+            : null;
+        _slot = par?.Slot;
+        Decimals = par?.Decimals ?? gl.M.Company.AmountDecimals;
         Rows = gl.M.FinRowDefs.FirstOrDefault(r => r.Name == report.RowDefinition) ?? throw new ArgumentException($"没有行定义：{report.RowDefinition}");
         Cols = gl.M.FinColDefs.FirstOrDefault(c => c.Name == report.ColumnDefinition) ?? throw new ArgumentException($"没有列定义：{report.ColumnDefinition}");
     }
@@ -489,6 +501,7 @@ public class FrCalc
         if (range.IsEmpty || accs.Count == 0) return list;
         if (col.LedgerEntryType == FrLedgerType.BudgetEntries)
         {
+            if (_slot != null) throw new FrError("预算只有本位币金额，按平行币种出报表时这一列算不了");
             foreach (var b in _gl.Budget.Where(b => accs.ContainsKey(b.AccountId) && range.Has(b.Month) && BudgetDims(row, col, b)).OrderBy(b => b.Month).ThenBy(b => _gl.M.Acc(b.AccountId)?.Code))
             {
                 var g = BudgetGl(b);
@@ -497,7 +510,11 @@ public class FrCalc
             return list;
         }
         foreach (var e in _gl.Entries.Where(e => accs.ContainsKey(e.AccountId) && range.Has(e) && DimsMatch(row, col, e.Dept, e.Project)))
-            for (var k = 0; k < accs[e.AccountId]; k++) list.Add(new(e, null, Pick(at, e.Debit, e.Credit)));
+        {
+            // In a parallel currency: the line's amount in it (signed, debit positive), split back into debit / credit.
+            var (dr, cr) = _slot is int s ? (Math.Max(e.Par(s), 0), Math.Max(-e.Par(s), 0)) : (e.Debit, e.Credit);
+            for (var k = 0; k < accs[e.AccountId]; k++) list.Add(new(e, null, Pick(at, dr, cr)));
+        }
         return list;
     }
 
@@ -537,7 +554,7 @@ public class FrCalc
         };
     }
 
-    public string FormatValue(decimal v, FrRounding rf) => Format(v, rf, _gl.M.Company.AmountDecimals);
+    public string FormatValue(decimal v, FrRounding rf) => Format(v, rf, Decimals);
 
     // ---------- drill-down ----------
 
@@ -549,6 +566,7 @@ public class FrCalc
         var d = new FrDrill { Cell = Cell(r, c) };
         d.Filters.Add(("行", $"{row.RowNo} {row.Description}".Trim()));
         d.Filters.Add(("列", $"{col.ColumnNo} {col.Header}".Trim()));
+        if (_slot != null) d.Filters.Add(("币种", $"{Filters.Currency}（平行币种）"));
         if (IsHeading(row)) return d;
         if (col.ColumnType == FrColumnType.Formula)
         {
@@ -638,11 +656,192 @@ public static class FinReports
     static FrRowLine F(string no, string desc, string formula, bool bold = true) =>
         new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.Formula, Totaling = formula, Bold = bold };
 
-    /// Starter data written at company setup (and added to a saved book that has none): one 利润表 in the Chinese format.
+    /// 只在有数时显示的科目行。
+    static FrRowLine Opt(string no, string desc, string filter, bool opp = false, int indent = 1) =>
+        new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, ShowOppositeSign = opp, Indentation = indent, Show = FrRowShow.IfAnyColumnNotZero };
+    static FrRowLine Hidden(string no, string desc, string filter, bool opp = false) =>
+        new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, ShowOppositeSign = opp, Show = FrRowShow.No };
+    /// 「其他…」：合计减去上面列出的各行，只在有数时显示，保证明细加起来等于合计。
+    static FrRowLine Rest(string no, string desc, string formula, int indent = 1) =>
+        new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.Formula, Totaling = formula, Indentation = indent, Show = FrRowShow.IfAnyColumnNotZero };
+    /// 合计行：按科目取数，加粗。
+    static FrRowLine Sum(string no, string desc, string filter, bool opp = false) =>
+        new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, ShowOppositeSign = opp, Bold = true };
+
+    /// 起步报表：资产负债表、利润表、现金流量表、所有者权益变动表（中国格式，按科目编码前缀取数）。新账套建立时写入；
+    /// 已保存的账套打开时补上缺的那几张（按报表名称），已有的不动。
     public static void Seed(GlBook gl)
     {
         var m = gl.M;
-        if (m.FinReports.Count > 0) return;
+        if (!m.FinReports.Any(r => r.Name == "利润表")) SeedIncomeStatement(m);
+        if (!m.FinReports.Any(r => r.Name == "资产负债表")) SeedBalanceSheet(m);
+        if (!m.FinReports.Any(r => r.Name == "现金流量表")) SeedCashFlow(m);
+        if (!m.FinReports.Any(r => r.Name == "所有者权益变动表")) SeedEquity(m);
+    }
+
+    /// 资产负债表：期末余额 | 年初余额。负债和权益取反显示；未分配利润含没结转的本年损益（6 开头），所以随时都平。
+    /// 年初余额 = 期末余额 − 本年发生（隐藏列），即上年末（含上年结转）的余额。
+    static void SeedBalanceSheet(BcMaster m)
+    {
+        m.FinRowDefs.RemoveAll(d => d.Name == "资产负债表");
+        m.FinRowDefs.Add(new FrRowDef
+        {
+            Name = "资产负债表", Description = "资产负债表（中国格式，按科目编码前缀取数）",
+            Lines =
+            [
+                new() { RowNo = "A", Description = "资产", TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
+                Acc("A10", "货币资金", "1001*|1002*|1012*", indent: 1),
+                Opt("A20", "交易性金融资产", "1101*"),
+                Opt("A30", "应收票据", "1121*"),
+                Opt("A40", "应收账款", "1122*|1231*"),
+                Opt("A50", "预付账款", "1123*"),
+                Opt("A60", "其他应收款", "1131*|1132*|1221*"),
+                Opt("A70", "存货", "14*|5*"),
+                Rest("A80", "其他流动资产", "A100-A10-A20-A30-A40-A50-A60-A70"),
+                Sum("A100", "流动资产合计", "10*|11*|12*|13*|14*|19*|5*"),
+                Opt("A110", "长期股权投资", "15*"),
+                Opt("A120", "固定资产", "1601*|1602*|1603*"),
+                Opt("A130", "在建工程", "1604*|1605*"),
+                Opt("A140", "固定资产清理", "1606*"),
+                Opt("A150", "无形资产", "1701*|1702*|1703*|1711*"),
+                Opt("A160", "长期待摊费用", "1801*"),
+                Rest("A170", "其他非流动资产", "A180-A110-A120-A130-A140-A150-A160"),
+                Sum("A180", "非流动资产合计", "15*|16*|17*|18*"),
+                new() { RowNo = "A190", Description = "资产总计", TotalingType = FrTotalingType.Formula, Totaling = "A100+A180", Bold = true, DoubleUnderline = true },
+                new() { RowNo = "L", Description = "负债和所有者权益", TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
+                Opt("L10", "短期借款", "2001*", opp: true),
+                Opt("L20", "应付票据", "2201*", opp: true),
+                Opt("L30", "应付账款", "2202*", opp: true),
+                Opt("L40", "预收账款", "2203*", opp: true),
+                Opt("L50", "应付职工薪酬", "2211*", opp: true),
+                Opt("L60", "应交税费", "2221*", opp: true),
+                Opt("L70", "其他应付款", "2231*|2232*|2241*", opp: true),
+                Rest("L80", "其他流动负债", "L100-L10-L20-L30-L40-L50-L60-L70"),
+                Sum("L100", "流动负债合计", "20*|21*|22*|23*|24*|3*", opp: true),
+                Opt("L110", "长期借款", "2501*", opp: true),
+                Opt("L120", "应付债券", "2502*", opp: true),
+                Opt("L130", "长期应付款", "2701*|2702*", opp: true),
+                Rest("L140", "其他非流动负债", "L150-L110-L120-L130"),
+                Sum("L150", "非流动负债合计", "25*|26*|27*|28*|29*", opp: true),
+                F("L160", "负债合计", "L100+L150"),
+                Opt("E10", "实收资本", "4001*", opp: true),
+                Opt("E20", "资本公积", "4002*", opp: true),
+                Opt("E30", "盈余公积", "4101*", opp: true),
+                Acc("E40", "未分配利润（含本年未结转损益）", "4103*|4104*|6*", opp: true, indent: 1),
+                Rest("E50", "其他权益", "E60-E10-E20-E30-E40"),
+                Sum("E60", "所有者权益合计", "4*|6*", opp: true),
+                new() { RowNo = "E70", Description = "负债和所有者权益总计", TotalingType = FrTotalingType.Formula, Totaling = "L160+E60", Bold = true, DoubleUnderline = true },
+                new() { RowNo = "E80", Description = "核对：资产总计 − 负债和所有者权益总计（应为 0）", TotalingType = FrTotalingType.Formula, Totaling = "A190-E70", Italic = true },
+            ]
+        });
+        m.FinColDefs.RemoveAll(d => d.Name == "期末-年初");
+        m.FinColDefs.Add(new FrColDef
+        {
+            Name = "期末-年初", Description = "期末余额、年初余额（资产负债表用）",
+            Lines =
+            [
+                new() { ColumnNo = "C1", Header = "期末余额", ColumnType = FrColumnType.BalanceAtDate },
+                new() { ColumnNo = "C2", Header = "本年发生", ColumnType = FrColumnType.YearToDate, Show = FrColShow.Never },
+                new() { ColumnNo = "C3", Header = "年初余额", ColumnType = FrColumnType.Formula, Formula = "C1-C2" },
+            ]
+        });
+        m.FinReports.Insert(0, new FinancialReport
+        {
+            Name = "资产负债表", Description = "资产负债表：期末余额 | 年初余额", RowDefinition = "资产负债表", ColumnDefinition = "期末-年初", DateFilter = "本月"
+        });
+    }
+
+    /// 现金流量表（间接法）：从净利润出发，加回非现金项目和营运资金变动，再列投资、筹资。每行 = 对应科目本期变动取反。
+    /// 「其他」行 = 全部资产负债科目变动 − 现金变动 − 上面列出的各行，所以三类合计一定等于现金净增加额；最后一行拿账上现金核对。
+    static void SeedCashFlow(BcMaster m)
+    {
+        m.FinRowDefs.RemoveAll(d => d.Name == "现金流量表");
+        m.FinRowDefs.Add(new FrRowDef
+        {
+            Name = "现金流量表", Description = "现金流量表（间接法，中国格式，按科目编码前缀取数）",
+            Lines =
+            [
+                new() { RowNo = "O", Description = "一、经营活动产生的现金流量", TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
+                Acc("O10", "净利润", "6*", opp: true, indent: 1),
+                Opt("O20", "加：计提的减值准备", "1231*|1471*|1603*|1703*", opp: true),
+                Opt("O30", "固定资产折旧、无形资产和长期待摊费用摊销", "1602*|1702*|1801*", opp: true),
+                Acc("O40", "存货的减少（增加以“－”号填列）", "140*|141*|5*", opp: true, indent: 1),
+                Acc("O50", "经营性应收项目的减少（增加以“－”号填列）", "1121*|1122*|1123*|1131*|1132*|1221*", opp: true, indent: 1),
+                Acc("O60", "经营性应付项目的增加（减少以“－”号填列）", "2201*|2202*|2203*|2211*|2221*|2231*|2241*", opp: true, indent: 1),
+                Rest("O70", "其他", "X10-X20-O20-O30-O40-O50-O60-I10-I20-F10-F20-F30"),
+                F("O80", "经营活动产生的现金流量净额", "O10+O20+O30+O40+O50+O60+O70"),
+                new() { RowNo = "I", Description = "二、投资活动产生的现金流量", TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
+                Opt("I10", "购建和处置固定资产、无形资产等长期资产", "1601*|1604*|1605*|1606*|1701*|1711*", opp: true),
+                Opt("I20", "投资支付和收回", "1101*|15*", opp: true),
+                F("I80", "投资活动产生的现金流量净额", "I10+I20"),
+                new() { RowNo = "F", Description = "三、筹资活动产生的现金流量", TotalingType = FrTotalingType.Formula, Totaling = "", Bold = true },
+                Opt("F10", "借款的取得和偿还", "2001*|25*|2701*", opp: true),
+                Opt("F20", "吸收投资", "4001*|4002*", opp: true),
+                Opt("F30", "分配利润", "4101*|4103*|4104*|2232*", opp: true),
+                F("F80", "筹资活动产生的现金流量净额", "F10+F20+F30"),
+                F("N10", "四、现金净增加额", "O80+I80+F80"),
+                new() { RowNo = "N20", Description = "加：期初现金余额", TotalingType = FrTotalingType.PostingAccounts, Totaling = "1001*|1002*|1012*", RowType = FrRowType.BeginningBalance, Indentation = 1 },
+                new() { RowNo = "N30", Description = "五、期末现金余额", TotalingType = FrTotalingType.Formula, Totaling = "N10+N20", Bold = true, DoubleUnderline = true },
+                new() { RowNo = "N40", Description = "核对：账上期末现金", TotalingType = FrTotalingType.PostingAccounts, Totaling = "1001*|1002*|1012*", RowType = FrRowType.BalanceAtDate, Italic = true },
+                Hidden("X10", "全部资产负债科目变动（取反）", "1*|2*|3*|4*|5*", opp: true),
+                Hidden("X20", "现金变动（取反）", "1001*|1002*|1012*", opp: true),
+            ]
+        });
+        m.FinColDefs.RemoveAll(d => d.Name == "本期-本年累计");
+        m.FinColDefs.Add(new FrColDef
+        {
+            Name = "本期-本年累计", Description = "本期、本年累计（现金流量表用）",
+            Lines =
+            [
+                new() { ColumnNo = "C1", Header = "本期", ColumnType = FrColumnType.NetChange },
+                new() { ColumnNo = "C2", Header = "本年累计", ColumnType = FrColumnType.YearToDate },
+            ]
+        });
+        m.FinReports.Add(new FinancialReport
+        {
+            Name = "现金流量表", Description = "现金流量表（间接法）：本期 | 本年累计", RowDefinition = "现金流量表", ColumnDefinition = "本期-本年累计", DateFilter = "本月"
+        });
+    }
+
+    /// 所有者权益变动表：每个权益项目一行，年初余额 | 本年增减 | 期末余额。未分配利润含没结转的本年损益。
+    static void SeedEquity(BcMaster m)
+    {
+        m.FinRowDefs.RemoveAll(d => d.Name == "所有者权益变动表");
+        m.FinRowDefs.Add(new FrRowDef
+        {
+            Name = "所有者权益变动表", Description = "所有者权益变动表（按科目编码前缀取数）",
+            Lines =
+            [
+                Opt("E10", "实收资本", "4001*", opp: true, indent: 0),
+                Opt("E20", "资本公积", "4002*", opp: true, indent: 0),
+                Opt("E30", "盈余公积", "4101*", opp: true, indent: 0),
+                Acc("E40", "未分配利润（含本年未结转损益）", "4103*|4104*|6*", opp: true),
+                Opt("E45", "其中：本年净利润", "6*", opp: true, indent: 1),
+                Rest("E50", "其他权益", "E60-E10-E20-E30-E40", indent: 0),
+                new() { RowNo = "E60", Description = "所有者权益合计", TotalingType = FrTotalingType.PostingAccounts, Totaling = "4*|6*", ShowOppositeSign = true, Bold = true, DoubleUnderline = true },
+            ]
+        });
+        m.FinColDefs.RemoveAll(d => d.Name == "年初-增减-期末");
+        m.FinColDefs.Add(new FrColDef
+        {
+            Name = "年初-增减-期末", Description = "年初余额、本年增减、期末余额（所有者权益变动表用）",
+            Lines =
+            [
+                new() { ColumnNo = "C1", Header = "年初余额", ColumnType = FrColumnType.Formula, Formula = "C3-C2" },
+                new() { ColumnNo = "C2", Header = "本年增减", ColumnType = FrColumnType.YearToDate },
+                new() { ColumnNo = "C3", Header = "期末余额", ColumnType = FrColumnType.BalanceAtDate },
+            ]
+        });
+        m.FinReports.Add(new FinancialReport
+        {
+            Name = "所有者权益变动表", Description = "所有者权益变动表：年初余额 | 本年增减 | 期末余额", RowDefinition = "所有者权益变动表", ColumnDefinition = "年初-增减-期末", DateFilter = "本年"
+        });
+    }
+
+    static void SeedIncomeStatement(BcMaster m)
+    {
+        m.FinRowDefs.RemoveAll(d => d.Name == "利润表");
+        m.FinColDefs.RemoveAll(d => d.Name == "本期-累计-预算");
         m.FinRowDefs.Add(new FrRowDef
         {
             Name = "利润表", Description = "利润表（中国格式，按科目编码前缀取数）",

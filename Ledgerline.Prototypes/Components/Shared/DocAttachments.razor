@@ -5,91 +5,100 @@
 @inject IDialogService Dialogs
 @inject IJSRuntime JS
 
-@* 单据的附件区（收起）：本单的文件 + 带过来的文件（已过账单据带上过出它的草稿的文件，更正单带上原单的文件，都只读）。
+@* 单据的附件：放在卡片标题栏右上角（CardPage 的 Actions 里），一个「附件 n」按钮，点开弹窗列出文件，下面是拖放 / 点选加文件的框。
+   本单的文件 + 带过来的文件（已过账单据带上过出它的草稿的文件，更正单带上原单的文件，都只读）。
    加、删都经 FileCenterService（权限、审计在那里）；已过账的单据，文件只能加不能删。还没有单号的新单不能加。 *@
-<FastTab Title="@($"附件（{_view?.Files.Count ?? 0}）")" Wide="true" Expanded="false">
+<MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.AttachFile" OnClick="Open">
+    附件@(_view?.Files.Count is > 0 and var n ? $" {n}" : "")
+</MudButton>
+<MudDialog @bind-Visible="_open" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">附件</MudText></TitleContent>
+    <DialogContent>@Body</DialogContent>
+</MudDialog>
+
+@code {
+    RenderFragment Body => __builder =>
+    {
     @if (string.IsNullOrWhiteSpace(No))
     {
-        <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">填了内容、生成草稿后可以加附件</MudText>
-        <div class="mt-1">
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.AttachFile" Disabled="true">加附件</MudButton>
-        </div>
+        <MudText Typo="Typo.body2" Style="color:var(--ll-gray-600)">填了内容、生成草稿后可以加附件</MudText>
     }
     else
     {
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@_err</MudAlert> }
         @if (_view is { } v)
         {
-            @if (v.Files.Count == 0)
-            {
-                <MudText Typo="Typo.body2" Style="color:var(--ll-gray-600)">还没有附件</MudText>
-            }
-            else
-            {
-                <table class="ll-mini-table">
-                    <thead>
-                        <tr>
-                            <th>文件</th>
-                            <th class="num" style="width:90px">大小</th>
-                            <th style="width:110px">上传人</th>
-                            <th style="width:130px">上传时间</th>
-                            <th style="width:150px">来自</th>
-                            <th style="width:96px"></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var f in v.Files)
-                        {
-                            <tr>
-                                <td><MudLink OnClick="@(() => Get(f, false))" Typo="Typo.inherit">@f.FileName</MudLink></td>
-                                <td class="num">@SizeText(f.SizeBytes)</td>
-                                <td>@f.UploadedBy</td>
-                                <td>@f.UploadedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
-                                <td>@(f.From ?? "本单")</td>
-                                <td>
-                                    @if (CanOpen(f.ContentType))
-                                    {
-                                        <MudIconButton Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" title="打开" OnClick="@(() => Get(f, true))" />
-                                    }
-                                    <MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" title="下载" OnClick="@(() => Get(f, false))" />
-                                    @if (f.CanDelete)
-                                    {
-                                        <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" title="删除" OnClick="@(() => Delete(f))" />
-                                    }
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            }
+            <MudDataGrid T="DocFileView" Items="@v.Files" Dense="true" Elevation="0" Outlined="true" Hover="true"
+                         SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
+                <Columns>
+                    <TemplateColumn T="DocFileView" Title="文件">
+                        <CellTemplate Context="c"><MudLink OnClick="@(() => Get(c.Item, false))" Typo="Typo.inherit">@c.Item.FileName</MudLink></CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="DocFileView" Title="大小" HeaderStyle="width:90px"><CellTemplate Context="c">@SizeText(c.Item.SizeBytes)</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="DocFileView" Title="上传人" HeaderStyle="width:110px"><CellTemplate Context="c">@c.Item.UploadedBy</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="DocFileView" Title="上传时间" HeaderStyle="width:130px">
+                        <CellTemplate Context="c">@c.Item.UploadedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="DocFileView" Title="来自" HeaderStyle="width:150px"><CellTemplate Context="c">@(c.Item.From ?? "本单")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="DocFileView" Title="" HeaderStyle="width:96px">
+                        <CellTemplate Context="c">
+                            @{ var f = c.Item; }
+                            @if (CanOpen(f.ContentType))
+                            {
+                                <MudIconButton Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" title="打开" OnClick="@(() => Get(f, true))" />
+                            }
+                            <MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" title="下载" OnClick="@(() => Get(f, false))" />
+                            @if (f.CanDelete)
+                            {
+                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" title="删除" OnClick="@(() => Delete(f))" />
+                            }
+                        </CellTemplate>
+                    </TemplateColumn>
+                </Columns>
+                <NoRecordsContent>还没有附件</NoRecordsContent>
+            </MudDataGrid>
             @if (v.CanAdd)
             {
-                <div class="mt-2">
-                    <MudFileUpload T="IReadOnlyList<IBrowserFile>" FilesChanged="Upload" MaximumFileCount="20" Disabled="_busy">
-                        <ActivatorContent>
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.AttachFile" Disabled="_busy">加附件</MudButton>
-                        </ActivatorContent>
-                    </MudFileUpload>
-                </div>
+                <MudFileUpload T="IReadOnlyList<IBrowserFile>" FilesChanged="Upload" MaximumFileCount="20" Disabled="_busy" DragAndDrop="true"
+                               @bind-Dragging="_dragging" Class="mt-3">
+                    <CustomContent>
+                        <div class="@(_dragging ? "ll-drop on" : "ll-drop")" @onclick="@(() => context.OpenFilePickerAsync())">
+                            <MudIcon Icon="@Icons.Material.Outlined.CloudUpload" />
+                            <div>@(_busy ? "正在上传…" : "把文件拖到这里，或点一下选文件")</div>
+                            <div class="ll-drop-sub">
+                                @(v.Posted ? "单据已过账：可以再加附件（比如签字回单），已有的附件不能删。" : $"每个文件最大 {FileCenterService.MaxFileSizeBytes / (1024 * 1024)} MB，可以一次选几个。")
+                            </div>
+                        </div>
+                    </CustomContent>
+                    <SelectedTemplate></SelectedTemplate>
+                </MudFileUpload>
             }
-            <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="d-block mt-1">
-                @(v.Posted ? "单据已过账：可以再加附件（比如签字回单），已有的附件不能删。" : $"每个文件最大 {FileCenterService.MaxFileSizeBytes / (1024 * 1024)} MB，可以一次选几个。")
-            </MudText>
         }
     }
-</FastTab>
+    };
+}
 
 @code {
     /// 单据类型（DocFileKinds 里的一个）。
     [Parameter, EditorRequired] public string Kind { get; set; } = "";
     /// 单号（草稿号或过账单号）；新单还没存时为 null。
     [Parameter] public string? No { get; set; }
-
+    /// 还没有单号时点「附件」：让页面先把这张单存成草稿、拿到单号（页面给了才这样做；没给的页面和以前一样，要先填内容）。
+    [Parameter] public EventCallback EnsureNo { get; set; }
     DocFilesView? _view;
     string? _err;
     bool _busy;
+    bool _open;
+    bool _dragging;
 
     protected override void OnParametersSet() => Load();
+
+    async Task Open()
+    {
+        // 页面存稿后会带着新单号重新给参数（OnParametersSet → Load），弹窗里就是能上传的样子。
+        if (string.IsNullOrWhiteSpace(No) && EnsureNo.HasDelegate) await EnsureNo.InvokeAsync();
+        _open = true;
+    }
 
     void Load()
     {

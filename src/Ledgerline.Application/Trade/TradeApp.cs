@@ -58,7 +58,9 @@ public sealed class TradeApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl => new TradeDocPageData(
             gl.M.Contacts.Where(x => x.IsCustomer || x.IsVendor).OrderBy(x => x.Name)
                 .Select(x => new PartyPick(x.Id, x.Name, x.IsCustomer, x.IsVendor, x.Currency, x.PaymentTerms,
-                    gl.ContactDims.GetValueOrDefault(x.Id).Dept, gl.ContactDims.GetValueOrDefault(x.Id).Project)).ToList(),
+                    gl.ContactDims.GetValueOrDefault(x.Id).Dept, gl.ContactDims.GetValueOrDefault(x.Id).Project,
+                    x.Cust.PaymentMethod, x.Cust.ShipmentMethod, x.Cust.ShippingAgent, x.Vend.PaymentMethod, x.Vend.ShipmentMethod,
+                    x.GenBus, x.CustomerGroup, x.VendorGroup)).ToList(),
             gl.M.Locations.Select(l => l.Name).ToList(),
             gl.M.Currencies.Select(x => x.Code).ToList(),
             gl.M.Taxes.Where(t => !t.Blocked).OrderBy(t => t.Code).Select(t => new TaxPick(t.Code, t.Name, t.Rate, t.AmountType == TaxAmountType.FullTax)).ToList(),
@@ -67,7 +69,15 @@ public sealed class TradeApp(BookCommandExecutor exec)
             gl.M.SalesSetup.DefaultQtyToShip == DefaultQtyMode.Blank,
             gl.M.PurchaseSetup.DefaultQtyToReceive == DefaultQtyMode.Blank,
             gl.M.ReasonCodes.OrderBy(x => x.Code).Select(x => new CodePick(x.Code, x.Description)).ToList(),
-            gl.M.PaymentTermsList.OrderBy(x => x.Code).Select(x => new CodePick(x.Code, x.Description)).ToList()));
+            gl.M.PaymentTermsList.OrderBy(x => x.Code).Select(x => new CodePick(x.Code, x.Description)).ToList(),
+            gl.M.PaymentMethods.OrderBy(x => x.Code).Select(x => new CodePick(x.Code, x.Description)).ToList(),
+            gl.M.ShipmentMethods.OrderBy(x => x.Code).Select(x => new CodePick(x.Code, x.Description)).ToList(),
+            gl.M.ShippingAgents.OrderBy(x => x.Code).Select(x => new CodePick(x.Code, x.Name)).ToList(),
+            gl.M.GenBusGroups.Where(x => x.Code != "").Select(x => new CodePick(x.Code, x.Description)).ToList(),
+            gl.M.CustomerGroups.Select(x => new PartyGroupPick(x.Code, x.Description, gl.M.AccLabel(x.AccountId), x.Alternatives.ToList())).ToList(),
+            gl.M.VendorGroups.Select(x => new PartyGroupPick(x.Code, x.Description, gl.M.AccLabel(x.AccountId), x.Alternatives.ToList())).ToList(),
+            gl.M.GeneralSetups.Where(x => x.GenBus != "").Select(x => new GenSetupPick(x.GenBus, x.GenProd,
+                x.SalesAccountId == 0 ? "" : gl.M.AccLabel(x.SalesAccountId), x.PurchaseAccountId == 0 ? "" : gl.M.AccLabel(x.PurchaseAccountId))).ToList()));
 
     /// 采购发票附加费行要选的（界面只读）：商品附加费、可以分摊附加费的已过账采购收货单 / 采购发票（有入库数量的，新的在前）、
     /// 逐条分摊用的入库分录（同样只取采购收货 / 采购发票的入库分录）。
@@ -101,6 +111,27 @@ public sealed class TradeApp(BookCommandExecutor exec)
                 () => GlOps.Post(gl, OrderOps.TotalsRequest(gl, o)));
         });
 
+    /// 已过账发票草稿的合计（界面只读）：从过账出的那张发票的往来分录取含税合计，从它的税务分录取税额；和 InvoiceDraftTotals 同一形状。
+    /// 草稿还没过账、或找不到过出的发票分录时返回 null。
+    public DocTotalsView? InvoiceDraftPostedTotals(Caller c, string no) =>
+        exec.Read(c, InvoiceWritePermByNo(no), gl =>
+        {
+            var d = InvoiceDraftOps.Draft(gl.M, no);
+            if (d.PostedDocNo == "") return null;
+            var cv = gl.CvEntries.FirstOrDefault(e => e.DocNo == d.PostedDocNo && e.ReversalOfNo == 0);
+            if (cv == null) return null;
+            var vat = gl.VatEntries.Where(v => v.DocId == cv.DocId).ToList();
+            var dtl = gl.DtlOf(cv).Where(x => x.Type == DtlType.InitialEntry).ToList();
+            decimal gross = Math.Abs(cv.Amount), grossLcy = Math.Abs(cv.AmountLcy), taxLcy = Math.Abs(vat.Sum(v => v.Amount));
+            var byCategory = vat.GroupBy(v => gl.M.Tax(v.TaxId)?.Category ?? TaxCategory.Vat).OrderBy(g => g.Key)
+                .Select(g => new DocTaxPartView(g.Key.Text(), Math.Abs(g.Sum(v => v.Amount)))).ToList();
+            var parallel = gl.M.ParallelCurrencies.Count == 0 ? null : gl.M.ParallelCurrencies.Select(pc =>
+                new Ledgerline.Application.Ledger.DocParallelTotalView(pc.Currency, pc.Decimals,
+                    Math.Abs(dtl.Sum(x => x.Parallel?.GetValueOrDefault(pc.Slot) ?? 0)),
+                    Math.Abs(vat.Sum(v => v.Par(VatAmountType.Amount, pc.Slot))))).ToList();
+            return new DocTotalsView(d.Currency == "" ? null : d.Currency, d.Lines.Sum(l => l.Amount), gross, grossLcy, taxLcy, grossLcy - taxLcy, null,
+                parallel, byCategory);
+        });
     /// 发票草稿的合计（界面只读）：按过账同一算法试过账算出的不含税金额、税额、含税合计（外币另给本位币）。
     public DocTotalsView InvoiceDraftTotals(Caller c, string no) =>
         exec.Read(c, InvoiceWritePermByNo(no), gl =>
@@ -111,6 +142,19 @@ public sealed class TradeApp(BookCommandExecutor exec)
                 var (doc, bill) = InvoiceDraftOps.PostRequest(gl.M, no);
                 return doc != null ? GlOps.Post(gl, doc) : gl.PostBill(bill!);
             });
+        });
+
+    /// 发票草稿过账前的预览（查找分录式）：按过账同一请求试过账一遍，收集每张分类账会写的分录，全部退回，不保存。
+    public PostPreviewView InvoiceDraftPreview(Caller c, string no) =>
+        exec.Read(c, InvoiceWritePermByNo(no), gl =>
+        {
+            var d = InvoiceDraftOps.Draft(gl.M, no);
+            return PostPreviewView.Of(gl, gl.DryRun($"{InvoiceDraftOps.InvoiceText(d.Side)} {no}", () =>
+            {
+                // 和过账同一个函数：选了递延的行，递延分录也在预览里。
+                var (doc, bill) = InvoiceDraftOps.PostRequest(gl.M, no);
+                return InvoiceDraftOps.PostWithDeferrals(gl, d, doc, bill);
+            }));
         });
 
     public DocRefView Receive(Caller c, string no, OrderPostReq r) =>

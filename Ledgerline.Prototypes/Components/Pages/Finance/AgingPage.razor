@@ -41,20 +41,15 @@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
-        <div class="ll-search" style="width:142px">
-            <MudDatePicker Date="_asOf" DateChanged="OnAsOfChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="截至日期" />
-        </div>
+        <DateField Value="_asOf" ValueChanged="OnAsOfChanged" Required="true" Width="142px" />
 
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500;margin-left:4px">账龄跨度</span>
-        <div class="ll-seg" role="tablist" aria-label="账龄期间天数">
+        <MudToggleGroup T="int" @bind-Value="_days" Color="Color.Primary" Size="Size.Small" Outlined="true">
             @foreach (var d in new[] { 30, 60, 90 })
             {
-                var daysOpt = d;
-                <button type="button" class="ll-seg-btn @(_days == daysOpt ? "active" : "")"
-                        @onclick="@(() => _days = daysOpt)">@daysOpt 天</button>
+                <MudToggleItem Value="d" Text="@($"{d} 天")" />
             }
-        </div>
+        </MudToggleGroup>
 
         @if (rows.Count > 0)
         {
@@ -84,7 +79,7 @@
 
     <div class="ll-rep-meta">
         <span>截至日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（按到期日分段）</span>
-        <span>金额单位：<b>@v.Currency</b>（本位币，含汇率调整）</span>
+        <span>金额单位：<b>@v.Currency</b>（本位币，含外币重估）</span>
         <span>分段跨度：<b>@_days 天 / 期</b></span>
         <span>
             未清总额：<b>@Ui.Amt(grandTotal)</b>
@@ -119,7 +114,7 @@
             @if (rows.Count == 0)
             {
                 <tr>
-                    <td colspan="@colCount" style="text-align:center;padding:36px;color:#94a3b8">
+                    <td colspan="@colCount" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
                         截至 @asOf.ToString("yyyy-MM-dd") 暂无未清@(isAr ? "应收" : "应付")账款记录
                     </td>
                 </tr>
@@ -133,21 +128,21 @@
                     var partyNo = PartyCode(r.Contact, side);
                     <tr class="data-row" style="cursor:pointer" @onclick="@(() => ToggleParty(r.Contact.Id))" title="点击展开或收起未清单据明细">
                         <td class="ll-rep-code" style="white-space:nowrap">
-                            <span style="display:inline-block;width:14px;color:#64748b">@(open ? "▾" : "▸")</span>@partyNo
+                            <span style="display:inline-block;width:14px;color:var(--ll-muted)">@(open ? "▾" : "▸")</span>@partyNo
                         </td>
                         <td>
                             <a href="@($"{Ui.PartyPath(side)}/{r.Contact.Id}")" class="ll-rep-drill" style="font-weight:500"
                                @onclick:stopPropagation="true" title="@($"打开{side.Text()}卡片")">@r.Contact.Name</a>
-                            <span style="color:#94a3b8;font-size:var(--ll-fs-xs);margin-left:6px">(@r.Items.Count 笔)</span>
+                            <span style="color:var(--ll-muted-2);font-size:var(--ll-fs-xs);margin-left:6px">(@r.Items.Count 笔)</span>
                             <a href="@($"{Ui.Root(side)}/statement?contact={r.Contact.Id}")" class="ll-rep-drill"
-                               style="color:#64748b;font-size:var(--ll-fs-xs);margin-left:8px"
+                               style="color:var(--ll-muted);font-size:var(--ll-fs-xs);margin-left:8px"
                                @onclick:stopPropagation="true" title="@($"查看{side.Text()}对账单")">对账单</a>
                         </td>
                         @for (var k = 0; k < heads.Length; k++)
                         {
                             var amt = r.Buckets[k];
                             <td class="ll-rep-num @(k == 0 ? "gl-sep" : "")"
-                                style="@(k == heads.Length - 1 && amt != 0 ? "color:#b91c1c" : null)">
+                                style="@(k == heads.Length - 1 && amt != 0 ? "color:var(--ll-danger)" : null)">
                                 @FmtAmt(amt)
                             </td>
                         }
@@ -161,7 +156,7 @@
                                 }
                                 else if (r.Currency == "*")
                                 {
-                                    <span style="font-family:var(--ll-font-sans);font-size:var(--ll-fs-xs);color:#64748b">多币种</span>
+                                    <span style="font-family:var(--ll-font-sans);font-size:var(--ll-fs-xs);color:var(--ll-muted)">多币种</span>
                                 }
                                 else
                                 {
@@ -177,12 +172,12 @@
                         {
                             var item = ir.I;
                             var docHref = ir.Href;
-                            <tr style="background:#fafbfd">
-                                <td class="ll-rep-code" style="padding-left:26px;color:#64748b">
+                            <tr style="background:var(--ll-surface-subtle)">
+                                <td class="ll-rep-code" style="padding-left:26px;color:var(--ll-muted)">
                                     <a href="@Ui.EntryLink(side, item.Entry.No)" class="ll-rep-drill" title="查看分类账分录">#@item.Entry.No</a>
                                 </td>
-                                <td style="padding-left:14px;font-size:var(--ll-fs-sm);color:#334155">
-                                    <span style="color:#64748b">@item.Entry.DocType.Text()</span>
+                                <td style="padding-left:14px;font-size:var(--ll-fs-sm);color:var(--ll-text-2)">
+                                    <span style="color:var(--ll-muted)">@item.Entry.DocType.Text()</span>
                                     @if (docHref != null)
                                     {
                                         <a href="@docHref" class="ll-rep-drill" style="margin-left:4px">@item.Entry.DocNo</a>
@@ -191,14 +186,14 @@
                                     {
                                         <span style="margin-left:4px">@item.Entry.DocNo</span>
                                     }
-                                    <span style="color:#64748b;margin-left:10px;font-size:var(--ll-fs-xs)">到期 @Ui.D(item.Entry.DueDate)</span>
+                                    <span style="color:var(--ll-muted);margin-left:10px;font-size:var(--ll-fs-xs)">到期 @Ui.D(item.Entry.DueDate)</span>
                                     @if (item.DaysOverdue > 0)
                                     {
-                                        <span style="color:#b91c1c;margin-left:6px;font-size:var(--ll-fs-xs);font-weight:500">逾期 @item.DaysOverdue 天</span>
+                                        <span style="color:var(--ll-danger);margin-left:6px;font-size:var(--ll-fs-xs);font-weight:500">逾期 @item.DaysOverdue 天</span>
                                     }
                                     else
                                     {
-                                        <span style="color:#047857;margin-left:6px;font-size:var(--ll-fs-xs)">未到期</span>
+                                        <span style="color:var(--ll-success);margin-left:6px;font-size:var(--ll-fs-xs)">未到期</span>
                                     }
                                 </td>
                                 @for (var k = 0; k < heads.Length; k++)

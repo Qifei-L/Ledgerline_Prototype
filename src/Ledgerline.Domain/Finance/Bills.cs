@@ -15,7 +15,8 @@ public record BillLineReq(string Account, decimal Amount, List<string>? Taxes = 
 public record BillReq(string Side, string Contact, DateTime Date, List<BillLineReq> Lines, string? DocType = null,
     bool AmountsIncludeTax = false, string? CurrencyCode = null, DateTime? DueDate = null, string? ExternalDocNo = null,
     string? Description = null, string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? DocumentDate = null,
-    decimal? CurrencyRate = null, string? Salesperson = null, string? ShipTo = null, string? BillTo = null);
+    decimal? CurrencyRate = null, string? Salesperson = null, DocAddress? ShipTo = null, DocAddress? BillTo = null,
+    Dictionary<string, decimal>? ParallelRates = null, string? PartyGroup = null);
 /// BC Update Document: the fields of a posted invoice that can still change (and its open ledger entry with them).
 public record UpdateDocReq(string? ExternalDocNo = null, DateTime? DueDate = null, DateTime? PmtDiscountDate = null);
 public record CancelReq(DateTime? Date = null, string? ReasonCode = null);
@@ -65,8 +66,12 @@ public partial class GlBook
         d.Currency = cur;
         d.EnteredRate = EnteredRate(r.CurrencyRate, cur);
         d.Rate = DocRate(cur, r.Date, d.EnteredRate);
+        d.ParallelRates = ParallelRatesOf(M, r.ParallelRates);
         d.PaymentTerms = contact.PaymentTerms;
         d.Dept = r.Dept; d.Project = r.Project; d.ReasonCode = r.ReasonCode;
+        // 单据上改的客户 / 供应商过账组（只有科目行，不用一般业务过账组）：应收 / 应付和往来分录都按它。
+        d.PartyGroup = GlOps.DocGroups(M, contact, side == CvSide.Customer, null, r.PartyGroup).Party;
+        contact = M.PostingContact(d)!;
 
         // Signs: a customer invoice debits receivables, a vendor bill credits payables; a credit memo the other way.
         var s = (side == CvSide.Customer ? 1 : -1) * (type == BillDocType.Invoice ? 1 : -1);
@@ -187,7 +192,8 @@ public partial class GlBook
         }).ToList();
         var cm = PostBill(new BillReq(side == CvSide.Customer ? "customer" : "vendor", contact.Name, r?.Date ?? orig.Date, lines, "credit",
             AmountsIncludeTax: true, CurrencyCode: orig.Currency, ExternalDocNo: orig.ExtDocNo == "" ? null : orig.ExtDocNo,
-            Description: $"取消 {orig.No}", Dept: orig.Dept, Project: orig.Project, ReasonCode: r?.ReasonCode, CurrencyRate: orig.EnteredRate, Salesperson: orig.Salesperson, ShipTo: orig.ShipTo, BillTo: orig.BillTo));
+            Description: $"取消 {orig.No}", Dept: orig.Dept, Project: orig.Project, ReasonCode: r?.ReasonCode, CurrencyRate: orig.EnteredRate, Salesperson: orig.Salesperson, ShipTo: orig.ShipTo, BillTo: orig.BillTo,
+            ParallelRates: orig.ParallelRates, PartyGroup: orig.PartyGroup));
         cm.AppliesToDocId = DocId.From(orig.Id);
         var e = CvEntries.First(x => x.Side == side && x.DocId == cm.Id && x.DocNo == cm.No);
         ApplySet(cm, e, [new ApplyTarget(entry)], cm.Date, NextApplicationNo());
@@ -236,7 +242,8 @@ public static class BillOps
                 Taxes: l.TaxIds.Select(id => m.Tax(id)!.Code).ToList(), LineDiscountPct: l.LineDiscountPct)).ToList(),
             orig.Dept, orig.Project, null, null, orig.Currency == "" ? null : orig.Currency, orig.PaymentTerms == "" ? null : orig.PaymentTerms,
             null, orig.ExtDocNo == "" ? null : orig.ExtDocNo, DocumentDate: orig.DocumentDate, CurrencyRate: orig.EnteredRate,
-            PricesIncludeTax: orig.PricesIncludeTax, Salesperson: orig.Salesperson, ShipTo: orig.ShipTo, BillTo: orig.BillTo);
+            PricesIncludeTax: orig.PricesIncludeTax, Salesperson: orig.Salesperson, ShipTo: orig.ShipTo, BillTo: orig.BillTo,
+            ParallelRates: orig.ParallelRates, GenBus: orig.GenBus, PartyGroup: orig.PartyGroup);
         return (cm, draft);
     }
 }

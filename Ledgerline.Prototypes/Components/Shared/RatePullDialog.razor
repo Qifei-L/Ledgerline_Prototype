@@ -1,0 +1,79 @@
+@* 拉取汇率对话框：选汇率源和日期区间，把区间里每个公布日的汇率写进账套（补历史汇率：如 2024 年开账、2026 年才加平行币种）。
+   Currency 有值 = 只拉这一个币种（币种明细页）；空 = 账套全部外币（币种汇率列表）。区间默认从最早一笔分录到今天。 *@
+@inject UiBook Book
+@inject ISnackbar Snackbar
+@inject Ledgerline.Application.Platform.RateSourceService Rates
+
+<MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">拉取汇率@(Currency != null ? $" {Currency}" : "")</MudText></TitleContent>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudSelect T="string" @bind-Value="_source" Label="汇率源" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var s in _sources)
+                {
+                    <MudSelectItem T="string" Value="s.Code">@s.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <DateRangeFilter @bind-From="_from" @bind-To="_to" Label="日期区间" Required="true" />
+            <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
+                区间里每个公布日存一条；开始日是周末、节假日时，另存它之前最近的一天。那天已有手工值的照用手工值。
+            </MudText>
+        </MudStack>
+        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))" Disabled="_busy">取消</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Pull"
+                   Disabled="@(_busy || _source == null || _from == null || _to == null)">@(_busy ? "正在拉取…" : "拉取")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    /// 只拉这个币种；空 = 账套全部外币。
+    [Parameter] public string? Currency { get; set; }
+    /// 拉完（写进了汇率）后。
+    [Parameter] public EventCallback OnDone { get; set; }
+
+    IReadOnlyList<RateSourceInfo> _sources = [];
+    string? _source, _err;
+    DateTime? _from, _to;
+    bool _busy, _wasVisible;
+
+    /// 每次打开：来源默认第一个，区间默认最早一笔分录（没有分录时是今年 1 月 1 日）到今天。
+    protected override void OnParametersSet()
+    {
+        if (Visible && !_wasVisible)
+        {
+            _err = null;
+            _sources = Rates.ListSources();
+            _source ??= _sources.FirstOrDefault()?.Code;
+            _to = DateTime.Today;
+            _from = Rates.FirstEntryDate(Book.Me) ?? new DateTime(DateTime.Today.Year, 1, 1);
+        }
+        _wasVisible = Visible;
+    }
+
+    async Task Pull()
+    {
+        if (_source == null || _from is not { } f || _to is not { } t) return;
+        _err = null; _busy = true;
+        try
+        {
+            var r = await Rates.PullRangeIntoBookAsync(Book.Me, _source, f, t, Currency);
+            if (r.Saved.Count > 0)
+                Snackbar.Add($"已从 {r.Source} 取到 {f:yyyy-MM-dd} ~ {t:yyyy-MM-dd} 的汇率：" +
+                    string.Join("、", r.Saved.Select(s => $"{s.Currency}{(s.Publisher == "" ? "" : $"（{s.Publisher}）")} {s.Days} 天")), Severity.Success);
+            if (r.KeptManual > 0) Snackbar.Add($"其中 {r.KeptManual} 天已有手工汇率，照用手工的", Severity.Info);
+            if (r.Missing.Count > 0) Snackbar.Add($"{r.Source} 没有这些币种：{string.Join("、", r.Missing)}，没更新", Severity.Warning);
+            await VisibleChanged.InvokeAsync(false);
+            await OnDone.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is RateFetchException or ArgumentException or DomainException)
+        {
+            _err = $"没拉到汇率：{ex.Message}";
+        }
+        finally { _busy = false; }
+    }
+}

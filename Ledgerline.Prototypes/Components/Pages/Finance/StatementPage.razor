@@ -37,21 +37,7 @@
             </MudSelect>
         </div>
 
-        <div class="ll-seg" role="tablist" aria-label="对账期间快捷">
-            <button type="button" class="ll-seg-btn @(_preset == "thisMonth" ? "active" : "")" @onclick="@(() => SetPreset("thisMonth"))">本月</button>
-            <button type="button" class="ll-seg-btn @(_preset == "thisQuarter" ? "active" : "")" @onclick="@(() => SetPreset("thisQuarter"))">本季</button>
-            <button type="button" class="ll-seg-btn @(_preset == "thisYear" ? "active" : "")" @onclick="@(() => SetPreset("thisYear"))">本年</button>
-        </div>
-
-        <div class="ll-search" style="width:136px">
-            <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
-        </div>
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
-        <div class="ll-search" style="width:136px">
-            <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
-        </div>
+        <DateRangeFilter From="_from" FromChanged="OnFromChanged" To="_to" ToChanged="OnToChanged" Required="true" Label="" />
     </div>
 
     <div class="ll-rep-bar-right">
@@ -80,7 +66,7 @@
             <span>本位币：<b>@co.Currency</b></span>
         </div>
 
-        <div style="text-align:center;padding:44px 16px;color:#94a3b8;font-size:var(--ll-fs-base);border-top:1px solid #e2e8f0">
+        <div style="text-align:center;padding:44px 16px;color:var(--ll-muted-2);font-size:var(--ll-fs-base);border-top:1px solid var(--ll-border)">
             @if (contact == null)
             {
                 <span>当前账簿暂无@(side.Text())档案。</span>
@@ -123,48 +109,48 @@ else
             </header>
 
             @* Official External Statement Counterparty & Statement Metadata Block *@
-            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px 32px;padding:12px 2px 12px;border-bottom:1px solid #e2e8f0;font-size:var(--ll-fs-sm);color:#475569">
+            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px 32px;padding:12px 2px 12px;border-bottom:1px solid var(--ll-border);font-size:var(--ll-fs-sm);color:var(--ll-text-2)">
                 <div style="min-width:260px;flex:1 1 320px;display:flex;flex-direction:column;gap:3px">
                     <div>
-                        <span style="color:#64748b">@(isAr ? "致客户" : "致供应商")：</span>
-                        <a href="@($"{Ui.PartyPath(side)}/{contact.Id}")" class="ll-rep-drill" style="font-weight:700;font-size:var(--ll-fs-base);color:#0f172a">@contact.Name</a>
+                        <span style="color:var(--ll-muted)">@(isAr ? "致客户" : "致供应商")：</span>
+                        <a href="@($"{Ui.PartyPath(side)}/{contact.Id}")" class="ll-rep-drill" style="font-weight:700;font-size:var(--ll-fs-base);color:var(--ll-text)">@contact.Name</a>
                         @if (!string.IsNullOrWhiteSpace(partyNo))
                         {
                             <span class="ll-rep-code" style="margin-left:8px">@partyNo</span>
                         }
                     </div>
                     <div>
-                        <span style="color:#64748b">账单地址：</span>
-                        <span style="color:#334155">@(string.IsNullOrWhiteSpace(address) ? "—" : address)</span>
+                        <span style="color:var(--ll-muted)">账单地址：</span>
+                        <span style="color:var(--ll-text-2)">@(string.IsNullOrWhiteSpace(address) ? "—" : address)</span>
                     </div>
                     <div>
-                        <span style="color:#64748b">税号 / VAT：</span>
-                        <span class="ll-rep-code" style="color:#334155">@(string.IsNullOrWhiteSpace(contact.VatRegNo) ? "—" : contact.VatRegNo)</span>
+                        <span style="color:var(--ll-muted)">税号 / VAT：</span>
+                        <span class="ll-rep-code" style="color:var(--ll-text-2)">@(string.IsNullOrWhiteSpace(contact.VatRegNo) ? "—" : contact.VatRegNo)</span>
                         @if (!string.IsNullOrWhiteSpace(contactInfo))
                         {
-                            <span style="color:#94a3b8;margin:0 8px">|</span>
-                            <span style="color:#334155">@contactInfo</span>
+                            <span style="color:var(--ll-muted-2);margin:0 8px">|</span>
+                            <span style="color:var(--ll-text-2)">@contactInfo</span>
                         }
                     </div>
                 </div>
 
                 <div style="min-width:240px;display:flex;flex-direction:column;gap:3px;text-align:right">
                     <div>
-                        <span style="color:#64748b">对账期间：</span>
-                        <b style="color:#0f172a">@s.From.ToString("yyyy年MM月dd日") ～ @s.To.ToString("yyyy年MM月dd日")</b>
+                        <span style="color:var(--ll-muted)">对账期间：</span>
+                        <b style="color:var(--ll-text)">@s.From.ToString("yyyy年MM月dd日") ～ @s.To.ToString("yyyy年MM月dd日")</b>
                     </div>
                     <div>
-                        <span style="color:#64748b">结算币种：</span>
-                        <b style="color:#0f172a">@cur</b>（原币）
+                        <span style="color:var(--ll-muted)">结算币种：</span>
+                        <b style="color:var(--ll-text)">@cur</b>（原币）
                         @if (!string.IsNullOrWhiteSpace(contact.PaymentTerms))
                         {
-                            <span style="color:#94a3b8;margin:0 6px">|</span>
-                            <span style="color:#64748b">付款条件：</span><b style="color:#0f172a">@contact.PaymentTerms</b>
+                            <span style="color:var(--ll-muted-2);margin:0 6px">|</span>
+                            <span style="color:var(--ll-muted)">付款条件：</span><b style="color:var(--ll-text)">@contact.PaymentTerms</b>
                         }
                     </div>
                     <div>
-                        <span style="color:#64748b">期末余额：</span>
-                        <span class="ll-rep-num" style="font-weight:700;font-size:var(--ll-fs-base);color:#0f172a">@cur @A(s.Currency,s.Closing)</span>
+                        <span style="color:var(--ll-muted)">期末余额：</span>
+                        <span class="ll-rep-num" style="font-weight:700;font-size:var(--ll-fs-base);color:var(--ll-text)">@cur @A(s.Currency,s.Closing)</span>
                     </div>
                 </div>
             </div>
@@ -210,7 +196,7 @@ else
                     @if (s.Lines.Count == 0)
                     {
                         <tr>
-                            <td colspan="7" style="text-align:center;padding:22px;color:#94a3b8">
+                            <td colspan="7" style="text-align:center;padding:22px;color:var(--ll-muted-2)">
                                 本期间无新增单据、收付款或折扣变动
                             </td>
                         </tr>
@@ -234,7 +220,7 @@ else
                                     }
                                 </td>
                                 <td>@l.Description</td>
-                                <td class="ll-rep-code" style="color:#64748b">@(l.Due.HasValue ? Ui.D(l.Due) : "—")</td>
+                                <td class="ll-rep-code" style="color:var(--ll-muted)">@(l.Due.HasValue ? Ui.D(l.Due) : "—")</td>
                                 <td class="ll-rep-num gl-sep">@A(s.Currency,l.Amount)</td>
                                 <td class="ll-rep-num">@A(s.Currency,l.Balance)</td>
                             </tr>
@@ -255,15 +241,15 @@ else
             @if (s.Overdue.Count > 0)
             {
                 <div style="margin-top:24px">
-                    <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-bottom:6px;border-bottom:1px solid #cbd5e1;margin-bottom:8px">
-                        <div style="font-size:var(--ll-fs-base);font-weight:700;color:#0f172a;letter-spacing:0.02em">
+                    <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-bottom:6px;border-bottom:1px solid var(--ll-border-strong);margin-bottom:8px">
+                        <div style="font-size:var(--ll-fs-base);font-weight:700;color:var(--ll-text);letter-spacing:0.02em">
                             逾期未结单据提醒（截至 @s.To.ToString("yyyy年MM月dd日")）
                         </div>
-                        <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:var(--ll-fs-xs);color:#475569">
+                        <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:var(--ll-fs-xs);color:var(--ll-text-2)">
                             <span>1-30天：<b class="ll-rep-num">@A(s.Currency,ov1_30)</b></span>
                             <span>31-60天：<b class="ll-rep-num">@A(s.Currency,ov31_60)</b></span>
                             <span>61-90天：<b class="ll-rep-num">@A(s.Currency,ov61_90)</b></span>
-                            <span>90天以上：<b class="ll-rep-num" style="@(ov90Plus != 0 ? "color:#b91c1c" : null)">@A(s.Currency,ov90Plus)</b></span>
+                            <span>90天以上：<b class="ll-rep-num" style="@(ov90Plus != 0 ? "color:var(--ll-danger)" : null)">@A(s.Currency,ov90Plus)</b></span>
                         </div>
                     </div>
 
@@ -287,10 +273,10 @@ else
                                         <a href="@Ui.EntryLink(side, o.Entry.No)" class="ll-rep-drill" title="@($"查看分类账分录 #{o.Entry.No}")">@o.Entry.DocNo</a>
                                     </td>
                                     <td>@o.Entry.DocType.Text()</td>
-                                    <td class="ll-rep-code" style="color:#64748b">@Ui.D(o.Entry.Date)</td>
+                                    <td class="ll-rep-code" style="color:var(--ll-muted)">@Ui.D(o.Entry.Date)</td>
                                     <td class="ll-rep-code">@Ui.D(o.Entry.DueDate)</td>
-                                    <td class="ll-rep-num gl-sep" style="color:#b91c1c;font-weight:600">@o.DaysOverdue 天</td>
-                                    <td style="font-size:var(--ll-fs-sm);color:#475569">@OverdueBucketLabel(o.DaysOverdue)</td>
+                                    <td class="ll-rep-num gl-sep" style="color:var(--ll-danger);font-weight:600">@o.DaysOverdue 天</td>
+                                    <td style="font-size:var(--ll-fs-sm);color:var(--ll-text-2)">@OverdueBucketLabel(o.DaysOverdue)</td>
                                     <td class="ll-rep-num gl-sep">@A(s.Currency,o.Remaining)</td>
                                 </tr>
                             }

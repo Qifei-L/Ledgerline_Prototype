@@ -7,278 +7,134 @@ using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Infrastructure.Platform;
 
-/// National Bank of Cambodia (NBC) reference exchange-rate provider (USD base with KHR & regional Southeast Asian currencies).
-public sealed class NbcRateSourceProvider : IRateSourceProvider
+// 汇率源：每个类对应一个网上的汇率接口，在 DependencyInjection 里各注册一行。加来源照着写一个类即可。
+// 拉不到（连不上、来源报错、这天没有数据）一律抛 RateFetchException，不用任何内置数字顶替。
+
+/// Frankfurter（v2，https://frankfurter.dev）：各国央行公布的汇率，不要钥匙，可按历史日期取。用哪家央行由账套决定，会计不挑：
+/// 和瑞尔有关的账套（本位币 KHR、有 KHR 外币或平行币种、或国家 KH）先取柬埔寨国家银行（NBC，官方汇率），NBC 没有的币种再取
+/// 欧洲央行（ECB）；其他账套只取 ECB。每个币种取请求日期当天或之前最近一天的数（往前看 14 天：周末、节假日没有数）。
+public sealed class FrankfurterRateSourceProvider : IRateSourceProvider
 {
-    static readonly (string Quote, decimal Rate)[] ReferenceRates =
-    [
-        ("KHR", 4070.00m),
-        ("THB", 34.45m),
-        ("VND", 25380.00m),
-        ("CNY", 7.2150m),
-        ("EUR", 0.9215m),
-        ("SGD", 1.3360m),
-        ("GBP", 0.7860m),
-        ("JPY", 153.40m),
-        ("AUD", 1.5280m),
-        ("MYR", 4.4350m),
-        ("HKD", 7.7780m),
-        ("IDR", 15850.00m)
-    ];
+    const string Api = "https://api.frankfurter.dev/v2";
+    const int DaysBack = 14;
 
     public RateSourceInfo Info { get; } = new(
-        Code: "NBC",
-        Name: "National Bank of Cambodia (NBC)",
-        BaseCurrency: "USD",
-        Country: "KH",
+        Code: "FRANKFURTER",
+        Name: "Frankfurter",
+        BaseCurrency: "",
+        Country: "",
         LiveHttpSupported: true,
-        Description: "Official Cambodia central bank reference rates (USD/KHR and regional currencies) with offline reference snapshot fallback.");
+        Description: "各国央行公布的汇率：和瑞尔有关的账套用柬埔寨国家银行（NBC），NBC 没有的币种和其他账套用欧洲央行（ECB）");
 
-    public async Task<IReadOnlyList<FetchedExchangeRate>> FetchRatesAsync(DateTime date, CancellationToken ct = default)
+    /// 每家央行公布哪些币种（/v2/providers），一天取一次。
+    static (DateTime At, Dictionary<string, HashSet<string>> Map)? _providers;
+    static readonly SemaphoreSlim ProvidersLock = new(1, 1);
+
+    /// q.From 空：每个币种一条（q.Date 当天或之前最近一天）。q.From 有值：q.From ~ q.Date 里每个公布日一条，另加 q.From 之前最近的
+    /// 一个公布日（q.From 是周末、节假日时，那几天用它）；按年分段去取。
+    public async Task<IReadOnlyList<FetchedExchangeRate>> FetchRatesAsync(RateQuery q, CancellationToken ct = default)
     {
-        var effectiveDate = date == default ? DateTime.UtcNow.Date : date.Date;
+        var to = RateHttp.NotAfterToday(q.Date);
+        var range = q.From is { } f0 && f0.Date <= to;
+        var start = range ? q.From!.Value.Date : to;
+        var from = start.AddDays(-DaysBack);
+        var baseCur = q.BaseCurrency.Trim().ToUpperInvariant();
+        var book = (q.BookCurrencies ?? q.Currencies).Select(c => c.Trim().ToUpperInvariant());
+        var khr = baseCur == "KHR" || q.Country.Trim().Equals("KH", StringComparison.OrdinalIgnoreCase) || book.Contains("KHR");
+        var providers = await Providers(ct);
+        var result = new List<FetchedExchangeRate>();
+        var got = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { baseCur };
         var now = DateTime.UtcNow;
-
-        var merged = ReferenceRates.ToDictionary(x => x.Quote, x => x.Rate, StringComparer.OrdinalIgnoreCase);
-
-        // Optional live fetch via public Frankfurter endpoint (never throws on offline dev machines)
-        var live = await RateSourceHttpHelper.TryFetchFrankfurterAsync("USD", effectiveDate, ct);
-        if (live != null)
+        foreach (var key in khr ? new[] { "NBC", "ECB" } : ["ECB"])
         {
-            foreach (var (quote, rate) in live.Rates)
-                merged[quote] = rate;
-            effectiveDate = live.Date;
+            if (!providers.TryGetValue(key, out var has) || !has.Contains(baseCur)) continue;
+            var wanted = (q.Currencies.Count == 0 ? has : q.Currencies.Select(c => c.Trim().ToUpperInvariant()))
+                .Where(c => has.Contains(c) && !got.Contains(c)).Distinct().Order(StringComparer.Ordinal).ToList();
+            if (wanted.Count == 0) continue;
+            var rows = new List<RateHttp.RateRow>();
+            for (var a = from; a <= to; a = a.AddYears(1))
+            {
+                var b = a.AddYears(1).AddDays(-1) < to ? a.AddYears(1).AddDays(-1) : to;
+                var url = $"{Api}/providers/{key.ToLowerInvariant()}/rates?base={baseCur}&quotes={string.Join(',', wanted)}&from={a:yyyy-MM-dd}&to={b:yyyy-MM-dd}";
+                var body = await RateHttp.GetStringAsync($"{Info.Name}（{key}）", url, ct);
+                rows.AddRange(RateHttp.ParseRateRows(body) ?? throw new RateFetchException($"{Info.Name}（{key}）返回的内容看不懂"));
+            }
+            foreach (var g in rows.Where(r => r.Base == baseCur && r.Date <= to && wanted.Contains(r.Quote)).GroupBy(r => r.Quote))
+            {
+                if (range)
+                {
+                    // q.From 之前只留最近的一天；之后每天都要（同一天重复的取一条）。
+                    var before = g.Where(r => r.Date < start).MaxBy(r => r.Date);
+                    var days = g.Where(r => r.Date >= start).GroupBy(r => r.Date).Select(d => d.First());
+                    foreach (var r in before is null ? days : days.Prepend(before))
+                        result.Add(new FetchedExchangeRate(Info.Code, r.Date, baseCur, g.Key, r.Rate, now, key));
+                }
+                else
+                {
+                    var last = g.MaxBy(r => r.Date)!;
+                    result.Add(new FetchedExchangeRate(Info.Code, last.Date, baseCur, g.Key, last.Rate, now, key));
+                }
+                got.Add(g.Key);
+            }
         }
+        return result;
+    }
 
-        return merged
-            .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(kv => new FetchedExchangeRate(Info.Code, effectiveDate, Info.BaseCurrency, kv.Key, kv.Value, now))
-            .ToList();
+    static async Task<Dictionary<string, HashSet<string>>> Providers(CancellationToken ct)
+    {
+        await ProvidersLock.WaitAsync(ct);
+        try
+        {
+            if (_providers is { } c && c.At > DateTime.UtcNow.AddDays(-1)) return c.Map;
+            var body = await RateHttp.GetStringAsync("Frankfurter", $"{Api}/providers", ct);
+            var map = RateHttp.ParseProviders(body) ?? throw new RateFetchException("Frankfurter 的央行列表看不懂");
+            _providers = (DateTime.UtcNow, map);
+            return map;
+        }
+        finally { ProvidersLock.Release(); }
     }
 }
 
-/// European Central Bank (ECB) daily euro reference-rate provider (ported from Rust EcbFeed CSV parser + offline fallback).
-public sealed class EcbRateSourceProvider : IRateSourceProvider
-{
-    public const string EcbBaseUrl = "https://data-api.ecb.europa.eu";
-
-    static readonly (string Quote, decimal Rate)[] ReferenceRates =
-    [
-        ("USD", 1.0852m),
-        ("CNY", 7.8295m),
-        ("GBP", 0.8530m),
-        ("JPY", 166.45m),
-        ("CHF", 0.9410m),
-        ("SGD", 1.4498m),
-        ("THB", 37.3850m),
-        ("HKD", 8.4405m),
-        ("AUD", 1.6582m),
-        ("CAD", 1.5095m),
-        ("MYR", 4.8125m),
-        ("KRW", 1508.50m),
-        ("IDR", 17200.00m),
-        ("VND", 27542.00m),
-        ("KHR", 4416.80m)
-    ];
-
-    public RateSourceInfo Info { get; } = new(
-        Code: "ECB",
-        Name: "European Central Bank (ECB)",
-        BaseCurrency: "EUR",
-        Country: "EU",
-        LiveHttpSupported: true,
-        Description: "Official European Central Bank daily euro reference rates (CSV feed) with offline reference snapshot fallback.");
-
-    public async Task<IReadOnlyList<FetchedExchangeRate>> FetchRatesAsync(DateTime date, CancellationToken ct = default)
-    {
-        var effectiveDate = date == default ? DateTime.UtcNow.Date : date.Date;
-        var now = DateTime.UtcNow;
-
-        var merged = ReferenceRates.ToDictionary(x => x.Quote, x => x.Rate, StringComparer.OrdinalIgnoreCase);
-
-        // Try ECB official CSV data API (mirroring Rust crates/infra/rate-sources/src/lib.rs)
-        var live = await RateSourceHttpHelper.TryFetchEcbCsvAsync(EcbBaseUrl, effectiveDate, ct);
-        if (live != null && live.Rates.Count > 0)
-        {
-            foreach (var (quote, rate) in live.Rates)
-                merged[quote] = rate;
-            effectiveDate = live.Date;
-        }
-
-        return merged
-            .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(kv => new FetchedExchangeRate(Info.Code, effectiveDate, Info.BaseCurrency, kv.Key, kv.Value, now))
-            .ToList();
-    }
-}
-
-/// Bank of Thailand (BOT) THB reference exchange-rate provider with offline reference snapshot fallback.
-public sealed class BotRateSourceProvider : IRateSourceProvider
-{
-    static readonly (string Quote, decimal Rate)[] ReferenceRates =
-    [
-        ("USD", 0.029028m),
-        ("EUR", 0.026749m),
-        ("CNY", 0.209434m),
-        ("GBP", 0.022816m),
-        ("JPY", 4.452830m),
-        ("SGD", 0.038781m),
-        ("HKD", 0.225776m),
-        ("AUD", 0.044354m),
-        ("MYR", 0.128737m),
-        ("VND", 736.7200m),
-        ("KHR", 118.1422m)
-    ];
-
-    public RateSourceInfo Info { get; } = new(
-        Code: "BOT",
-        Name: "Bank of Thailand (BOT)",
-        BaseCurrency: "THB",
-        Country: "TH",
-        LiveHttpSupported: true,
-        Description: "Bank of Thailand daily THB reference rates with offline reference snapshot fallback.");
-
-    public async Task<IReadOnlyList<FetchedExchangeRate>> FetchRatesAsync(DateTime date, CancellationToken ct = default)
-    {
-        var effectiveDate = date == default ? DateTime.UtcNow.Date : date.Date;
-        var now = DateTime.UtcNow;
-
-        var merged = ReferenceRates.ToDictionary(x => x.Quote, x => x.Rate, StringComparer.OrdinalIgnoreCase);
-
-        var live = await RateSourceHttpHelper.TryFetchFrankfurterAsync("THB", effectiveDate, ct);
-        if (live != null)
-        {
-            foreach (var (quote, rate) in live.Rates)
-                merged[quote] = rate;
-            effectiveDate = live.Date;
-        }
-
-        return merged
-            .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(kv => new FetchedExchangeRate(Info.Code, effectiveDate, Info.BaseCurrency, kv.Key, kv.Value, now))
-            .ToList();
-    }
-}
-
-/// People's Bank of China (PBOC / CFETS) CNY central parity reference-rate provider with offline fallback.
-public sealed class PbocRateSourceProvider : IRateSourceProvider
-{
-    static readonly (string Quote, decimal Rate)[] ReferenceRates =
-    [
-        ("USD", 0.138600m),
-        ("EUR", 0.127722m),
-        ("HKD", 1.078032m),
-        ("JPY", 21.261261m),
-        ("GBP", 0.108940m),
-        ("AUD", 0.211781m),
-        ("SGD", 0.185170m),
-        ("CAD", 0.192796m),
-        ("CHF", 0.120186m),
-        ("THB", 4.774775m),
-        ("MYR", 0.614692m),
-        ("VND", 3517.6715m),
-        ("KHR", 564.1026m)
-    ];
-
-    public RateSourceInfo Info { get; } = new(
-        Code: "PBOC",
-        Name: "People's Bank of China (PBOC / CFETS)",
-        BaseCurrency: "CNY",
-        Country: "CN",
-        LiveHttpSupported: true,
-        Description: "People's Bank of China / CFETS CNY central parity reference rates with offline reference snapshot fallback.");
-
-    public async Task<IReadOnlyList<FetchedExchangeRate>> FetchRatesAsync(DateTime date, CancellationToken ct = default)
-    {
-        var effectiveDate = date == default ? DateTime.UtcNow.Date : date.Date;
-        var now = DateTime.UtcNow;
-
-        var merged = ReferenceRates.ToDictionary(x => x.Quote, x => x.Rate, StringComparer.OrdinalIgnoreCase);
-
-        var live = await RateSourceHttpHelper.TryFetchFrankfurterAsync("CNY", effectiveDate, ct);
-        if (live != null)
-        {
-            foreach (var (quote, rate) in live.Rates)
-                merged[quote] = rate;
-            effectiveDate = live.Date;
-        }
-
-        return merged
-            .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(kv => new FetchedExchangeRate(Info.Code, effectiveDate, Info.BaseCurrency, kv.Key, kv.Value, now))
-            .ToList();
-    }
-}
-
-/// Safe HTTPS fetcher and ECB CSV / Frankfurter JSON parsers ported from Rust rate-sources crate.
-internal static class RateSourceHttpHelper
+/// 汇率源共用的 HTTPS 取数和解析。
+internal static class RateHttp
 {
     const int MaxAnswerBytes = 8 * 1024 * 1024;
-    static readonly TimeSpan LiveFetchTimeout = TimeSpan.FromSeconds(3);
+    static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
 
-    static readonly HttpClient SharedClient = CreateClient();
+    static readonly HttpClient Client = CreateClient();
 
     static HttpClient CreateClient()
     {
         var handler = new SocketsHttpHandler
         {
-            AllowAutoRedirect = false,
-            UseProxy = false,
-            ConnectTimeout = TimeSpan.FromSeconds(2),
+            AllowAutoRedirect = true,
+            MaxAutomaticRedirections = 3,
+            ConnectTimeout = TimeSpan.FromSeconds(8),
             PooledConnectionLifetime = TimeSpan.FromMinutes(5)
         };
-        var client = new HttpClient(handler)
-        {
-            Timeout = LiveFetchTimeout
-        };
+        var client = new HttpClient(handler) { Timeout = Timeout };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("ledgerline-rate-sources/1.0");
         return client;
     }
 
-    internal sealed record LiveSnapshot(DateTime Date, Dictionary<string, decimal> Rates);
+    /// Frankfurter v2 的一条汇率：1 Base = Rate Quote，Date 那天。
+    internal sealed record RateRow(DateTime Date, string Base, string Quote, decimal Rate);
 
-    public static async Task<LiveSnapshot?> TryFetchEcbCsvAsync(string baseUrl, DateTime date, CancellationToken ct)
+    internal static DateTime NotAfterToday(DateTime date) => date.Date > DateTime.UtcNow.Date ? DateTime.UtcNow.Date : date.Date;
+
+    /// 取一个网址的文本；任何失败都变成一句给会计看的话。
+    internal static async Task<string> GetStringAsync(string source, string url, CancellationToken ct)
     {
-        var d = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var url = $"{baseUrl.TrimEnd('/')}/service/data/EXR/D..EUR.SP00.A?startPeriod={d}&endPeriod={d}&format=csvdata";
-
-        var body = await TryGetStringAsync(url, ct);
-        if (string.IsNullOrWhiteSpace(body))
-            return null;
-
-        return ParseEcbCsv(body, date);
-    }
-
-    public static async Task<LiveSnapshot?> TryFetchFrankfurterAsync(string baseCurrency, DateTime date, CancellationToken ct)
-    {
-        var today = DateTime.UtcNow.Date;
-        var target = date > today ? today : date;
-        var d = target.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var url = $"https://api.frankfurter.dev/v1/{d}?base={Uri.EscapeDataString(baseCurrency.ToUpperInvariant())}";
-
-        var body = await TryGetStringAsync(url, ct);
-        if (string.IsNullOrWhiteSpace(body))
-            return null;
-
-        return ParseFrankfurterJson(body, target);
-    }
-
-    static async Task<string?> TryGetStringAsync(string url, CancellationToken ct)
-    {
-        if (!IsSafePublicHttpsUrl(url))
-            return null;
-
+        if (!IsSafePublicHttpsUrl(url)) throw new RateFetchException($"{source} 的地址不是公网 HTTPS 地址");
+        var host = new Uri(url).Host;
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            linked.CancelAfter(LiveFetchTimeout);
-
-            using var resp = await SharedClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, linked.Token);
-            if (!resp.IsSuccessStatusCode)
-                return null;
-
-            if (resp.Content.Headers.ContentLength is long len && len > MaxAnswerBytes)
-                return null;
+            linked.CancelAfter(Timeout);
+            using var resp = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+            if (resp.StatusCode == HttpStatusCode.NotFound) throw new RateFetchException($"{source} 没有这一天的汇率");
+            if (!resp.IsSuccessStatusCode) throw new RateFetchException($"{source} 返回错误 {(int)resp.StatusCode}");
+            if (resp.Content.Headers.ContentLength is long len && len > MaxAnswerBytes) throw new RateFetchException($"{source} 返回的内容太大");
 
             await using var stream = await resp.Content.ReadAsStreamAsync(linked.Token);
             using var ms = new MemoryStream();
@@ -286,134 +142,74 @@ internal static class RateSourceHttpHelper
             int read;
             while ((read = await stream.ReadAsync(buffer, linked.Token)) > 0)
             {
-                if (ms.Length + read > MaxAnswerBytes)
-                    return null;
+                if (ms.Length + read > MaxAnswerBytes) throw new RateFetchException($"{source} 返回的内容太大");
                 ms.Write(buffer, 0, read);
             }
-
             return Encoding.UTF8.GetString(ms.ToArray());
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch
-        {
-            // Offline dev machines, DNS blocks, firewalls, or upstream 5xx cleanly fall back to reference snapshots.
-            return null;
-        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) { throw new RateFetchException($"连 {host} 超时"); }
+        catch (HttpRequestException e) { throw new RateFetchException($"连不上 {host}（{e.HttpRequestError}）"); }
     }
 
-    /// Ports ECB "csvdata" parser from Rust crates/infra/rate-sources/src/lib.rs.
-    internal static LiveSnapshot? ParseEcbCsv(string body, DateTime fallbackDate)
-    {
-        var lines = body
-            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-            .Where(l => !string.IsNullOrWhiteSpace(l))
-            .ToList();
+    internal static bool TryDate(string? s, out DateTime d) =>
+        DateTime.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d);
 
-        if (lines.Count < 2)
-            return null;
-
-        var header = SplitCsvFields(lines[0]);
-        var curCol = header.FindIndex(h => h.Trim() == "CURRENCY");
-        var periodCol = header.FindIndex(h => h.Trim() == "TIME_PERIOD");
-        var valCol = header.FindIndex(h => h.Trim() == "OBS_VALUE");
-        if (curCol < 0 || periodCol < 0 || valCol < 0)
-            return null;
-
-        var rates = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
-        var latestDate = fallbackDate;
-
-        for (var i = 1; i < lines.Count; i++)
-        {
-            var fields = SplitCsvFields(lines[i]);
-            if (curCol >= fields.Count || periodCol >= fields.Count || valCol >= fields.Count)
-                continue;
-
-            var cur = fields[curCol].Trim().ToUpperInvariant();
-            var rawVal = fields[valCol].Trim();
-            var rawDate = fields[periodCol].Trim();
-            if (cur.Length != 3 || string.IsNullOrEmpty(rawVal))
-                continue;
-
-            if (!decimal.TryParse(rawVal, NumberStyles.Float, CultureInfo.InvariantCulture, out var rate) || rate <= 0)
-                continue;
-
-            if (DateTime.TryParseExact(rawDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
-                latestDate = dt;
-
-            rates[cur] = rate;
-        }
-
-        return rates.Count > 0 ? new LiveSnapshot(latestDate, rates) : null;
-    }
-
-    /// Parses Frankfurter v1 object format (`{ date, base, rates: { ... } }`) and v2 array format (`[{ date, base, quote, rate }]`).
-    internal static LiveSnapshot? ParseFrankfurterJson(string body, DateTime fallbackDate)
+    /// Frankfurter v2 的汇率：`[{ "date", "base", "quote", "rate" }]`（没有数据时是空数组）；看不懂时 null。
+    internal static List<RateRow>? ParseRateRows(string body)
     {
         try
         {
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
-            var rates = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
-            var effectiveDate = fallbackDate;
-
-            if (root.ValueKind == JsonValueKind.Object)
+            if (root.ValueKind != JsonValueKind.Array) return null;
+            var rows = new List<RateRow>();
+            foreach (var row in root.EnumerateArray())
             {
-                if (root.TryGetProperty("date", out var dateEl) &&
-                    DateTime.TryParseExact(dateEl.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
-                {
-                    effectiveDate = parsedDate;
-                }
-
-                if (root.TryGetProperty("rates", out var ratesEl) && ratesEl.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var prop in ratesEl.EnumerateObject())
-                    {
-                        if (prop.Name.Length == 3 && TryReadPositiveDecimal(prop.Value, out var val))
-                            rates[prop.Name.ToUpperInvariant()] = val;
-                    }
-                }
+                if (row.ValueKind != JsonValueKind.Object) continue;
+                var quote = row.TryGetProperty("quote", out var qEl) ? qEl.GetString()?.Trim().ToUpperInvariant() : null;
+                var bas = row.TryGetProperty("base", out var bEl) ? bEl.GetString()?.Trim().ToUpperInvariant() : null;
+                if (quote is not { Length: 3 } || bas is not { Length: 3 }) continue;
+                if (!row.TryGetProperty("rate", out var rEl) || !TryReadPositiveDecimal(rEl, out var val)) continue;
+                if (!row.TryGetProperty("date", out var dEl) || !TryDate(dEl.GetString(), out var date)) continue;
+                rows.Add(new RateRow(date, bas, quote, val));
             }
-            else if (root.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var row in root.EnumerateArray())
-                {
-                    if (row.ValueKind != JsonValueKind.Object) continue;
-                    var quote = row.TryGetProperty("quote", out var qEl) ? qEl.GetString()?.Trim().ToUpperInvariant() : null;
-                    if (quote is not { Length: 3 }) continue;
-                    if (!row.TryGetProperty("rate", out var rEl) || !TryReadPositiveDecimal(rEl, out var val)) continue;
-
-                    if (row.TryGetProperty("date", out var dEl) &&
-                        DateTime.TryParseExact(dEl.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
-                    {
-                        effectiveDate = parsedDate;
-                    }
-
-                    rates[quote] = val;
-                }
-            }
-
-            return rates.Count > 0 ? new LiveSnapshot(effectiveDate, rates) : null;
+            return rows;
         }
-        catch
-        {
-            return null;
-        }
+        catch (JsonException) { return null; }
     }
 
-    static bool TryReadPositiveDecimal(JsonElement el, out decimal value)
+    /// Frankfurter v2 的央行列表 `[{ "key", "pivot_currency", "currencies": [...] }]`：每家（key 大写）公布的币种，含它的枢轴币。
+    internal static Dictionary<string, HashSet<string>>? ParseProviders(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Array) return null;
+            var map = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in root.EnumerateArray())
+            {
+                if (p.ValueKind != JsonValueKind.Object || !p.TryGetProperty("key", out var kEl) || kEl.GetString() is not { Length: > 0 } key) continue;
+                var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (p.TryGetProperty("pivot_currency", out var pv) && pv.GetString() is { Length: 3 } pivot) set.Add(pivot.ToUpperInvariant());
+                if (p.TryGetProperty("currencies", out var cs) && cs.ValueKind == JsonValueKind.Array)
+                    foreach (var c in cs.EnumerateArray())
+                        if (c.GetString() is { Length: 3 } code) set.Add(code.ToUpperInvariant());
+                map[key.Trim().ToUpperInvariant()] = set;
+            }
+            return map.Count > 0 ? map : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    internal static bool TryReadPositiveDecimal(JsonElement el, out decimal value)
     {
         value = 0;
         if (el.ValueKind == JsonValueKind.Number)
         {
-            if (el.TryGetDecimal(out var dec) && dec > 0)
-            {
-                value = dec;
-                return true;
-            }
-            if (el.TryGetDouble(out var dbl) && dbl > 0 && !double.IsInfinity(dbl) && !double.IsNaN(dbl))
+            if (el.TryGetDecimal(out var dec) && dec > 0) { value = dec; return true; }
+            if (el.TryGetDouble(out var dbl) && dbl > 0 && !double.IsInfinity(dbl) && !double.IsNaN(dbl) && dbl < (double)decimal.MaxValue)
             {
                 value = (decimal)dbl;
                 return value > 0;
@@ -422,9 +218,7 @@ internal static class RateSourceHttpHelper
         else if (el.ValueKind == JsonValueKind.String)
         {
             var text = el.GetString()?.Trim();
-            if (!string.IsNullOrEmpty(text) &&
-                decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var dec) &&
-                dec > 0)
+            if (!string.IsNullOrEmpty(text) && decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var dec) && dec > 0)
             {
                 value = dec;
                 return true;
@@ -433,67 +227,21 @@ internal static class RateSourceHttpHelper
         return false;
     }
 
-    static List<string> SplitCsvFields(string line)
-    {
-        var fields = new List<string>();
-        var sb = new StringBuilder();
-        var quoted = false;
-
-        for (var i = 0; i < line.Length; i++)
-        {
-            var c = line[i];
-            if (c == '"')
-            {
-                if (quoted && i + 1 < line.Length && line[i + 1] == '"')
-                {
-                    sb.Append('"');
-                    i++;
-                }
-                else
-                {
-                    quoted = !quoted;
-                }
-            }
-            else if (c == ',' && !quoted)
-            {
-                fields.Add(sb.ToString());
-                sb.Clear();
-            }
-            else
-            {
-                sb.Append(c);
-            }
-        }
-
-        fields.Add(sb.ToString());
-        return fields;
-    }
-
-    /// SSRF guard ported from Rust frankfurter.rs: only HTTPS, public host/IP (never loopback, private, link-local, or CGNAT).
+    /// 只许公网 HTTPS（不许本机、内网、链路本地、CGNAT 地址）。
     static bool IsSafePublicHttpsUrl(string url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            return false;
-        if (!uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase))
-            return false;
-        if (string.IsNullOrWhiteSpace(uri.Host))
-            return false;
-        if (uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        if (IPAddress.TryParse(uri.Host.Trim('[', ']'), out var ip))
-            return IsPublicIp(ip);
-
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (!uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)) return false;
+        if (string.IsNullOrWhiteSpace(uri.Host)) return false;
+        if (uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return false;
+        if (IPAddress.TryParse(uri.Host.Trim('[', ']'), out var ip)) return IsPublicIp(ip);
         return true;
     }
 
     static bool IsPublicIp(IPAddress ip)
     {
-        if (ip.IsIPv4MappedToIPv6)
-            ip = ip.MapToIPv4();
-
-        if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))
-            return false;
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any)) return false;
 
         if (ip.AddressFamily == AddressFamily.InterNetwork)
         {
@@ -511,8 +259,7 @@ internal static class RateSourceHttpHelper
 
         if (ip.AddressFamily == AddressFamily.InterNetworkV6)
         {
-            if (ip.IsIPv6LinkLocal || ip.IsIPv6Multicast || ip.IsIPv6SiteLocal)
-                return false;
+            if (ip.IsIPv6LinkLocal || ip.IsIPv6Multicast || ip.IsIPv6SiteLocal) return false;
             var b = ip.GetAddressBytes();
             if ((b[0] & 0xFE) == 0xFC) return false;              // Unique local fc00::/7
             return true;

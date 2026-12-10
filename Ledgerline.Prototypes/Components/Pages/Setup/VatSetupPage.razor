@@ -34,7 +34,7 @@
             @foreach (var x in t.Repartition)
             {
                 <div>@x.Use.Text()@(x.Doc == TaxDoc.CreditMemo ? "贷项" : "") @x.Percent.ToString("0.##")% → @(x.AccountId == 0 ? "本行科目" : _acc[x.AccountId])@(x.IsNonDeductible ? "（不可抵扣）" : "")@(x.Unrealized ? "（未实现）" : "")
-                    @if (x.Tags.Count > 0) { <span style="color:#64748b"> [@string.Join(", ", x.Tags)]</span> }</div>
+                    @if (x.Tags.Count > 0) { <span style="color:var(--ll-muted)"> [@string.Join(", ", x.Tags)]</span> }</div>
             }
         </div>
     };

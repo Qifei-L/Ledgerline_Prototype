@@ -18,15 +18,7 @@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">期间</span>
-        <div class="ll-search" style="width:138px">
-            <MudDatePicker Date="from" DateChanged="@(d => _from = d)" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
-        </div>
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
-        <div class="ll-search" style="width:138px">
-            <MudDatePicker Date="to" DateChanged="@(d => _to = d)" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
-        </div>
+        <DateRangeFilter From="from" FromChanged="@(d => _from = d)" To="to" ToChanged="@(d => _to = d)" Required="true" Label="" />
     </div>
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, from, to))">
@@ -77,7 +69,7 @@
         <tbody>
             @if (rows.Count == 0)
             {
-                <tr><td colspan="12" style="text-align:center;padding:36px;color:#94a3b8">这个期间没有存货收发，也没有结存</td></tr>
+                <tr><td colspan="12" style="text-align:center;padding:36px;color:var(--ll-muted-2)">这个期间没有存货收发，也没有结存</td></tr>
             }
             @foreach (var r in rows)
             {
@@ -85,7 +77,7 @@
                 <tr class="data-row">
                     <td class="ll-rep-code"><a href="@card" class="ll-rep-drill" title="查看存货明细账">@r.Item.No</a></td>
                     <td>@r.Item.Name</td>
-                    <td style="color:#64748b">@r.Item.Unit</td>
+                    <td style="color:var(--ll-muted)">@r.Item.Unit</td>
                     <td class="ll-rep-num gl-sep">@Qty(r.OpenQty)</td>
                     <td class="ll-rep-num">@Amt(r.OpenValue)</td>
                     <td class="ll-rep-num gl-sep">@Qty(r.InQty)</td>

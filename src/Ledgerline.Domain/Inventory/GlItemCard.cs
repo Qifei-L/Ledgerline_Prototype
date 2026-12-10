@@ -41,6 +41,21 @@ public partial class GlBook
         ? Money.Round(UnitCost(i) / (1 - i.ProfitPercent / 100))
         : i.UnitPrice;
 
+    /// The item card's sales price on a document in a currency. The card's price is in LCY, so a foreign-currency document
+    /// gets it at the document's rate (the typed one, else the rate table's on the date); an LCY document keeps it.
+    public decimal EffectivePriceIn(Item i, string currency, DateTime date, decimal? rate = null) =>
+        LcyPriceIn(EffectivePrice(i), currency, date, rate);
+
+    /// A price or cost kept in LCY (item card, last direct cost, standard cost) on a document in a currency: divided by the
+    /// document's rate and rounded in that currency, as ResolvePurchasePrice converts costs. An LCY document keeps it.
+    public decimal LcyPriceIn(decimal lcy, string currency, DateTime date, decimal? rate = null) =>
+        currency == "" ? lcy : RoundIn(currency, lcy / DocRate(currency, date, rate));
+
+    /// The cost a purchase line starts with when no price list applies: last direct cost, else standard cost, in the
+    /// document's currency.
+    public decimal CardCostIn(Item i, string currency, DateTime date, decimal? rate = null) =>
+        LcyPriceIn(LastDirectCost(i) > 0m ? LastDirectCost(i) : i.StandardCost, currency, date, rate);
+
     /// The profit % shown on the card: derived from price and cost when 利润=价格−成本.
     public decimal ShownProfitPercent(Item i) => i.PriceCalc == PriceProfitCalc.ProfitFromPrice && i.UnitPrice != 0
         ? Math.Round((i.UnitPrice - UnitCost(i)) / i.UnitPrice * 100, 2, MidpointRounding.AwayFromZero)

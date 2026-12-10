@@ -1,0 +1,77 @@
+@* 维度（部门、项目）合成一个框：点开是左右两列（Mud 的 MudList）——左边是维度，右边是选中那个维度的值，打勾选。
+   一行每个维度最多一个值：再勾一个就换掉原来那个，取消勾就清掉；框上的 × 两个都清。值仍是维度值的名称，和 DimPicker 一样。 *@
+@inject UiBook Book
+@inject Ledgerline.Application.BcConfig.BcConfigService BcConfig
+
+<div style="position:relative">
+    <MudTextField T="string" Value="@Text()" ReadOnly="true" Label="@Label" Placeholder="@Placeholder" Clearable="true" OnClearButtonClick="Clear" Disabled="Disabled"
+                  Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ArrowDropDown" OnAdornmentClick="Toggle" @onclick="Toggle"
+                  Variant="Variant" Margin="Margin.Dense" />
+    <MudPopover Open="_open" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Paper="true">
+        <MudStack Row="true" Spacing="0">
+            <MudList T="string" SelectionMode="SelectionMode.SingleSelection" SelectedValue="_dim" SelectedValueChanged="@(v => _dim = v ?? DeptDim)" Dense="true">
+                <MudListItem T="string" Value="@DeptDim" Text="部门" SecondaryText="@(NameOf(DeptDim, Dept) ?? "")" />
+                <MudListItem T="string" Value="@ProjectDim" Text="项目" SecondaryText="@(NameOf(ProjectDim, Project) ?? "")" />
+            </MudList>
+            <MudDivider Vertical="true" FlexItem="true" />
+            <div style="max-height:320px;overflow-y:auto;min-width:240px">
+                <MudList T="string" SelectionMode="SelectionMode.MultiSelection" CheckBoxColor="Color.Primary" Dense="true"
+                         SelectedValues="Picked(_dim)" SelectedValuesChanged="@(v => Pick(_dim, v))">
+                    @foreach (var (code, name) in Choices(_dim))
+                    {
+                        <MudListItem T="string" Value="@name" Text="@(code == name || code == "" ? name : $"{code} {name}")" />
+                    }
+                </MudList>
+            </div>
+        </MudStack>
+    </MudPopover>
+    <MudOverlay Visible="_open" VisibleChanged="@(v => _open = v)" AutoClose="true" />
+</div>
+
+@code {
+    [Parameter] public string? Dept { get; set; }
+    [Parameter] public string? Project { get; set; }
+    /// 改了以后给出（部门, 项目），没选的是 null。
+    [Parameter] public EventCallback<(string? Dept, string? Project)> ValueChanged { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public Variant Variant { get; set; } = Variant.Outlined;
+
+    const string DeptDim = "DEPT", ProjectDim = "PROJECT";
+    bool _open;
+    /// The dimension whose values the right column lists.
+    string _dim = DeptDim;
+
+    void Toggle() { if (!Disabled) _open = !_open; }
+
+    List<(string Code, string Name)> Choices(string dim)
+    {
+        var list = BcConfig.DimensionChoices(Book.Me).Where(v => v.Dimension == dim).Select(v => (v.Code, v.Name)).ToList();
+        // A value already on the line that the list does not have (typed before, or since blocked): keep it selectable.
+        var cur = dim == DeptDim ? Dept : Project;
+        if (!string.IsNullOrWhiteSpace(cur) && !list.Any(v => Same(v.Code, v.Name, cur))) list.Insert(0, ("", cur));
+        return list;
+    }
+
+    static bool Same(string code, string name, string s) =>
+        name.Equals(s, StringComparison.OrdinalIgnoreCase) || code.Equals(s, StringComparison.OrdinalIgnoreCase);
+
+    /// The list entry a value stands for (a code shows as its value's name).
+    string? NameOf(string dim, string? val) => string.IsNullOrWhiteSpace(val) ? null
+        : BcConfig.DimensionChoices(Book.Me).FirstOrDefault(v => v.Dimension == dim && Same(v.Code, v.Name, val!))?.Name ?? val;
+
+    IReadOnlyCollection<string> Picked(string dim) => NameOf(dim, dim == DeptDim ? Dept : Project) is { } n ? [n] : [];
+
+    string Text() => string.Join(" · ", new[] { NameOf(DeptDim, Dept), NameOf(ProjectDim, Project) }.Where(x => x != null));
+
+    /// 勾了新的就换成新的（每个维度只留一个）；取消勾就清掉这个维度。
+    Task Pick(string dim, IReadOnlyCollection<string>? values)
+    {
+        var old = Picked(dim);
+        var v = (values ?? []).FirstOrDefault(x => !old.Contains(x)) ?? (values ?? []).FirstOrDefault();
+        return dim == DeptDim ? ValueChanged.InvokeAsync((v, Project)) : ValueChanged.InvokeAsync((Dept, v));
+    }
+
+    Task Clear() => ValueChanged.InvokeAsync((null, null));
+}

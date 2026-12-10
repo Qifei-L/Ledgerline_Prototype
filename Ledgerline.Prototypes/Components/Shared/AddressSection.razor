@@ -1,6 +1,8 @@
 @* 「地址」FastTab of a trade document. Sales: 收货地址 + 开票地址; purchases: 收货地址 (where the goods arrive) + 供应商地址.
-   The text is a snapshot kept on the document: picking an address copies it, and it can be edited by hand. No G/L effect.
+   The address is a snapshot kept on the document field by field (DocAddress: 名称、地址 1、地址 2、邮编、城市、省、国家、联系人、电话):
+   picking an address copies its fields; each field is edited in place (a borderless input row). No G/L effect.
    ReadOnly: the posted / released view, shown only when the document has an address. *@
+@using Ledgerline.Domain.GeneralLedger
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
@@ -9,63 +11,84 @@
     @if (ShipTo != null || BillTo != null)
     {
         <FastTab Title="地址" Expanded="false">
-            <Field Label="@ShipLabel" Summary="@FirstLine(ShipTo)"><span style="white-space:pre-line">@ShipTo</span></Field>
+            <Field Label="@ShipLabel" Summary="@(ShipTo?.Lines().FirstOrDefault())"><span style="white-space:pre-line">@ShipTo</span></Field>
             <Field Label="@BillLabel"><span style="white-space:pre-line">@BillTo</span></Field>
         </FastTab>
     }
 }
+else if (Inline)
+{
+    @* 两张卡片直接放进外面的表单格子里，各占一格。 *@
+    @Box(true)
+    @Box(false)
+}
 else
 {
     <FastTab Title="地址" Wide="true" Expanded="@(ShipTo != null || BillTo != null)">
-        <div class="ll-form-grid">
-            <div>
-                <MudTextField T="string" Value="ShipTo" ValueChanged="@(v => SetShip(v))" Label="@ShipLabel" Lines="3"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled" />
-                @if (!Disabled && Choices().Count > 0)
-                {
-                    <MudMenu Label="选地址" Size="Size.Small" Variant="Variant.Text" Dense="true">
-                        @foreach (var (label, text) in Choices())
-                        {
-                            <MudMenuItem OnClick="@(() => SetShip(text))">@label</MudMenuItem>
-                        }
-                    </MudMenu>
-                }
-            </div>
-            <div>
-                <MudTextField T="string" Value="BillTo" ValueChanged="@(v => SetBill(v))" Label="@BillLabel" Lines="3"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled" />
-                @if (!Disabled && Choices().Count > 0)
-                {
-                    <MudMenu Label="选地址" Size="Size.Small" Variant="Variant.Text" Dense="true">
-                        @foreach (var (label, text) in Choices())
-                        {
-                            <MudMenuItem OnClick="@(() => SetBill(text))">@label</MudMenuItem>
-                        }
-                    </MudMenu>
-                }
-            </div>
+        <div class="ll-form-grid ll-rows">
+            @Box(true)
+            @Box(false)
         </div>
     </FastTab>
 }
 
 @code {
+    /// 一个地址，和表单里一个字段一样宽，没有框：上面一行小字标签，右边「更换」（选卡片上的地址，最后一项「不填地址」是清空）；
+    /// 下面九栏各一行，左边灰色标签，右边就是能直接改的字（不带框的输入行，改完离开这一栏就存）。九栏都出，两个地址的同一栏在同一行上。
+    RenderFragment Box(bool ship) => __builder =>
+    {
+        var a = (ship ? ShipTo : BillTo) ?? new DocAddress();
+        <div class="ll-addr">
+            <div class="ll-addr-head">
+                <span class="ll-addr-label">@(ship ? ShipLabel : BillLabel)</span>
+                @if (!Disabled && Choices().Count > 0)
+                {
+                    <MudMenu Label="更换" Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Dense="true">
+                        @foreach (var (label, address) in Choices())
+                        {
+                            <MudMenuItem OnClick="@(() => Set(ship, address))">@label</MudMenuItem>
+                        }
+                        @if (!a.IsBlank) { <MudMenuItem OnClick="@(() => Set(ship, null))">不填地址</MudMenuItem> }
+                    </MudMenu>
+                }
+            </div>
+            <dl class="ll-addr-rows">
+                @foreach (var (label, value, with) in Rows(a))
+                {
+                    <dt>@label</dt>
+                    <dd>
+                        <MudTextField T="string" Value="@value" ValueChanged="@(v => Set(ship, with(v ?? "")))" Variant="Variant.Text" Underline="false"
+                                      Margin="Margin.Dense" Disabled="Disabled" />
+                    </dd>
+                }
+            </dl>
+        </div>
+    };
+
     [Parameter] public bool Sales { get; set; }
+    /// 只出两个地址框，不带自己的「地址」折叠区（放进别的折叠区里用）。
+    [Parameter] public bool Inline { get; set; }
     [Parameter] public string? Contact { get; set; }
     [Parameter] public string? Location { get; set; }
-    [Parameter] public string? ShipTo { get; set; }
-    [Parameter] public EventCallback<string?> ShipToChanged { get; set; }
-    [Parameter] public string? BillTo { get; set; }
-    [Parameter] public EventCallback<string?> BillToChanged { get; set; }
+    [Parameter] public DocAddress? ShipTo { get; set; }
+    [Parameter] public EventCallback<DocAddress?> ShipToChanged { get; set; }
+    [Parameter] public DocAddress? BillTo { get; set; }
+    [Parameter] public EventCallback<DocAddress?> BillToChanged { get; set; }
     [Parameter] public bool ReadOnly { get; set; }
     [Parameter] public bool Disabled { get; set; }
 
     string ShipLabel => "收货地址";
     string BillLabel => Sales ? "开票地址" : "供应商地址";
 
-    IReadOnlyList<(string Label, string Text)> Choices() => Ledger.DocAddresses(Book.Me, Contact, Location, Sales).Choices;
+    IReadOnlyList<(string Label, DocAddress Address)> Choices() => Ledger.DocAddresses(Book.Me, Contact, Location, Sales).Choices;
 
-    static string? FirstLine(string? s) => s?.Split('\n')[0];
+    /// 九栏：标签、现在的值、改了这一栏之后的地址。
+    static (string Label, string Value, Func<string, DocAddress> With)[] Rows(DocAddress a) =>
+    [
+        ("名称", a.Name, v => a with { Name = v }), ("地址 1", a.Address, v => a with { Address = v }), ("地址 2", a.Address2, v => a with { Address2 = v }),
+        ("邮编", a.PostCode, v => a with { PostCode = v }), ("城市", a.City, v => a with { City = v }), ("省 / 州", a.County, v => a with { County = v }),
+        ("国家", a.Country, v => a with { Country = v }), ("联系人", a.Contact, v => a with { Contact = v }), ("电话", a.Phone, v => a with { Phone = v })
+    ];
 
-    Task SetShip(string? v) => ShipToChanged.InvokeAsync(string.IsNullOrWhiteSpace(v) ? null : v);
-    Task SetBill(string? v) => BillToChanged.InvokeAsync(string.IsNullOrWhiteSpace(v) ? null : v);
+    Task Set(bool ship, DocAddress? a) => (ship ? ShipToChanged : BillToChanged).InvokeAsync(a?.Clean());
 }

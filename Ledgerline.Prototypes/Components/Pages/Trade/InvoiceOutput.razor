@@ -1,0 +1,156 @@
+@page "/trade/invoices/{SideSeg}/{No}/print"
+@using Ledgerline.Application.Trade
+@inject UiBook Book
+@inject TradeApp Trade
+@inject IJSRuntime JS
+@inject Ledgerline.Application.Reporting.OutputAuditApp Output
+
+@* 发票输出（发票页上的「输出」）：一张发票的预览，顶上选格式（PDF / Excel）再输出。标题不标「草稿」，没过账的也照正式样子出。
+   版式：左上公司、右上标题和单号；下面左边往来方和地址，右边日期等一列；行表；右下合计一列。
+   合计：没过账的和发票页一样按试过账算；已过账的读过出的那张发票的往来分录、税务分录。 *@
+@if (Load() is { } d)
+{
+    var open = d.Status == InvoiceDraftStatus.Open.StatusText();
+    var sales = d.Side == "sales";
+    var title = InvoiceOutputParts.Title(d);
+    var t = Totals(d.No, open);
+    var anyDisc = d.Lines.Any(l => l.LineDiscountPct != 0);
+    <PageTitle>@title @d.No</PageTitle>
+    <div class="ll-rep-bar ll-inv-bar">
+        <div class="ll-rep-bar-left">
+            <MudLink Href="@($"/trade/invoices/{SideSeg}/{d.No}")">← 返回 @d.No</MudLink>
+        </div>
+        @* 选格式再输出：PDF = 打印这一页（在打印窗口里打印或存成 PDF）；Excel = 同样内容的 .xlsx，直接下载。 *@
+        <div class="ll-rep-bar-right">
+            <MudSelect T="string" @bind-Value="_format" Label="格式" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Style="width:120px">
+                <MudSelectItem T="string" Value="@("pdf")">PDF</MudSelectItem>
+                <MudSelectItem T="string" Value="@("excel")">Excel</MudSelectItem>
+            </MudSelect>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small"
+                       StartIcon="@(_format == "excel" ? Icons.Material.Outlined.TableView : Icons.Material.Outlined.Print)" OnClick="@(() => Export(d, t))">输出</MudButton>
+        </div>
+    </div>
+
+    <section class="ll-rep-sheet ll-inv">
+        <header class="ll-inv-head">
+            <div class="ll-inv-company">@Book.Company().Name</div>
+            <div class="ll-inv-titlebox">
+                <h1 class="ll-inv-title">@title</h1>
+                <div class="ll-inv-no">@(d.PostedDocument ?? d.No)</div>
+            </div>
+        </header>
+
+        <div class="ll-inv-top">
+            <div class="ll-inv-parties">
+                <div>
+                    <div class="ll-inv-label">@(sales ? "客户" : "供应商")</div>
+                    @* 地址第一行通常就是往来方名称：那样就不再单写一遍名称。 *@
+                    @if (d.BillTo == null || d.BillTo.Name != d.Contact) { <div class="ll-inv-party">@d.Contact</div> }
+                    @if (d.BillTo != null) { <div class="ll-inv-addr">@d.BillTo</div> }
+                </div>
+                @if (d.ShipTo != null)
+                {
+                    <div>
+                        <div class="ll-inv-label">收货地址</div>
+                        <div class="ll-inv-addr">@d.ShipTo</div>
+                    </div>
+                }
+            </div>
+            <dl class="ll-inv-kv">
+                @foreach (var (label, value) in InvoiceOutputParts.Fields(d)) { <dt>@label</dt><dd>@value</dd> }
+            </dl>
+        </div>
+
+        <table class="ll-inv-lines">
+            <thead>
+                <tr>
+                    <th class="n">行</th><th>商品 / 科目</th><th>说明</th>
+                    <th class="r">数量</th><th class="r">单价</th>
+                    @if (anyDisc) { <th class="r">折扣 %</th> }
+                    <th>税</th><th class="r">金额</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var l in d.Lines)
+                {
+                    var account = l.LineType == "Account";
+                    <tr>
+                        <td class="n">@l.LineNo</td>
+                        <td>@InvoiceOutputParts.LineName(l)</td>
+                        <td>@l.Description</td>
+                        <td class="r">@(account ? "" : l.Qty.ToString("0.###"))</td>
+                        <td class="r">@(account ? "" : l.UnitPrice.ToString("#,0.00####"))</td>
+                        @if (anyDisc) { <td class="r">@(l.LineDiscountPct == 0 ? "" : l.LineDiscountPct.ToString("0.##"))</td> }
+                        <td>@string.Join("、", l.Taxes)</td>
+                        <td class="r">@l.Amount.ToString("N2")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="ll-inv-bottom">
+            <div class="ll-inv-notes">
+                @if (d.Comment != null)
+                {
+                    <div class="ll-inv-label">备注</div>
+                    <div class="ll-inv-addr">@d.Comment</div>
+                }
+                @if (t?.Error is { } err)
+                {
+                    <div class="ll-inv-warn">这张草稿现在还过不了账，税额和含税合计算不出：@err</div>
+                }
+            </div>
+            <dl class="ll-inv-totals">
+                @foreach (var r in InvoiceOutputParts.Totals(d, t))
+                {
+                    <dt class="@r.Kind">@r.Label</dt><dd class="@r.Kind">@InvoiceOutputParts.Money(r)</dd>
+                }
+            </dl>
+        </div>
+
+        <footer class="ll-inv-foot">
+            <span>共 @d.Lines.Count 行</span>
+            <span>输出时间 @DateTime.Now.ToString("yyyy-MM-dd HH:mm")</span>
+        </footer>
+    </section>
+}
+else
+{
+    <MudAlert Severity="Severity.Warning">找不到发票 @No</MudAlert>
+}
+
+@code {
+    [Parameter] public string SideSeg { get; set; } = "";
+    [Parameter] public string No { get; set; } = "";
+
+    InvoiceDraftView? Load()
+    {
+        try { return Trade.InvoiceDraft(Book.Me, No); }
+        catch (Exception) { return null; }
+    }
+
+    // 没过账：试过账算；已过账：读过出的那张发票的分录。
+    DocTotalsView? Totals(string no, bool open)
+    {
+        try { return open ? Trade.InvoiceDraftTotals(Book.Me, no) : Trade.InvoiceDraftPostedTotals(Book.Me, no); }
+        catch (Exception) { return null; }
+    }
+
+    string _format = "pdf";
+
+    async Task Export(InvoiceDraftView d, DocTotalsView? t)
+    {
+        if (_format == "excel")
+        {
+            // 和这一页同样的内容生成 .xlsx 下载（单号.xlsx），记一条导出日志。
+            var file = $"{d.PostedDocument ?? d.No}.xlsx";
+            using var stream = new MemoryStream(InvoiceOutputParts.Excel(Book.Company().Name, d, t));
+            using var streamRef = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("llDownloadFile", file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", streamRef, false);
+            Output.Exported(Book.Me, $"发票 {No}", file);
+            return;
+        }
+        Output.Printed(Book.Me, $"发票 {No}");
+        await JS.InvokeVoidAsync("window.print");
+    }
+}

@@ -26,23 +26,7 @@
 
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
-        <div class="ll-seg" role="tablist" aria-label="会计期间快捷">
-            <button type="button" class="ll-seg-btn @(_preset == "thisMonth" ? "active" : "")" @onclick="@(() => SetPreset("thisMonth"))">本月</button>
-            <button type="button" class="ll-seg-btn @(_preset == "prevMonth" ? "active" : "")" @onclick="@(() => SetPreset("prevMonth"))">上月</button>
-            <button type="button" class="ll-seg-btn @(_preset == "thisQuarter" ? "active" : "")" @onclick="@(() => SetPreset("thisQuarter"))">本季</button>
-            <button type="button" class="ll-seg-btn @(_preset == "thisYear" ? "active" : "")" @onclick="@(() => SetPreset("thisYear"))">本年</button>
-            <button type="button" class="ll-seg-btn @(_preset == "prevYear" ? "active" : "")" @onclick="@(() => SetPreset("prevYear"))">上年</button>
-        </div>
-
-        <div class="ll-search" style="width:136px">
-            <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
-        </div>
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
-        <div class="ll-search" style="width:136px">
-            <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
-        </div>
+        <DateRangeFilter From="_from" FromChanged="OnFromChanged" To="_to" ToChanged="OnToChanged" Required="true" Label="" />
 
         <div class="ll-search" style="width:220px">
             <AccountPicker Value="@_accFrom" ValueChanged="@((string? v) => _accFrom = v)" Label="科目" />
@@ -99,7 +83,7 @@
             @if (accounts.Count == 0)
             {
                 <tr>
-                    <td colspan="7" style="text-align:center;padding:36px;color:#94a3b8">
+                    <td colspan="7" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
                         @from.ToString("yyyy-MM-dd") ~ @to.ToString("yyyy-MM-dd") 期间所选科目没有余额，也没有发生额
                     </td>
                 </tr>

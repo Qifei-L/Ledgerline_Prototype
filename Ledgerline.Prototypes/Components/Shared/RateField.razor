@@ -11,6 +11,7 @@
     <MudNumericField T="decimal?" Value="Value" ValueChanged="@(v => Changed(v, table))" Label="@($"汇率（1 {Currency} = ? {baseCur}）")"
                      Placeholder="@(table?.ToString("0.######"))" Disabled="Disabled" Min="0" HideSpinButtons="true" Immediate="false"
                      HelperText="@(Value == null ? (table == null ? "汇率表里没有这天的汇率，请填写" : $"按汇率表 {table:0.######}") : $"手填；汇率表为 {table?.ToString("0.######") ?? "—"}")"
+                     HelperTextOnFocus="@(table != null)"
                      Variant="Variant.Outlined" Margin="Margin.Dense" />
 }
 

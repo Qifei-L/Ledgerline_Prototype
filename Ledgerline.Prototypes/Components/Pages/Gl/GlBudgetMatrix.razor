@@ -71,12 +71,12 @@
         <table class="ll-rep-table" style="font-size:var(--ll-fs-sm)">
             <thead>
                 <tr class="tier1">
-                    <th rowspan="2" class="l" style="position:sticky;left:0;z-index:2;background:#f8fafc;border-right:1px solid #cbd5e1;min-width:190px">会计科目</th>
+                    <th rowspan="2" class="l" style="position:sticky;left:0;z-index:2;background:var(--ll-surface-subtle);border-right:1px solid var(--ll-border-strong);min-width:190px">会计科目</th>
                     @foreach (var m in months)
                     {
                         <th colspan="@(_pct ? 4 : 3)" class="c gl-sep">@(m.Month)月</th>
                     }
-                    <th colspan="@(_pct ? 4 : 3)" class="c gl-sep" style="background:#f1f5f9">全年汇总</th>
+                    <th colspan="@(_pct ? 4 : 3)" class="c gl-sep" style="background:var(--ll-border-subtle)">全年汇总</th>
                 </tr>
                 <tr>
                     @foreach (var _ in months)
@@ -89,12 +89,12 @@
                             <th class="r" style="min-width:54px">%</th>
                         }
                     }
-                    <th class="r gl-sep" style="min-width:86px;background:#f1f5f9">实际</th>
-                    <th class="r" style="min-width:86px;background:#f1f5f9">预算</th>
-                    <th class="r" style="min-width:86px;background:#f1f5f9">差额</th>
+                    <th class="r gl-sep" style="min-width:86px;background:var(--ll-border-subtle)">实际</th>
+                    <th class="r" style="min-width:86px;background:var(--ll-border-subtle)">预算</th>
+                    <th class="r" style="min-width:86px;background:var(--ll-border-subtle)">差额</th>
                     @if (_pct)
                     {
-                        <th class="r" style="min-width:58px;background:#f1f5f9">%</th>
+                        <th class="r" style="min-width:58px;background:var(--ll-border-subtle)">%</th>
                     }
                 </tr>
             </thead>
@@ -103,7 +103,7 @@
                 @if (rows.Count == 0)
                 {
                     <tr>
-                        <td colspan="@(1 + 13 * (_pct ? 4 : 3))" style="text-align:center;padding:36px;color:#94a3b8">
+                        <td colspan="@(1 + 13 * (_pct ? 4 : 3))" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
                             @(_year)年度暂无损益或预算科目数据
                         </td>
                     </tr>
@@ -114,7 +114,7 @@
                     {
                         var rowDiff = r.YearActual - r.YearBudget;
                         <tr class="data-row">
-                            <td style="position:sticky;left:0;z-index:1;background:#ffffff;border-right:1px solid #e2e8f0;white-space:nowrap">
+                            <td style="position:sticky;left:0;z-index:1;background:var(--ll-surface);border-right:1px solid var(--ll-border);white-space:nowrap">
                                 <span class="ll-rep-code" style="margin-right:6px">@r.Code</span>@r.Name
                             </td>
 
@@ -137,7 +137,7 @@
                                 <td class="ll-rep-num muted">
                                     @if (r.NoDimBudget)
                                     {
-                                        <span style="color:#94a3b8;font-size:var(--ll-fs-xs)">未分维度</span>
+                                        <span style="color:var(--ll-muted-2);font-size:var(--ll-fs-xs)">未分维度</span>
                                     }
                                     else if (bud == 0)
                                     {
@@ -173,7 +173,7 @@
                                 }
                             }
 
-                            <td class="ll-rep-num gl-sep" style="font-weight:600;background:#fafbfd">
+                            <td class="ll-rep-num gl-sep" style="font-weight:600;background:var(--ll-surface-subtle)">
                                 @if (r.YearActual != 0)
                                 {
                                     <a href="@DrillYear(r.Code)" class="ll-rep-drill" title="查看 @(_year) 全年发生分录">@r.YearActual.ToString("N0")</a>
@@ -183,10 +183,10 @@
                                     <span class="zero">—</span>
                                 }
                             </td>
-                            <td class="ll-rep-num muted" style="font-weight:600;background:#fafbfd">
+                            <td class="ll-rep-num muted" style="font-weight:600;background:var(--ll-surface-subtle)">
                                 @if (r.NoDimBudget)
                                 {
-                                    <span style="color:#94a3b8;font-size:var(--ll-fs-xs);font-weight:500">预算未分维度</span>
+                                    <span style="color:var(--ll-muted-2);font-size:var(--ll-fs-xs);font-weight:500">预算未分维度</span>
                                 }
                                 else if (r.YearBudget == 0)
                                 {
@@ -197,7 +197,7 @@
                                     @r.YearBudget.ToString("N0")
                                 }
                             </td>
-                            <td class="ll-rep-num" style="font-weight:600;background:#fafbfd">
+                            <td class="ll-rep-num" style="font-weight:600;background:var(--ll-surface-subtle)">
                                 @if (r.YearActual == 0 && r.YearBudget == 0)
                                 {
                                     <span class="zero">—</span>
@@ -209,7 +209,7 @@
                             </td>
                             @if (_pct)
                             {
-                                <td class="ll-rep-num muted" style="font-weight:600;background:#fafbfd">
+                                <td class="ll-rep-num muted" style="font-weight:600;background:var(--ll-surface-subtle)">
                                     @if (r.YearBudget == 0)
                                     {
                                         <span class="zero">—</span>
@@ -229,7 +229,7 @@
             {
                 <tfoot>
                     <tr class="grand">
-                        <td style="position:sticky;left:0;z-index:2;background:#f8fafc;border-right:1px solid #cbd5e1;white-space:nowrap">
+                        <td style="position:sticky;left:0;z-index:2;background:var(--ll-surface-subtle);border-right:1px solid var(--ll-border-strong);white-space:nowrap">
                             合 计（共 @rows.Count 个科目）
                         </td>
                         @for (var i = 0; i < 12; i++)

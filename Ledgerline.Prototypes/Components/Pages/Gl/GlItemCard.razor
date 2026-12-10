@@ -17,7 +17,6 @@
     <CardPage Title="@($"{item.No} · {item.Name}")" En="Item Card">
         <Actions>
             <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Edit" Href="@($"/gl/items/{Id}/edit")">编辑</MudButton>
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => { _code = item.No; _err = null; _rename = true; })">改编号</MudButton>
             <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" OnClick="@(() => { _err = null; _delete = true; })">删除</MudButton>
         </Actions>
         <ChildContent>
@@ -226,19 +225,6 @@
     </CardPage>
 
 
-    <MudDialog @bind-Visible="_rename" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">改编号</MudText></TitleContent>
-        <DialogContent>
-            <MudTextField T="string" @bind-Value="_code" Label="新编号" Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" />
-            <MudText Typo="Typo.caption" Class="mt-1" Style="color:var(--ll-gray-600)">单据和账里记的是商品本身，改编号后照样对得上。</MudText>
-            @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@_err</MudAlert> }
-        </DialogContent>
-        <DialogActions>
-            <MudButton OnClick="@(() => _rename = false)">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Rename" Disabled="@string.IsNullOrWhiteSpace(_code)">保存</MudButton>
-        </DialogActions>
-    </MudDialog>
-
     <MudDialog @bind-Visible="_delete" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
         <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">删除商品</MudText></TitleContent>
         <DialogContent>
@@ -255,8 +241,7 @@
 @code {
     [Parameter] public int Id { get; set; }
 
-    bool _rename, _delete;
-    string _code = "";
+    bool _delete;
     string? _err;
 
     record Move(string Label, string Href, string DocNo, decimal Qty);
@@ -290,16 +275,6 @@
             d.Moves.Select(e => new Move($"{e.Date:yyyy-MM-dd} {e.Loc}", $"/gl/doc/{e.DocId}", e.DocNo, e.Qty)).ToList(),
             year, d.ThisYear, d.All,
             d.OnHand.Select(x => (TrackLabel(x.No, x.Loc, x.Expiry), x.Qty)).ToList());
-    }
-
-    void Rename()
-    {
-        _err = null;
-        string no;
-        try { no = Inventory.RenameItemCode(Book.Me, Id, new RenameCodeReq(_code.Trim())).No; }
-        catch (Exception ex) when (ex is ArgumentException or Ledgerline.Domain.Platform.DomainException) { _err = ex.Message; return; }
-        _rename = false;
-        Snackbar.Add($"编号已改为 {no}", Severity.Success);
     }
 
     void Delete()

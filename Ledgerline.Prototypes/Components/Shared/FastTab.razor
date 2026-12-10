@@ -1,32 +1,33 @@
-@* One FastTab of a card page. Fields flow into two columns (one on narrow screens).
-   Collapsed: the header shows the Promoted fields' values on the right, as BC does.
-   Additional fields stay hidden until "显示更多". The body always renders (hidden by CSS),
-   so the Fields can register their importance with the tab. *@
-<section class="@Css">
-    <div class="ll-ft-head" @onclick="Toggle">
-        <MudIcon Icon="@(_open ? Icons.Material.Filled.ExpandMore : Icons.Material.Filled.ChevronRight)" Class="ll-ft-chev" />
-        <span class="ll-ft-title">@Title</span>
-        @if (!_open && _promoted.Count > 0)
-        {
-            <span class="ll-ft-promo">
-                @foreach (var f in _promoted.Where(f => !string.IsNullOrEmpty(f.SummaryText)))
-                {
-                    <span title="@f.Label">@f.SummaryText</span>
-                }
-            </span>
-        }
-    </div>
-    <div class="ll-ft-body">
+@* One FastTab of a card page: a MudExpansionPanel (CardPage puts them in one MudExpansionPanels). Fields flow into two
+   columns (one on narrow screens). Collapsed: the header shows the Promoted fields' values on the right, as BC does.
+   Additional fields stay hidden until "显示更多". KeepContentAlive keeps the body rendered while collapsed, so the Fields
+   can register their importance with the tab and auto-sized text boxes measure their content. *@
+<MudExpansionPanel @bind-Expanded="_open" KeepContentAlive="true" Class="@Css">
+    <TitleContent>
+        <div class="ll-ft-head" title="@Tip">
+            <MudText Typo="Typo.subtitle1" Class="ll-ft-title">@Title</MudText>
+            @if (!_open && _promoted.Count > 0)
+            {
+                <span class="ll-ft-promo">
+                    @foreach (var f in _promoted.Where(f => !string.IsNullOrEmpty(f.SummaryText)))
+                    {
+                        <span title="@f.Label">@f.SummaryText</span>
+                    }
+                </span>
+            }
+        </div>
+    </TitleContent>
+    <ChildContent>
         <CascadingValue Value="this" IsFixed="true">
             @if (Wide) { @ChildContent }
             else { <div class="ll-ft-grid">@ChildContent</div> }
         </CascadingValue>
         @if (_hasAdditional)
         {
-            <button type="button" class="ll-ft-more" @onclick="() => _more = !_more">@(_more ? "显示更少" : "显示更多")</button>
+            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Class="mt-1" OnClick="@(() => _more = !_more)">@(_more ? "显示更少" : "显示更多")</MudButton>
         }
-    </div>
-</section>
+    </ChildContent>
+</MudExpansionPanel>
 
 @code {
     [Parameter] public string Title { get; set; } = "";
@@ -45,8 +46,6 @@
     string Css => "ll-ft" + (_open ? " open" : "") + (_more ? " more" : "");
 
     protected override void OnInitialized() => _open = Expanded;
-
-    void Toggle() => _open = !_open;
 
     internal void Register(Field f)
     {

@@ -561,7 +561,7 @@ public partial class GlBook
             if (DtlOf(e).FirstOrDefault(x => x.ApplicationNo > app && x.Type == DtlType.Application && !x.Unapplied) is { } later)
                 throw new ArgumentException($"分录 #{e.No} 之后又核销过（核销 #{later.ApplicationNo}），要先撤销后来的那次");
             if (DtlOf(e).Any(x => x.No > last && x.ApplicationNo == 0 && x.Type is DtlType.UnrealizedGain or DtlType.UnrealizedLoss))
-                throw new ArgumentException($"分录 #{e.No} 在这次核销之后做过汇率调整，不能撤销这次核销");
+                throw new ArgumentException($"分录 #{e.No} 在这次核销之后做过外币重估，不能撤销这次核销");
             if (e.Reversed) throw new ArgumentException($"分录 #{e.No} 已冲销");
         }
         var date = r?.Date ?? dtl.Max(x => x.Date);
@@ -588,6 +588,7 @@ public partial class GlBook
             Gl(d, date, new Cell(u.AccountId, "未实现增值税"), amt, $"转回未实现增值税（分录 #{u.No}）");
             var rv = v.Copy();
             rv.No = VatEntries.Count + 1; rv.Base = -v.Base; rv.Amount = -v.Amount; rv.NonDeductible = -v.NonDeductible; rv.PostingDate = date; rv.VatDate = date;
+            NegateFcyAndPar(rv);
             rv.TransactionNo = _txn; rv.RegisterNo = _reg!.No; rv.Reversed = true; rv.ReversalOfNo = v.No; rv.DocNo = d.No; rv.DocId = 0;
             VatEntries.Add(rv);
             Touch(v); v.Reversed = true; v.ReversedByNo = rv.No;

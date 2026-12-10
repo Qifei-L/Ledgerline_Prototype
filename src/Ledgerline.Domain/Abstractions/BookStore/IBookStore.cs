@@ -30,3 +30,9 @@ public sealed class InMemoryBookStore : IBookStore
 
     public bool Exists(string companyCode) => _books.ContainsKey(companyCode);
 }
+
+/// 给每个账套造一个账本存储（postgres 模式用：每个账套自己的 schema）；返回 null = 这个账套用纯内存存储。
+public interface IBookStoreFactory
+{
+    IBookStore? Create(string companyCode);
+}

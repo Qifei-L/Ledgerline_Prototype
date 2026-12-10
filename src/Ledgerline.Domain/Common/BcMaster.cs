@@ -66,11 +66,6 @@ public class CompanyInfo
     public int AmountDecimals { get; set; } = 2;
     /// 增值税申报截止日: day of the month after the period.
     public int VatDueDay { get; set; } = 15;
-    /// 申报币种 (the currency the tax return is filed in, if not the LCY), its decimals, and where its rate comes from:
-    /// the rate dated the period's last day (or the last one before it) from that source, kept in 申报汇率.
-    public string ReturnCurrency { get; set; } = "";
-    public int ReturnCurrencyDecimals { get; set; } = 2;
-    public string ReturnRateSource { get; set; } = "";
 }
 
 /// An account (or VAT setup) with where it came from: which setup table and which row.
@@ -299,6 +294,15 @@ public class Contact : IMasterEntity
     public int? FiscalPositionId { get; set; }
     public string? CustomerGroup { get; set; }
     public string? VendorGroup { get; set; }
+
+    /// 过账用的一份副本：换上单据上改的一般业务过账组、客户（sales）/ 供应商过账组；卡片本身不变。null = 用卡片上的。
+    public Contact WithPostingGroups(string? genBus, string? partyGroup, bool sales)
+    {
+        var c = (Contact)MemberwiseClone();
+        if (genBus != null) c.GenBus = genBus;
+        if (partyGroup != null) { if (sales) c.CustomerGroup = partyGroup; else c.VendorGroup = partyGroup; }
+        return c;
+    }
     /// 增值税登记号 (纳税人识别号).
     public string VatRegNo { get; set; } = "";
     /// 国家 (two-letter code).
@@ -386,15 +390,6 @@ public class InventorySetup
     public int InventoryAccountId { get; set; }
     /// 存货科目（暂估）(Inventory Account (Interim)): the debit side of a receipt's expected cost.
     public int InterimAccountId { get; set; }
-}
-
-/// 申报汇率 (rate for the return currency): 1 LCY = Rate units of the return currency on Date, from Source (e.g. NBC).
-public class ReturnRate
-{
-    public string Currency { get; set; } = "";
-    public DateTime Date { get; set; }
-    public decimal Rate { get; set; }
-    public string Source { get; set; } = "";
 }
 
 /// 模块 a book can turn off. 总账、税务、应收应付、银行 are the core and always on.
@@ -502,6 +497,10 @@ public class PartyGroup : IMasterEntity
 {
     public int Id { get; set; }
     public string Code { get; set; } = "";
+    public string Description { get; set; } = "";
+    /// 备选组 (BC: Alt. Customer / Vendor Posting Groups): the groups a document of a party in this group may switch to; any
+    /// number, other groups of the same kind. Empty = a document keeps the card's group.
+    public List<string> Alternatives { get; set; } = new();
     public int AccountId { get; set; }
     public int PmtDiscDebitAccId { get; set; }
     public int PmtDiscCreditAccId { get; set; }
@@ -613,8 +612,6 @@ public partial class BcMaster
     }
     public VatSettings Vat { get; set; } = new();
     public CompanyInfo Company { get; set; } = new();
-    /// 申报汇率: rates for a return filed in another currency (Cambodia: KHR at the NBC month-end rate).
-    public List<ReturnRate> ReturnRates { get; set; } = new();
     public List<GroupCode> VatStatementTemplates { get; set; } = new();
     public List<VatStatementName> VatStatementNames { get; set; } = new();
     public List<VatStatementLine> VatStatementLines { get; set; } = new();
@@ -726,6 +723,16 @@ public partial class BcMaster
         return path;
     }
     public Contact? ContactById(int id) => Contacts.FirstOrDefault(c => c.Id == id);
+
+    /// 过账一张单据时用的往来方：卡片，换上单据上改的过账组（GlDoc.GenBus / PartyGroup；没改 = 卡片本身）。
+    public Contact? PostingContact(GlDoc d)
+    {
+        var c = ContactById(d.ContactId);
+        if (c == null || d.GenBus == null && d.PartyGroup == null) return c;
+        var sales = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote or GlKind.SalesShipment or GlKind.SalesReturnReceipt
+            || GlBook.IsCustomerBill(d);
+        return c.WithPostingGroups(d.GenBus, d.PartyGroup, sales);
+    }
     public Location? LocationById(int id) => Locations.FirstOrDefault(l => l.Id == id);
     public string LocName(int id) => LocationById(id)?.Name ?? "";
     public BankAccount? BankById(int id) => BankAccounts.FirstOrDefault(b => b.Id == id);
@@ -982,7 +989,7 @@ public partial class BcMaster
             ("SALES", "销售"), ("PURCHASES", "采购"), ("VOUCHER", "普通凭证"), ("RECEIPT", "收款单"), ("PAYMENT", "付款单"), ("ADJCOST", "调整成本"),
             ("REVERSAL", "冲销"), ("CLOSEINC", "结转损益"), ("TRANSFER", "调拨"), ("INVTADJ", "库存调整"), ("VATSTMT", "增值税结算"),
             ("SALESAPPL", "客户分录核销"), ("PURCHAPPL", "供应商分录核销"), ("UNAPPSALES", "撤销客户核销"), ("UNAPPPURCH", "撤销供应商核销"),
-            ("REMINDER", "催款单"), ("FINVOICE", "财务费用通知单"), ("EXCHRATADJ", "汇率调整"), ("BANKREC", "银行对账"), ("PAYMTRECON", "付款对账"),
+            ("REMINDER", "催款单"), ("FINVOICE", "财务费用通知单"), ("EXCHRATADJ", "外币重估"), ("BANKREC", "银行对账"), ("PAYMTRECON", "付款对账"),
         })
             m.SourceCodes.Add(new GroupCode { Id = m.NextId(), Code = code, Description = d });
         foreach (var (code, d) in new[] { ("CORRECT", "更正"), ("ACCRUAL", "计提"), ("RETURN", "退货"), ("WRITEOFF", "核销") })

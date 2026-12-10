@@ -21,14 +21,17 @@ public record LocationReq(string Name, string? Code = null,
     string? Name2 = null, string? Address = null, string? Address2 = null, string? City = null, string? PostCode = null,
     string? County = null, string? Country = null, string? Contact = null,
     string? Phone = null, string? Fax = null, string? Email = null, string? HomePage = null);
-public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null);
+/// Kind: 科目类型 of a posting account (AccKind name or its Chinese text); left out, the code suggests it.
+public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null,
+    string? Kind = null);
 public record AccountSettingsReq(bool? Blocked = null, bool? DirectPosting = null, string? FxValuationAccount = null);
 public record CategoryReq(string Code, string? Parent, string? Description = null);
 public record TemplateReq(string Code, string? Category = null, CostingMethod? CostingMethod = null,
     string? GenProdPostingGroup = null, string? InventoryPostingGroup = null,
     List<string>? Taxes = null, List<string>? SalesTaxes = null, List<string>? PurchaseTaxes = null);
 public record GeneralSetupReq(string? GenBusPostingGroup, string? GenProdPostingGroup, string? Sales = null, string? Cogs = null, string? Purchase = null, string? InventoryAdjustment = null,
-    string? DirectCostApplied = null, string? InvtAccrualInterim = null, string? OverheadApplied = null);
+    string? DirectCostApplied = null, string? InvtAccrualInterim = null, string? OverheadApplied = null,
+    string? CogsInterim = null, string? PurchaseVariance = null, string? InventoryVariance = null, string? MfgVariance = null);
 public record InventorySetupReq(string? Location, string? InventoryPostingGroup, string Inventory, string? InventoryInterim = null);
 /// Purely configurable Tax definition (handles VAT, WHT, Reverse Charge, Full Tax, Fixed Tax, Compound Tax).
 public record TaxReq(string Code, string? Name = null, decimal Percent = 0, TaxCategory? Category = null, TaxScope? Scope = null, TaxAmountType? AmountType = null,
@@ -46,11 +49,15 @@ public record TaxRepReq(TaxUse? Use, decimal Percent = 100, string? Account = nu
 /// One mapping rule inside a FiscalPosition (SourceTax == null or "*" matches any tax of SourceCategory; DestTax == null drops the tax).
 public record FiscalPositionMapReq(string? SourceTax = null, TaxCategory? SourceCategory = null, string? DestTax = null);
 public record FiscalPositionReq(string Code, string? Name = null, string? Description = null, List<FiscalPositionMapReq>? TaxMaps = null);
-public record ReturnCurrencyReq(string? Currency = null, int? Decimals = null, string? RateSource = null, List<ReturnRateReq>? Rates = null);
-public record ReturnRateReq(DateTime Date, decimal Rate, string? Currency = null, string? Source = null);
 public record TaxCalcReq(List<string> Taxes, TaxUse? Use, decimal Amount, decimal Qty = 1, TaxDoc Doc = TaxDoc.Invoice, bool AmountIncludesTax = false, decimal? FullTaxBase = null);
 public record VatSettingsReq(bool? UseVatDate = null, decimal? MaxVatDifference = null, string? SettlementAccount = null);
 public record GroupReq(string Kind, string Code, string? Description);
+
+/// 只有代码和说明的三种过账组。
+public enum PostingGroupKind { GenBus, GenProd, Inventory }
+
+/// 一个过账组被用到的地方：哪类数据（客户、商品……）、几条。
+public record GroupUse(string What, int Count);
 public record VatStmtLineReq(string? RowNo, string? Description, string Type, string? AccountTotaling = null, string? PostingType = null,
     string? TaxCodes = null, string? AmountType = null, string? RowTotaling = null,
     bool CalcOppositeSign = false, bool Print = true, string? BoxNo = null, string? Tags = null, string? Formula = null, string? CarryBox = null);
@@ -59,6 +66,8 @@ public record VatPeriodsReq(int Year);
 public record VatReturnReq(string Period, string? Template = null, string? Statement = null);
 public record VatSettleReq(DateTime From, DateTime To, DateTime? PostingDate = null, string? DocNo = null, bool Post = false);
 public record PartyGroupReq(string Code, string Account);
+/// 客户 / 供应商过账组的说明（null = 不改）和备选组（整张表）。
+public record PartyGroupAltReq(string Code, string? Description, IReadOnlyList<string> Alternatives);
 public record AllocReq(string Account, decimal Percent, string? Dept, string? Project);
 public record DimDefaultReq(string Table, string Key, string? Dept, string? Project);
 public record CloseYearReq(int Year, string? Account);
@@ -80,7 +89,8 @@ public record DocReq(string Type, DateTime Date, string? Contact, string? Locati
     string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null,
     string? CurrencyCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, string? ExternalDocNo = null,
     string? Comment = null, DateTime? DocumentDate = null, decimal? CurrencyRate = null, bool? PricesIncludeTax = null,
-    string? Salesperson = null, string? ShipTo = null, string? BillTo = null);
+    string? Salesperson = null, DocAddress? ShipTo = null, DocAddress? BillTo = null, Dictionary<string, decimal>? ParallelRates = null,
+    string? GenBus = null, string? PartyGroup = null);
 public record ReverseReq(DateTime? Date, bool? Correction = null, string? ReasonCode = null);
 public record RenameReq(string Name);
 public record PeriodReq(DateTime? From, DateTime? To);
@@ -99,20 +109,35 @@ public static class GlOps
     internal static int Acc(BcMaster m, string? code) => code == null ? 0
         : m.Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException($"找不到科目：{code}");
 
-    /// Group codes are created on first use; null or "" is the blank group.
+    /// 过账组只能用已经建好的（在过账组页新建，不会用到时自动建）；null 或 "" 是空组。
     internal static string Group(BcMaster m, List<GroupCode> list, string? code)
     {
         if (string.IsNullOrEmpty(code)) return "";
-        if (list.All(g => g.Code != code)) list.Add(new GroupCode { Id = m.NextId(), Code = code });
+        if (list.All(g => g.Code != code))
+            throw new ArgumentException($"找不到{(list == m.GenBusGroups ? "一般业务过账组" : list == m.GenProdGroups ? "一般产品过账组" : "存货过账组")}：{code}，先在过账组里新建");
         return code;
     }
 
-    internal static string Group(List<GroupCode> list, string? code)
+    /// 单据上改的过账组：一般业务过账组要在「一般业务过账组」里，客户 / 供应商过账组要在对应的表里；和卡片上一样或没给 = null（照卡片）。
+    /// 备选组只在单据上选组时查（<see cref="RequireAlternative"/>），过账不查：取消、更正带原单的组，备选组后来改了也要能过。
+    internal static (string? Bus, string? Party) DocGroups(BcMaster m, Contact c, bool sales, string? bus, string? party)
     {
-        if (string.IsNullOrEmpty(code)) return "";
-        if (list.All(g => g.Code != code)) list.Add(new GroupCode { Code = code });
-        return code;
+        bus = string.IsNullOrWhiteSpace(bus) ? null : bus.Trim();
+        party = string.IsNullOrWhiteSpace(party) ? null : party.Trim();
+        if (bus != null && m.GenBusGroups.All(g => g.Code != bus)) throw new ArgumentException($"找不到一般业务过账组：{bus}");
+        var (groups, kind, card) = sales ? (m.CustomerGroups, "客户", c.CustomerGroup) : (m.VendorGroups, "供应商", c.VendorGroup);
+        if (party != null && groups.All(g => g.Code != party)) throw new ArgumentException($"找不到{kind}过账组：{party}");
+        return (bus == c.GenBus ? null : bus, party == card ? null : party);
     }
+
+    /// 单据上的客户 / 供应商过账组只能是卡片上的组或它的备选组（照 BC）；party = null 是照卡片。
+    internal static void RequireAlternative(BcMaster m, Contact c, bool sales, string? party)
+    {
+        var (groups, kind, card) = sales ? (m.CustomerGroups, "客户", c.CustomerGroup) : (m.VendorGroups, "供应商", c.VendorGroup);
+        if (party != null && party != card && groups.FirstOrDefault(g => g.Code == card)?.Alternatives.Contains(party) != true)
+            throw new ArgumentException($"{party} 不是{kind}过账组 {card ?? "（空）"} 的备选组");
+    }
+
 
     // ---------- master data ----------
     public static Account AddAccount(BcMaster m, AccountReq r)
@@ -572,7 +597,12 @@ public static class GlOps
         if (r.DirectCostApplied != null) g.DirectCostAppliedAccountId = AccOrNone(m, r.DirectCostApplied);
         if (r.InvtAccrualInterim != null) g.InvtAccrualInterimAccountId = AccOrNone(m, r.InvtAccrualInterim);
         if (r.OverheadApplied != null) g.OverheadAppliedAccountId = AccOrNone(m, r.OverheadApplied);
-        var rec = $"{(bus == "" ? "（空）" : bus)} × {(prod == "" ? "（空）" : prod)}";
+        var before3 = (g.CogsInterimAccountId, g.PurchaseVarianceAccountId, g.InventoryVarianceAccountId, g.MfgVarianceAccountId);
+        if (r.CogsInterim != null) g.CogsInterimAccountId = AccOrNone(m, r.CogsInterim);
+        if (r.PurchaseVariance != null) g.PurchaseVarianceAccountId = AccOrNone(m, r.PurchaseVariance);
+        if (r.InventoryVariance != null) g.InventoryVarianceAccountId = AccOrNone(m, r.InventoryVariance);
+        if (r.MfgVariance != null) g.MfgVarianceAccountId = AccOrNone(m, r.MfgVariance);
+        var rec =$"{(bus == "" ? "（空）" : bus)} × {(prod == "" ? "（空）" : prod)}";
         var t = isNew ? "新增" : "修改";
         m.Log("一般过账设置", rec, "销售科目", m.Code(before.SalesAccountId), m.Code(g.SalesAccountId), t);
         m.Log("一般过账设置", rec, "销售成本科目", m.Code(before.CogsAccountId), m.Code(g.CogsAccountId), t);
@@ -581,6 +611,10 @@ public static class GlOps
         m.Log("一般过账设置", rec, "直接成本应用科目", m.Code(before2.DirectCostAppliedAccountId), m.Code(g.DirectCostAppliedAccountId), t);
         m.Log("一般过账设置", rec, "存货应计科目（暂估）", m.Code(before2.InvtAccrualInterimAccountId), m.Code(g.InvtAccrualInterimAccountId), t);
         m.Log("一般过账设置", rec, "已分摊间接费用科目", m.Code(before2.OverheadAppliedAccountId), m.Code(g.OverheadAppliedAccountId), t);
+        m.Log("一般过账设置", rec, "销售成本科目（暂估）", m.Code(before3.CogsInterimAccountId), m.Code(g.CogsInterimAccountId), t);
+        m.Log("一般过账设置", rec, "采购价格差异科目", m.Code(before3.PurchaseVarianceAccountId), m.Code(g.PurchaseVarianceAccountId), t);
+        m.Log("一般过账设置", rec, "存货差异科目", m.Code(before3.InventoryVarianceAccountId), m.Code(g.InventoryVarianceAccountId), t);
+        m.Log("一般过账设置", rec, "生产成本差异科目", m.Code(before3.MfgVarianceAccountId), m.Code(g.MfgVarianceAccountId), t);
         return g;
     }
 
@@ -734,36 +768,97 @@ public static class GlOps
         return m.ResolveTaxes(defaultTaxIds, contact, use).Select(t => t.Id).ToList();
     }
 
-    /// 申报币种 and its rates (e.g. KHR at the NBC month-end rate).
-    public static CompanyInfo SetReturnCurrency(BcMaster m, ReturnCurrencyReq r)
+    public static PostingGroupKind GroupKind(string kind) => kind switch
     {
-        var c = m.Company;
-        if (r.Currency != null) { m.Log("公司信息", c.Code, "申报币种", c.ReturnCurrency == "" ? null : c.ReturnCurrency, r.Currency); c.ReturnCurrency = r.Currency; }
-        if (r.Decimals is { } d) c.ReturnCurrencyDecimals = d is < 0 or > 4 ? throw new ArgumentException("申报币种小数位要在 0 ~ 4") : d;
-        if (r.RateSource != null) { m.Log("公司信息", c.Code, "申报汇率来源", c.ReturnRateSource == "" ? null : c.ReturnRateSource, r.RateSource); c.ReturnRateSource = r.RateSource; }
-        foreach (var x in r.Rates ?? [])
-        {
-            if (x.Rate <= 0) throw new ArgumentException("汇率要大于 0");
-            var cur = x.Currency ?? c.ReturnCurrency;
-            var src = x.Source ?? c.ReturnRateSource;
-            m.ReturnRates.RemoveAll(y => y.Currency == cur && y.Date == x.Date && y.Source == src);
-            m.ReturnRates.Add(new ReturnRate { Currency = cur, Date = x.Date, Rate = x.Rate, Source = src });
-            m.Log("申报汇率", $"{cur} {x.Date:yyyy-MM-dd}", "汇率", null, $"1 {c.Currency} = {x.Rate} {cur}（{src}）", "新增");
-        }
-        m.ReturnRates.Sort((a, b) => a.Date.CompareTo(b.Date));
-        return c;
-    }
+        "gen-bus" or "一般业务过账组" => PostingGroupKind.GenBus, "gen-prod" or "一般产品过账组" => PostingGroupKind.GenProd,
+        "inventory" or "存货过账组" => PostingGroupKind.Inventory,
+        _ => throw new ArgumentException($"kind 看不懂：{kind}（gen-bus / gen-prod / inventory）")
+    };
 
+    public static string GroupKindName(PostingGroupKind k) => k switch
+    {
+        PostingGroupKind.GenBus => "一般业务过账组", PostingGroupKind.GenProd => "一般产品过账组", _ => "存货过账组"
+    };
+
+    public static List<GroupCode> Groups(BcMaster m, PostingGroupKind k) => k switch
+    {
+        PostingGroupKind.GenBus => m.GenBusGroups, PostingGroupKind.GenProd => m.GenProdGroups, _ => m.InvGroups
+    };
+
+    /// 新建过账组（API 的 PUT 是没有就建、有就改说明）。代码去掉首尾空格，不能为空，建好以后不能改。
     public static GroupCode PutGroup(BcMaster m, GroupReq r)
     {
-        var list = r.Kind switch
+        var k = GroupKind(r.Kind);
+        var code = r.Code?.Trim() ?? "";
+        return Groups(m, k).Any(x => x.Code == code) ? SetGroupDescription(m, k, code, r.Description) : AddGroup(m, k, code, r.Description);
+    }
+
+    public static GroupCode AddGroup(BcMaster m, PostingGroupKind k, string code, string? description)
+    {
+        code = code?.Trim() ?? "";
+        var list = Groups(m, k);
+        var name = GroupKindName(k);
+        if (code == "") throw new ArgumentException($"{name}要填代码");
+        if (list.Any(x => x.Code == code)) throw new ArgumentException($"{name} {code} 已经有了");
+        var g = new GroupCode { Id = m.NextId(), Code = code, Description = description?.Trim() ?? "" };
+        list.Add(g);
+        m.Log(name, code, name, null, g.Description == "" ? code : $"{code} {g.Description}", "新增");
+        return g;
+    }
+
+    public static GroupCode SetGroupDescription(BcMaster m, PostingGroupKind k, string code, string? description)
+    {
+        var name = GroupKindName(k);
+        var g = Groups(m, k).FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException($"找不到{name}：{code}");
+        if (description == null) return g;
+        description = description.Trim();
+        m.Log(name, code, "说明", g.Description == "" ? null : g.Description, description == "" ? null : description);
+        g.Description = description;
+        return g;
+    }
+
+    /// 过账组用在哪：主数据（往来方、商品、模板、附加费）、过账设置行、没过账和已过账的单据。删除前查，过账组页上也列出来。
+    public static List<GroupUse> GroupUses(GlBook gl, PostingGroupKind k, string code)
+    {
+        var m = gl.M;
+        var uses = k switch
         {
-            "gen-bus" or "一般业务过账组" => m.GenBusGroups, "gen-prod" or "一般产品过账组" => m.GenProdGroups, "inventory" or "存货过账组" => m.InvGroups,
-            _ => throw new ArgumentException($"kind 看不懂：{r.Kind}（gen-bus / gen-prod / inventory）")
+            PostingGroupKind.GenBus => new List<GroupUse>
+            {
+                new("往来方", m.Contacts.Count(c => c.GenBus == code)),
+                new("一般过账设置", m.GeneralSetups.Count(s => s.GenBus == code)),
+                new("发票草稿", m.InvoiceDrafts.Count(d => d.GenBus == code)),
+                new("存货单据", m.InvDocs.Count(d => d.GenBus == code)),
+                new("已过账单据", gl.Docs.Count(d => d.GenBus == code)),
+            },
+            PostingGroupKind.GenProd => new List<GroupUse>
+            {
+                new("商品", m.Items.Count(i => i.GenProd == code)),
+                new("商品模板", m.Templates.Count(t => t.GenProd == code)),
+                new("商品附加费", m.ItemCharges.Count(c => c.GenProd == code)),
+                new("一般过账设置", m.GeneralSetups.Count(s => s.GenProd == code)),
+            },
+            _ => new List<GroupUse>
+            {
+                new("商品", m.Items.Count(i => i.InvGroup == code)),
+                new("商品模板", m.Templates.Count(t => t.InvGroup == code)),
+                new("存货过账设置", m.InventorySetups.Count(s => s.InvGroup == code)),
+            },
         };
-        Group(m, list, r.Code);
-        var g = list.First(x => x.Code == r.Code);
-        if (r.Description != null) { m.Log("过账组", r.Code, "说明", g.Description == "" ? null : g.Description, r.Description); g.Description = r.Description; }
+        return uses.Where(u => u.Count > 0).ToList();
+    }
+
+    /// 删除过账组：只有哪里都没用到的才能删（用到的地方列在错误里）。
+    public static GroupCode DeleteGroup(GlBook gl, PostingGroupKind k, string code)
+    {
+        var m = gl.M;
+        var name = GroupKindName(k);
+        var list = Groups(m, k);
+        var g = list.FirstOrDefault(x => x.Code == code) ?? throw new ArgumentException($"找不到{name}：{code}");
+        if (GroupUses(gl, k, code) is { Count: > 0 } used)
+            throw new ArgumentException($"{name} {code} 还在用，不能删除：{string.Join("、", used.Select(u => $"{u.What} {u.Count} 条"))}");
+        list.Remove(g);
+        m.Log(name, code, name, g.Description == "" ? code : $"{code} {g.Description}", null, "删除");
         return g;
     }
 
@@ -822,6 +917,30 @@ public static class GlOps
         return g;
     }
 
+    /// 客户 / 供应商过账组的说明和备选组。备选组要是同一类里的其他组，个数不限；给的是整张表（换掉原来的）。
+    public static PartyGroup PutPartyGroupAlternatives(BcMaster m, bool customer, PartyGroupAltReq r)
+    {
+        var (list, table) = customer ? (m.CustomerGroups, "客户过账组") : (m.VendorGroups, "供应商过账组");
+        var g = list.FirstOrDefault(x => x.Code == r.Code) ?? throw new ArgumentException($"找不到{table}：{r.Code}");
+        var alts = r.Alternatives.Select(a => a.Trim()).Where(a => a != "").Distinct().ToList();
+        foreach (var a in alts)
+        {
+            if (a == g.Code) throw new ArgumentException($"{table} {g.Code} 不能把自己设成备选组");
+            if (list.All(x => x.Code != a)) throw new ArgumentException($"找不到{table}：{a}");
+        }
+        if (r.Description != null && r.Description.Trim() != g.Description)
+        {
+            m.Log(table, g.Code, "说明", g.Description, r.Description.Trim());
+            g.Description = r.Description.Trim();
+        }
+        if (!alts.SequenceEqual(g.Alternatives))
+        {
+            m.Log(table, g.Code, "备选组", string.Join("、", g.Alternatives), string.Join("、", alts));
+            g.Alternatives = alts;
+        }
+        return g;
+    }
+
     // ---------- documents ----------
     public static GlDoc Post(GlBook gl, DocReq r)
     {
@@ -850,10 +969,13 @@ public static class GlOps
         {
             // Currency and payment terms: the document's, else the customer's / vendor's card (BC copies them onto the document).
             var c = m.ContactById(d.ContactId)!;
+            (d.GenBus, d.PartyGroup) = DocGroups(m, c, kind is GlKind.SalesInvoice or GlKind.SalesShipment, r.GenBus, r.PartyGroup);
             d.Currency = r.CurrencyCode ?? c.Currency;
             if (d.Currency != "") gl.Cur(d.Currency);
             // 汇率 typed on the document (foreign currency only); blank = the rate table's on the posting date.
             d.EnteredRate = GlBook.EnteredRate(r.CurrencyRate, d.Currency);
+            // 平行币种汇率 typed on the document (1 本位币 = ? 平行币种); a currency left out = the rate table's.
+            d.ParallelRates = GlBook.ParallelRatesOf(m, r.ParallelRates);
             // 价格含税 (invoices only; receipts / shipments carry no tax). Not given = 不含税, as before.
             d.PricesIncludeTax = r.PricesIncludeTax == true && kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice;
             d.PaymentTerms = r.PaymentTermsCode ?? c.PaymentTerms;
@@ -946,7 +1068,7 @@ public static class GlOps
                 {
                     ItemId = ItemId.From(item.Id), Qty = part.Qty,
                     Price = l.Price != 0 ? l.Price
-                        : kind is GlKind.SalesInvoice or GlKind.SalesShipment ? gl.PriceFor(OrderSide.Sales, item, d.ContactId, d.Currency, l.Qty, r.Date) ?? gl.EffectivePrice(item)
+                        : kind is GlKind.SalesInvoice or GlKind.SalesShipment ? gl.PriceFor(OrderSide.Sales, item, d.ContactId, d.Currency, l.Qty, r.Date) ?? gl.EffectivePriceIn(item, d.Currency, r.Date, d.EnteredRate)
                         : kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt ? gl.ResolvePurchasePrice(item, d.ContactId, d.Currency, l.Qty, r.Date)
                         : 0,
                     LineDiscountPct = GlBook.DiscPct(l.LineDiscountPct),
@@ -1021,6 +1143,9 @@ public static class GlOps
     // ---------- G/L features ----------
     public static Account AddGlAccount(GlBook gl, AccountReq r)
     {
+        if (r.Type is "end-total" or "合计止" or "total" or "合计" && string.IsNullOrWhiteSpace(r.Totaling))
+            throw new ArgumentException("合计止、合计行要填合计范围，如 1000..1999");
+        var kind = string.IsNullOrWhiteSpace(r.Kind) ? (AccKind?)null : AccKindText.Parse(r.Kind.Trim());
         var a = AddAccount(gl.M, r);
         var i = gl.InfoOf(a.Id);
         i.Type = r.Type switch
@@ -1032,6 +1157,8 @@ public static class GlOps
         i.Totaling = r.Totaling ?? "";
         i.Dept = r.Dept; i.Project = r.Project;
         gl.M.Log("科目", a.Code, "类型", null, i.Type.Text(), "新增");
+        if (i.Type == AccType.Posting && kind is { } k) gl.SetKind(a.Id, k);
+        else if (i.Type != AccType.Posting) { i.Kind = AccKind.None; i.IncomeStatement = false; }
         return a;
     }
 
@@ -1048,7 +1175,9 @@ public static class GlOps
             gl.M.Log("科目", code, "冻结", Yes(i.Blocked), Yes(b));
             i.Blocked = b;
         }
-        if (r.DirectPosting is { } dp && dp != i.DirectPosting)
+        if (r.DirectPosting == true && gl.KindOf(id).IsControl())
+            throw new ArgumentException($"{code} 是「{gl.KindOf(id).Text()}」类型的控制科目，由子账过账，不能打开直接过账");
+        if (r.DirectPosting is { } dp && dp != i.DirectPosting && !gl.KindOf(id).IsControl())
         {
             gl.M.Log("科目", code, "直接过账", Yes(i.DirectPosting), Yes(dp));
             i.DirectPosting = dp;

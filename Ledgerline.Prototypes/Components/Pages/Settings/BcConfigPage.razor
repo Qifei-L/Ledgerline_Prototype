@@ -7,6 +7,7 @@
 @using Ledgerline.Domain.Platform
 @inject UiBook Book
 @inject BcConfigService BcConfig
+@inject Ledgerline.Application.Ledger.DeferralApp Deferrals
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject AccessControlService Access
 @inject ISnackbar Snackbar
@@ -33,10 +34,17 @@
                         </div>
                         <MudGrid Spacing="2">
                             <MudItem xs="6">
-                                <MudDatePicker @bind-Date="_glFrom" Label="允许过账起始日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" />
+                                <DateField @bind-Value="_glFrom" Label="允许过账起始日" Required="true" Width="100%" />
                             </MudItem>
                             <MudItem xs="6">
-                                <MudDatePicker @bind-Date="_glTo" Label="允许过账截止日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" />
+                                <DateField @bind-Value="_glTo" Label="允许过账截止日" Required="true" Width="100%" />
+                            </MudItem>
+                            @* 递延计划每期的分录记在以后的月份：日期在这一段里也可以过账（空 = 只按上面的允许过账期间）。 *@
+                            <MudItem xs="6">
+                                <DateField @bind-Value="_defFrom" Label="允许递延过账起" Width="100%" />
+                            </MudItem>
+                            <MudItem xs="6">
+                                <DateField @bind-Value="_defTo" Label="允许递延过账止" Width="100%" />
                             </MudItem>
                             <MudItem xs="4">
                                 <MudTextField T="string" @bind-Value="_glCurrency" Label="本位币代码" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -145,10 +153,10 @@
                         </MudSelect>
                     </MudItem>
                     <MudItem xs="6" sm="2">
-                        <MudDatePicker @bind-Date="_uFrom" Label="允许起始日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" Clearable="true" />
+                        <DateField @bind-Value="_uFrom" Label="允许起始日" Width="100%" />
                     </MudItem>
                     <MudItem xs="6" sm="2">
-                        <MudDatePicker @bind-Date="_uTo" Label="允许截止日" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Editable="true" Clearable="true" />
+                        <DateField @bind-Value="_uTo" Label="允许截止日" Width="100%" />
                     </MudItem>
                     <MudItem xs="6" sm="2">
                         <MudTextField T="string" @bind-Value="_uSalesResp" Label="销售责任中心" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -481,7 +489,7 @@
                         </div>
 
                         @* Live Unit Converter Test *@
-                        <div style="background:#f8fafc;border:1px solid var(--ll-border);border-radius:8px;padding:10px 12px">
+                        <div style="background:var(--ll-surface-subtle);border:1px solid var(--ll-border);border-radius:8px;padding:10px 12px">
                             <div style="font-weight:600;font-size:var(--ll-fs-sm);margin-bottom:6px">实时单位换算测试</div>
                             <MudGrid Spacing="2" Class="align-center">
                                 <MudItem xs="12" sm="4">
@@ -583,15 +591,12 @@
         @* ==================== TAB 5: 按角色首页配置 ==================== *@
         <MudTabPanel Text="按角色首页配置" Icon="@Icons.Material.Outlined.Badge">
             <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
-                <div class="ll-seg" role="tablist" aria-label="切换角色中心预览">
+                <MudToggleGroup T="string" Value="_previewRole" ValueChanged="LoadRolePreview" Color="Color.Primary" Size="Size.Small" Outlined="true">
                     @foreach (var rc in RoleCenterCodes.All)
                     {
-                        var roleKey = rc;
-                        <button type="button" class="ll-seg-btn @(_previewRole == roleKey ? "active" : "")" @onclick="@(() => LoadRolePreview(roleKey))">
-                            @BcUiHelper.RoleLabel(roleKey)
-                        </button>
+                        <MudToggleItem Value="rc" Text="@BcUiHelper.RoleLabel(rc)" />
                     }
-                </div>
+                </MudToggleGroup>
                 <a href="/" class="ll-rep-btn">前往首页工作台</a>
             </div>
 
@@ -677,6 +682,8 @@
 
     // Tab 1: Setups
     DateTime? _glFrom, _glTo;
+    /// 允许递延过账起 / 止（递延计划以后各期的分录用）。
+    DateTime? _defFrom, _defTo;
     string _glCurrency = "CNY";
     decimal _glRounding = 0.01m;
     VatRoundingType _glVatRounding = VatRoundingType.Nearest;
@@ -750,6 +757,8 @@
         var glSetup = BcConfig.GetGlSetup(Me);
         _glFrom = glSetup.AllowPostingFrom;
         _glTo = glSetup.AllowPostingTo;
+        var deferral = Deferrals.Page(Me);
+        (_defFrom, _defTo) = (deferral.AllowFrom, deferral.AllowTo);
         _glCurrency = glSetup.LocalCurrencyCode;
         _glRounding = glSetup.InvoiceRoundingPrecision;
         _glVatRounding = glSetup.VatRoundingType;
@@ -819,6 +828,8 @@
                 LocalCurrencyCode: _glCurrency,
                 UnrealizedVatEnabled: _glUnrealizedVat,
                 VatRoundingType: _glVatRounding));
+            var deferral = Deferrals.Page(Me);
+            if (deferral.AllowFrom != _defFrom || deferral.AllowTo != _defTo) Deferrals.SetPostingRange(Me, _defFrom, _defTo);
             // 允许过账期间由 UpdateGlSetup 一并同步到账套，这里不再另写。
             Snackbar.Add("总账设置已保存并同步至当前账套", Severity.Success);
         }

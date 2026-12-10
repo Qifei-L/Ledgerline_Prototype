@@ -40,6 +40,7 @@ else
     <PageTitle>@title</PageTitle>
     <CardPage Title="@title" En="@(IsSales ? "Sales Order" : "Purchase Order")">
         <Actions>
+            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Order" No="@_no" />
             @if (open)
             {
                 <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
@@ -148,7 +149,6 @@ else
                 </FastTab>
                 <AddressSection ReadOnly="true" Sales="IsSales" ShipTo="@order.ShipTo" BillTo="@order.BillTo" />
             }
-            <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Order" No="@_no" />
         </ChildContent>
     </CardPage>
 
@@ -156,89 +156,78 @@ else
         <div class="ll-form-sec" style="margin:0">订单行（@(open ? Lines().Count() : order!.Lines.Count)）</div>
         <TotalsLine Totals="@(open ? _totals : null)" LineNet="@total" Included="@(open ? _incl : order!.PricesIncludeTax)" />
     </div>
-    <div class="ll-adj-wrap" @onfocusout="@(() => _auto?.Flush())">
-        <table class="ll-adj-table">
-            <thead>
-                <tr>
-                    <th style="width:36px">行</th>
-                    <th style="min-width:260px">商品</th>
-                    <th class="num" style="width:120px">数量</th>
-                    <th class="num" style="width:130px">单价</th>
-                    <th class="num" style="width:90px">折扣%</th>
-                    <th style="width:180px">税</th>
-                    <th class="num" style="width:130px">金额</th>
-                    <th class="num" style="width:100px">@(IsSales ? "已发货" : "已收货")</th>
-                    <th class="num" style="width:100px">已开票</th>
-                    <th style="width:130px">部门</th>
-                    <th style="width:130px">项目</th>
-                    @if (open) { <th style="width:40px"></th> }
-                </tr>
-            </thead>
-            <tbody>
-                @if (open)
-                {
-                    @for (var n = 0; n < _lines.Count; n++)
-                    {
-                        var line = _lines[n];
-                        <tr>
-                            <td class="muted">@(line.LineNo?.ToString() ?? "")</td>
-                            <td><ItemPicker Value="line.Item" ValueChanged="@(i => Pick(line, i))" Label="" Class="ll-adj-item" Disabled="line.Posted" Where="@(i => !i.Blocked)" /></td>
-                            <td class="num">
-                                <MudNumericField T="decimal" Value="line.Qty" ValueChanged="@(v => { line.Qty = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
-                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            </td>
-                            <td class="num">
-                                <MudNumericField T="decimal?" Value="line.Price" ValueChanged="@(v => { line.Price = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
-                                                 Disabled="line.PriceLocked" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            </td>
-                            <td class="num">
-                                <MudNumericField T="decimal" Value="line.Disc" ValueChanged="@(v => { line.Disc = v; _auto?.Edited(); })" Min="0" Max="100" HideSpinButtons="true" Immediate="true"
-                                                 Disabled="line.PriceLocked" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            </td>
-                            <td>
-                                <MudSelect T="string" SelectedValues="line.Taxes" SelectedValuesChanged="@(v => { line.Taxes = v.ToList(); _auto?.EditedNow(); })" MultiSelection="true"
-                                           Placeholder="@DefaultTaxText(line.DefaultTaxes)" Disabled="line.PriceLocked" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                    @foreach (var t in ctx.Taxes) { <MudSelectItem T="string" Value="t.Code">@t.Code @t.Name</MudSelectItem> }
-                                </MudSelect>
-                            </td>
-                            <td class="num">@(Net(line.Qty, line.Price ?? 0, line.Disc) is var a && a != 0 ? a.ToString("N2") : "")</td>
-                            <td class="num muted">@(line.Delivered == 0 ? "" : line.Delivered.ToString("0.###"))</td>
-                            <td class="num muted">@(line.Invoiced == 0 ? "" : line.Invoiced.ToString("0.###"))</td>
-                            <td><DimPicker Dimension="DEPT" Value="@line.Dept" ValueChanged="@(v => { line.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" /></td>
-                            <td><DimPicker Dimension="PROJECT" Value="@line.Project" ValueChanged="@(v => { line.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" /></td>
-                            <td>
-                                @if (!line.Posted)
-                                {
-                                    <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(line))" />
-                                }
-                            </td>
-                        </tr>
-                    }
-                }
-                else
-                {
-                    @foreach (var l in order!.Lines)
-                    {
-                        <tr>
-                            <td class="muted">@l.LineNo</td>
-                            <td>@l.Item</td>
-                            <td class="num">@l.Qty.ToString("0.###")</td>
-                            <td class="num">@l.Price.ToString("N2")</td>
-                            <td class="num">@(l.LineDiscountPct != 0 ? l.LineDiscountPct.ToString("0.##") : "")</td>
-                            <td>@(l.Taxes == null ? DefaultTaxText(l.DefaultTaxes) : string.Join("、", l.Taxes))</td>
-                            <td class="num">@(Net(l.Qty, l.Price, l.LineDiscountPct).ToString("N2"))</td>
-                            <td class="num">@l.QtyDelivered.ToString("0.###")</td>
-                            <td class="num">@l.QtyInvoiced.ToString("0.###")</td>
-                            <td>@l.Dept</td>
-                            <td>@l.Project</td>
-                        </tr>
-                    }
-                }
-            </tbody>
-        </table>
+    @* 订单行：MudDataGrid 格子编辑（EditMode=Cell），输入框在各列的 EditTemplate 里；关了的订单用同样的表格只读显示。 *@
+    <div @onfocusout="@(() => _auto?.Flush())">
         @if (open)
         {
+            <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
+                         SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
+                <Columns>
+                    <TemplateColumn T="LineEdit" Title="行" Editable="false" HeaderStyle="width:36px">
+                        <CellTemplate Context="c">@(c.Item.LineNo?.ToString() ?? "")</CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="商品" HeaderStyle="min-width:260px">
+                        <EditTemplate Context="c">
+                            <ItemPicker Value="c.Item.Item" ValueChanged="@(i => Pick(c.Item, i))" Label="" Disabled="c.Item.Posted" Where="@(i => !i.Blocked)" />
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="数量" HeaderStyle="width:120px;min-width:120px">
+                        <EditTemplate Context="c">
+                            <MudNumericField T="decimal" Value="c.Item.Qty" ValueChanged="@(v => { c.Item.Qty = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="单价" HeaderStyle="width:130px;min-width:130px">
+                        <EditTemplate Context="c">
+                            <MudNumericField T="decimal?" Value="c.Item.Price" ValueChanged="@(v => { c.Item.Price = v; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
+                                             Disabled="c.Item.PriceLocked" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="折扣%" HeaderStyle="width:90px;min-width:90px">
+                        <EditTemplate Context="c">
+                            <MudNumericField T="decimal" Value="c.Item.Disc" ValueChanged="@(v => { c.Item.Disc = v; _auto?.Edited(); })" Min="0" Max="100" HideSpinButtons="true" Immediate="true"
+                                             Disabled="c.Item.PriceLocked" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="税" HeaderStyle="width:180px;min-width:180px">
+                        <EditTemplate Context="c">
+                            <MudSelect T="string" SelectedValues="c.Item.Taxes" SelectedValuesChanged="@(v => { c.Item.Taxes = v.ToList(); _auto?.EditedNow(); })" MultiSelection="true"
+                                       Placeholder="@DefaultTaxText(c.Item.DefaultTaxes)" Disabled="c.Item.PriceLocked" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                       RelativeWidth="DropdownWidth.Adaptive" Dense="true">
+                                @foreach (var t in ctx.Taxes) { <MudSelectItem T="string" Value="t.Code">@t.Code @t.Name</MudSelectItem> }
+                            </MudSelect>
+                        </EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="金额" Editable="false" HeaderStyle="width:130px;min-width:130px">
+                        <CellTemplate Context="c">@(Net(c.Item.Qty, c.Item.Price ?? 0, c.Item.Disc) is var a && a != 0 ? a.ToString("N2") : "")</CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="@(IsSales ? "已发货" : "已收货")" Editable="false" HeaderStyle="width:100px;min-width:100px">
+                        <CellTemplate Context="c">@(c.Item.Delivered == 0 ? "" : c.Item.Delivered.ToString("0.###"))</CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="已开票" Editable="false" HeaderStyle="width:100px;min-width:100px">
+                        <CellTemplate Context="c">@(c.Item.Invoiced == 0 ? "" : c.Item.Invoiced.ToString("0.###"))</CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="部门" HeaderStyle="width:130px;min-width:130px">
+                        <EditTemplate Context="c"><DimPicker Dimension="DEPT" Value="@c.Item.Dept" ValueChanged="@(v => { c.Item.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" /></EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="项目" HeaderStyle="width:130px;min-width:130px">
+                        <EditTemplate Context="c"><DimPicker Dimension="PROJECT" Value="@c.Item.Project" ValueChanged="@(v => { c.Item.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" /></EditTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="LineEdit" Title="" Editable="false" HeaderStyle="width:40px">
+                        <CellTemplate Context="c">
+                            @if (!c.Item.Posted)
+                            {
+                                <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(c.Item))" />
+                            }
+                        </CellTemplate>
+                    </TemplateColumn>
+                </Columns>
+            </MudDataGrid>
             <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine" Class="mt-1">加一行</MudButton>
+        }
+        else
+        {
+            <DataTable T="OrderLineView" Items="@order!.Lines" Columns="PostedCols" ShowToolbar="false" Paging="false" MaxHeight="none" />
         }
     </div>
     @if (open)
@@ -257,35 +246,7 @@ else
         </div>
         @if (docs.Count > 0)
         {
-            <div class="ll-adj-wrap">
-                <table class="ll-adj-table">
-                    <thead>
-                        <tr>
-                            <th style="width:140px">单号</th>
-                            <th style="min-width:160px">类型</th>
-                            <th style="width:110px">日期</th>
-                            <th style="width:120px"></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var d in docs)
-                        {
-                            <tr>
-                                <td><a href="@($"/gl/doc/{d.No}")">@d.No</a></td>
-                                <td>@d.Type</td>
-                                <td>@d.Date</td>
-                                <td>
-                                    @if (d.IsReceiptOrShipment)
-                                    {
-                                        @* 冲销 / 更正：先列出连锁再确认；订单上的已收货 / 已发货数量随冲销退回。 *@
-                                        <PostedDocActions DocNo="@d.No" OnChanged="AfterPosting" />
-                                    }
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
+            <DataTable T="OrderDocView" Items="@docs" Columns="DocCols" ShowToolbar="false" Paging="false" MaxHeight="none" />
         }
     }
 
@@ -296,56 +257,36 @@ else
                 <DateField @bind-Value="_postDate" Label="过账日期" Required="true" Width="100%" />
                 <MudTextField T="string" @bind-Value="_postExt" Label="外部单据号" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </div>
-            @if (_postLines.Count == 0)
-            {
-                <MudText Class="mt-2">没有可以@(ModeText(_mode))的数量。</MudText>
-            }
-            else
-            {
-                <table class="ll-adj-table mt-2">
-                    <thead>
-                        <tr>
-                            <th style="width:36px">行</th>
-                            <th>商品</th>
-                            <th class="num" style="width:100px">还可以</th>
-                            <th class="num" style="width:120px">本次数量</th>
-                            @if (_postLines.Any(p => p.Tracking != TrackingCode.None)) { <th style="width:140px">批号 / 序列号</th> }
-                            @if (_postLines.Any(p => p.Tracking == TrackingCode.LotExpiry)) { <th style="width:150px">到期日</th> }
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var p in _postLines)
-                        {
-                            <tr>
-                                <td class="muted">@p.LineNo</td>
-                                <td>@p.Item</td>
-                                <td class="num muted">@p.Open.ToString("0.###")</td>
-                                <td class="num">
-                                    <MudNumericField T="decimal" @bind-Value="p.Qty" Min="0" Max="p.Open" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                                </td>
-                                @if (_postLines.Any(x => x.Tracking != TrackingCode.None))
-                                {
-                                    <td>
-                                        @if (p.Tracking != TrackingCode.None)
-                                        {
-                                            <MudTextField T="string" @bind-Value="p.Track" Placeholder="@(p.Tracking == TrackingCode.Serial ? "序列号" : "批号")" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                                        }
-                                    </td>
-                                }
-                                @if (_postLines.Any(x => x.Tracking == TrackingCode.LotExpiry))
-                                {
-                                    <td>
-                                        @if (p.Tracking == TrackingCode.LotExpiry)
-                                        {
-                                            <DateField @bind-Value="p.Expiry" Width="100%" />
-                                        }
-                                    </td>
-                                }
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            }
+            <MudDataGrid T="PostLine" Items="@_postLines" Dense="true" Elevation="0" Outlined="true" Hover="true" Class="mt-2"
+                         SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
+                <Columns>
+                    <TemplateColumn T="PostLine" Title="行" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="PostLine" Title="商品"><CellTemplate Context="c">@c.Item.Item</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="PostLine" Title="还可以" HeaderStyle="width:100px"><CellTemplate Context="c">@c.Item.Open.ToString("0.###")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="PostLine" Title="本次数量" HeaderStyle="width:120px;min-width:120px">
+                        <CellTemplate Context="c">
+                            <MudNumericField T="decimal" @bind-Value="c.Item.Qty" Min="0" Max="c.Item.Open" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="PostLine" Title="批号 / 序列号" Hidden="@(!_postLines.Any(x => x.Tracking != TrackingCode.None))" HeaderStyle="width:140px;min-width:140px">
+                        <CellTemplate Context="c">
+                            @if (c.Item.Tracking != TrackingCode.None)
+                            {
+                                <MudTextField T="string" @bind-Value="c.Item.Track" Placeholder="@(c.Item.Tracking == TrackingCode.Serial ? "序列号" : "批号")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            }
+                        </CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn T="PostLine" Title="到期日" Hidden="@(!_postLines.Any(x => x.Tracking == TrackingCode.LotExpiry))" HeaderStyle="width:150px;min-width:150px">
+                        <CellTemplate Context="c">
+                            @if (c.Item.Tracking == TrackingCode.LotExpiry)
+                            {
+                                <DateField @bind-Value="c.Item.Expiry" Width="100%" />
+                            }
+                        </CellTemplate>
+                    </TemplateColumn>
+                </Columns>
+                <NoRecordsContent>没有可以@(ModeText(_mode))的数量。</NoRecordsContent>
+            </MudDataGrid>
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _postOpen = false)">取消</MudButton>
@@ -429,7 +370,8 @@ else
     DateTime? _date, _due, _vatDate, _docDate;
     decimal? _rate;
     bool _incl;
-    string? _person, _shipTo, _billTo;
+    string? _person;
+    Ledgerline.Domain.GeneralLedger.DocAddress? _shipTo, _billTo;
     string? _contact, _location, _currency, _ext, _comment, _err, _terms, _reason, _dept, _project;
     decimal _prepPct;
     DocTotalsView? _totals;
@@ -655,6 +597,42 @@ else
     DateTime? _postDate;
     string? _postExt;
     List<PostLine> _postLines = [];
+
+    /// 关了的订单行（只读）：和列表同一个 DataTable。
+    List<DataCol<OrderLineView>> PostedCols =>
+    [
+        DataCol<OrderLineView>.Int("line", "行", l => l.LineNo, Id: true, MinWidth: 40),
+        DataCol<OrderLineView>.Text("item", "商品", l => l.Item, MinWidth: 200),
+        DataCol<OrderLineView>.Number("qty", "数量", l => l.Qty, Format: "0.###"),
+        DataCol<OrderLineView>.Money("price", "单价", l => l.Price, Sum: false),
+        DataCol<OrderLineView>.Number("disc", "折扣%", l => l.LineDiscountPct, Format: "0.##", BlankZero: true),
+        DataCol<OrderLineView>.Text("tax", "税", l => OrderTaxText(l), MinWidth: 100),
+        DataCol<OrderLineView>.Money("amount", "金额", l => Net(l.Qty, l.Price, l.LineDiscountPct)),
+        DataCol<OrderLineView>.Number("delivered", IsSales ? "已发货" : "已收货", l => l.QtyDelivered, Format: "0.###"),
+        DataCol<OrderLineView>.Number("invoiced", "已开票", l => l.QtyInvoiced, Format: "0.###"),
+        DataCol<OrderLineView>.Text("dept", "部门", l => l.Dept),
+        DataCol<OrderLineView>.Text("project", "项目", l => l.Project),
+    ];
+
+    string OrderTaxText(OrderLineView l) => l.Taxes == null ? DefaultTaxText(l.DefaultTaxes) : string.Join("、", l.Taxes);
+
+    /// 订单过账出的单据：单号、类型、日期，收货单 / 发货单带冲销 / 更正按钮。
+    List<DataCol<OrderDocView>> DocCols =>
+    [
+        DataCol<OrderDocView>.Text("no", "单号", d => d.No, MinWidth: 120, Href: d => $"/gl/doc/{d.No}"),
+        DataCol<OrderDocView>.Text("type", "类型", d => d.Type, MinWidth: 160),
+        DataCol<OrderDocView>.Text("date", "日期", d => d.Date, MinWidth: 96),
+        DataCol<OrderDocView>.Text("act", "", d => "", MinWidth: 120, Sortable: false, Filterable: false, Cell: DocActCell),
+    ];
+
+    /// 冲销 / 更正：先列出连锁再确认；订单上的已收货 / 已发货数量随冲销退回。
+    RenderFragment DocActCell(OrderDocView d) => __builder =>
+    {
+        if (d.IsReceiptOrShipment)
+        {
+            <PostedDocActions DocNo="@d.No" OnChanged="AfterPosting" />
+        }
+    };
 
     /// Saves whatever is still waiting, then opens the dialog with each line's open quantity
     /// (默认发货 / 收货数量 = 空白: starts at 0, the accountant fills it in).

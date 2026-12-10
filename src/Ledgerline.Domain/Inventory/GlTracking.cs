@@ -41,7 +41,7 @@ public partial class GlBook
                 if (t == TrackingCode.Serial && (string.IsNullOrEmpty(g.Serial) || g.Qty != 1)) throw new ArgumentException($"商品 {item.Name} 需要序列号，每个序列号数量为 1");
                 if (inbound && t == TrackingCode.LotExpiry && g.Expiry == null) throw new ArgumentException($"商品 {item.Name} 的批号 {g.Lot} 需要到期日");
                 if (inbound && t == TrackingCode.Serial && Remaining(item.Id, null, g.Serial) > 0) throw new ArgumentException($"序列号 {g.Serial} 已经在库");
-                if (!inbound)
+                if (!inbound && !StockChecksOff)
                 {
                     var left = Remaining(item.Id, t.UsesLot() ? g.Lot : null, t == TrackingCode.Serial ? g.Serial : null, locationId);
                     if (left < g.Qty) throw new ArgumentException($"{(t == TrackingCode.Serial ? $"序列号 {g.Serial}" : $"批号 {g.Lot}")} 在 {loc} 只剩 {left:0.###}");
@@ -62,7 +62,14 @@ public partial class GlBook
             parts.Add(new(sign * take, lot.Lot, null, lot.Expiry));
             total -= take;
         }
-        if (total > 0) throw new ArgumentException($"商品 {item.Name} 在 {loc} 的批号库存不足，还差 {total:0.###}");
+        if (total > 0 && StockChecksOff) parts.Add(new(sign * total, null, null, null));
+        else if (total > 0)
+        {
+            var have = Math.Abs(qty) - total;
+            throw new ArgumentException(locationId == 0
+                ? $"{item.Name} 按批号出库，要先选仓库"
+                : $"{item.Name} 库存不足：{loc} 可用 {have:0.###}，本单需要 {Math.Abs(qty):0.###}");
+        }
         return parts;
     }
 

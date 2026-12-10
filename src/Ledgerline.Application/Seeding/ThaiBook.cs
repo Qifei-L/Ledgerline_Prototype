@@ -47,10 +47,15 @@ public static class ThaiBook
         GlOps.PutPartyGroup(m, m.CustomerGroups, new("国外客户", "1122"));
         GlOps.PutPartyGroup(m, m.VendorGroups, new("国内供应商", "2202"));
         GlOps.PutPartyGroup(m, m.VendorGroups, new("国外供应商", "2202"));
+        Kit.Groups(m, "inventory", ("商品", "外购待售的商品"));
         foreach (var loc in new[] { "", "曼谷仓" }) GlOps.PutInventorySetup(m, new(loc, "商品", "1405"));
 
+        Kit.Groups(m, "gen-bus", ("国内", "境内客户、供应商"), ("出口", "境外客户（出口销售）"), ("进口", "境外供应商（进口采购）"));
+        Kit.Groups(m, "gen-prod", ("商品", "外购待售的商品"), ("农产品", "农产品（免税）"), ("服务", "提供或购买的服务"),
+            ("广告", "广告服务"), ("运输", "运输服务"), ("租金", "房屋、仓库租金"), ("招待", "业务招待（进项不可抵扣）"),
+            ("专业服务", "翻译、设计等专业服务"), ("软件", "软件许可（特许权使用费）"));
         // General posting setup: what each kind of goods / service posts to (sales, COGS, purchase).
-        foreach (var bus in new[] { "国内", "出口", "境外", "" })
+        foreach (var bus in new[] { "国内", "出口", "进口", "" })
         {
             var sales = bus == "出口" ? "600102" : bus == "" ? null : "600101";
             GlOps.PutGeneralSetup(m, new(bus, "商品", sales, "640101", "1401", "640101"));
@@ -109,7 +114,7 @@ public static class ThaiBook
         GlOps.AddContact(m, new("Rama Property Co., Ltd.", GenBusPostingGroup: "国内", VendorPostingGroup: "国内供应商", VatRegistrationNo: "0105556000077", Country: "TH"));
         GlOps.AddContact(m, new("Sukhumvit Restaurant Co., Ltd.", GenBusPostingGroup: "国内", VendorPostingGroup: "国内供应商", VatRegistrationNo: "0105556000088", Country: "TH"));
         GlOps.AddContact(m, new("Nok Srisuk（自由译者）", GenBusPostingGroup: "国内", FiscalPosition: "INDIVIDUAL", VendorPostingGroup: "国内供应商", VatRegistrationNo: "3100500000099", Country: "TH"));
-        GlOps.AddContact(m, new("CloudSoft Pte. Ltd.", GenBusPostingGroup: "境外", FiscalPosition: "FOREIGN", VendorPostingGroup: "国外供应商", VatRegistrationNo: "SG201800001C", Country: "SG"));
+        GlOps.AddContact(m, new("CloudSoft Pte. Ltd.", GenBusPostingGroup: "进口", FiscalPosition: "FOREIGN", VendorPostingGroup: "国外供应商", VatRegistrationNo: "SG201800001C", Country: "SG"));
 
         // Items carry their default Taxes directly (multi-tax: VAT + WHT on the same item!)
         GlOps.AddItem(m, new("办公设备", "台", GenProdPostingGroup: "商品", InventoryPostingGroup: "商品", Taxes: ["VAT7"]));

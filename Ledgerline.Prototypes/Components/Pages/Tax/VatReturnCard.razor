@@ -17,7 +17,6 @@
                         <tr><td style="width:180px">申报期间</td><td><MudLink Href="/tax/periods">@r.PeriodNo</MudLink>（@r.Start.ToString("yyyy-MM-dd") ~ @r.End.ToString("yyyy-MM-dd")，期间状态 @p?.Status.Text()）</td></tr>
                         <tr><td>增值税报表</td><td><MudLink Href="/tax/statement">@r.Template / @r.Statement</MudLink></td></tr>
                         <tr><td>包含的分录</td><td>@Pages.Tax.VatEntries.SelText(r.Selection)</td></tr>
-                        <tr><td>申报币种</td><td>@(r.Currency == "" ? view.CompanyCurrency : r.Currency)@if (r.RateDate != null) { <span>（1 @view.CompanyCurrency = @r.Rate.ToString("0.####") @r.Currency，@r.RateSource @r.RateDate?.ToString("yyyy-MM-dd")）</span> }</td></tr>
                         <tr><td>状态</td><td>@Steps(r.Status)</td></tr>
                         <tr><td>建议行时间</td><td>@r.SuggestedAt?.ToString("yyyy-MM-dd HH:mm")</td></tr>
                         <tr><td>发布时间</td><td>@r.ReleasedAt?.ToString("yyyy-MM-dd HH:mm")</td></tr>
@@ -102,7 +101,7 @@ else
     {
         foreach (var (st, i) in new[] { VatReturnStatus.Open, VatReturnStatus.Released, VatReturnStatus.Submitted }.Select((x, i) => (x, i)))
         {
-            if (i > 0) { <span class="mx-1" style="color:#aaa">→</span> }
+            if (i > 0) { <span class="mx-1" style="color:var(--ll-muted-2)">→</span> }
             <MudChip T="string" Size="Size.Small" Color="@(st == s ? Color.Primary : Color.Default)" Variant="@(st == s ? Variant.Filled : Variant.Outlined)">@st.Text()</MudChip>
         }
     };

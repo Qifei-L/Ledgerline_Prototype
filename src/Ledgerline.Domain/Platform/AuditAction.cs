@@ -141,6 +141,8 @@ public enum AuditAction
     [JsonStringEnumMemberName("setup.customer_group.saved")] SetupCustomerGroupSaved,
     [JsonStringEnumMemberName("setup.vendor_group.saved")] SetupVendorGroupSaved,
     [JsonStringEnumMemberName("setup.posting_group.saved")] SetupPostingGroupSaved,
+    [JsonStringEnumMemberName("setup.posting_group.created")] SetupPostingGroupCreated,
+    [JsonStringEnumMemberName("setup.posting_group.deleted")] SetupPostingGroupDeleted,
     [JsonStringEnumMemberName("setup.general_setup.saved")] SetupGeneralSetupSaved,
     [JsonStringEnumMemberName("setup.module_features.changed")] SetupModuleFeaturesChanged,
     [JsonStringEnumMemberName("setup.trade_features.changed")] SetupTradeFeaturesChanged,
@@ -229,7 +231,6 @@ public enum AuditAction
     [JsonStringEnumMemberName("tax.fiscal_position.code_changed")] TaxFiscalPositionCodeChanged,
     [JsonStringEnumMemberName("tax.payment.posted")] TaxPaymentPosted,
     [JsonStringEnumMemberName("tax.tax_payment.posted")] TaxTaxPaymentPosted,
-    [JsonStringEnumMemberName("tax.return_currency.changed")] TaxReturnCurrencyChanged,
     [JsonStringEnumMemberName("tax.vat.settled")] TaxVatSettled,
     [JsonStringEnumMemberName("tax.vat_periods.created")] TaxVatPeriodsCreated,
     [JsonStringEnumMemberName("tax.vat_return.created")] TaxVatReturnCreated,
@@ -416,4 +417,9 @@ public enum AuditAction
     // 导出、打印：不写账套，记在平台审计里；查看不记。
     [JsonStringEnumMemberName("report.exported")] ReportExported,
     [JsonStringEnumMemberName("report.printed")] ReportPrinted,
+
+    // 递延：模板、科目的默认模板、允许递延过账期间
+    [JsonStringEnumMemberName("setup.deferral_template.saved")] SetupDeferralTemplateSaved,
+    [JsonStringEnumMemberName("setup.deferral_template.deleted")] SetupDeferralTemplateDeleted,
+    [JsonStringEnumMemberName("setup.deferral_setup.saved")] SetupDeferralSetupSaved,
 }

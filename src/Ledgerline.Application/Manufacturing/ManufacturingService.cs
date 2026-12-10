@@ -1153,6 +1153,7 @@ public sealed class ManufacturingService(
                         if (addedCapacity > 0m)
                         {
                             var capMemo = $"生产工费归集：{order.No}（{order.ItemCode}，产能成本 {addedCapacity:N2}）";
+                            using var sys = gl.SystemPosting();
                             var capDoc = GlOps.Post(gl, new DocReq("manual", postingDate, null, null, null,
                             [
                                 JLine(wipAcc, addedCapacity, 0m, capMemo),
@@ -1702,8 +1703,10 @@ public sealed class ManufacturingService(
     static LineReq JLine(string accountCode, decimal debit, decimal credit, string memo, string? dept = null, string? project = null) =>
         new(null, 0m, 0m, null, accountCode, debit, credit, memo, Dept: dept, Project: project);
 
+    /// The module's own voucher: it may post to inventory control accounts, so 直接过账 is not checked.
     static GlDoc PostGlVoucher(GlBook gl, DateTime postingDate, List<LineReq> lines, string? dept = null, string? project = null)
     {
+        using var _ = gl.SystemPosting();
         return GlOps.Post(gl, new DocReq("manual", postingDate.Date, null, null, null, lines, Dept: dept, Project: project));
     }
 

@@ -12,7 +12,8 @@
     [Parameter] public string Label { get; set; } = "科目";
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Class { get; set; }
-
+    /// Only accounts of this 科目类型 (a posting group's control account); None lists every posting account.
+    [Parameter] public Ledgerline.Domain.GeneralLedger.AccKind Kind { get; set; }
     Ledgerline.Application.Ledger.AccountPickView? Current => Value == null ? null : Ledger.AccountChoices(Book.Me, Permissions.BooksRead).FirstOrDefault(a => a.Code == Value);
 
     Task Changed(Ledgerline.Application.Ledger.AccountPickView? a) => ValueChanged.InvokeAsync(a?.Code);
@@ -20,7 +21,8 @@
     Task<IEnumerable<Ledgerline.Application.Ledger.AccountPickView>> Find(string? text, CancellationToken _)
     {
         var s = text?.Trim() ?? "";
-        IEnumerable<Ledgerline.Application.Ledger.AccountPickView> q = Ledger.AccountChoices(Book.Me, Permissions.BooksRead).Where(a => a.Posting);
+        IEnumerable<Ledgerline.Application.Ledger.AccountPickView> q = Ledger.AccountChoices(Book.Me, Permissions.BooksRead)
+            .Where(a => a.Posting && (Kind == Ledgerline.Domain.GeneralLedger.AccKind.None || a.Kind == Kind));
         if (s != "") q = q.Where(a => a.Code.StartsWith(s, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(s, StringComparison.OrdinalIgnoreCase));
         var list = q.Take(50).ToList();
         return Task.FromResult<IEnumerable<Ledgerline.Application.Ledger.AccountPickView>>(list);

@@ -14,8 +14,25 @@ public sealed record PaymentDocView(int Id, string No, string Direction, string 
 
 /// 收付款单的一行。Type 是 customer / vendor / account，TypeText 是客户 / 供应商 / 科目；Contact 是往来方名称，Account 是科目编号，
 /// AccountLabel 是「编号 名称」；PostedEntryNo 是过账时这行写下的客户 / 供应商分类账分录号（科目行、未过账时为 null）。
+/// AppliesTo 是这行选的「核销到」；过账后 Entry 是这行写下的分录，Applied 是它现在核销到的分录和金额（含事后在核销单上核销的）。
+/// Deferral 是科目行上选的递延模板代码（空 = 不递延），DeferralStart / DeferralPeriods 是行上改的开始日期、期数（空 = 按模板）。
 public sealed record PaymentLineView(int LineNo, string Type, string TypeText, int ContactId, string? Contact, string? Account, string? AccountLabel,
-    string Description, string? Dept, string? Project, decimal Amount, int? PostedEntryNo);
+    string Description, string? Dept, string? Project, decimal Amount, int? PostedEntryNo,
+    IReadOnlyList<PaymentApplyView>? AppliesTo = null, CvEntry? Entry = null, IReadOnlyList<AppliedPart>? Applied = null,
+    string? Deferral = null, string? DeferralStart = null, int? DeferralPeriods = null);
+
+/// 收付款单一行的「核销到」：分录号、填的金额（null = 全部），Entry 是这条分录（找不到时为 null；已结清的也给出）。
+public sealed record PaymentApplyView(int EntryNo, decimal? Amount, ApplicationEntryView? Entry);
+
+/// 过账预览里会核销的一条：第几行、往来方、核销到的分录（凭证类型、单据号、币种），核销金额，付款折扣 / 容差（没有为 0）。
+public sealed record PaymentApplyPreview(int LineNo, string? Contact, int EntryNo, string DocType, string DocNo, string? Currency,
+    decimal Amount, decimal Discount);
+
+/// 过账预览里一个往来行写下的收付款分录：第几行、往来方、金额、其中本次核销掉的（都按单据币种，正数）。
+public sealed record PaymentLinePreview(int LineNo, string? Contact, string? Currency, decimal Amount, decimal Applied);
+
+/// 收付款单的过账预览：会记的分录，每个往来行的收付款分录，和每行会核销的分录。
+public sealed record PaymentPostPreview(PostingPreview Posting, IReadOnlyList<PaymentLinePreview> Lines, IReadOnlyList<PaymentApplyPreview> Applied);
 
 /// 转账单：草稿或已过账。AmountIn 只在两个账户币种不同时有。
 public sealed record TransferDocView(int Id, string No, string Date, int FromBankAccountId, string? FromBank, string? FromCurrency,
@@ -66,7 +83,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
         exec.Write(c, WritePerm(DirectionOf(no)), ApprovalRequirement.Exempt("收付款单草稿"), AuditAction.FinancePaymentDocDeleted,
             gl => new DeletedView<string>(BankDocOps.DeletePayment(gl.M, no).No), v => v.Deleted);
 
-    /// 过账：一张单据，不核销；审批检查（直接收付款类型、单据合计、草稿编号）和审计动作与直接收付款相同。
+    /// 过账：一张单据，往来行按选的「核销到」一起核销（核销不了整张不过账）；审批检查（直接收付款类型、单据合计、草稿编号）和审计动作与直接收付款相同。
     public PaymentDocView PostPaymentDoc(Caller c, string no) =>
         exec.Write(c, WritePerm(DirectionOf(no)), ApprovalRequirement.Check(gl => PaymentApproval(gl, no)),
             AuditAction.FinanceDirectPaymentPosted, gl =>
@@ -86,7 +103,40 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
     /// 过账前的预览：按草稿试过账一遍（同一个过账），算完全部退回，不保存。
     public PostingPreview PaymentDocPreview(Caller c, string no) =>
         exec.Read(c, ReadPerm(DirectionOf(no)), gl =>
-            gl.DryRun($"{BankDocOps.TableOf(DirectionOf(no))} {no}", () => gl.PostPaymentVoucher(BankDocOps.PaymentReq(gl.M, no))));
+            gl.DryRun($"{BankDocOps.TableOf(DirectionOf(no))} {no}", () => BankDocOps.PostWithDeferrals(gl, no)));
+
+    /// 过账前的预览（界面用）：同上，再从试过账写下的明细分录里列出每行会核销哪些分录、各多少。
+    public PaymentPostPreview PaymentDocPostPreview(Caller c, string no) =>
+        exec.Read(c, ReadPerm(DirectionOf(no)), gl =>
+        {
+            // 和过账同一个函数：选了递延的科目行，递延分录也在预览里。
+            var p = gl.DryRun($"{BankDocOps.TableOf(DirectionOf(no))} {no}", () => BankDocOps.PostWithDeferrals(gl, no));
+            if (p.Error != null) return new PaymentPostPreview(p, [], []);
+            var d = gl.M.PaymentDocs.First(x => x.No == no);
+            // The posting writes one payment entry per party line, in line order.
+            var partyLines = BankDocOps.LinesOf(d).Where(l => l.Kind != PaymentLineKind.Account).ToList();
+            var paid = p.Cv.Where(e => e.DocType == CvDocType.Payment).ToList();
+            var lines = new List<PaymentLinePreview>();
+            var rows = new List<PaymentApplyPreview>();
+            for (var i = 0; i < Math.Min(partyLines.Count, paid.Count); i++)
+            {
+                var n = paid[i];
+                var own = p.Dtl.Where(x => x.Side == n.Side && x.EntryNo == n.No && x.Type == DtlType.Application).ToList();
+                lines.Add(new PaymentLinePreview(partyLines[i].LineNo, gl.M.ContactById(n.ContactId)?.Name, n.Currency == "" ? null : n.Currency,
+                    Math.Abs(n.Amount), Math.Abs(own.Sum(x => x.Amount))));
+                // Its applications, and every other entry they touched (the entries chosen, and their own counterparts).
+                var apps = own.Select(x => x.ApplicationNo).ToHashSet();
+                foreach (var g in p.Dtl.Where(x => x.Side == n.Side && apps.Contains(x.ApplicationNo) && x.EntryNo != n.No).GroupBy(x => x.EntryNo))
+                {
+                    var e = gl.CvOrNull(n.Side, g.Key);
+                    rows.Add(new PaymentApplyPreview(partyLines[i].LineNo, gl.M.ContactById(n.ContactId)?.Name, g.Key, e?.DocType.Text() ?? "",
+                        e?.DocNo ?? "", n.Currency == "" ? null : n.Currency,
+                        Math.Abs(g.Where(x => x.Type == DtlType.Application).Sum(x => x.Amount)),
+                        Math.Abs(g.Where(x => x.Type is DtlType.PaymentDiscount or DtlType.PaymentTolerance).Sum(x => x.Amount))));
+                }
+            }
+            return new PaymentPostPreview(p, lines, rows);
+        });
 
     public BankDocsPageData PaymentPage(Caller c, PaymentDirection dir) =>
         exec.Read(c, ReadPerm(dir), gl => Page(gl, gl.M.Contacts.Where(x => dir == PaymentDirection.Receipt ? x.IsCustomer : x.IsVendor).ToList()));
@@ -136,10 +186,19 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
     {
         var m = gl.M;
         var bank = d.BankAccountId == 0 ? null : m.BankById(d.BankAccountId);
-        var lines = BankDocOps.LinesOf(d).Select(l => new PaymentLineView(l.LineNo, l.Kind.KindCode(), l.Kind.KindText(), l.ContactId,
-            l.ContactId == 0 ? null : m.ContactById(l.ContactId)?.Name,
-            l.AccountId == 0 ? null : m.Code(l.AccountId), l.AccountId == 0 ? null : m.AccLabel(l.AccountId),
-            l.Description, l.Dept, l.Project, l.Amount, l.PostedEntryNo == 0 ? null : l.PostedEntryNo)).ToList();
+        var side = BankDocOps.SideOf(d.Direction);
+        var lines = BankDocOps.LinesOf(d).Select(l =>
+        {
+            var entry = l.PostedEntryNo == 0 ? null : gl.CvOrNull(side, l.PostedEntryNo);
+            return new PaymentLineView(l.LineNo, l.Kind.KindCode(), l.Kind.KindText(), l.ContactId,
+                l.ContactId == 0 ? null : m.ContactById(l.ContactId)?.Name,
+                l.AccountId == 0 ? null : m.Code(l.AccountId), l.AccountId == 0 ? null : m.AccLabel(l.AccountId),
+                l.Description, l.Dept, l.Project, l.Amount, l.PostedEntryNo == 0 ? null : l.PostedEntryNo,
+                l.Applies.Select(a => new PaymentApplyView(a.EntryNo, a.Amount,
+                    gl.CvOrNull(side, a.EntryNo) is { } x ? FinanceApp.AppEntry(x) : null)).ToList(),
+                entry, entry == null ? null : gl.AppliedOf(entry).ToList(),
+                l.DeferralCode, l.DeferralStart?.ToString("yyyy-MM-dd"), l.DeferralPeriods);
+        }).ToList();
         var names = lines.Select(l => l.Contact ?? l.AccountLabel).Where(x => x != null).Distinct().ToList();
         var summary = string.Join("、", names.Take(3)) + (names.Count > 3 ? $" 等 {names.Count} 项" : "");
         return new(d.Id, d.No, BankDocOps.TableOf(d.Direction), D(d.Date), d.BankAccountId, bank?.Code,

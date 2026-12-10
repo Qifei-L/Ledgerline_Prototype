@@ -43,8 +43,8 @@ public class TradeOrder
     /// 销售员 / 采购员代码（空 = 没有）：收货 / 发货 / 开票的单据都带上它。
     public string? Salesperson { get; set; }
     /// 地址快照：收货地址 / 开票地址（采购：收货地址 / 供应商地址）；收货 / 发货 / 开票的单据都带上。
-    public string? ShipTo { get; set; }
-    public string? BillTo { get; set; }
+    public DocAddress? ShipTo { get; set; }
+    public DocAddress? BillTo { get; set; }
     public string ExtDocNo { get; set; } = "";
     /// 预付款百分比 (Prepayment %): the share of the order invoiced in advance.
     public decimal PrepaymentPct { get; set; }
@@ -137,7 +137,7 @@ public record OrderDraftReq(string Type, string? Contact, DateTime Date, string?
     string? ExternalDocNo = null, decimal PrepaymentPercent = 0, string? Comment = null, List<OrderDraftLineReq>? Lines = null,
     string? ReasonCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, DateTime? VatDate = null, string? Dept = null, string? Project = null,
     DateTime? DocumentDate = null, decimal? CurrencyRate = null, bool? PricesIncludeTax = null, string? Salesperson = null,
-    string? ShipTo = null, string? BillTo = null);
+    DocAddress? ShipTo = null, DocAddress? BillTo = null);
 public record OrderDraftLineReq(int? LineNo = null, string? Item = null, decimal Qty = 0, decimal? Price = null, List<string>? Taxes = null,
     string? Dept = null, string? Project = null, decimal? LineDiscountPct = null);
 /// Quantities to receive / ship / invoice per order line; null = everything still open on every line.
@@ -313,9 +313,8 @@ public static class OrderOps
         if (item == null) return 0;
         var q = qty > 0 ? qty : 1;
         if (gl.PriceFor(side, item, contactId, currency, q, date) is decimal p) return p;
-        if (side == OrderSide.Sales) return gl.EffectivePrice(item);
-        try { return gl.ResolvePurchasePrice(item, contactId, currency, q, date); }
-        catch (Ledgerline.Domain.Platform.ValidationDomainException) { return 0; }
+        try { return side == OrderSide.Sales ? gl.EffectivePriceIn(item, currency, date) : gl.ResolvePurchasePrice(item, contactId, currency, q, date); }
+        catch (Exception e) when (e is ArgumentException or Ledgerline.Domain.Platform.ValidationDomainException) { return 0; }
     }
 
     /// 删除订单：只有还没过账任何东西（没收发货、没开票、没预付款）的未完成订单。
@@ -364,7 +363,7 @@ public static class OrderOps
             if (l.Qty <= 0) throw new ArgumentException($"{item.Name} 的数量要大于 0");
             if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
             var price = l.Price ?? gl.PriceFor(side, item, c.Id, currency, l.Qty, r.Date)
-                ?? (side == OrderSide.Sales ? gl.EffectivePrice(item) : gl.ResolvePurchasePrice(item, c.Id, currency, l.Qty, r.Date));
+                ?? (side == OrderSide.Sales ? gl.EffectivePriceIn(item, currency, r.Date) : gl.ResolvePurchasePrice(item, c.Id, currency, l.Qty, r.Date));
             o.Lines.Add(new OrderLine
             {
                 LineNo = o.Lines.Count + 1, ItemId = item.Id, Qty = l.Qty, Price = price,

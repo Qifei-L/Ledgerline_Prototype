@@ -1,0 +1,103 @@
+@page "/gl/deferrals"
+@using Ledgerline.Application.Ledger
+@inject UiBook Book
+@inject DeferralApp Deferrals
+
+@* 递延清单：每张已过账单据的每个递延行一行——总额、到截至日期为止已确认、未确认。点一行看它每期的计划。
+   下面按递延科目对账：清单上未确认金额的合计应当等于这个科目在总账上的余额。金额都是本位币、不含税。 *@
+
+<PageTitle>递延清单</PageTitle>
+<ActionBar Title="递延清单">
+    <DateField Value="_asOf" ValueChanged="@(d => _asOf = d ?? DateTime.Today)" Label="截至日期" Required="true" />
+</ActionBar>
+@{ var data = Deferrals.List(Book.Me, _asOf); }
+<DataTable T="DeferralRowView" Items="data.Rows" Columns="Cols" PageKey="deferrals" OnRowClick="Open" Empty="还没有递延的单据行"
+           RowClass="@(r => r.Reversed ? "muted" : null)" />
+
+<MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">按递延科目对账</MudText>
+<MudPaper Elevation="1" Style="max-width:900px">
+    <MudSimpleTable Dense="true" Hover="true">
+        <thead>
+            <tr><th>递延科目</th><th style="text-align:right">清单未确认合计</th><th style="text-align:right">科目余额</th><th style="text-align:right">差额</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var a in data.Accounts)
+            {
+                <tr>
+                    <td><MudLink Href="@($"/gl/entries?account={Uri.EscapeDataString(a.AccountCode)}")" Typo="Typo.inherit">@a.Account</MudLink></td>
+                    <td style="text-align:right">@a.Unrecognized.ToString("N2")</td>
+                    <td style="text-align:right">@a.Balance.ToString("N2")</td>
+                    <td style="text-align:right">@(a.Balance == a.Unrecognized ? "" : (a.Balance - a.Unrecognized).ToString("N2"))</td>
+                </tr>
+            }
+            @if (data.Accounts.Count == 0) { <tr><td colspan="4" class="mud-text-secondary">还没有递延科目</td></tr> }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+<MudText Typo="Typo.caption" Class="mt-1" Style="color:var(--ll-gray-600)">
+    余额到截至日期为止（预收按贷方余额、待摊按借方余额）。有差额 = 这个科目上还有不是递延计划记的分录。
+</MudText>
+
+<MudDialog @bind-Visible="_open" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">递延计划 · @_row?.DocNo 第 @_row?.LineNo 行</MudText></TitleContent>
+    <DialogContent>
+        @if (_row is { } r)
+        {
+            <MudText Typo="Typo.body2">@(r.Income ? "收入" : "费用")科目 @r.Account</MudText>
+            <MudText Typo="Typo.body2" Class="mb-2">递延科目 @r.DeferralAccount@(r.Reversed ? "（单据已冲销，递延计划已整张冲回）" : "")</MudText>
+            <MudTable T="DeferralPeriodView" Items="r.Schedule" Dense="true" Hover="true" Elevation="0" Height="340px" FixedHeader="true">
+                <HeaderContent>
+                    <MudTh Style="width:60px">期</MudTh>
+                    <MudTh>确认日期</MudTh>
+                    <MudTh Style="text-align:right">金额</MudTh>
+                    <MudTh>状态</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.No</MudTd>
+                    <MudTd>@context.Date.ToString("yyyy-MM-dd")</MudTd>
+                    <MudTd Style="text-align:right">@context.Amount.ToString("N2")</MudTd>
+                    <MudTd>@(r.Reversed ? "已冲销" : context.Date <= _asOf ? "已确认" : "未确认")</MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_row is { } row) { <MudButton Href="@PostedDocActions.PostedHref(row.DocNo)">打开单据</MudButton> }
+        <MudSpacer />
+        <MudButton OnClick="@(() => _open = false)">关闭</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    DateTime _asOf = DateTime.Today;
+    bool _open;
+    DeferralRowView? _row;
+
+    void Open(DeferralRowView r)
+    {
+        _row = r;
+        _open = true;
+    }
+
+    List<DataCol<DeferralRowView>> Cols => _cols ??=
+    [
+        DataCol<DeferralRowView>.Text("doc", "单据", r => r.DocNo, MinWidth: 90, Href: r => PostedDocActions.PostedHref(r.DocNo)),
+        DataCol<DeferralRowView>.Int("line", "行", r => r.LineNo, Id: true, MinWidth: 40),
+        DataCol<DeferralRowView>.Text("source", "来源", r => r.Source, MinWidth: 130),
+        DataCol<DeferralRowView>.Date("date", "过账日期", r => r.PostingDate),
+        DataCol<DeferralRowView>.Text("contact", "往来方", r => r.Contact ?? "", MinWidth: 120),
+        DataCol<DeferralRowView>.Text("desc", "说明", r => r.Description, MaxWidth: 260),
+        DataCol<DeferralRowView>.Text("side", "收入 / 费用", r => r.Income ? "收入" : "费用", MinWidth: 80),
+        DataCol<DeferralRowView>.Text("account", "收入 / 费用科目", r => r.Account, MinWidth: 160, MaxWidth: 280),
+        DataCol<DeferralRowView>.Text("defacc", "递延科目", r => r.DeferralAccount, MinWidth: 160, MaxWidth: 280),
+        DataCol<DeferralRowView>.Text("template", "模板", r => r.Template, Default: false),
+        DataCol<DeferralRowView>.Int("periods", "期数", r => r.Periods),
+        DataCol<DeferralRowView>.Date("start", "开始", r => r.StartDate),
+        DataCol<DeferralRowView>.Date("end", "最后一期", r => r.EndDate),
+        DataCol<DeferralRowView>.Money("total", "总额", r => r.Total),
+        DataCol<DeferralRowView>.Money("done", "已确认", r => r.Recognized),
+        DataCol<DeferralRowView>.Money("open", "未确认", r => r.Unrecognized),
+        DataCol<DeferralRowView>.Text("status", "状态", r => r.Reversed ? "已冲销" : r.Unrecognized == 0 ? "已确认完" : "确认中", MinWidth: 80),
+    ];
+    List<DataCol<DeferralRowView>>? _cols;
+}

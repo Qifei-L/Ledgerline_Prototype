@@ -158,20 +158,22 @@ public static class ApplicationDocOps
         return d;
     }
 
-    /// What 撤销核销 undoes: GlBook.Unapply works on the latest application of an entry, so this is the document's applying
-    /// entry, and it must still have this document's application as its latest one.
+    /// What 撤销核销 undoes: GlBook.Unapply works on the latest application of an entry, so this is an entry of the document
+    /// that took part in its application (the applying entry first; with several entries to apply from, the applying one
+    /// is used last and may have given nothing), and it must still have this document's application as its latest one.
     public static (CvSide Side, int EntryNo) UnapplyTarget(GlBook gl, string no)
     {
         var d = Find(gl.M, no);
         if (d.Status == ApplicationDocStatus.Open) throw new ArgumentException($"{no} 还没过账");
         if (d.Status == ApplicationDocStatus.Unapplied) throw new ArgumentException($"{no} 已冲销");
-        if (!gl.DtlEntries.Any(x => x.Side == d.Side && x.ApplicationNo == d.ApplicationNo && x.Type == DtlType.Application && !x.Unapplied))
-            throw new ArgumentException($"{no} 的核销已经撤销过了");
-        var e = gl.Cv(d.Side, d.EntryNo);
+        var dtl = gl.DtlEntries.Where(x => x.Side == d.Side && x.ApplicationNo == d.ApplicationNo && x.Type == DtlType.Application && !x.Unapplied).ToList();
+        if (dtl.Count == 0) throw new ArgumentException($"{no} 的核销已经撤销过了");
+        var took = d.Lines.Select(l => l.EntryNo).Prepend(d.EntryNo).First(n => dtl.Any(x => x.EntryNo == n));
+        var e = gl.Cv(d.Side, took);
         var latest = gl.LatestApplication(e);
         if (latest != d.ApplicationNo)
             throw new ArgumentException($"分录 #{e.No} 之后又核销过（{ByApplication(gl.M, d.Side, latest)?.No ?? $"核销 #{latest}"}），要先撤销后来的那次");
-        return (d.Side, d.EntryNo);
+        return (d.Side, took);
     }
 
     /// 撤销核销: GlBook.Unapply for the document's application; the document stays, marked 已撤销.

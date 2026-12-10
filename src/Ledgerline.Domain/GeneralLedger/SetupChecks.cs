@@ -140,7 +140,7 @@ public partial class GlBook
     void CheckSetupAfterEntries(GlDoc d, List<Ile> newIles)
     {
         // 禁止负库存: no warehouse's stock of an item this document takes out may go below 0.
-        if (M.InvSetup.PreventNegativeInventory)
+        if (M.InvSetup.PreventNegativeInventory && !StockChecksOff)
             foreach (var (itemId, loc) in newIles.Where(e => e.Qty < 0).Select(e => (e.ItemId, e.LocationId)).Distinct())
             {
                 var onHand = OnHand(itemId.Value, loc.Value);

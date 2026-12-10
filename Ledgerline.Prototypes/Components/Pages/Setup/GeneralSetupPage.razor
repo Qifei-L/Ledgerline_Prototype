@@ -8,39 +8,47 @@
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建</MudButton>
 </ActionBar>
 @{ var view = Load(); _view = view; }
-<DataTable T="Row" Items="view.Rows" Columns="Cols" PageKey="general-setup" Groupable="true" />
-<GroupLists Lists="@([("一般业务过账组", view.Bus), ("一般产品过账组", view.Prod)])" />
+@* 一行 = 一般业务过账组 × 一般产品过账组。过账按业务组空不空读不同的行：有业务组的行管买卖（销售、采购页），
+   业务组为空的行管存货单据和差异（存货、生产页）。每页只列它会读的行和科目。 *@
+<MudTabs Elevation="0" PanelClass="pt-3" @bind-ActivePanelIndex="_tab">
+    @foreach (var s in Sections)
+    {
+        <MudTabPanel Text="@s.Title">
+            <DataTable T="Row" Items="@view.Rows.Where(r => (r.GenBus == "") == s.BlankBus).ToList()" Columns="ColsOf(s)" PageKey="@($"general-setup-{s.Key}")" Groupable="true" />
+        </MudTabPanel>
+    }
+</MudTabs>
 
-@* One row: gen. bus × gen. prod → the accounts posting uses. Saved through SetupApp.PutGeneralSetup, which logs each change. *@
+@* 编辑一行：11 个科目按同样的四组分块。经 SetupApp.PutGeneralSetup 保存，每个改了的科目记变更日志。 *@
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? "新建一般过账设置" : $"一般过账设置 {B(_row.GenBus)} × {B(_row.GenProd)}")</MudText></TitleContent>
     <DialogContent>
         @if (_row == null)
         {
+            @* 新建：在销售 / 采购页建的要选业务组；在存货 / 生产页建的业务组为空，只选产品组。 *@
             <div class="ll-form-grid two">
-                <MudSelect T="string" @bind-Value="_bus" Label="一般业务过账组" Variant="Variant.Outlined" Margin="Margin.Dense">
-                    <MudSelectItem T="string" Value="@("")">（空）</MudSelectItem>
-                    @foreach (var g in _view.Bus) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
-                </MudSelect>
+                @if (!_blank)
+                {
+                    <MudSelect T="string" @bind-Value="_bus" Label="一般业务过账组" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var g in _view.Bus.Where(g => g.Code != "")) { <MudSelectItem T="string" Value="g.Code">@GroupText(g)</MudSelectItem> }
+                    </MudSelect>
+                }
                 <MudSelect T="string" @bind-Value="_prod" Label="一般产品过账组" Variant="Variant.Outlined" Margin="Margin.Dense">
                     <MudSelectItem T="string" Value="@("")">（空）</MudSelectItem>
-                    @foreach (var g in _view.Prod) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
+                    @foreach (var g in _view.Prod) { <MudSelectItem T="string" Value="g.Code">@GroupText(g)</MudSelectItem> }
                 </MudSelect>
             </div>
         }
-        <div class="ll-form-sec">销售与采购</div>
-        <div class="ll-form-grid two">
-            <AccountPicker @bind-Value="_f.Sales" Label="销售科目" />
-            <AccountPicker @bind-Value="_f.Cogs" Label="销售成本科目" />
-            <AccountPicker @bind-Value="_f.Purchase" Label="采购科目" />
-            <AccountPicker @bind-Value="_f.InvAdj" Label="存货调整科目" />
-        </div>
-        <div class="ll-form-sec">存货成本</div>
-        <div class="ll-form-grid two">
-            <AccountPicker @bind-Value="_f.DirectCostApplied" Label="直接成本应用科目" />
-            <AccountPicker @bind-Value="_f.OverheadApplied" Label="已分摊间接费用科目" />
-            <AccountPicker @bind-Value="_f.Accrual" Label="存货应计科目（暂估）" />
-        </div>
+        @foreach (var s in Sections.Where(s => s.BlankBus == _blank))
+        {
+            <div class="ll-form-sec">@s.Title</div>
+            <div class="ll-form-grid two">
+                @foreach (var f in s.Fields)
+                {
+                    <AccountPicker Value="@_f[f.Key]" ValueChanged="@((string? v) => _f[f.Key] = v)" Label="@f.Label" />
+                }
+            </div>
+        }
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
@@ -50,12 +58,40 @@
 </MudDialog>
 
 @code {
-    /// 一行设置：科目显示名给表格，科目编号给编辑框。
+    /// 一个科目：显示名给表格，科目编号给编辑框。
     record Acc(string Label, string? Code);
-    record Row(string GenBus, string GenProd, Acc Sales, Acc Cogs, Acc Purchase, Acc InvAdj, Acc DirectCostApplied, Acc OverheadApplied, Acc Accrual);
+    /// 一行设置：两个组，加 11 个科目（键见 Fields）。
+    record Row(string GenBus, string GenProd, Dictionary<string, Acc> Accs);
     record View(List<Row> Rows, List<GroupCode> Bus, List<GroupCode> Prod);
 
+    /// 一个科目字段：键、名称、从设置行上取科目号。
+    record AccField(string Key, string Label, Func<GeneralSetup, int> Get);
+    /// BlankBus = 这一组的科目从业务组为空的行读（存货单据、差异），否则从有业务组的行读（按客户 / 供应商的业务组）。
+    record Section(string Key, string Title, bool BlankBus, AccField[] Fields);
+
+    /// 按过账读哪一行分：存货应计、直接成本应用、已分摊间接费用、采购价格差异是采购入库时按供应商的业务组读的，归「采购」；
+    /// 存货调整、存货差异、生产成本差异读业务组为空的行。
+    static readonly Section[] Sections =
+    [
+        new("sales", "销售", false, [
+            new("sales", "销售科目", g => g.SalesAccountId),
+            new("cogs", "销售成本科目", g => g.CogsAccountId),
+            new("cogsInterim", "销售成本科目（暂估）", g => g.CogsInterimAccountId)]),
+        new("purchase", "采购", false, [
+            new("purchase", "采购科目", g => g.PurchaseAccountId),
+            new("accrual", "存货应计科目（暂估）", g => g.InvtAccrualInterimAccountId),
+            new("dca", "直接成本应用科目", g => g.DirectCostAppliedAccountId),
+            new("oha", "已分摊间接费用科目", g => g.OverheadAppliedAccountId),
+            new("purchVar", "采购价格差异科目", g => g.PurchaseVarianceAccountId)]),
+        new("inventory", "存货", true, [
+            new("invAdj", "存货调整科目", g => g.InvAdjAccountId),
+            new("invVar", "存货差异科目", g => g.InventoryVarianceAccountId)]),
+        new("mfg", "生产", true, [
+            new("mfgVar", "生产成本差异科目", g => g.MfgVarianceAccountId)]),
+    ];
+
     View _view = new([], [], []);
+    int _tab;
 
     /// 经应用层抄出所有行和科目名称。
     View Load()
@@ -64,42 +100,30 @@
         var n = d.Names;
         Acc A(int id) => new(id == 0 ? "" : n.Acc(id), n.AccountCodes.GetValueOrDefault(id));
         var rows = d.Rows
-            .Select(g => new Row(g.GenBus, g.GenProd, A(g.SalesAccountId), A(g.CogsAccountId), A(g.PurchaseAccountId), A(g.InvAdjAccountId),
-                A(g.DirectCostAppliedAccountId), A(g.OverheadAppliedAccountId), A(g.InvtAccrualInterimAccountId))).ToList();
+            .Select(g => new Row(g.GenBus, g.GenProd, Sections.SelectMany(s => s.Fields).ToDictionary(f => f.Key, f => A(f.Get(g))))).ToList();
         return new(rows, d.GenBusGroups, d.GenProdGroups);
     }
 
-    List<DataCol<Row>> Cols => _cols ??=
+    /// 一个标签页的列：业务组（空业务组的页不列，都是空的）、产品组，这一组的科目，编辑。
+    List<DataCol<Row>> ColsOf(Section s) => _cols.TryGetValue(s.Key, out var c) ? c : _cols[s.Key] =
     [
-        DataCol<Row>.Text("bus", "一般业务过账组", g => B(g.GenBus)),
+        .. s.BlankBus ? [] : new[] { DataCol<Row>.Text("bus", "一般业务过账组", g => B(g.GenBus)) },
         DataCol<Row>.Text("prod", "一般产品过账组", g => B(g.GenProd)),
-        DataCol<Row>.Text("sales", "销售科目", g => g.Sales.Label, MinWidth: 150),
-        DataCol<Row>.Text("cogs", "销售成本科目", g => g.Cogs.Label, MinWidth: 150),
-        DataCol<Row>.Text("purchase", "采购科目", g => g.Purchase.Label, MinWidth: 150),
-        DataCol<Row>.Text("invAdj", "存货调整科目", g => g.InvAdj.Label, MinWidth: 150),
-        DataCol<Row>.Text("dca", "直接成本应用科目", g => g.DirectCostApplied.Label, MinWidth: 150),
-        DataCol<Row>.Text("oha", "已分摊间接费用科目", g => g.OverheadApplied.Label, MinWidth: 150),
-        DataCol<Row>.Text("accrual", "存货应计科目（暂估）", g => g.Accrual.Label, MinWidth: 150),
+        .. s.Fields.Select(f => DataCol<Row>.Text(f.Key, f.Label, g => g.Accs[f.Key].Label, MinWidth: 150)),
         DataCol<Row>.Text("edit", "", g => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
-    List<DataCol<Row>>? _cols;
+    readonly Dictionary<string, List<DataCol<Row>>> _cols = new();
     static string B(string s) => s == "" ? "（空）" : s;
-
-    class Form
-    {
-        public string? Sales { get; set; }
-        public string? Cogs { get; set; }
-        public string? Purchase { get; set; }
-        public string? InvAdj { get; set; }
-        public string? DirectCostApplied { get; set; }
-        public string? OverheadApplied { get; set; }
-        public string? Accrual { get; set; }
-    }
+    /// 下拉里的组：代码 · 说明。
+    static string GroupText(GroupCode g) => g.Description == "" ? g.Code : $"{g.Code} · {g.Description}";
 
     bool _dlg;
+    /// 编辑 / 新建的是业务组为空的行（只出现存货、生产两块）。
+    bool _blank;
     Row? _row;
     string _bus = "", _prod = "";
-    Form _f = new();
+    /// 编辑框里的科目编号，键见 Fields。
+    Dictionary<string, string?> _f = new();
     string? _err;
 
     RenderFragment EditCell(Row g) => __builder =>
@@ -110,24 +134,24 @@
     void Open(Row? g)
     {
         _err = null; _row = g; _bus = ""; _prod = "";
-        _f = g == null ? new() : new Form
-        {
-            Sales = g.Sales.Code, Cogs = g.Cogs.Code, Purchase = g.Purchase.Code, InvAdj = g.InvAdj.Code,
-            DirectCostApplied = g.DirectCostApplied.Code, OverheadApplied = g.OverheadApplied.Code, Accrual = g.Accrual.Code
-        };
+        _blank = g != null ? g.GenBus == "" : Sections[_tab].BlankBus;
+        _f = Sections.SelectMany(s => s.Fields).ToDictionary(f => f.Key, f => g?.Accs[f.Key].Code);
         _dlg = true;
     }
 
     void Save()
     {
         _err = null;
-        var (bus, prod) = _row == null ? (_bus, _prod) : (_row.GenBus, _row.GenProd);
+        var (bus, prod) = _row == null ? (_blank ? "" : _bus, _prod) : (_row.GenBus, _row.GenProd);
+        if (_row == null && !_blank && string.IsNullOrEmpty(bus)) { _err = "要选一般业务过账组"; return; }
         if (_row == null && Setup.GeneralSetupList(Book.Me).Rows.Any(x => x.GenBus == bus && x.GenProd == prod)) { _err = $"{B(bus)} × {B(prod)} 已经有一行，去编辑那一行"; return; }
         // "" clears an account; every field is sent, unchanged ones are not logged.
+        string F(string key) => _f[key] ?? "";
         try
         {
-            Setup.PutGeneralSetup(Book.Me, new GeneralSetupReq(bus, prod, _f.Sales ?? "", _f.Cogs ?? "", _f.Purchase ?? "", _f.InvAdj ?? "",
-                DirectCostApplied: _f.DirectCostApplied ?? "", InvtAccrualInterim: _f.Accrual ?? "", OverheadApplied: _f.OverheadApplied ?? ""));
+            Setup.PutGeneralSetup(Book.Me, new GeneralSetupReq(bus, prod, F("sales"), F("cogs"), F("purchase"), F("invAdj"),
+                DirectCostApplied: F("dca"), InvtAccrualInterim: F("accrual"), OverheadApplied: F("oha"),
+                CogsInterim: F("cogsInterim"), PurchaseVariance: F("purchVar"), InventoryVariance: F("invVar"), MfgVariance: F("mfgVar")));
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _dlg = false;

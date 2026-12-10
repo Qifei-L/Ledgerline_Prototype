@@ -23,33 +23,18 @@
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar" style="max-width:1440px">
     <div class="ll-rep-bar-left">
-        <div class="ll-seg" role="tablist" aria-label="分析维度">
-            <button type="button" class="ll-seg-btn @(_dim == "部门" ? "active" : "")" @onclick="@(() => _dim = "部门")">按部门</button>
-            <button type="button" class="ll-seg-btn @(_dim == "项目" ? "active" : "")" @onclick="@(() => _dim = "项目")">按项目</button>
-            <button type="button" class="ll-seg-btn @(_dim == "期间" ? "active" : "")" @onclick="@(() => _dim = "期间")">按期间（月）</button>
-        </div>
+        <MudToggleGroup T="string" @bind-Value="_dim" Color="Color.Primary" Size="Size.Small" Outlined="true">
+            <MudToggleItem Value="@("部门")" Text="按部门" />
+            <MudToggleItem Value="@("项目")" Text="按项目" />
+            <MudToggleItem Value="@("期间")" Text="按期间（月）" />
+        </MudToggleGroup>
 
-        <div class="ll-seg" role="tablist" aria-label="统计口径">
-            <button type="button" class="ll-seg-btn @(!_balance ? "active" : "")" @onclick="@(() => _balance = false)">发生额</button>
-            <button type="button" class="ll-seg-btn @(_balance ? "active" : "")" @onclick="@(() => _balance = true)">余额</button>
-        </div>
+        <MudToggleGroup T="bool" @bind-Value="_balance" Color="Color.Primary" Size="Size.Small" Outlined="true">
+            <MudToggleItem Value="false" Text="发生额" />
+            <MudToggleItem Value="true" Text="余额" />
+        </MudToggleGroup>
 
-        <div class="ll-seg" role="tablist" aria-label="会计期间快捷">
-            <button type="button" class="ll-seg-btn @(_preset == "thisMonth" ? "active" : "")" @onclick="@(() => SetPreset("thisMonth"))">本月</button>
-            <button type="button" class="ll-seg-btn @(_preset == "thisQuarter" ? "active" : "")" @onclick="@(() => SetPreset("thisQuarter"))">本季</button>
-            <button type="button" class="ll-seg-btn @(_preset == "thisYear" ? "active" : "")" @onclick="@(() => SetPreset("thisYear"))">本年</button>
-            <button type="button" class="ll-seg-btn @(_preset == "prevYear" ? "active" : "")" @onclick="@(() => SetPreset("prevYear"))">上年</button>
-        </div>
-
-        <div class="ll-company-sel" style="width:136px">
-            <MudDatePicker Date="_from" DateChanged="OnFromChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="开始日期" />
-        </div>
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm)">~</span>
-        <div class="ll-company-sel" style="width:136px">
-            <MudDatePicker Date="_to" DateChanged="OnToChanged" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined"
-                           Margin="Margin.Dense" Editable="true" Placeholder="结束日期" />
-        </div>
+        <DateRangeFilter From="_from" FromChanged="OnFromChanged" To="_to" ToChanged="OnToChanged" Required="true" Label="" />
     </div>
 
     <div class="ll-rep-bar-right">
@@ -85,7 +70,7 @@
                     {
                         <th class="r gl-sep" style="min-width:112px">@c.Label</th>
                     }
-                    <th class="r gl-sep" style="min-width:120px;background:#f1f5f9">@(isPeriodBal ? "期末" : "合计")</th>
+                    <th class="r gl-sep" style="min-width:120px;background:var(--ll-border-subtle)">@(isPeriodBal ? "期末" : "合计")</th>
                 </tr>
             </thead>
 
@@ -93,7 +78,7 @@
                 @if (postingRows.Count == 0)
                 {
                     <tr>
-                        <td colspan="@(3 + cols.Count)" style="text-align:center;padding:36px;color:#94a3b8">
+                        <td colspan="@(3 + cols.Count)" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
                             @from.ToString("yyyy-MM-dd") ~ @to.ToString("yyyy-MM-dd") 期间暂无发生额或余额数据
                         </td>
                     </tr>
@@ -134,7 +119,7 @@
                                         }
                                     </td>
                                 }
-                                <td class="ll-rep-num gl-sep" style="background:#f1f5f9">
+                                <td class="ll-rep-num gl-sep" style="background:var(--ll-border-subtle)">
                                     @if (rowTotal == 0)
                                     {
                                         <span class="zero">—</span>
@@ -171,7 +156,7 @@
                                         }
                                     </td>
                                 }
-                                <td class="ll-rep-num gl-sep" style="font-weight:600;background:#fafbfd">
+                                <td class="ll-rep-num gl-sep" style="font-weight:600;background:var(--ll-surface-subtle)">
                                     @if (rowTotal == 0)
                                     {
                                         <span class="zero">—</span>

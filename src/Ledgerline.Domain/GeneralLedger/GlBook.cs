@@ -322,7 +322,9 @@ public partial class GlBook
         {
             CheckSetupBeforePost(d);
             _prePostValidator.Value?.Invoke(this, d);
-            return PostCore(d, orig);
+            var err = PostCore(d, orig);
+            if (err == null) NoteEnteredRate(d);
+            return err;
         }
         catch (Exception e) when (e is ArgumentException or Ledgerline.Domain.Platform.ValidationDomainException or Ledgerline.Domain.Platform.PeriodClosedDomainException or Ledgerline.Domain.Platform.UnbalancedEntryDomainException)
         {
@@ -341,6 +343,32 @@ public partial class GlBook
             throw;
         }
         finally { _hook = null; _bankCtx = null; _parExact = null; _calcF = null; _depth--; if (_depth == 0) _undo.Clear(); }
+    }
+
+    /// 单据上手填的汇率写回汇率表：过账成功后，这个币种在过账日还没有手工值，就记成那天的手工值，同一天后面的单据默认用它。
+    /// 那天已经有手工值就不动（单据照样按自己填的数过账）。试过账（DryRun，预览）时外币和平行币种都不写回：回滚撤不掉汇率表。
+    void NoteEnteredRate(GlDoc d)
+    {
+        if (_dryRuns > 0) return;
+        NoteEnteredParallelRates(d);
+        if (d.Currency == "" || d.EnteredRate is not { } rate) return;
+        if (M.ExchRates.FirstOrDefault(r => r.Currency == d.Currency && r.StartingDate == d.Date.Date) is { Hand: not null }) return;
+        FinanceOps.PutRates(M, d.Currency, [new ExchRateReq(d.Date.Date, rate)]);
+        M.Log("货币汇率", $"{d.Currency} {d.Date:yyyy-MM-dd}", "手工值来源", null, $"单据 {d.No} 手填", "新增");
+    }
+
+    /// 单据上手填的平行币种汇率同样写回汇率表：存在它的换算日期（过账日期或单据日期）上。单据上是「1 本位币 = x 平行币种」，
+    /// 汇率表按两个金额原样存「x 平行币种 = 1 本位币」（不舍入）。那天已有手工值就不动。
+    void NoteEnteredParallelRates(GlDoc d)
+    {
+        foreach (var p in M.ParallelCurrencies)
+        {
+            if (ParRateOf(d, p) is not { } x) continue;
+            var date = TranslationDate(p, d, d.Date).Date;
+            if (M.ExchRates.FirstOrDefault(r => r.Currency == p.Currency && r.StartingDate == date) is { Hand: not null }) continue;
+            FinanceOps.PutRates(M, p.Currency, [ExchRateReq.Pair(date, x, 1m)]);
+            M.Log("货币汇率", $"{p.Currency} {date:yyyy-MM-dd}", "手工值来源", null, $"单据 {d.No} 手填平行币种汇率 1 {M.Company.Currency} = {x:0.######} {p.Currency}", "新增");
+        }
     }
 
     /// Blocked items can't be bought or sold (BC's 冻结 / 销售冻结 / 采购冻结).
@@ -383,7 +411,7 @@ public partial class GlBook
         var reg = Open($"过账 {d.No}", SourceCodeOf(d));
         d.RegisterNo = reg.No;
         _ileFcy.Clear();
-        var contact = M.ContactById(d.ContactId);
+        var contact = M.PostingContact(d);
         CheckPartyBlocked(d, orig, contact);
         var newIles = new List<Ile>();
         decimal gross = 0, grossF = 0;
@@ -417,13 +445,17 @@ public partial class GlBook
                     // A foreign-currency line (a bill): the same split in the document's currency gives each line its own amount in it.
                     LineTaxResult? vresF = null;
                     List<(Cell Acc, decimal Amount, string Memo)>? glDraftsF = null;
+                    List<VatDraft>? vatDraftsF = null;
                     if (l.AmountFcy is { } lineF && d.Currency != "")
                     {
                         using (Money.Scope(DecimalsOf(d.Currency)))
                             vresF = TaxEngine.ComputeAll(lineTaxes, use, TaxDoc.Invoice, Math.Abs(lineF), 1, amountIncludesTax: true, fullTaxBase: l.VatBaseOnLine);
                         glDraftsF = new();
-                        foreach (var vc in vresF.Calcs) Distribute(vc.Tax, vc, g, l.AccountId, l.Memo, glDraftsF, new List<VatDraft>());
+                        vatDraftsF = new();
+                        foreach (var vc in vresF.Calcs) Distribute(vc.Tax, vc, g, l.AccountId, l.Memo, glDraftsF, vatDraftsF);
                         if (glDraftsF.Count != glDrafts.Count || glDraftsF.Where((x, i) => x.Acc.Id != glDrafts[i].Acc.Id).Any()) glDraftsF = null;
+                        if (glDraftsF == null || vatDraftsF.Count != vatDrafts.Count
+                            || vatDraftsF.Where((x, i) => x.Tax.Id != vatDrafts[i].Tax.Id || x.AccountId != vatDrafts[i].AccountId).Any()) vatDraftsF = null;
                     }
                     if (!vres.FullTax)
                     {
@@ -433,7 +465,7 @@ public partial class GlBook
                         ge.GenPostingType = pt; ge.TaxCode = string.Join(", ", vres.Calcs.Select(c => c.Tax.Code)); ge.VatAmount = g * vres.Calcs.Sum(c => c.TaxAmount);
                     }
                     for (var i = 0; i < glDrafts.Count; i++) Gl(d, d.Date, glDrafts[i].Acc, glDrafts[i].Amount, glDrafts[i].Memo, 0, 0, l, glDraftsF?[i].Amount);
-                    foreach (var vd in vatDrafts) AddVatEntry(d, "凭证", vd);
+                    for (var i = 0; i < vatDrafts.Count; i++) AddVatEntry(d, "凭证", vatDrafts[i], null, vatDraftsF?[i]);
                     continue;
                 }
                 if (l.BankAccountId != 0) _bankCtx = (l.BankAccountId, l.BankAmount, d.Origin.StartsWith("收款") || d.Origin.StartsWith("付款") ? "付款" : "");
@@ -1732,6 +1764,8 @@ public partial class GlBook
         var d = NewDoc(kind, date);
         d.ContactId = orig.ContactId; d.LocationId = orig.LocationId; d.AppliesToDocId = DocId.From(orig.Id);
         d.Currency = orig.Currency; d.Rate = orig.Rate; d.EnteredRate = orig.EnteredRate; d.PricesIncludeTax = orig.PricesIncludeTax; d.Salesperson = orig.Salesperson;
+        d.GenBus = orig.GenBus; d.PartyGroup = orig.PartyGroup;
+        d.ParallelRates = orig.ParallelRates;
         d.ShipTo = orig.ShipTo; d.BillTo = orig.BillTo;
         d.Lines = picks.Select(p =>
         {
@@ -1770,6 +1804,8 @@ public partial class GlBook
         var d = NewDoc(kind, date);
         d.ContactId = orig.ContactId; d.LocationId = orig.LocationId; d.AppliesToDocId = DocId.From(orig.Id);
         d.Currency = orig.Currency; d.Rate = orig.Rate; d.EnteredRate = orig.EnteredRate; d.PricesIncludeTax = orig.PricesIncludeTax; d.Salesperson = orig.Salesperson;
+        d.GenBus = orig.GenBus; d.PartyGroup = orig.PartyGroup;
+        d.ParallelRates = orig.ParallelRates;
         d.ShipTo = orig.ShipTo; d.BillTo = orig.BillTo;
         if (orig.Kind == GlKind.Transfer) { d.LocationId = orig.ToLocationId; d.ToLocationId = orig.LocationId; }
         if (partialLines is { Count: > 0 } && orig.Kind is GlKind.PurchaseReceipt or GlKind.SalesShipment or GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment)

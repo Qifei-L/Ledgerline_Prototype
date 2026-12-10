@@ -398,6 +398,8 @@ public static class PostedDocOps
                 ReversalWay.ReverseReminder => $"过账记录 #{gl.ReverseIssued(d.No, reason).No}",
                 _ => throw new ArgumentException($"{d.No} 没有现成的冲销")
             };
+            // 递延：这张单据的整张递延计划跟着一起冲回（没有递延计划的单据什么也不做）。
+            gl.ReverseDeferrals(d, dt, reason);
             done.Add($"{d.No} → {by}");
         }
         return done;
@@ -563,7 +565,10 @@ public static class PostedDocOps
             var x = BankDocOps.SavePayment(m, pd.Direction, null, new PaymentDocReq(pd.Date, m.BankById(pd.BankAccountId)?.Code, pd.Currency, pd.Description,
                 pd.ExtDocNo, pd.ReasonCode, BankDocOps.LinesOf(pd).Select(l => new PaymentLineReq(l.Kind.KindCode(),
                     l.ContactId == 0 ? null : m.ContactById(l.ContactId) is { } c ? (c.Code != "" ? c.Code : c.Name) : null,
-                    l.AccountId == 0 ? null : m.Code(l.AccountId), l.Amount, l.Description, l.Dept, l.Project)).ToList(), DocumentDate: pd.DocumentDate, CurrencyRate: pd.CurrencyRate));
+                    l.AccountId == 0 ? null : m.Code(l.AccountId), l.Amount, l.Description, l.Dept, l.Project,
+                    l.Applies.Count == 0 ? null : l.Applies.Select(a => new ApplyEntryReq(a.EntryNo, a.Amount)).ToList(),
+                    m.DeferralTemplate(l.DeferralCode)?.Code, l.DeferralStart, l.DeferralPeriods)).ToList(),
+                DocumentDate: pd.DocumentDate, CurrencyRate: pd.CurrencyRate));
             x.CorrectsDocNo = no; draftNo = x.No;
         }
         else if (m.TransferDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } bt)
@@ -579,9 +584,10 @@ public static class PostedDocOps
                 idr.ExtDocNo, idr.Comment, idr.Lines.Select(l => new InvoiceDraftLineReq(l.LineType, ItemKey(m, l.ItemId), l.AccountId == 0 ? null : m.Code(l.AccountId),
                     l.Description, l.Qty, l.UnitPrice, l.Amount, TaxCodes(m, l.TaxIds), l.LotNo, l.SerialNo, l.Expiry, l.Dept, l.Project,
                     l.ChargeNo, l.AssignToDocs.ToList(), l.AssignMethod, l.VatBaseAmount, l.SourceDocNo, l.SourceLineNo, l.Assignments.ToList(),
-                    l.LineDiscountPct)).ToList(),
+                    l.LineDiscountPct, m.DeferralTemplate(l.DeferralCode)?.Code, l.DeferralStart, l.DeferralPeriods)).ToList(),
                 idr.ReasonCode, idr.VatDate, idr.PaymentTerms, idr.Dept, idr.Project, DocumentDate: idr.DocumentDate, CurrencyRate: idr.CurrencyRate,
-                PricesIncludeTax: idr.PricesIncludeTax, Salesperson: idr.Salesperson, ShipTo: idr.ShipTo, BillTo: idr.BillTo));
+                PricesIncludeTax: idr.PricesIncludeTax, Salesperson: idr.Salesperson, ShipTo: idr.ShipTo, BillTo: idr.BillTo,
+                InvoiceDiscountPct: idr.InvoiceDiscountPct, GenBus: idr.GenBus, PartyGroup: idr.PartyGroup));
             x.CorrectsDocNo = no; draftNo = x.No;
         }
         else if (m.InvDocs.FirstOrDefault(x => x.PostedDocNo == d.No) is { } iv)
@@ -621,7 +627,7 @@ public static class PostedDocOps
                         GlBook.LineAmount(l.Qty == 0 ? 1 : Math.Abs(l.Qty), l.Price, l.LineDiscountPct, gl.DecimalsOf(d.Currency)), TaxCodes(m, l.TaxIds), Dept: l.Dept, Project: l.Project)
                     : new InvoiceDraftLineReq("Item", ItemKey(m, l.ItemId), null, l.Memo, l.Qty, l.Price, null, TaxCodes(m, l.TaxIds),
                     l.LotNo, l.SerialNo, l.Expiry, l.Dept, l.Project, LineDiscountPct: l.LineDiscountPct)).ToList(), DocumentDate: d.DocumentDate, CurrencyRate: d.EnteredRate,
-                PricesIncludeTax: d.PricesIncludeTax, Salesperson: d.Salesperson, ShipTo: d.ShipTo, BillTo: d.BillTo));
+                PricesIncludeTax: d.PricesIncludeTax, Salesperson: d.Salesperson, ShipTo: d.ShipTo, BillTo: d.BillTo, GenBus: d.GenBus, PartyGroup: d.PartyGroup));
             x.CorrectsDocNo = no; draftNo = x.No;
         }
         else if (GlBook.IsBill(d))
@@ -633,7 +639,7 @@ public static class PostedDocOps
             var x = InvoiceDraftOps.SaveDraft(gl, null, new InvoiceDraftReq(GlBook.IsCustomerBill(d) ? "sales" : "purchase", m.ContactById(d.ContactId)?.Name,
                 d.Date, d.DueDate, null, d.Currency, d.ExtDocNo == "" ? null : d.ExtDocNo, d.Comment == "" ? null : d.Comment,
                 gls.Select(l => new InvoiceDraftLineReq("Account", null, m.Code(l.AccountId), l.Memo, 1, null, l.NetAmount, TaxCodes(m, l.TaxIds),
-                    Dept: l.Dept, Project: l.Project)).ToList(), DocumentDate: d.DocumentDate));
+                    Dept: l.Dept, Project: l.Project)).ToList(), DocumentDate: d.DocumentDate, PartyGroup: d.PartyGroup));
             x.CorrectsDocNo = no; draftNo = x.No;
         }
         else if (d.Kind == GlKind.Journal && d.Origin == "" && d.Currency == ""
