@@ -59,7 +59,7 @@
     </header>
 
     <div class="ll-rep-meta">
-        <span>@L.T("As-of date: ")<b>@asOf.ToString(L.T("Written date format yyyy-MM-dd"))</b>@L.T("({0} items{1})", rows.Count, _includeZero ? L.T(" · including zero balances") : "")</span>
+        <span>@L.T("As-of date: ")<b>@asOf.ToString(L.WrittenDate)</b>@L.T("({0} items{1})", rows.Count, _includeZero ? L.T(" · including zero balances") : "")</span>
         <span>@L.T("Amount unit: ")<b>@co.Currency</b></span>
         <span>
             @L.T("Inventory to G/L reconciliation:")
@@ -307,7 +307,7 @@ else
     </header>
 
     <div class="ll-rep-meta">
-        <span>@L.T("Valuation date:")<b>@asOf.ToString(L.T("Written date format yyyy-MM-dd"))</b>@L.T("(Basis:")<b>@(_byValuation ? L.T("Cost date") : L.T("Posting date"))</b>@L.T(")")</span>
+        <span>@L.T("Valuation date:")<b>@asOf.ToString(L.WrittenDate)</b>@L.T("(Basis:")<b>@(_byValuation ? L.T("Cost date") : L.T("Posting date"))</b>@L.T(")")</span>
         <span>@L.T("Amount unit: ")<b>@co.Currency</b></span>
         <span>
             @L.T("G/L inventory account check:")

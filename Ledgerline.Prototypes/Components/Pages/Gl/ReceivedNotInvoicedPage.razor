@@ -49,7 +49,7 @@
     </header>
 
     <div class="ll-rep-meta">
-        <span>@L.T("As-of date: ")<b>@asOf.ToString(L.T("Written date format yyyy-MM-dd"))</b>@L.T("(receipt lines not invoiced:")<b>@rows.Count</b> @L.T("entries)")</span>
+        <span>@L.T("As-of date: ")<b>@asOf.ToString(L.WrittenDate)</b>@L.T("(receipt lines not invoiced:")<b>@rows.Count</b> @L.T("entries)")</span>
         <span>@L.T("Amount unit: ")<b>@co.Currency</b></span>
         <span>
             @L.T("Accrual account check:")

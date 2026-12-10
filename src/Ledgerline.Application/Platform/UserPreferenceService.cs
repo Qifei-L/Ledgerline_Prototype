@@ -34,7 +34,7 @@ public sealed class UserPreferenceService(
             ? bookRec?.TimeZone ?? "Asia/Shanghai"
             : global.TimeZone;
         var effLang = string.IsNullOrWhiteSpace(global.Language)
-            ? bookRec?.Locale ?? "zh-CN"
+            ? bookRec?.Locale ?? "en-US"
             : global.Language;
 
         return new EffectivePreferencesView(global, bookPrefs, effTz, effLang);

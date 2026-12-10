@@ -50,7 +50,7 @@
 
     <div class="ll-rep-meta">
         <span>@L.T("Item:")<b>@(_sel.Count == 0 ? L.T("All") : L.T("{0} selected", _sel.Count))</b>@L.T("({0} with data)", cards.Count)</span>
-        <span>@L.T("Period:")<b>@L.T("{0} ~ {1}", from.ToString(L.T("Written date format yyyy-MM-dd")), to.ToString(L.T("Written date format yyyy-MM-dd")))</b></span>
+        <span>@L.T("Period:")<b>@L.T("{0} ~ {1}", from.ToString(L.WrittenDate), to.ToString(L.WrittenDate))</b></span>
         <span>@L.T("Amount unit: ")<b>@co.Currency</b></span>
     </div>
 

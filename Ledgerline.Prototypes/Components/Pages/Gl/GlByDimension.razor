@@ -56,7 +56,7 @@
 
     <div class="ll-rep-meta">
         <span>@L.T("Analysis dimension:")<b>@(_dim == L.T("Period") ? L.T("Accounting period (by month)") : _dim)</b> @L.T("· Basis:")<b>@(_balance ? L.T("Balance as of period end") : L.T("Net movement of the period (excluding closing entries)"))</b></span>
-        <span>@L.T("Statistics period:")<b>@L.T("{0} ~ {1}", from.ToString(L.T("Written date format yyyy-MM-dd")), to.ToString(L.T("Written date format yyyy-MM-dd")))</b></span>
+        <span>@L.T("Statistics period:")<b>@L.T("{0} ~ {1}", from.ToString(L.WrittenDate), to.ToString(L.WrittenDate))</b></span>
         <span>@L.T("Amount unit: ")<b>@co.Currency</b> @L.T("· Detail accounts:")<b>@postingRows.Count</b> @L.T("· Columns:")<b>@cols.Count</b></span>
     </div>
 

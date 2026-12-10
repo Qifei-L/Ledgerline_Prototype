@@ -52,10 +52,10 @@ else
         @* The language switch sits in the bar on a wide window; below 1440px it moves into the user menu (CSS decides which one shows), so the bar always fits. *@
         <span class="ll-lang-bar"><LangSwitch /></span>
         @* Current user: my settings, the console (organization administrators), language on a narrow window, and sign-out (sign-out is an ordinary form submit; the server clears the cookie). *@
-        <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Class="ml-2" Dense="true">
-            <ActivatorContent>
-                <span class="ll-user-chip"><MudIcon Icon="@Icons.Material.Outlined.AccountCircle" Size="Size.Small" /><span class="ll-user-name">@_user</span></span>
-            </ActivatorContent>
+        @* The menu's own button opens it (with MudBlazor 9 a plain ActivatorContent span no longer reacts to a click). *@
+        <MudMenu Label="@_user" StartIcon="@Icons.Material.Outlined.AccountCircle" EndIcon="@Icons.Material.Filled.KeyboardArrowDown"
+                 Variant="Variant.Text" Size="Size.Small" Color="Color.Inherit" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+                 Class="ml-2 ll-user-menu" Dense="true">
             <ChildContent>
                 <MudMenuItem Href="/settings/my">@L.T("My settings")</MudMenuItem>
                 @if (Book.IsOrgAdmin) { <MudMenuItem Href="/console">@L.T("Console")</MudMenuItem> }

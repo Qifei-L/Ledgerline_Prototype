@@ -78,7 +78,7 @@
     </header>
 
     <div class="ll-rep-meta">
-        <span>@L.T("As-of date: ")<b>@asOf.ToString(L.T("Written date format yyyy-MM-dd"))</b>@L.T("(bucketed by due date)")</span>
+        <span>@L.T("As-of date: ")<b>@asOf.ToString(L.WrittenDate)</b>@L.T("(bucketed by due date)")</span>
         <span>@L.T("Amount unit: ")<b>@v.Currency</b>@L.T("(local currency, including foreign currency revaluation)")</span>
         <span>@L.T("Bucket span: ")<b>@L.T("{0} days / bucket", _days)</b></span>
         <span>

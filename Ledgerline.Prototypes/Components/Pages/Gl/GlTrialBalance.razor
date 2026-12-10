@@ -74,7 +74,7 @@
     </header>
 
     <div class="ll-rep-meta">
-        <span>@L.T("Statistics period:")<b>@L.T("{0} ~ {1}", from.ToString(L.T("Written date format yyyy-MM-dd")), to.ToString(L.T("Written date format yyyy-MM-dd")))</b>@L.T("({0})", par || _withClosing ? L.T("Including closing entries C") : L.T("Excluding closing entries"))</span>
+        <span>@L.T("Statistics period:")<b>@L.T("{0} ~ {1}", from.ToString(L.WrittenDate), to.ToString(L.WrittenDate))</b>@L.T("({0})", par || _withClosing ? L.T("Including closing entries C") : L.T("Excluding closing entries"))</span>
         <span>@L.T("Amount unit: ")<b>@unit</b>@(par ? L.T("(parallel currency)") : "")</span>
         <span>
             @L.T("Three-column check:")

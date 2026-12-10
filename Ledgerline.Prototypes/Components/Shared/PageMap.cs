@@ -60,7 +60,6 @@ public static class PageMap
     /// Pages that are only half done, and what is still missing: first put them into developer mode, where they are marked "Half done" and show only when ticked.
     static readonly Dictionary<string, string> HalfDone = new()
     {
-        ["/gl/budget-matrix"] = "Can be compared; budgets cannot be edited yet",
     };
     public static string? HalfDoneNote(PageInfo p) => HalfDone.TryGetValue(p.Path, out var key) ? L.T(key) : null;
     static bool IsOptional(PageInfo p) => IsTodo(p) || IsDevOnly(p) || HalfDone.ContainsKey(p.Path);
@@ -101,7 +100,6 @@ public static class PageMap
         new("General ledger", "Reports", "/gl/detail-ledger", "Account details", "Detail Trial Balance", "Entry-by-entry turnover and balance of one or more accounts", Icons.Material.Outlined.MenuBook),
         new("General ledger", "Reports", "/gl/financial-reports", "Financial reports", "Financial Reports", "Drillable reports such as balance sheet and income statement", Icons.Material.Outlined.Assessment),
         new("General ledger", "Reports", "/gl/by-dimension", "Balances by dimension", "G/L Balance by Dimension", "Cross-tab by department, project or month", Icons.Material.Outlined.TableChart),
-        new("General ledger", "Reports", "/gl/budget-matrix", "Balance / budget", "G/L Balance/Budget", "Compare actual turnover with budget by month", Icons.Material.Outlined.CompareArrows),
         new("General ledger", "Reports", "/todo/analysis-views", "Analysis views", "Analysis Views", "Pre-summarize entries by chosen dimensions for multi-dimension analysis", Icons.Material.Outlined.ViewInAr),
         new("General ledger", "Reports", "/todo/analysis-by-dim", "Analysis by analysis view", "Analysis by Dimensions", "Cross drill-down by dimension and period on an analysis view", Icons.Material.Outlined.PivotTableChart),
         new("General ledger", "Deferral", "/gl/deferral-templates", "Deferral template", "Deferral Templates", "Over how many periods income or expense is spread, whether it starts in the posting month or the next, and which deferral account it goes to", Icons.Material.Outlined.EventRepeat),
@@ -117,7 +115,6 @@ public static class PageMap
         new("General ledger", "Cost accounting", "/todo/cost-centers", "Cost centers and cost objects", "Cost Centers / Cost Objects", "Departments, products and projects that costs are collected to", Icons.Material.Outlined.AccountTree),
         new("General ledger", "Cost accounting", "/todo/cost-allocations", "Cost allocation", "Cost Allocations", "Spread costs to other cost centers by share or driver", Icons.Material.Outlined.CallSplit),
         new("General ledger", "Cost accounting", "/todo/cost-entries", "Cost entries", "Cost Entries", "Details and allocation results in cost accounting", Icons.Material.Outlined.FormatListBulleted),
-        new("General ledger", "Budget (menu)", "/todo/gl-budgets", "G/L budgets", "G/L Budgets", "Prepare budgets by account, month and dimension", Icons.Material.Outlined.Savings),
         new("General ledger", "Period end", "/todo/gl-periods", "Accounting periods", "Accounting Periods", "Open and close fiscal years and periods", Icons.Material.Outlined.CalendarMonth),
         new("General ledger", "Period end", "/gl/close", "Close profit and loss", "Close Income Statement", "Carry the annual profit or loss to retained earnings", Icons.Material.Outlined.Lock),
         new("General ledger", "Foreign currency", "/gl/currencies", "Currency exchange rates", "Currencies", "Exchange rate table and exchange gain/loss accounts", Icons.Material.Outlined.CurrencyExchange),
@@ -155,7 +152,6 @@ public static class PageMap
         new("Sales", "Delivery", "/todo/order-promising", "Order promising", "Order Promising", "Work out the delivery dates that can be promised from available stock and replenishment", Icons.Material.Outlined.EventAvailable),
         new("Sales", "Delivery", "/todo/reservations", "Reservation entries", "Reservation Entries", "Which stock, in-transit and purchases are reserved for which order", Icons.Material.Outlined.BookmarkBorder),
         new("Sales", "Delivery", "/todo/shipping-agent-services", "Shipping agent services", "Shipping Agent Services", "Shipping agent service times and handling days, used to work out delivery dates", Icons.Material.Outlined.LocalShipping),
-        new("Sales", "Budget (menu)", "/todo/sales-budgets", "Sales budgets", "Sales Budgets", "Prepare sales quantity and amount budgets by customer, item and month", Icons.Material.Outlined.Savings),
         new("Sales", "Subscriptions", "/todo/sub-customer-contracts", "Customer subscription contracts", "Customer Subscription Contracts", "Customer contracts invoiced automatically by month or year", Icons.Material.Outlined.Autorenew),
         new("Sales", "Subscriptions", "/todo/sub-vendor-contracts", "Vendor subscription contracts", "Vendor Subscription Contracts", "The matching vendor subscription costs", Icons.Material.Outlined.SyncAlt),
         new("Sales", "Subscriptions", "/todo/sub-packages", "Subscription packages", "Subscription Packages", "Package contents, billing cycle and price", Icons.Material.Outlined.Inventory2),
@@ -192,7 +188,6 @@ public static class PageMap
         new("Purchases", "Returns and adjustments", "/trade/return-orders?side=purchase", "Purchase return order", "Return Orders", "Purchase returns: ship and receive, credit memos and reconciliation", Icons.Material.Outlined.AssignmentReturn),
         new("Purchases", "Reports", "/ap/aging", "Payables aging", "Aged Accounts Payable", "Vendor payables aging by due date bands", Icons.Material.Outlined.HourglassBottom),
         new("Purchases", "Reports", "/ap/statement", "Vendor statements", "Vendor Statement", "Create partner statements by vendor and period", Icons.Material.Outlined.Article),
-        new("Purchases", "Budget (menu)", "/todo/purchase-budgets", "Purchase budgets", "Purchase Budgets", "Prepare purchase quantity and amount budgets by vendor, item and month", Icons.Material.Outlined.Savings),
         new("Purchases", "Reports", "/todo/vendor-detail-tb", "Vendor ledger", "Vendor Detail Trial Balance", "Opening, entry-by-entry turnover and closing balance of each vendor", Icons.Material.Outlined.MenuBook),
         new("Purchases", "Reports", "/todo/vendor-order-detail", "Vendor order details", "Vendor - Order Detail", "Open purchase orders listed by vendor and expected receipt date", Icons.Material.Outlined.PendingActions),
         new("Purchases", "Reports", "/todo/vendor-top", "Vendor purchase ranking", "Vendor - Top 10 List", "Vendors with the largest purchases or balances in the period", Icons.Material.Outlined.Leaderboard),
@@ -296,7 +291,6 @@ public static class PageMap
         new("Project", "Ledgers", "/todo/job-entries", "Job ledger entries", "Project Ledger Entries", "Actual cost and revenue incurred on jobs", Icons.Material.Outlined.ReceiptLong),
         new("Project", "Ledgers", "/todo/resource-entries", "Resource ledger entries", "Resource Ledger Entries", "Quantity each resource actually used and invoiced", Icons.Material.Outlined.FormatListBulleted),
         new("Project", "Period end", "/todo/job-wip", "Calculate and post job work in progress", "Calc. and Post Project WIP", "Recognize work in progress and revenue by completion progress", Icons.Material.Outlined.Calculate),
-        new("Project", "Reports", "/todo/job-actual-budget", "Job actual vs. budget", "Project Actual to Budget", "Budget, actual and difference of each job task", Icons.Material.Outlined.CompareArrows),
         // Service (BC: Service Management)
         new("Service", "Master data", "/todo/service-items", "Service items", "Service Items", "Equipment sold to customers that needs repair and maintenance, with warranty period", Icons.Material.Outlined.Devices),
         new("Service", "Document", "/todo/service-quotes", "Service quotes", "Service Quotes", "Repair quotes; can be converted into service orders", Icons.Material.Outlined.RequestQuote),

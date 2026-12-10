@@ -1560,9 +1560,9 @@ html[lang="en"] .ll-line-table th.ll-lc-rqty { white-space: nowrap; }
     white-space: nowrap;
 }.ll-navitem:hover > .ll-mega { display: block; }
 .ll-nav-hold .ll-navitem:hover > .ll-mega { display: none; }
-/* Groups flow down the columns (shortest first), so a fifth group sits under a short one instead of starting a mostly empty row. */
-.ll-mega-cols { column-count: var(--cols, 1); column-gap: 14px; width: calc(var(--cols, 1) * 182px); }
-.ll-mega-col { display: flex; flex-direction: column; min-width: 0; break-inside: avoid; margin-bottom: 6px; }
+/* Groups left to right in menu order, one group per cell; each column as wide as its longest name (English names are longer than Chinese). */
+.ll-mega-cols { display: grid; grid-template-columns: repeat(var(--cols, 1), max-content); gap: 6px 14px; align-items: start; }
+.ll-mega-col { display: flex; flex-direction: column; min-width: 150px; }
 .ll-mega .ll-menu-grp { padding: 4px 8px 4px; }
 .ll-mega-link {
     display: flex;
@@ -1691,7 +1691,8 @@ html[lang="en"] .ll-line-table th.ll-lc-rqty { white-space: nowrap; }
 .ll-login-field input { width: 100%; box-sizing: border-box; border: 1px solid var(--ll-border); border-radius: 8px; padding: 8px 10px; font-size: var(--ll-fs-base); color: var(--ll-text); background: var(--ll-surface); outline: none; }
 .ll-login-field input:focus { border-color: var(--ll-accent); }
 .ll-login-err { color: var(--ll-danger); font-size: var(--ll-fs-sm); margin-bottom: 8px; }
-.ll-user-chip { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--ll-text); font-size: var(--ll-fs-sm); white-space: nowrap; }
+.ll-user-menu .mud-button-root { font-size: var(--ll-fs-sm); font-weight: 400; color: var(--ll-text); text-transform: none; }
+.ll-user-menu .mud-button-label { white-space: nowrap; }
 .ll-logout button { width: 100%; text-align: left; background: none; border: 0; padding: 6px 16px; font: inherit; font-size: var(--ll-fs-sm); color: var(--ll-text); cursor: pointer; }
 .ll-logout button:hover { background: var(--ll-surface-subtle); }
 .ll-lang { display: inline-flex; margin: 0 8px; border: 1px solid var(--ll-border); border-radius: 6px; overflow: hidden; }

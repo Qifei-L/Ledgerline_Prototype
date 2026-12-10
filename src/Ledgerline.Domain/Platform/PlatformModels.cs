@@ -20,7 +20,7 @@ public sealed class BookRecord : IMasterEntity
     public int VatDueDay { get; set; } = 15;
     public string TemplateCode { get; set; } = "DEMO";
     public string TimeZone { get; set; } = "Asia/Shanghai";
-    public string Locale { get; set; } = "zh-CN";
+    public string Locale { get; set; } = "en-US";
     public BookStatus Status { get; set; } = BookStatus.Active;
     public string Notes { get; set; } = "";
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

@@ -723,7 +723,7 @@ public sealed class MultiBookManager(
         "TH" => "en-US",
         "VN" => "en-US",
         "KH" => "km-KH",
-        _ => "zh-CN"
+        _ => "en-US"
     };
 
     sealed class SingleCompanyCatalog(CompanyDef def) : ICompanyCatalog

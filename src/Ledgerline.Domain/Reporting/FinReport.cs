@@ -840,7 +840,7 @@ public static class FinReports
     static void SeedIncomeStatement(BcMaster m)
     {
         m.FinRowDefs.RemoveAll(d => L.Norm(d.Name) == "Income statement");
-        m.FinColDefs.RemoveAll(d => L.Norm(d.Name) == "This period - cumulative - budget");
+        m.FinColDefs.RemoveAll(d => L.Norm(d.Name) is "This period - cumulative - budget" or "This period - cumulative - last year");
         m.FinRowDefs.Add(new FrRowDef
         {
             Name = L.T("Income statement"), Description = L.T("Income statement (China format, taken by account code prefix)"),
@@ -870,20 +870,17 @@ public static class FinReports
         });
         m.FinColDefs.Add(new FrColDef
         {
-            Name = L.T("This period - cumulative - budget"), Description = L.T("This period, year to date, same period last year, budget for the period and variance"),
+            Name = L.T("This period - cumulative - last year"), Description = L.T("This period, year to date and same period last year"),
             Lines =
             [
                 new() { ColumnNo = "C1", Header = L.T("This period"), ColumnType = FrColumnType.NetChange },
                 new() { ColumnNo = "C2", Header = L.T("Year to date"), ColumnType = FrColumnType.YearToDate },
                 new() { ColumnNo = "C3", Header = L.T("Same period last year"), ColumnType = FrColumnType.NetChange, ComparisonDateFormula = "-1Y" },
-                new() { ColumnNo = "C4", Header = L.T("Budget for the period"), ColumnType = FrColumnType.NetChange, LedgerEntryType = FrLedgerType.BudgetEntries },
-                new() { ColumnNo = "C5", Header = L.T("Budget variance"), ColumnType = FrColumnType.Formula, Formula = "C1-C4" },
-                new() { ColumnNo = "C6", Header = L.T("Variance %"), ColumnType = FrColumnType.Formula, Formula = "C5/C4*100" },
             ]
         });
         m.FinReports.Add(new FinancialReport
         {
-            Name = L.T("Income statement"), Description = L.T("Income statement: this period | year to date | same period last year | budget | variance"), RowDefinition = L.T("Income statement"), ColumnDefinition = L.T("This period - cumulative - budget"), DateFilter = L.T("This month")
+            Name = L.T("Income statement"), Description = L.T("Income statement: this period | year to date | same period last year"), RowDefinition = L.T("Income statement"), ColumnDefinition = L.T("This period - cumulative - last year"), DateFilter = L.T("This month")
         });
     }
 

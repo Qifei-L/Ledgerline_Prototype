@@ -56,6 +56,8 @@ public static class L
     /// imported file, accepted spellings) that must keep matching Chinese input when the user interface is English.
     /// </summary>
     public static string InChinese(string en) => Zh.Value.TryGetValue(en, out var zh) ? zh : en;
+    /// <summary>Format for a date written out on reports and statements: ISO in English, the written form from the resource in Chinese.</summary>
+    public static string WrittenDate => IsChinese ? InChinese("Written date format yyyy-MM-dd") : "yyyy-MM-dd";
 
     static readonly Lazy<IReadOnlyDictionary<string, string>> ZhToKey = new(() =>
     {

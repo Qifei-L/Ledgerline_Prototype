@@ -102,7 +102,7 @@
     </header>
 
     <div class="ll-rep-meta">
-        <span>@L.T("Statistics period:")<b>@L.T("{0} ~ {1}", fromDate.ToString(L.T("Written date format yyyy-MM-dd")), toDate.ToString(L.T("Written date format yyyy-MM-dd")))</b>@L.T("({0})", _toC ? L.T("Including closing entries C{0:yyyy-MM-dd}", toDate) : L.T("Excluding closing entries"))</span>
+        <span>@L.T("Statistics period:")<b>@L.T("{0} ~ {1}", fromDate.ToString(L.WrittenDate), toDate.ToString(L.WrittenDate))</b>@L.T("({0})", _toC ? L.T("Including closing entries C{0:yyyy-MM-dd}", toDate) : L.T("Excluding closing entries"))</span>
         <span>@L.T("Filter dimensions:")<b>@(_dept ?? L.T("All departments"))</b> / <b>@(_project ?? L.T("All projects"))</b></span>
         <span>@L.T("Amount unit: ")<b>@(_cur ?? view.Co.Currency)</b>@(_cur != null ? L.T("(parallel currency)") : "")</span>
     </div>

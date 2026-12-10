@@ -62,7 +62,7 @@
 
         <div class="ll-rep-meta">
             <span>@L.T("{0}: ", isAr ? L.T("Customer") : L.T("Vendor"))<b>@(contact != null ? Ui.PartyLabel(contact, side) : L.T("(not selected)"))</b></span>
-            <span>@L.T("Statement period: ")<b>@L.T("{0} ~ {1}", from.ToString(L.T("Written date format yyyy-MM-dd")), to.ToString(L.T("Written date format yyyy-MM-dd")))</b></span>
+            <span>@L.T("Statement period: ")<b>@L.T("{0} ~ {1}", from.ToString(L.WrittenDate), to.ToString(L.WrittenDate))</b></span>
             <span>@L.T("Local currency: ")<b>@co.Currency</b></span>
         </div>
 
@@ -137,7 +137,7 @@ else
                 <div style="min-width:240px;display:flex;flex-direction:column;gap:3px;text-align:right">
                     <div>
                         <span style="color:var(--ll-muted)">@L.T("Statement period: ")</span>
-                        <b style="color:var(--ll-text)">@L.T("{0} ~ {1}", s.From.ToString(L.T("Written date format yyyy-MM-dd")), s.To.ToString(L.T("Written date format yyyy-MM-dd")))</b>
+                        <b style="color:var(--ll-text)">@L.T("{0} ~ {1}", s.From.ToString(L.WrittenDate), s.To.ToString(L.WrittenDate))</b>
                     </div>
                     <div>
                         <span style="color:var(--ll-muted)">@L.T("Settlement currency: ")</span>
@@ -243,7 +243,7 @@ else
                 <div style="margin-top:24px">
                     <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-bottom:6px;border-bottom:1px solid var(--ll-border-strong);margin-bottom:8px">
                         <div style="font-size:var(--ll-fs-base);font-weight:700;color:var(--ll-text);letter-spacing:0.02em">
-                            @L.T("Overdue open documents reminder (as of {0})", s.To.ToString(L.T("Written date format yyyy-MM-dd")))
+                            @L.T("Overdue open documents reminder (as of {0})", s.To.ToString(L.WrittenDate))
                         </div>
                         <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:var(--ll-fs-xs);color:var(--ll-text-2)">
                             <span>@L.T("1-30 days: ")<b class="ll-rep-num">@A(s.Currency,ov1_30)</b></span>

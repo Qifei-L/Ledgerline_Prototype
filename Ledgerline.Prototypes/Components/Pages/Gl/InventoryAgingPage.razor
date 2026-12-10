@@ -42,7 +42,7 @@
     </header>
 
     <div class="ll-rep-meta">
-        <span>@L.T("As-of date: ")<b>@asOf.ToString(L.T("Written date format yyyy-MM-dd"))</b>@L.T("({0} items in stock · {1})", rows.Count, _byQty ? L.T("By quantity") : L.T("Allocate by amount"))</span>
+        <span>@L.T("As-of date: ")<b>@asOf.ToString(L.WrittenDate)</b>@L.T("({0} items in stock · {1})", rows.Count, _byQty ? L.T("By quantity") : L.T("Allocate by amount"))</span>
         <span>@L.T("Amount unit: ")<b>@co.Currency</b></span>
         <span>@L.T("Aging works out the receipt date by first in first out; the amount total agrees with \"Inventory valuation\" of the same date")</span>
     </div>

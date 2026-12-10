@@ -115,7 +115,7 @@
 
     <div class="ll-rep-meta">
         <span>@L.T("Report template:")<b>@cur.Template / @cur.Name</b></span>
-        <span>@L.T("Return period:")<b>@L.T("{0} ~ {1}", from.ToString(L.T("Written date format yyyy-MM-dd")), to.ToString(L.T("Written date format yyyy-MM-dd")))</b>@L.T("(entry basis:")<b>@SelLabel(_sel)</b>@L.T(")")</span>
+        <span>@L.T("Return period:")<b>@L.T("{0} ~ {1}", from.ToString(L.WrittenDate), to.ToString(L.WrittenDate))</b>@L.T("(entry basis:")<b>@SelLabel(_sel)</b>@L.T(")")</span>
         <span>
             @L.T("Currency:")<b>@displayCurrency</b>
             @if (isParallel)

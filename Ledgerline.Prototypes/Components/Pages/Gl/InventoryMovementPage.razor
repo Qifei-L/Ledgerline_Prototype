@@ -37,7 +37,7 @@
     </header>
 
     <div class="ll-rep-meta">
-        <span>@L.T("Period:")<b>@L.T("{0} ~ {1}", from.ToString(L.T("Written date format yyyy-MM-dd")), to.ToString(L.T("Written date format yyyy-MM-dd")))</b>@L.T("({0} item types)", rows.Count)</span>
+        <span>@L.T("Period:")<b>@L.T("{0} ~ {1}", from.ToString(L.WrittenDate), to.ToString(L.WrittenDate))</b>@L.T("({0} item types)", rows.Count)</span>
         <span>@L.T("Amount unit: ")<b>@co.Currency</b></span>
         <span>@L.T("The closing amount agrees with \"Inventory valuation\" of the same date")</span>
     </div>
