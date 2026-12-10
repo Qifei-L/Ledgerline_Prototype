@@ -436,7 +436,7 @@ public sealed class RoleCueDef
     public string Label { get; set; } = "";
     public string Route { get; set; } = "";
     public string Tone { get; set; } = "default";
-    public string Unit { get; set; } = "笔";
+    public string Unit { get; set; } = L.T("transactions");
     public int Count { get; set; }
     public decimal? Amount { get; set; }
     public string? Description { get; set; }

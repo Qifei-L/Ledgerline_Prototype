@@ -18,13 +18,13 @@ public sealed class FrankfurterRateSourceProvider : IRateSourceProvider
     const string Api = "https://api.frankfurter.dev/v2";
     const int DaysBack = 14;
 
-    public RateSourceInfo Info { get; } = new(
+    public RateSourceInfo Info => new(
         Code: "FRANKFURTER",
         Name: "Frankfurter",
         BaseCurrency: "",
         Country: "",
         LiveHttpSupported: true,
-        Description: "各国央行公布的汇率：和瑞尔有关的账套用柬埔寨国家银行（NBC），NBC 没有的币种和其他账套用欧洲央行（ECB）");
+        Description: L.T("Exchange rates published by central banks: books related to the riel use the National Bank of Cambodia (NBC); currencies NBC does not publish, and all other books, use the European Central Bank (ECB)"));
 
     /// 每家央行公布哪些币种（/v2/providers），一天取一次。
     static (DateTime At, Dictionary<string, HashSet<string>> Map)? _providers;

@@ -656,7 +656,7 @@ public sealed class BankImportAndMatchService(
                 return true;
 
             // Prefix/token match (e.g. "Acme Corp (US)" vs "ACME CORP")
-            var firstPart = contact.Name.Split([' ', '（', '('], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+            var firstPart = contact.Name.Split([' ', '\uFF08', '('], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
             if (firstPart.Length >= 4 && combinedText.Contains(firstPart, StringComparison.OrdinalIgnoreCase))
                 return true;
 

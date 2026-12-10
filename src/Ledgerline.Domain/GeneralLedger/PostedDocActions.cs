@@ -85,8 +85,8 @@ public static class PostedDocOps
     {
         if (GlBook.IsBill(d)) return L.T("Expense document");
         if (d.Kind == GlKind.Journal)
-            foreach (var t in new[] { L.T("Receipt voucher"), L.T("Payment voucher"), L.T("Transfer voucher"), L.T("Voucher document") })
-                if (d.Origin.StartsWith(t)) return t;
+            foreach (var t in new[] { "Receipt voucher", "Payment voucher", "Transfer voucher", "Voucher document" })
+                if (L.StartsWithText(d.Origin, t)) return L.T(t);
         return d.Kind.Text();
     }
 
@@ -99,9 +99,9 @@ public static class PostedDocOps
         GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment => PostedSource.ReturnDoc,
         GlKind.Adjustment or GlKind.Transfer => PostedSource.Inventory,
         GlKind.Journal when GlBook.IsBill(d) => GlBook.IsCustomerBill(d) ? PostedSource.CustomerBill : PostedSource.VendorBill,
-        GlKind.Journal when d.Origin.StartsWith("收款单") => PostedSource.Receipt,
-        GlKind.Journal when d.Origin.StartsWith("付款单") => PostedSource.Payment,
-        GlKind.Journal when d.Origin.StartsWith("转账单") => PostedSource.BankTransfer,
+        GlKind.Journal when L.StartsWithText(d.Origin, "Receipt document", "Receipt voucher") => PostedSource.Receipt,
+        GlKind.Journal when L.StartsWithText(d.Origin, "Payment document", "Payment voucher") => PostedSource.Payment,
+        GlKind.Journal when L.StartsWithText(d.Origin, "Transfer voucher") => PostedSource.BankTransfer,
         _ => PostedSource.Voucher
     };
 
@@ -256,13 +256,13 @@ public static class PostedDocOps
         if (!d.Posted) throw new ArgumentException(L.T("{0} is not posted yet", title));
         if (IsReversal(d, m)) throw new ArgumentException(L.T("{0} is itself a reversal document", title));
         if (ReversedBy(gl, d) is { } by) throw new ArgumentException(L.T("{0} has already been reversed by {1}", title, by.No));
-        if (d.Kind is GlKind.ProductionConsumption or GlKind.ProductionOutput || d.Origin.StartsWith("生产"))
+        if (d.Kind is GlKind.ProductionConsumption or GlKind.ProductionOutput || L.StartsWithText(d.Origin, "Production", "Manufacturing"))
             throw new ArgumentException(L.T("{0} was posted from a production order: material issue and completion quantities and costs are recorded on the production order; reversing here would put the order out of line, so there is no ready-made reversal", title));
-        if (d.Origin.StartsWith("直发"))
+        if (L.StartsWithText(d.Origin, "Drop shipment", "Drop shipment (alias)"))
             throw new ArgumentException(L.T("{0} was posted from a direct shipment: its status is kept on the direct shipment; reversing here would put it out of line, so there is no ready-made reversal", title));
         if (m.Orders.ByPostedDocNo(d.No) is { } order && d.Kind is not (GlKind.PurchaseReceipt or GlKind.SalesShipment
                 or GlKind.SalesInvoice or GlKind.PurchaseInvoice)
-            && !(GlBook.IsBill(d) && (d.Origin.EndsWith($"（预付款 {order.No}）") || d.Origin.EndsWith($"（扣预付款 {order.No}）"))))
+            && !(GlBook.IsBill(d) && (L.EndsWithFormat(d.Origin, "(prepayment {0})", order.No) || L.EndsWithFormat(d.Origin, "(prepayment deducted {0})", order.No))))
             throw new ArgumentException(L.T("{0} was posted from {1} {2}: there is no ready-made reversal on the order", title, order.Side.Text(), order.No));
         if (m.ReturnOrders.ByPostedDocNo(d.No) is { } ro && d.Kind is not (GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment))
             throw new ArgumentException(L.T("{0} was posted from return order {1}: there is no ready-made reversal on the return order", title, ro.No));
@@ -275,7 +275,7 @@ public static class PostedDocOps
                     throw new ArgumentException(L.T("{0} has already issued {1} {2}: it can no longer be reversed as a whole", title, fix.Kind.Text(), fix.No));
                 break;
             case ReversalWay.CancelBill:
-                if (d.Origin.StartsWith("费用账单贷项") || d.Origin.StartsWith("费用发票贷项")) throw new ArgumentException(L.T("{0} is itself a credit memo; there is no ready-made reversal", title));
+                if (L.StartsWithText(d.Origin, "Expense bill credit", "Expense invoice credit")) throw new ArgumentException(L.T("{0} is itself a credit memo; there is no ready-made reversal", title));
                 break;
             case ReversalWay.ReverseTransaction:
                 var txns = gl.Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).Select(e => e.TransactionNo).Distinct().ToList();
@@ -294,14 +294,14 @@ public static class PostedDocOps
             GlKind.SalesInvoice or GlKind.PurchaseInvoice when m.Orders.HasPostedDocNo(d.No)
                 || d.Lines.Any(l => l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0) => ReversalWay.UndoInvoice,
             GlKind.SalesInvoice or GlKind.PurchaseInvoice => ReversalWay.CreditMemo,
-            GlKind.Journal when GlBook.IsBill(d) && m.Orders.OfPostedDocNo(d.No).Any(o => d.Origin.EndsWith($"（预付款 {o.No}）"))
+            GlKind.Journal when GlBook.IsBill(d) && m.Orders.OfPostedDocNo(d.No).Any(o => L.EndsWithFormat(d.Origin, "(prepayment {0})", o.No))
                 => ReversalWay.CancelPrepayment,
-            GlKind.Journal when GlBook.IsBill(d) && m.Orders.OfPostedDocNo(d.No).Any(o => d.Origin.EndsWith($"（扣预付款 {o.No}）"))
+            GlKind.Journal when GlBook.IsBill(d) && m.Orders.OfPostedDocNo(d.No).Any(o => L.EndsWithFormat(d.Origin, "(prepayment deducted {0})", o.No))
                 => ReversalWay.UndoPrepaymentDeduction,
             GlKind.Journal when GlBook.IsBill(d) => ReversalWay.CancelBill,
             GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote => ReversalWay.ReverseNote,
             GlKind.Revaluation => ReversalWay.ReverseRevaluation,
-            GlKind.Journal when d.Origin.StartsWith("缴税") => ReversalWay.ReverseTaxPayment,
+            GlKind.Journal when L.StartsWithText(d.Origin, "Tax payment") => ReversalWay.ReverseTaxPayment,
             GlKind.Journal when (gl.Reminders.ByIssuedNo(d.No) != null || gl.FinChargeMemos.ByIssuedNo(d.No) != null) => ReversalWay.ReverseReminder,
             GlKind.Journal when gl.CvEntries.OfDoc(d.Id, d.No).Any() || gl.VatEntries.OfDoc(d.Id, d.No).Any()
                 => ReversalWay.ReverseTransaction,

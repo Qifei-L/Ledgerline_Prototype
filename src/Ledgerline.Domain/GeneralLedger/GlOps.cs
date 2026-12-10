@@ -200,7 +200,7 @@ public static class GlOps
         foreach (var p in typeof(BcMaster).GetProperties())
         {
             if (p.Name is nameof(BcMaster.Accounts) or nameof(BcMaster.ChangeLog) || p.GetIndexParameters().Length > 0) continue;
-            var table = UsageTables.GetValueOrDefault(p.Name, "设置");
+            var table = UsageTables.GetValueOrDefault(p.Name, L.T("Settings"));
             var value = p.GetValue(m);
             if ((value is Tables.IRowScan scan ? scan.ScanRows() : value as System.Collections.IEnumerable) is { } list and not string)
             {

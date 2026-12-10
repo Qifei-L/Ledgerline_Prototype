@@ -23,11 +23,14 @@ public record CancelReq(DateTime? Date = null, string? ReasonCode = null);
 
 public partial class GlBook
 {
-    const string BillOrigin = "费用账单", CustBillOrigin = "费用发票", BillCreditOrigin = "费用账单贷项", CustBillCreditOrigin = "费用发票贷项";
+    static string BillOrigin => L.T("Expense bill");
+    static string CustBillOrigin => L.T("Expense invoice");
+    static string BillCreditOrigin => L.T("Expense bill credit");
+    static string CustBillCreditOrigin => L.T("Expense invoice credit");
 
     /// A bill posted by PostBill / PostDirectBill (a journal document with a customer / vendor ledger entry).
-    public static bool IsBill(GlDoc d) => d.Kind == GlKind.Journal && (d.Origin.StartsWith(BillOrigin) || d.Origin.StartsWith(CustBillOrigin));
-    public static bool IsCustomerBill(GlDoc d) => d.Kind == GlKind.Journal && d.Origin.StartsWith(CustBillOrigin);
+    public static bool IsBill(GlDoc d) => d.Kind == GlKind.Journal && (L.StartsWithText(d.Origin, "Expense bill") || L.StartsWithText(d.Origin, "Expense invoice"));
+    public static bool IsCustomerBill(GlDoc d) => d.Kind == GlKind.Journal && L.StartsWithText(d.Origin, "Expense invoice");
 
     /// Post a bill: each line's net amount to its account, VAT through the tax engine, the gross to receivables / payables
     /// and one customer / vendor ledger entry. Credit memo = the same with the signs turned.
@@ -175,7 +178,7 @@ public partial class GlBook
     {
         var orig = Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
         if (!IsBill(orig) || !orig.Posted) throw new ArgumentException(L.T("{0} is not a posted expense document", no));
-        if (orig.Origin.StartsWith(BillCreditOrigin) || orig.Origin.StartsWith(CustBillCreditOrigin)) throw new ArgumentException(L.T("{0} is itself a credit memo", no));
+        if (L.StartsWithText(orig.Origin, "Expense bill credit", "Expense invoice credit")) throw new ArgumentException(L.T("{0} is itself a credit memo", no));
         if (CorrectedBy(orig) is { } by) throw new ArgumentException(L.T("{0} has already been cancelled by {1}", no, by.No));
         var side = IsCustomerBill(orig) ? CvSide.Customer : CvSide.Vendor;
         var entry = CvEntries.OfDoc(orig.Id, orig.No, side).FirstOrDefault()

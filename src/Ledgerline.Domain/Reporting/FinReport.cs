@@ -81,7 +81,7 @@ public class FinancialReport
     public string RowDefinition { get; set; } = "";
     public string ColumnDefinition { get; set; } = "";
     /// 本月 / 上月 / 本季 / 本年 / 上年, or "2026-01-01..2026-12-31".
-    public string DateFilter { get; set; } = "本月";
+    public string DateFilter { get; set; } = L.T("This month");
     public string DeptFilter { get; set; } = "";
     public string ProjectFilter { get; set; } = "";
 }

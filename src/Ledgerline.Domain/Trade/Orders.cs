@@ -436,8 +436,7 @@ public static class OrderOps
         var on = o.Side == OrderSide.Sales ? m.SalesSetup.CheckPrepmtWhenPosting : m.PurchaseSetup.CheckPrepmtWhenPosting;
         if (!on || o.PrepaymentPct <= 0) return;
         var setup = o.Side == OrderSide.Sales ? L.T("Sales setup") : L.T("Purchase setup");
-        var tag = L.T("(prepayment {0})", o.No);
-        var prep = gl.Docs.Posted().Where(d => o.PostedDocs.Contains(d.No) && d.Origin.EndsWith(tag)).Select(d => d.Id).ToHashSet();
+                var prep = gl.Docs.Posted().Where(d => o.PostedDocs.Contains(d.No) && L.EndsWithFormat(d.Origin, "(prepayment {0})", o.No)).Select(d => d.Id).ToHashSet();
         if (prep.Count == 0)
             throw new ArgumentException(L.T("{0} has \"Check prepayment when posting\" on: the prepayment ({2:0.##}%) of {1} has not been invoiced yet", setup, o.No, o.PrepaymentPct));
         var unpaid = gl.CvEntries.OpenRemainingOfDocs(prep.Select(i => (int)i).ToList());
@@ -777,9 +776,9 @@ public static class OrderOps
     }
 
     /// The order line a document line was posted for ("{order} 第 n 行", as Receive / ShipAndInvoice / the prepayment bills write it).
-    static OrderLine? LineOf(TradeOrder o, string memo, string tail = "")
+    static OrderLine? LineOf(TradeOrder o, string memo, string format = "{0} line {1}")
     {
-        var m = System.Text.RegularExpressions.Regex.Match(memo, $"^{System.Text.RegularExpressions.Regex.Escape(o.No)} 第 (\\d+) 行{tail}$");
+        var m = L.FormatRegex(format, System.Text.RegularExpressions.Regex.Escape(o.No), @"(\d+)").Match(memo);
         return m.Success ? o.Lines.FirstOrDefault(l => l.LineNo == int.Parse(m.Groups[1].Value)) : null;
     }
 
@@ -789,7 +788,7 @@ public static class OrderOps
     /// The prepayment deductions (扣预付款 credit bills) an order invoice made.
     public static List<GlDoc> DeductionsOf(GlBook gl, TradeOrder o, GlDoc inv) =>
         o.PostedDocs.Select(n => gl.Doc(n)).OfType<GlDoc>()
-            .Where(b => GlBook.IsBill(b) && b.Origin.EndsWith($"（扣预付款 {o.No}）") && b.Lines.Any(l => l.Memo == $"扣预付款 {o.No} → {inv.No}"))
+            .Where(b => GlBook.IsBill(b) && L.EndsWithFormat(b.Origin, "(prepayment deducted {0})", o.No) && b.Lines.Any(l => L.EqualsFormat(l.Memo, "Deduct prepayment {0} → {1}", o.No, inv.No)))
             .ToList();
 
     /// 撤销开票 (BC: Cancel of an invoice posted from an order, or from posted receipt / shipment lines): the credit memo
@@ -866,11 +865,11 @@ public static class OrderOps
     public static GlRegister UndoPrepaymentDeduction(GlBook gl, string no, string? reasonCode)
     {
         var b = gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
-        var o = gl.M.Orders.OfPostedDocNo(no).FirstOrDefault(x => GlBook.IsBill(b) && b.Origin.EndsWith($"（扣预付款 {x.No}）"))
+        var o = gl.M.Orders.OfPostedDocNo(no).FirstOrDefault(x => GlBook.IsBill(b) && L.EndsWithFormat(b.Origin, "(prepayment deducted {0})", x.No))
             ?? throw new ArgumentException(L.T("{0} is not a prepayment-deduction credit memo of an order", no));
         var back = new List<(OrderLine Line, decimal Amount)>();
         foreach (var l in b.Lines.Where(l => l.AccType == LineAccountType.GL))
-            back.Add((LineOf(o, l.Memo, L.T("Deduct prepayment proportionally")) ?? throw new ArgumentException(L.T("The \"{1}\" of {0}: the matching order line on {2} was not found", no, l.Memo, o.No)), BillLineAmount(b, l)));
+            back.Add((LineOf(o, l.Memo, "{0} line {1}: prepayment deducted proportionally") ?? throw new ArgumentException(L.T("The \"{1}\" of {0}: the matching order line on {2} was not found", no, l.Memo, o.No)), BillLineAmount(b, l)));
         var before = System.Text.Json.JsonSerializer.Serialize(o);
         try
         {
@@ -894,11 +893,11 @@ public static class OrderOps
     public static GlDoc CancelPrepayment(GlBook gl, string no, CancelReq? r)
     {
         var b = gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
-        var o = gl.M.Orders.OfPostedDocNo(no).FirstOrDefault(x => GlBook.IsBill(b) && b.Origin.EndsWith($"（预付款 {x.No}）"))
+        var o = gl.M.Orders.OfPostedDocNo(no).FirstOrDefault(x => GlBook.IsBill(b) && L.EndsWithFormat(b.Origin, "(prepayment {0})", x.No))
             ?? throw new ArgumentException(L.T("{0} is not a prepayment invoice of an order", no));
         var back = new List<(OrderLine Line, decimal Amount)>();
         foreach (var l in b.Lines.Where(l => l.AccType == LineAccountType.GL))
-            back.Add((LineOf(o, l.Memo, L.T("Prepayment")) ?? throw new ArgumentException(L.T("The \"{1}\" of {0}: the matching order line on {2} was not found", no, l.Memo, o.No)), BillLineAmount(b, l)));
+            back.Add((LineOf(o, l.Memo, "{0} line {1} prepayment") ?? throw new ArgumentException(L.T("The \"{1}\" of {0}: the matching order line on {2} was not found", no, l.Memo, o.No)), BillLineAmount(b, l)));
         foreach (var g in back.GroupBy(x => x.Line))
             if (g.Key.PrepaidGross - g.Sum(x => x.Amount) < g.Key.PrepaidDeducted)
                 throw new ArgumentException(L.T("Line {1} of {0} has already had {2:N2} deducted from the prepayment: reverse the invoice that deducted the prepayment first", o.No, g.Key.LineNo, g.Key.PrepaidDeducted));

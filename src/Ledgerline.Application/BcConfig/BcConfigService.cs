@@ -344,7 +344,7 @@ public sealed class BcConfigService(
         {
             var m = gl.M;
             var s = m.GlSetup;
-            const string T = "总账设置";
+            var T = L.T("General ledger setup");
             var nextFrom = req.AllowPostingFrom?.Date ?? gl.AllowFrom;
             var nextTo = req.AllowPostingTo?.Date ?? gl.AllowTo;
             if (nextFrom > nextTo)
@@ -390,7 +390,7 @@ public sealed class BcConfigService(
         {
             var m = gl.M;
             var s = m.SalesSetup;
-            const string T = "销售与应收设置";
+            var T = L.T("Sales & receivables setup");
             Put(m, T, L.T("Force exact cost reversal"), req.ExactCostReversingMandatory, () => s.ExactCostReversingMandatory, v => s.ExactCostReversingMandatory = v);
             Put(m, T, L.T("Credit limit warning"), req.CreditLimitWarning, () => s.CreditLimitWarning, v => s.CreditLimitWarning = v);
             Put(m, T, L.T("Block posting over credit limit"), req.BlockOverCreditLimit, () => s.BlockOverCreditLimit, v => s.BlockOverCreditLimit = v);
@@ -426,7 +426,7 @@ public sealed class BcConfigService(
         {
             var m = gl.M;
             var s = m.PurchaseSetup;
-            const string T = "采购与应付设置";
+            var T = L.T("Purchases & payables setup");
             Put(m, T, L.T("Force exact cost reversal"), req.ExactCostReversingMandatory, () => s.ExactCostReversingMandatory, v => s.ExactCostReversingMandatory = v);
             Put(m, T, L.T("External document no. required"), req.ExtDocNoMandatory, () => s.ExtDocNoMandatory, v => s.ExtDocNoMandatory = v);
             Put(m, T, L.T("Receive automatically when invoicing"), req.ReceiptOnInvoice, () => s.ReceiptOnInvoice, v => s.ReceiptOnInvoice = v);

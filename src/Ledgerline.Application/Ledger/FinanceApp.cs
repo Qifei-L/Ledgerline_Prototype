@@ -757,10 +757,10 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 m.ShipmentMethods.FirstOrDefault(g => g.Code == s.ShipmentMethod), m.FiscalPositionById(x.FiscalPositionId),
                 new Dictionary<string, string>
                 {
-                    ["责任中心"] = Lk(m.ResponsibilityCenters, s.ResponsibilityCenter), ["服务区域"] = Lk(m.ServiceZones, s.ServiceZone),
-                    ["单据发送方式"] = Lk(m.DocSendingProfiles, s.DocSendingProfile), ["国家/地区"] = Lk(m.Countries, x.Country),
-                    ["语言"] = Lk(m.Languages, x.Language), ["客户价格组"] = Lk(m.CustomerPriceGroups, s.PriceGroup),
-                    ["客户折扣组"] = Lk(m.CustomerDiscGroups, s.DiscGroup), ["基础日历"] = Lk(m.BaseCalendars, s.BaseCalendar),
+                    [L.T("Responsibility center")] = Lk(m.ResponsibilityCenters, s.ResponsibilityCenter), [L.T("Service zone")] = Lk(m.ServiceZones, s.ServiceZone),
+                    [L.T("Document sending profile")] = Lk(m.DocSendingProfiles, s.DocSendingProfile), [L.T("Country/region")] = Lk(m.Countries, x.Country),
+                    [L.T("Language")] = Lk(m.Languages, x.Language), [L.T("Customer price group")] = Lk(m.CustomerPriceGroups, s.PriceGroup),
+                    [L.T("Customer discount group")] = Lk(m.CustomerDiscGroups, s.DiscGroup), [L.T("Base calendar")] = Lk(m.BaseCalendars, s.BaseCalendar),
                 });
         });
 

@@ -478,9 +478,8 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     public EntryLinksView EntryLinks(Caller c, IReadOnlyCollection<GlEntry> rows) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
-            const string adj = "调整成本 ";
             var docs = new Dictionary<string, int>();
-            foreach (var no in rows.Where(e => e.DocId == 0 && e.DocNo.StartsWith(adj)).Select(e => e.DocNo[adj.Length..]).Distinct())
+            foreach (var no in rows.Where(e => e.DocId == 0 && L.StartsWithText(e.DocNo, "Adjust cost ")).Select(e => e.DocNo[L.PrefixLength(e.DocNo, "Adjust cost ")..]).Distinct())
                 if (gl.Doc(no) is { } d) docs[no] = d.Id;
             var entryDocs = new Dictionary<int, string>();
             foreach (var n in rows.SelectMany(e => new[] { e.ReversedByNo, e.ReversalOfNo }).Where(n => n != 0).Distinct())
@@ -576,9 +575,8 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var byAccount = ids.Select(id => (Id: id, Rows: gl.Entries.OfAccount(id, from, to).Where(e => withClosing || !e.Closing).ToList()))
                 .Where(x => x.Rows.Count > 0).ToDictionary(x => x.Id, x => x.Rows);
             // 单据链接同总账分录表：分录自己的单据；调整成本分录（「调整成本 SI-033」）打开它改的原单据。
-            const string adj = "调整成本 ";
             int? DocOf(GlEntry e) => (int)e.DocId != 0 ? (int)e.DocId
-                : e.DocNo.StartsWith(adj) && gl.Doc(e.DocNo[adj.Length..]) is { } d ? (int)d.Id : null;
+                : L.StartsWithText(e.DocNo, "Adjust cost ") && gl.Doc(e.DocNo[L.PrefixLength(e.DocNo, "Adjust cost ")..]) is { } d ? (int)d.Id : null;
             var result = new List<DetailLedgerAccount>();
             foreach (var a in accounts)
             {

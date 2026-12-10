@@ -395,7 +395,7 @@ public partial class GlBook
         var name = M.ContactById(contactId)?.Name ?? "";
         if (name == "") return false;
         if (text.Contains(name, StringComparison.OrdinalIgnoreCase)) return true;
-        var first = name.Split(' ', '（', '(')[0];
+        var first = name.Split(' ', '\uFF08', '(')[0];
         return first.Length >= 4 && text.Contains(first, StringComparison.OrdinalIgnoreCase);
     }
 

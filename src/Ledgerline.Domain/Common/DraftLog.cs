@@ -63,9 +63,9 @@ public static class DraftLog
                     i++;
                     if (line == null) continue;
                     var key = line.GetType().GetProperty("LineNo")?.GetValue(line) is int n && n > 0 ? n : i;
-                    d[$"行 {key}"] = "";
+                    d[L.T("Line {0}", key)] = "";
                     foreach (var lp in Props(line.GetType()))
-                        if (Labels.TryGetValue(lp.Name, out var label)) d[$"行 {key} · {label}"] = Text(m, lp.Name, lp.GetValue(line));
+                        if (Labels.TryGetValue(lp.Name, out var label)) d[L.T("Line {0} · {1}", key, label)] = Text(m, lp.Name, lp.GetValue(line));
                 }
             }
             else if (Labels.TryGetValue(p.Name, out var label)) d[label] = Text(m, p.Name, p.GetValue(doc));
@@ -78,7 +78,7 @@ public static class DraftLog
     {
         if (m.Quiet) return;
         var after = Snap(m, doc);
-        bool IsLine(string k) => k.StartsWith("行 ") && !k.Contains(" · ");
+        bool IsLine(string k) => k.StartsWith(L.T("Line ")) && !k.Contains(" · ");
         var added = after.Keys.Where(k => IsLine(k) && !before.ContainsKey(k)).ToList();
         var removed = before.Keys.Where(k => IsLine(k) && !after.ContainsKey(k)).ToList();
         foreach (var k in removed) m.AppendChange(table, no, k, k, null, L.T("Deleted"));

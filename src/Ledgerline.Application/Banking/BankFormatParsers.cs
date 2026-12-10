@@ -44,7 +44,7 @@ public static class BankFormatParsers
     static readonly string[] CsvDateFormats =
     [
         "yyyy-MM-dd", "yyyy/MM/dd", "yyyyMMdd", "yyyy.MM.dd",
-        "yyyy-M-d", "yyyy/M/d", "yyyy年M月d日", "yyyy年MM月dd日",
+        "yyyy-M-d", "yyyy/M/d", L.InChinese("Written date format yyyy-M-d"), L.InChinese("Written date format yyyy-MM-dd"),
         "dd/MM/yyyy", "d/M/yyyy", "dd-MM-yyyy", "d-M-yyyy",
         "MM/dd/yyyy", "M/d/yyyy", "dd-MMM-yyyy", "d-MMM-yyyy", "dd MMM yyyy", "d MMM yyyy",
         "yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss"
@@ -1160,7 +1160,7 @@ public static class BankFormatParsers
 
     static string StripCurrencyDecorations(string s)
     {
-        char[] symbols = ['$', '€', '£', '¥', '￥', '៛', ' ', '\u00A0'];
+        char[] symbols = ['$', '€', '£', '¥', '\uFFE5', '៛', ' ', '\u00A0'];
         while (true)
         {
             var before = s;
@@ -1171,7 +1171,7 @@ public static class BankFormatParsers
                 if (upper.StartsWith(code, StringComparison.Ordinal) && s.Length > code.Length)
                 {
                     var rest = s[code.Length..].Trim();
-                    if (rest.Length > 0 && (char.IsAsciiDigit(rest[0]) || rest[0] is '+' or '-' or '.' or '$' or '€' or '£' or '¥' or '￥' or '៛'))
+                    if (rest.Length > 0 && (char.IsAsciiDigit(rest[0]) || rest[0] is '+' or '-' or '.' or '$' or '€' or '£' or '¥' or '\uFFE5' or '៛'))
                     {
                         s = rest;
                         break;

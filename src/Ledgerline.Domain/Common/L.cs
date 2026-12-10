@@ -72,6 +72,45 @@ public static class L
     /// </summary>
     public static string? Norm(string? s) => s != null && ZhToKey.Value.TryGetValue(s, out var en) ? en : s;
 
+    /// <summary>
+    /// Stored display text may have been written in either language (users post in the language they use). True when
+    /// <paramref name="s"/> starts with one of the English texts or with its Chinese text.
+    /// </summary>
+    public static bool StartsWithText(string? s, params string[] en) => PrefixLength(s, en) > 0;
+
+    /// <summary>Length of the prefix of <paramref name="s"/> that is one of the English texts or its Chinese text (the longest); 0 when none.</summary>
+    public static int PrefixLength(string? s, params string[] en)
+    {
+        var n = 0;
+        if (s == null) return 0;
+        foreach (var e in en)
+        {
+            if (e.Length > 0 && s.StartsWith(e, StringComparison.Ordinal)) n = Math.Max(n, e.Length);
+            var z = InChinese(e);
+            if (z.Length > 0 && s.StartsWith(z, StringComparison.Ordinal)) n = Math.Max(n, z.Length);
+        }
+        return n;
+    }
+
+    /// <summary>True when <paramref name="s"/> ends with the English composite format filled in with <paramref name="args"/>, or with its Chinese text filled in.</summary>
+    public static bool EndsWithFormat(string? s, string enFormat, params object?[] args) =>
+        s != null && (s.EndsWith(string.Format(enFormat, args), StringComparison.Ordinal) || s.EndsWith(string.Format(InChinese(enFormat), args), StringComparison.Ordinal));
+
+    /// <summary>True when <paramref name="s"/> equals the English composite format filled in with <paramref name="args"/>, or its Chinese text filled in.</summary>
+    public static bool EqualsFormat(string? s, string enFormat, params object?[] args) =>
+        s != null && (s == string.Format(enFormat, args) || s == string.Format(InChinese(enFormat), args));
+
+    /// <summary>
+    /// A regex matching a stored composite-format text in either language: <paramref name="argPatterns"/> replace the {n} holes
+    /// (regex source, already escaped), the rest is matched literally. Anchored at both ends.
+    /// </summary>
+    public static System.Text.RegularExpressions.Regex FormatRegex(string enFormat, params string[] argPatterns)
+    {
+        string One(string f) => System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Escape(f), @"\\\{(\d+)\}", m => argPatterns[int.Parse(m.Groups[1].Value)]);
+        var zh = InChinese(enFormat);
+        return new System.Text.RegularExpressions.Regex("^(?:" + One(enFormat) + (zh == enFormat ? "" : "|" + One(zh)) + ")$");
+    }
+
     static readonly ConcurrentDictionary<(string Lang, string File, int Line), object?> Cache = new();
 
     /// <summary>

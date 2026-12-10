@@ -57,7 +57,7 @@ public static class Money
 public class CompanyInfo
 {
     public string Code { get; set; } = "DEMO";
-    public string Name { get; set; } = "演示公司（中国）";
+    public string Name { get; set; } = L.T("Demo Company (China)");
     /// Two-letter country code.
     public string Country { get; set; } = "CN";
     /// 本位币 (LCY Code).
@@ -74,10 +74,10 @@ public record Cell(int Id, string Source);
 [JsonConverter(typeof(CodeEnumJsonConverter<CostingMethod>))]
 public enum CostingMethod
 {
-    [JsonStringEnumMemberName("average"), CodeAlias("", "移动平均")] Average,
-    [JsonStringEnumMemberName("fifo"), CodeAlias("先进先出")] Fifo,
-    [JsonStringEnumMemberName("standard"), CodeAlias("标准")] Standard,
-    [JsonStringEnumMemberName("specific"), CodeAlias("个别计价")] Specific
+    [JsonStringEnumMemberName("average"), CodeAlias(""), CodeAliasText("Moving average")] Average,
+    [JsonStringEnumMemberName("fifo"), CodeAliasText("First in, first out")] Fifo,
+    [JsonStringEnumMemberName("standard"), CodeAliasText("Standard")] Standard,
+    [JsonStringEnumMemberName("specific"), CodeAliasText("Specific identification (alias)")] Specific
 }
 
 public static class CostingMethodText
@@ -93,28 +93,28 @@ public static class CostingMethodText
 [JsonConverter(typeof(CodeEnumJsonConverter<ItemType>))]
 public enum ItemType
 {
-    [JsonStringEnumMemberName("inventory"), CodeAlias("库存")] Inventory,
-    [JsonStringEnumMemberName("service"), CodeAlias("服务")] Service,
-    [JsonStringEnumMemberName("non-inventory"), CodeAlias("noninventory", "非库存")] NonInventory
+    [JsonStringEnumMemberName("inventory"), CodeAliasText("Inventory item")] Inventory,
+    [JsonStringEnumMemberName("service"), CodeAliasText("Service")] Service,
+    [JsonStringEnumMemberName("non-inventory"), CodeAlias("noninventory"), CodeAliasText("Non-inventory item")] NonInventory
 }
 
 /// 追踪代码: what each item ledger entry must carry.
 [JsonConverter(typeof(CodeEnumJsonConverter<TrackingCode>))]
 public enum TrackingCode
 {
-    [JsonStringEnumMemberName("none"), CodeAlias("无")] None,
-    [JsonStringEnumMemberName("lot"), CodeAlias("批号")] Lot,
-    [JsonStringEnumMemberName("serial"), CodeAlias("序列号")] Serial,
-    [JsonStringEnumMemberName("lot-expiry"), CodeAlias("批号+到期日")] LotExpiry
+    [JsonStringEnumMemberName("none"), CodeAliasText("None")] None,
+    [JsonStringEnumMemberName("lot"), CodeAliasText("Lot no.")] Lot,
+    [JsonStringEnumMemberName("serial"), CodeAliasText("Serial no.")] Serial,
+    [JsonStringEnumMemberName("lot-expiry"), CodeAliasText("Lot no. + expiry date")] LotExpiry
 }
 
 /// 价格/利润计算: which of price and profit % is derived from the other.
 [JsonConverter(typeof(CodeEnumJsonConverter<PriceProfitCalc>))]
 public enum PriceProfitCalc
 {
-    [JsonStringEnumMemberName("profit=price-cost"), CodeAlias("利润=价格−成本", "利润=价格-成本")] ProfitFromPrice,
-    [JsonStringEnumMemberName("price=cost+profit"), CodeAlias("价格=成本+利润")] PriceFromProfit,
-    [JsonStringEnumMemberName("none"), CodeAlias("不计算")] None
+    [JsonStringEnumMemberName("profit=price-cost"), CodeAliasText("Profit = price − cost", "Profit = price - cost")] ProfitFromPrice,
+    [JsonStringEnumMemberName("price=cost+profit"), CodeAliasText("Price = cost + profit")] PriceFromProfit,
+    [JsonStringEnumMemberName("none"), CodeAliasText("Do not calculate")] None
 }
 
 public static class ItemEnumText
@@ -191,7 +191,7 @@ public class Item : IMasterEntity
     [System.Text.Json.Serialization.JsonIgnore]
     public string Code { get => No; set => No = value; }
     public string Name { get; set; } = "";
-    public string Unit { get; set; } = "件";
+    public string Unit { get; set; } = L.T("Piece");
     public int? CategoryId { get; set; }
     public string? Category { get; set; }
     public CostingMethod Costing { get; set; }
@@ -240,8 +240,8 @@ public class ItemCharge : IMasterEntity
 [JsonConverter(typeof(CodeEnumJsonConverter<AverageCostCalcType>))]
 public enum AverageCostCalcType
 {
-    [JsonStringEnumMemberName("item-location"), CodeAlias("item_location", "itemlocation", "location", "按仓库")] ItemLocation,
-    [JsonStringEnumMemberName("item"), CodeAlias("company", "全公司")] Item
+    [JsonStringEnumMemberName("item-location"), CodeAlias("item_location", "itemlocation", "location"), CodeAliasText("By warehouse")] ItemLocation,
+    [JsonStringEnumMemberName("item"), CodeAlias("company"), CodeAliasText("Whole company")] Item
 }
 
 /// 存货设置 (Inventory Setup), the fields this prototype uses.
@@ -645,9 +645,10 @@ public partial class BcMaster
     [System.Text.Json.Serialization.JsonIgnore] public bool Quiet { get; set; }
 
     /// Log a changed field (nothing when the value didn't change). Posting entries are never logged.
-    public void Log(string table, string record, string field, string? old, string? @new, string type = "修改")
+    public void Log(string table, string record, string field, string? old, string? @new, string? type = null)
     {
         if (old == @new || Quiet) return;
+        type ??= L.T("Changed");
         if (old == null && L.Norm(type) == "Changed") type = L.T("Created");
         AppendChange(table, record, field, old, @new, type);
     }

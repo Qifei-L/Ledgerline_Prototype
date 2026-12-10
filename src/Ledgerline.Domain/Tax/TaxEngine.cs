@@ -12,48 +12,48 @@ namespace Ledgerline.Domain.GeneralLedger;
 [JsonConverter(typeof(CodeEnumJsonConverter<TaxUse>))]
 public enum TaxUse
 {
-    [JsonStringEnumMemberName("sale"), CodeAlias("sales", "销售")] Sale,
-    [JsonStringEnumMemberName("purchase"), CodeAlias("采购")] Purchase
+    [JsonStringEnumMemberName("sale"), CodeAlias("sales"), CodeAliasText("Sales")] Sale,
+    [JsonStringEnumMemberName("purchase"), CodeAliasText("Purchases")] Purchase
 }
 
 [JsonConverter(typeof(CodeEnumJsonConverter<TaxDoc>))]
 public enum TaxDoc
 {
-    [JsonStringEnumMemberName("invoice"), CodeAlias("", "发票")] Invoice,
-    [JsonStringEnumMemberName("credit-memo"), CodeAlias("creditmemo", "贷项通知单")] CreditMemo
+    [JsonStringEnumMemberName("invoice"), CodeAlias(""), CodeAliasText("Invoice")] Invoice,
+    [JsonStringEnumMemberName("credit-memo"), CodeAlias("creditmemo"), CodeAliasText("Credit memo")] CreditMemo
 }
 
 [JsonConverter(typeof(CodeEnumJsonConverter<TaxScope>))]
 public enum TaxScope
 {
-    [JsonStringEnumMemberName("both"), CodeAlias("", "通用")] Both,
-    [JsonStringEnumMemberName("sale"), CodeAlias("sales", "销售")] Sale,
-    [JsonStringEnumMemberName("purchase"), CodeAlias("采购")] Purchase
+    [JsonStringEnumMemberName("both"), CodeAlias(""), CodeAliasText("General")] Both,
+    [JsonStringEnumMemberName("sale"), CodeAlias("sales"), CodeAliasText("Sales")] Sale,
+    [JsonStringEnumMemberName("purchase"), CodeAliasText("Purchases")] Purchase
 }
 
 [JsonConverter(typeof(CodeEnumJsonConverter<TaxCategory>))]
 public enum TaxCategory
 {
-    [JsonStringEnumMemberName("vat"), CodeAlias("", "增值税")] Vat,
-    [JsonStringEnumMemberName("wht"), CodeAlias("预扣税")] Wht,
-    [JsonStringEnumMemberName("other"), CodeAlias("其他", "其他税")] Other
+    [JsonStringEnumMemberName("vat"), CodeAlias(""), CodeAliasText("VAT")] Vat,
+    [JsonStringEnumMemberName("wht"), CodeAliasText("Withholding tax")] Wht,
+    [JsonStringEnumMemberName("other"), CodeAliasText("Other", "Other tax")] Other
 }
 
 [JsonConverter(typeof(CodeEnumJsonConverter<TaxAmountType>))]
 public enum TaxAmountType
 {
-    [JsonStringEnumMemberName("percent"), CodeAlias("", "normal", "百分比", "普通")] Percent,
-    [JsonStringEnumMemberName("division"), CodeAlias("倒算", "倒算比例")] Division,
-    [JsonStringEnumMemberName("fixed"), CodeAlias("固定", "固定税额")] Fixed,
-    [JsonStringEnumMemberName("full-tax"), CodeAlias("full", "full-vat", "全额税")] FullTax
+    [JsonStringEnumMemberName("percent"), CodeAlias("", "normal"), CodeAliasText("Percentage", "Regular")] Percent,
+    [JsonStringEnumMemberName("division"), CodeAliasText("Back-calculation", "Back-calculated rate")] Division,
+    [JsonStringEnumMemberName("fixed"), CodeAliasText("Fixed", "Fixed amount")] Fixed,
+    [JsonStringEnumMemberName("full-tax"), CodeAlias("full", "full-vat"), CodeAliasText("Full tax")] FullTax
 }
 
 [JsonConverter(typeof(CodeEnumJsonConverter<TaxTrigger>))]
 public enum TaxTrigger
 {
-    [JsonStringEnumMemberName("invoice"), CodeAlias("", "none", "开票", "开票时实现", "无")] Invoice,
-    [JsonStringEnumMemberName("payment"), CodeAlias("收付款", "收付款时实现")] Payment,
-    [JsonStringEnumMemberName("tax-payment"), CodeAlias("缴税", "缴税时实现")] TaxPayment
+    [JsonStringEnumMemberName("invoice"), CodeAlias("", "none"), CodeAliasText("Invoicing", "Realized at invoicing", "None")] Invoice,
+    [JsonStringEnumMemberName("payment"), CodeAliasText("Receipts and payments", "Realized at receipt/payment")] Payment,
+    [JsonStringEnumMemberName("tax-payment"), CodeAliasText("Tax payment", "Realized at tax payment")] TaxPayment
 }
 
 public static class TaxText

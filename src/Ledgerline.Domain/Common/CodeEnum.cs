@@ -12,6 +12,13 @@ public sealed class CodeAliasAttribute(params string[] aliases) : Attribute
     public IReadOnlyList<string> Aliases { get; } = aliases;
 }
 
+/// Aliases given as English display texts: the text itself and its Chinese text (<see cref="L.InChinese"/>) are accepted on input.
+[AttributeUsage(AttributeTargets.Field)]
+public sealed class CodeAliasTextAttribute(params string[] texts) : Attribute
+{
+    public IReadOnlyList<string> Texts { get; } = texts;
+}
+
 /// 带固定代码的枚举：代码就是 JSON、账本存档、API 里的那个字符串（如 "amount"、"gl:read"），程序里只用枚举。
 /// 成员用 [JsonStringEnumMemberName("代码")] 标代码；没标代码的成员代码是空串，表示"没有"（只给 0 号成员用）。
 public static class CodeEnum
@@ -31,6 +38,10 @@ public static class CodeEnum
                 foreach (var name in (f.GetCustomAttribute<CodeAliasAttribute>()?.Aliases ?? []).Prepend(code))
                     if (!FromCode.TryAdd(name, value))
                         throw new InvalidOperationException(L.T("Code \"{1}\" of {0} is duplicated", typeof(T).Name, name));
+                foreach (var text in f.GetCustomAttribute<CodeAliasTextAttribute>()?.Texts ?? [])
+                    foreach (var name in new[] { text, L.InChinese(text) }.Distinct())
+                        if (!FromCode.TryAdd(name, value) && !EqualityComparer<T>.Default.Equals(FromCode[name], value))
+                            throw new InvalidOperationException(L.T("Code \"{1}\" of {0} is duplicated", typeof(T).Name, name));
             }
         }
     }

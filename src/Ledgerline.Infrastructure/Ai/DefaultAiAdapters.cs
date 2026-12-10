@@ -214,7 +214,7 @@ public sealed partial class HeuristicTextExtractor : ITextExtractor
         ["$"] = "USD",
         ["US$"] = "USD",
         ["¥"] = "CNY",
-        ["￥"] = "CNY",
+        ["\uFFE5"] = "CNY",
         ["฿"] = "THB",
         ["₫"] = "VND",
         ["៛"] = "KHR",
@@ -498,7 +498,7 @@ public sealed partial class HeuristicTextExtractor : ITextExtractor
             if (TryParseAmount(m.Groups[2].Value, out var val))
             {
                 var label = m.Groups[1].Value.ToLowerInvariant();
-                if (label.Contains("grand") || label.Contains("due") || label.Contains("payable") || label.Contains("价税合计"))
+                if (label.Contains("grand") || label.Contains("due") || label.Contains("payable") || label.Contains(L.InChinese("Tax-inclusive total (label)")))
                     preferred = val;
                 else
                     preferred ??= val;
@@ -537,14 +537,17 @@ public sealed partial class HeuristicTextExtractor : ITextExtractor
     [GeneratedRegex(@"[ \t]{2,}")]
     private static partial Regex MultiSpaceRegex();
 
-    [GeneratedRegex(@"(?:Invoice|Inv\.?|Receipt|Bill|Voucher|Doc(?:ument)?|发票号|单据号)\s*(?:No\.?|Number|#)?\s*[:#：]\s*([A-Z0-9][A-Z0-9\-/_]{2,31})", RegexOptions.IgnoreCase)]
-    private static partial Regex LabeledInvoiceNoRegex();
+    /// Chinese label words of the invoice text formats come from the resource (they are what a Chinese invoice prints).
+    static string ZhLabels(params string[] keys) => string.Join("|", keys.Select(k => Regex.Escape(L.InChinese(k))));
+
+    static readonly Lazy<Regex> LabeledInvoiceNo = new(() => new Regex(@"(?:Invoice|Inv\.?|Receipt|Bill|Voucher|Doc(?:ument)?|" + ZhLabels("Invoice no. (label)", "Document no. (label)") + @")\s*(?:No\.?|Number|#)?\s*[:#\uFF1A]\s*([A-Z0-9][A-Z0-9\-/_]{2,31})", RegexOptions.IgnoreCase));
+    private static Regex LabeledInvoiceNoRegex() => LabeledInvoiceNo.Value;
 
     [GeneratedRegex(@"\b((?:INV|SI|PI|BILL|REC|RCPT|JV|PV|RV|PO|SO)-[A-Z0-9\-]{2,20})\b", RegexOptions.IgnoreCase)]
     private static partial Regex PrefixedInvoiceNoRegex();
 
-    [GeneratedRegex(@"(?:Invoice\s*Date|Date|Issued|Posting\s*Date|日期|开票日期)\s*[:：]?\s*(\d{4}[-/]\d{2}[-/]\d{2})", RegexOptions.IgnoreCase)]
-    private static partial Regex LabeledIsoDateRegex();
+    static readonly Lazy<Regex> LabeledIsoDate = new(() => new Regex(@"(?:Invoice\s*Date|Date|Issued|Posting\s*Date|" + ZhLabels("Date (label)", "Invoice date (label)") + @")\s*[:\uFF1A]?\s*(\d{4}[-/]\d{2}[-/]\d{2})", RegexOptions.IgnoreCase));
+    private static Regex LabeledIsoDateRegex() => LabeledIsoDate.Value;
 
     [GeneratedRegex(@"\b(\d{4}[-/]\d{2}[-/]\d{2})\b")]
     private static partial Regex IsoDateRegex();
@@ -555,9 +558,9 @@ public sealed partial class HeuristicTextExtractor : ITextExtractor
     [GeneratedRegex(@"\b(USD|KHR|THB|VND|CNY|RMB|EUR|GBP|SGD|JPY|HKD|AUD|CAD|MYR|IDR|PHP)\b", RegexOptions.IgnoreCase)]
     private static partial Regex CurrencyCodeRegex();
 
-    [GeneratedRegex(@"(Grand\s*Total|Total\s*Due|Amount\s*Due|Balance\s*Due|Net\s*Payable|Total\s*Amount|Total\s*Payable|价税合计|应付金额|实付金额)\s*[:：]?\s*(?:USD|KHR|THB|VND|CNY|RMB|EUR|GBP|SGD|US\$|\$|¥|￥|฿|₫|៛|€|£)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,4})?|[0-9]+(?:\.[0-9]{1,4})?)", RegexOptions.IgnoreCase)]
-    private static partial Regex GrandTotalRegex();
+    static readonly Lazy<Regex> GrandTotal = new(() => new Regex(@"(Grand\s*Total|Total\s*Due|Amount\s*Due|Balance\s*Due|Net\s*Payable|Total\s*Amount|Total\s*Payable|" + ZhLabels("Tax-inclusive total (label)", "Amount payable (label)", "Amount paid (label)") + @")\s*[:\uFF1A]?\s*(?:USD|KHR|THB|VND|CNY|RMB|EUR|GBP|SGD|US\$|\$|¥|\uFFE5|฿|₫|៛|€|£)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,4})?|[0-9]+(?:\.[0-9]{1,4})?)", RegexOptions.IgnoreCase));
+    private static Regex GrandTotalRegex() => GrandTotal.Value;
 
-    [GeneratedRegex(@"(?:^|[\n\r\t ])(?:Total|合计|总计)\s*[:：]?\s*(?:USD|KHR|THB|VND|CNY|RMB|EUR|GBP|SGD|US\$|\$|¥|￥|฿|₫|៛|€|£)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,4})?|[0-9]+(?:\.[0-9]{1,4})?)", RegexOptions.IgnoreCase)]
-    private static partial Regex GenericTotalRegex();
+    static readonly Lazy<Regex> GenericTotal = new(() => new Regex(@"(?:^|[\n\r\t ])(?:Total|" + ZhLabels("Total (label)", "Grand total (label)") + @")\s*[:\uFF1A]?\s*(?:USD|KHR|THB|VND|CNY|RMB|EUR|GBP|SGD|US\$|\$|¥|\uFFE5|฿|₫|៛|€|£)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,4})?|[0-9]+(?:\.[0-9]{1,4})?)", RegexOptions.IgnoreCase));
+    private static Regex GenericTotalRegex() => GenericTotal.Value;
 }

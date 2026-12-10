@@ -402,7 +402,7 @@ public partial class GlBook
     public GlRegister ReverseTaxPayment(string no, string? reason = null)
     {
         var d = Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
-        if (d.Kind != GlKind.Journal || !d.Posted || !d.Origin.StartsWith("缴税")) throw new ArgumentException(L.T("{0} is not a posted tax payment", no));
+        if (d.Kind != GlKind.Journal || !d.Posted || !L.StartsWithText(d.Origin, "Tax payment")) throw new ArgumentException(L.T("{0} is not a posted tax payment", no));
         var mine = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         var txns = mine.Select(e => e.TransactionNo).Distinct().ToList();
         if (txns.Count != 1 || Entries.AnyOtherDocInTransaction(txns[0], d.Id))
