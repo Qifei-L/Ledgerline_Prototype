@@ -64,7 +64,7 @@ public static class ApplicationDocOps
 
     public static string StatusText(this ApplicationDocStatus s) => s switch
     {
-        ApplicationDocStatus.Open => L.T("Unposted"), ApplicationDocStatus.Posted => L.T("Posted"), _ => L.T("Reversed")
+        ApplicationDocStatus.Open => L.T("Not posted"), ApplicationDocStatus.Posted => L.T("Posted"), _ => L.T("Reversed")
     };
 
     static string SideKey(CvSide s) => s == CvSide.Customer ? "customer" : "vendor";

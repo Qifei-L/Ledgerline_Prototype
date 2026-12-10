@@ -82,7 +82,7 @@ public sealed record NamesView(IReadOnlyDictionary<int, string> AccountLabels, I
     IReadOnlyDictionary<int, string> Contacts, IReadOnlyDictionary<int, string> Locations, IReadOnlyDictionary<int, string> Items,
     IReadOnlyDictionary<int, string> TaxCodes, IReadOnlyDictionary<int, string> TaxNames)
 {
-    /// The account's "code name"; "(not set)" when there is no such account.
+    /// The account's "code name"; "(Not set)" when there is no such account.
     public string Acc(int id) => AccountLabels.GetValueOrDefault(id) ?? L.T("(Not set)");
     public string? Contact(int id) => Contacts.GetValueOrDefault(id);
     /// Warehouse name; empty when there is none.

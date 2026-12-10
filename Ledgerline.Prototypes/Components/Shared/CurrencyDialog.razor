@@ -6,7 +6,7 @@
 <MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(Code == null ? L.T("New currency") : L.T("Currency {0}", Code))</MudText></TitleContent>
     <DialogContent>
-        <div class="ll-loc-sec">@L.T("Common")</div>
+        <div class="ll-loc-sec">@L.T("General")</div>
         <MudGrid Spacing="2">
             <MudItem xs="4">
                 @if (Code == null)

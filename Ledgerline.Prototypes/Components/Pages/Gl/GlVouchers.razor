@@ -48,7 +48,7 @@ else
                     <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">@L.T("Delete draft")</MudButton>
                 }
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
-                           Disabled="@(!Lines().Any())">@L.T("Posting")</MudButton>
+                           Disabled="@(!Lines().Any())">@L.T("Post")</MudButton>
             }
         </Actions>
         <ChildContent>
@@ -109,7 +109,7 @@ else
             <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Lines")" Editable="false" HeaderStyle="width:40px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Line")" Editable="false" HeaderStyle="width:40px">
                         <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
                     </TemplateColumn>
                     <TemplateColumn T="LineEdit" Title="@L.T("Account / bank account")" HeaderStyle="width:34%">
@@ -177,7 +177,7 @@ else
             <MudDataGrid T="VoucherLineView" Items="@doc!.Lines" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="VoucherLineView" Title="@L.T("Lines")" HeaderStyle="width:40px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="VoucherLineView" Title="@L.T("Line")" HeaderStyle="width:40px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
                     <TemplateColumn T="VoucherLineView" Title="@L.T("Account / bank account")" HeaderStyle="width:34%">
                         <CellTemplate Context="c">
                             <div class="d-flex align-center gap-2">
@@ -228,7 +228,7 @@ else
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Posting")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Post")</MudButton>
         </DialogActions>
     </MudDialog>
 
@@ -581,7 +581,7 @@ else
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete voucher draft"), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete voucher draft"), L.T("Delete {0}?", L.Lower(no)), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Ledger.DeleteVoucher(Book.Me, no); }

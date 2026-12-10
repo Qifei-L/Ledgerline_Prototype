@@ -18,7 +18,7 @@
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_editId == null ? L.T("New warehouse") : L.T("Edit warehouse"))</MudText></TitleContent>
     <DialogContent>
-        <div class="ll-loc-sec">@L.T("Common")</div>
+        <div class="ll-loc-sec">@L.T("General")</div>
         <MudGrid Spacing="2">
             <MudItem xs="6"><MudTextField T="string" @bind-Value="_f.Code" Label="@L.T("No.")" Variant="Variant.Outlined" Margin="Margin.Dense"
                                           HelperText="@(_editId == null ? L.T("Leave blank to use the name") : null)" /></MudItem>

@@ -61,7 +61,7 @@ public static class RevalDraftOps
         nos.Where(x => x.StartsWith(prefix + "-"))
             .Select(x => int.TryParse(x[(prefix.Length + 1)..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
-    public static string StatusText(this RevalDraftStatus s) => s == RevalDraftStatus.Open ? L.T("Unposted") : L.T("Posted");
+    public static string StatusText(this RevalDraftStatus s) => s == RevalDraftStatus.Open ? L.T("Not posted") : L.T("Posted");
 
     /// Save a draft: a new one when no is blank, else replace the open draft's header and lines.
     public static RevalDraft SaveDraft(BcMaster m, string? no, RevalDraftReq r)

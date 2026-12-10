@@ -27,7 +27,7 @@
     <PageTitle>@SideText</PageTitle>
     <ActionBar>
         <MudButton Variant="Variant.Outlined" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="OpenCopy">@L.T("Copy from invoice")</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{CardBase}/new")">@L.T("New {0}", SideText)</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{CardBase}/new")">@L.T("New {0}", L.Lower(SideText))</MudButton>
     </ActionBar>
     <DataTable T="NoteRow" Items="@ListRows()" Columns="ListCols" PageKey="@($"trade-{(Debit ? "debit" : "credit")}-{SideKey}")"
                RowHref="@(r => r.Href)" Empty="@(L.T("No {0} yet", SideText))" Toolbar="ListBar" />
@@ -39,7 +39,7 @@ else if (Find() is var doc && doc == null && No != "new")
 else
 {
     var open = doc == null || doc.IsDraft && doc.Status == NoteStatus.Draft.ToString();
-    var title = doc == null ? L.T("New {0}", SideText) : $"{SideText} {doc.No}";
+    var title = doc == null ? L.T("New {0}", L.Lower(SideText)) : $"{SideText} {doc.No}";
     var net = open ? Lines().Sum(Amount) : doc!.Lines.Sum(l => l.Amount);
     var tracked = open && Lines().Any(l => l.Type == "Item" && l.Item?.Tracking is { } t && t != TrackingCode.None);
     var variants = open && Lines().Any(l => l.Type == "Item" && l.Item != null && VariantsOf(l.Item.Id).Count > 0);
@@ -55,7 +55,7 @@ else
                     <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">@L.T("Delete draft")</MudButton>
                 }
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
-                           Disabled="@(!Lines().Any())">@L.T("Posting")</MudButton>
+                           Disabled="@(!Lines().Any())">@L.T("Post")</MudButton>
             }
             else if (!Debit && _posted is { Open: true, RemainingAmount: not 0m } pv)
             {
@@ -67,7 +67,7 @@ else
             <CorrectionBanner DraftNo="@_no" />
             @if (open)
             {
-                <FastTab Title="@L.T("Common")" Wide="true">
+                <FastTab Title="@L.T("General")" Wide="true">
                     <div class="ll-form-grid">
                         <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Clearable="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -120,7 +120,7 @@ else
             }
             else
             {
-                <FastTab Title="@L.T("Common")">
+                <FastTab Title="@L.T("General")">
                     <Field Label="@PartyText" Value="@doc!.Contact" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Posting date")" Value="@doc.Date" Importance="Importance.Promoted" />
                     <Field Label="@(Debit ? L.T("Original invoice referred to") : L.T("Original invoice credited"))" Summary="@doc.AppliesToDocNo">
@@ -186,7 +186,7 @@ else
             <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Lines")" Editable="false" HeaderStyle="width:36px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Line")" Editable="false" HeaderStyle="width:36px">
                         <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
                     </TemplateColumn>
                     <TemplateColumn T="LineEdit" Title="@L.T("Type")" HeaderStyle="width:100px;min-width:100px">
@@ -363,7 +363,7 @@ else
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_totals?.Error != null)">@L.T("Posting")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_totals?.Error != null)">@L.T("Post")</MudButton>
         </DialogActions>
     </MudDialog>
 
@@ -399,7 +399,7 @@ else
             <MudDataGrid T="CopyLine" Items="@_copyLines" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="CopyLine" Title="@L.T("Lines")" HeaderStyle="width:44px"><CellTemplate Context="c">@c.Item.Line.LineNo</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="CopyLine" Title="@L.T("Line")" HeaderStyle="width:44px"><CellTemplate Context="c">@c.Item.Line.LineNo</CellTemplate></TemplateColumn>
                     <TemplateColumn T="CopyLine" Title="@L.T("Item")"><CellTemplate Context="c">@c.Item.Line.Item</CellTemplate></TemplateColumn>
                     <TemplateColumn T="CopyLine" Title="@L.T("Quantity to invoice")" HeaderStyle="width:90px"><CellTemplate Context="c">@c.Item.Line.Qty.ToString("0.###")</CellTemplate></TemplateColumn>
                     <TemplateColumn T="CopyLine" Title="@L.T("Can still be credited")" Hidden="@Debit" HeaderStyle="width:110px"><CellTemplate Context="c">@c.Item.Line.Open.ToString("0.###")</CellTemplate></TemplateColumn>
@@ -490,7 +490,7 @@ else
     /// Lines of the posted memo (read-only): the same DataTable as the list.
     List<DataCol<DraftNoteLineView>> PostedCols(NoteCardData ctx, string? appliesTo) =>
     [
-        DataCol<DraftNoteLineView>.Int("line", L.T("Lines"), l => l.LineNo, Id: true, MinWidth: 40),
+        DataCol<DraftNoteLineView>.Int("line", L.T("Line"), l => l.LineNo, Id: true, MinWidth: 40),
         DataCol<DraftNoteLineView>.Text("type", L.T("Type"), l => TypeText(l.LineType), MinWidth: 60),
         DataCol<DraftNoteLineView>.Text("what", Debit ? L.T("Item / item charge / account") : L.T("Item / account"), l => WhatOf(ctx, l),
             MinWidth: 220, MaxWidth: 420, Cell: l => PostedWhatCell(l, appliesTo)),
@@ -968,7 +968,7 @@ else
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0} draft", SideText), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0} draft", L.Lower(SideText)), L.T("Delete {0}?", L.Lower(no)), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Notes.DeleteNote(Book.Me, Debit, no); }

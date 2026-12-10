@@ -53,7 +53,7 @@ else
                     <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">@L.T("Deleted")</MudButton>
                 }
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => AskPost(ctx))"
-                           Disabled="@(!Lines().Any())">@(ctx.TwoSteps ? L.T("Shipping") : L.T("Posting"))</MudButton>
+                           Disabled="@(!Lines().Any())">@(ctx.TwoSteps ? L.T("Ship") : L.T("Post"))</MudButton>
             }
             else if (status == TransferStatus.Shipped.StatusText())
             {
@@ -65,7 +65,7 @@ else
             <CorrectionBanner DraftNo="@_no" />
             @if (open)
             {
-                <FastTab Title="@L.T("Common")" Wide="true">
+                <FastTab Title="@L.T("General")" Wide="true">
                     <div class="ll-form-grid">
                         <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="@L.T("Shipment date")" Required="true" Width="100%" />
                         <MudSelect T="string" Value="_from" ValueChanged="@(v => { _from = v; _auto?.EditedNow(); })" Label="@L.T("From warehouse")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -92,7 +92,7 @@ else
             }
             else
             {
-                <FastTab Title="@L.T("Common")">
+                <FastTab Title="@L.T("General")">
                     <Field Label="@L.T("Shipment date")" Value="@doc!.ShipmentDate" Importance="Importance.Promoted" />
                     <Field Label="@L.T("From warehouse")" Value="@doc.From" Importance="Importance.Promoted" />
                     <Field Label="@L.T("To warehouse")" Value="@doc.To" Importance="Importance.Promoted" />
@@ -128,7 +128,7 @@ else
             <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Lines")" Editable="false" HeaderStyle="width:36px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Line")" Editable="false" HeaderStyle="width:36px">
                         <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
                     </TemplateColumn>
                     <TemplateColumn T="LineEdit" Title="@L.T("Item")" HeaderStyle="min-width:280px">
@@ -177,7 +177,7 @@ else
             <MudDataGrid T="TransferLineView" Items="@doc!.Lines" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="TransferLineView" Title="@L.T("Lines")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="TransferLineView" Title="@L.T("Line")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
                     <TemplateColumn T="TransferLineView" Title="@L.T("Item")"><CellTemplate Context="c"><MudLink Href="@($"/gl/items/{c.Item.ItemId}")">@ctx.ItemText(c.Item.ItemId)</MudLink></CellTemplate></TemplateColumn>
                     <TemplateColumn T="TransferLineView" Title="@L.T("Lot no. / serial no.")"><CellTemplate Context="c">@(c.Item.Lot ?? c.Item.Serial)</CellTemplate></TemplateColumn>
                     <TemplateColumn T="TransferLineView" Title="@L.T("Transfer-from warehouse on hand")"><CellTemplate Context="c">@OnHand(c.Item.ItemId, doc.From).ToString("0.###")</CellTemplate></TemplateColumn>
@@ -199,7 +199,7 @@ else
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Post(ctx.TwoSteps))">@(ctx.TwoSteps ? L.T("Shipping") : L.T("Posting"))</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Post(ctx.TwoSteps))">@(ctx.TwoSteps ? L.T("Ship") : L.T("Post"))</MudButton>
         </DialogActions>
     </MudDialog>
 
@@ -538,7 +538,7 @@ else
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete stock transfer"), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete stock transfer"), L.T("Delete {0}?", L.Lower(no)), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Inventory.DeleteTransfer(Book.Me, no); }

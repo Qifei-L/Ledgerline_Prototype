@@ -213,7 +213,7 @@ public partial class GlBook
             throw new ArgumentException(L.T("Bank account {0} is a {1} account and cannot post a {2} receipt/payment", bank.Code, bank.Currency, Show(cur)));
         if (r.ReasonCode != null && M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException(L.T("Reason code not found: {0}", r.ReasonCode));
         var partySide = r.Receipt ? CvSide.Customer : CvSide.Vendor;
-        var table = r.Receipt ? L.T("Receipt voucher") : L.T("Payment voucher");
+        var table = r.Receipt ? L.T("Receipt document") : L.T("Payment document");
 
         var d = NewDoc(GlKind.Journal, r.Date);
         if (r.DocNo != null) d.No = r.DocNo;

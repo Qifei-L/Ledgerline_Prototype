@@ -17,7 +17,7 @@
 <DataTable T="PostingGroupRow" Items="Load()" Columns="Cols" PageKey="@($"posting-groups-{Kind}")" Style="max-width:1000px" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? L.T("New {0}", Name) : $"{Name} {_row.Code}")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? L.T("New {0}", L.Lower(Name)) : $"{Name} {_row.Code}")</MudText></TitleContent>
     <DialogContent>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
         <MudStack Spacing="3">
@@ -91,7 +91,7 @@
 
     async Task Delete(PostingGroupRow g)
     {
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0}", Name), L.T("Delete {0}?", g.Code), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0}", L.Lower(Name)), L.T("Delete {0}?", L.Lower(g.Code)), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         try { Setup.DeletePostingGroup(Book.Me, Kind, g.Code); }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }

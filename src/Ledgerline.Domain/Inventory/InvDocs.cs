@@ -119,10 +119,10 @@ public static class InvDocOps
             .Select(x => int.TryParse(x[(prefix.Length + 1)..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
     public static string KindText(this InvDocKind k) => k == InvDocKind.Receipt ? L.T("Inventory receipt") : L.T("Inventory shipment");
-    public static string StatusText(this InvDocStatus s) => s == InvDocStatus.Open ? L.T("Unposted") : L.T("Posted");
+    public static string StatusText(this InvDocStatus s) => s == InvDocStatus.Open ? L.T("Not posted") : L.T("Posted");
     public static string StatusText(this TransferStatus s) => s switch
     {
-        TransferStatus.Open => L.T("Unposted"),
+        TransferStatus.Open => L.T("Not posted"),
         TransferStatus.Shipped => L.T("Shipped"),
         _ => L.T("Received")
     };
@@ -130,7 +130,7 @@ public static class InvDocOps
     public static InvDocKind ParseKind(string k) => L.Norm(k.Trim().ToLowerInvariant()) switch
     {
         "receipt" or "Goods receipt" or "Receipt" or "Inventory receipt" => InvDocKind.Receipt,
-        "shipment" or "Shipping" or "Shipment" or "Inventory shipment" => InvDocKind.Shipment,
+        "shipment" or "Shipping" or "Ship" or "Shipment" or "Inventory shipment" => InvDocKind.Shipment,
         _ => throw new ArgumentException(L.T("Unknown document type: {0} (receipt / shipment)", k))
     };
 

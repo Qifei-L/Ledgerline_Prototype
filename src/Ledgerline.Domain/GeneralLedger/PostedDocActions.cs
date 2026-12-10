@@ -85,7 +85,7 @@ public static class PostedDocOps
     {
         if (GlBook.IsBill(d)) return L.T("Expense document");
         if (d.Kind == GlKind.Journal)
-            foreach (var t in new[] { "Receipt voucher", "Payment voucher", "Transfer voucher", "Voucher document" })
+            foreach (var t in new[] { "Receipt document", "Payment document", "Transfer voucher", "Voucher document" })
                 if (L.StartsWithText(d.Origin, t)) return L.T(t);
         return d.Kind.Text();
     }
@@ -99,8 +99,8 @@ public static class PostedDocOps
         GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment => PostedSource.ReturnDoc,
         GlKind.Adjustment or GlKind.Transfer => PostedSource.Inventory,
         GlKind.Journal when GlBook.IsBill(d) => GlBook.IsCustomerBill(d) ? PostedSource.CustomerBill : PostedSource.VendorBill,
-        GlKind.Journal when L.StartsWithText(d.Origin, "Receipt document", "Receipt voucher") => PostedSource.Receipt,
-        GlKind.Journal when L.StartsWithText(d.Origin, "Payment document", "Payment voucher") => PostedSource.Payment,
+        GlKind.Journal when L.StartsWithText(d.Origin, "Receipt document", "Receipt document") => PostedSource.Receipt,
+        GlKind.Journal when L.StartsWithText(d.Origin, "Payment document", "Payment document") => PostedSource.Payment,
         GlKind.Journal when L.StartsWithText(d.Origin, "Transfer voucher") => PostedSource.BankTransfer,
         _ => PostedSource.Voucher
     };

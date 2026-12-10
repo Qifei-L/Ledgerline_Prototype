@@ -147,7 +147,7 @@
 
     async Task Delete(DocFileView f)
     {
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete attachment"), L.T("Delete {0}?", f.FileName), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete attachment"), L.T("Delete {0}?", L.Lower(f.FileName)), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Files.Delete(Book.Me, f.Id); }

@@ -136,7 +136,7 @@
 
     List<DataCol<FrDrillLine>> BudgetCols => _budgetCols ??=
     [
-        DataCol<FrDrillLine>.Text("month", L.T("Month"), l => l.Budget!.Month.ToString("yyyy-MM")),
+        DataCol<FrDrillLine>.Text("Month", L.T("Month"), l => l.Budget!.Month.ToString("yyyy-MM")),
         DataCol<FrDrillLine>.Text("account", L.T("Account"), l => _acc[l.Budget!.AccountId], MinWidth: 170),
         DataCol<FrDrillLine>.Text("dept", L.T("Department"), l => l.Budget!.Dept ?? ""),
         DataCol<FrDrillLine>.Money("budget", L.T("Budget (original)"), l => l.Budget!.Amount, Sum: false),

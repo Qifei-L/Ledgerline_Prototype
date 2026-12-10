@@ -26,7 +26,7 @@ public enum TaxDoc
 [JsonConverter(typeof(CodeEnumJsonConverter<TaxScope>))]
 public enum TaxScope
 {
-    [JsonStringEnumMemberName("both"), CodeAlias(""), CodeAliasText("General")] Both,
+    [JsonStringEnumMemberName("both"), CodeAlias(""), CodeAliasText("Both")] Both,
     [JsonStringEnumMemberName("sale"), CodeAlias("sales"), CodeAliasText("Sales")] Sale,
     [JsonStringEnumMemberName("purchase"), CodeAliasText("Purchases")] Purchase
 }
@@ -60,7 +60,7 @@ public static class TaxText
 {
     public static string Text(this TaxUse u) => u == TaxUse.Sale ? L.T("Sales") : L.T("Purchases");
     public static string Text(this TaxDoc d) => d == TaxDoc.Invoice ? L.T("Invoice") : L.T("Credit memo");
-    public static string Text(this TaxScope s) => s switch { TaxScope.Sale => L.T("Sales"), TaxScope.Purchase => L.T("Purchases"), _ => L.T("General") };
+    public static string Text(this TaxScope s) => s switch { TaxScope.Sale => L.T("Sales"), TaxScope.Purchase => L.T("Purchases"), _ => L.T("Both") };
     public static string Text(this TaxCategory c) => c switch { TaxCategory.Wht => L.T("Withholding tax"), TaxCategory.Other => L.T("Other tax"), _ => L.T("VAT") };
     public static string Text(this TaxAmountType t) => t switch
     {

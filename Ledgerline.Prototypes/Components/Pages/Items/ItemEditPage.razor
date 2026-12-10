@@ -21,7 +21,7 @@
     <ChildContent>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
         @* FastTabs as on the BC item card: Common / Inventory / Cost and posting / Prices and sales / Purchasing. *@
-        <FastTab Title="@L.T("Common")" Wide="true">
+        <FastTab Title="@L.T("General")" Wide="true">
             <div class="ll-form-grid">
                 <MudTextField T="string" @bind-Value="_name" Label="@L.T("Name (required)")" Immediate="true" AutoFocus="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 @if (_item == null)

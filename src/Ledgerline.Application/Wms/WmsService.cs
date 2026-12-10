@@ -512,8 +512,8 @@ public sealed class WmsService(
         exec.Write(caller, Permissions.InventoryWrite, NoPosting, AuditAction.WmsTransferCreated, gl =>
     {
         var bookId = caller.BookId;
-        var fromLoc = NormalizeLocationCode(req.FromLocationCode, L.T("Transfer-from warehouse"));
-        var toLoc = NormalizeLocationCode(req.ToLocationCode, L.T("Transfer-to warehouse"));
+        var fromLoc = NormalizeLocationCode(req.FromLocationCode, L.T("From warehouse"));
+        var toLoc = NormalizeLocationCode(req.ToLocationCode, L.T("To warehouse"));
         var inTransitLoc = string.IsNullOrWhiteSpace(req.InTransitLocationCode)
             ? DefaultInTransitLocationCode
             : NormalizeLocationCode(req.InTransitLocationCode, L.T("In-transit warehouse"));

@@ -401,7 +401,7 @@ public sealed class DatasetQueryService(
             new("name", L.T("Account name"), TableFieldKind.Text),
             new("debit", L.T("Debit amount (total)"), TableFieldKind.Money),
             new("credit", L.T("Credit amount (total)"), TableFieldKind.Money),
-            new("balance", L.T("Ending balance"), TableFieldKind.Money)
+            new("balance", L.T("Closing balance"), TableFieldKind.Money)
         ]),
         new("entries", L.T("General ledger entries"), Permissions.GlRead,
         [
@@ -462,7 +462,7 @@ public sealed class DatasetQueryService(
             new("currency", L.T("Default currency"), TableFieldKind.Code),
             new("paymentTerms", L.T("Payment terms (alias)"), TableFieldKind.Code),
             new("creditLimit", L.T("Credit limit"), TableFieldKind.Money),
-            new("phone", L.T("Telephone"), TableFieldKind.Text),
+            new("phone", L.T("Phone"), TableFieldKind.Text),
             new("email", L.T("Email address"), TableFieldKind.Text),
             new("fiscalPosition", L.T("Tax mapping rules (alias)"), TableFieldKind.Code)
         ]),
@@ -611,7 +611,7 @@ public sealed class DatasetQueryService(
             new("responsibleEmployee", L.T("Custodian"), TableFieldKind.Text),
             new("status", L.T("Status"), TableFieldKind.Option),
             new("blocked", L.T("Is blocked"), TableFieldKind.Boolean),
-            new("notes", L.T("Remark"), TableFieldKind.Text),
+            new("notes", L.T("Notes"), TableFieldKind.Text),
             new("createdAtUtc", L.T("Created at"), TableFieldKind.DateTime)
         ]),
         new("files", L.T("File center attachments"), Permissions.BooksRead,

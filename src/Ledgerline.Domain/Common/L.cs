@@ -73,6 +73,12 @@ public static class L
     public static string? Norm(string? s) => s != null && ZhToKey.Value.TryGetValue(s, out var en) ? en : s;
 
     /// <summary>
+    /// Sentence case for a name placed inside a longer English text ("New {0}" with "Sales invoice" reads "New sales invoice"):
+    /// the first letter goes lower case when the second is lower case too (so "VAT return" and "G/L account" stay). Chinese text is unchanged.
+    /// </summary>
+    public static string Lower(string s) => IsChinese || s.Length < 2 || !char.IsUpper(s[0]) || !char.IsLower(s[1]) ? s : char.ToLowerInvariant(s[0]) + s[1..];
+
+    /// <summary>
     /// True when the two texts are the same text in the same or in different languages: equal, or the same English source string
     /// (<see cref="Norm"/>). For a filter or key that arrives from the browser, a saved view or a stored record and is compared with the
     /// display text of an enum or status, so a language switch between save and read does not break the match.

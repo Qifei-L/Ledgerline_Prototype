@@ -546,7 +546,7 @@ public sealed class JobSchedulerService(
         var minutes = ParseCronField(parts[0], 0, 59, L.T("minute"));
         var hours = ParseCronField(parts[1], 0, 23, L.T("hour"));
         var days = ParseCronField(parts[2], 1, 31, L.T("Date"));
-        var months = ParseCronField(parts[3], 1, 12, L.T("month"));
+        var months = ParseCronField(parts[3], 1, 12, L.T("Month"));
         var dows = ParseCronField(parts[4], 0, 7, L.T("weekday"));
         if (dows.Contains(7)) dows.Add(0);
 

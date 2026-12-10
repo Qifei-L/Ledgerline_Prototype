@@ -26,7 +26,7 @@
 {
     <PageTitle>@SideText</PageTitle>
     <ActionBar>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{CardBase}/new")">@L.T("New {0}", SideText)</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{CardBase}/new")">@L.T("New {0}", L.Lower(SideText))</MudButton>
     </ActionBar>
     <DataTable T="InvoiceDraftView" Items="@ListRows()" Columns="ListCols" PageKey="@($"trade-invoices-{SideKey}")"
                RowHref="@(d => $"{CardBase}/{d.No}")" Empty="@(L.T("No {0} yet", SideText))" Toolbar="ListBar" />
@@ -38,7 +38,7 @@ else if (Find() is var doc && doc == null && No != "new")
 else
 {
     var open = doc == null || doc.Status == InvoiceDraftStatus.Open.StatusText();
-    var title = doc == null ? L.T("New {0}", SideText) : $"{SideText} {doc.No}";
+    var title = doc == null ? L.T("New {0}", L.Lower(SideText)) : $"{SideText} {doc.No}";
     var total = open ? Lines().Sum(Amount) : doc!.TotalAmount;
     var tracked = open && Lines().Any(l => l.Item?.Tracking is { } t && t != TrackingCode.None);
     // The columns of the line table follow the line types: quantity, unit, unit price and discount only exist when there are item / additional fee lines (or empty lines whose type is not decided yet); the tax base only exists when there are full-amount tax lines.
@@ -66,7 +66,7 @@ else
                             EnsureNo="@(() => { _auto?.EditedNow(); if (_auto?.Error is { } e) _err = e; })" />
             @* Output: opens a preview of this invoice in a new tab, where you pick the format (PDF / Excel) and then output. There is nothing to output before it is saved as a draft. *@
             <MudButton Href="@($"{CardBase}/{_no}/print")" Target="_blank" StartIcon="@Icons.Material.Outlined.Print" Variant="Variant.Text" Size="Size.Small"
-                       Disabled="@(_no == null)">@L.T("Print output")</MudButton>
+                       Disabled="@(_no == null)">@L.T("Print")</MudButton>
             @if (open)
             {
                 <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
@@ -78,9 +78,9 @@ else
                 }
                 @* Post and new: after posting, open a blank invoice directly, for entering documents one after another. Both buttons first show the same posting confirmation. *@
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="@(() => AskPost(true))"
-                           Disabled="@(!Lines().Any())">@L.T("Post and create new")</MudButton>
+                           Disabled="@(!Lines().Any())">@L.T("Post and new")</MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => AskPost(false))"
-                           Disabled="@(!Lines().Any())">@L.T("Posting")</MudButton>
+                           Disabled="@(!Lines().Any())">@L.T("Post")</MudButton>
             }
         </Actions>
         <ChildContent>
@@ -88,7 +88,7 @@ else
             <CorrectionBanner DraftNo="@_no" />
             @if (open)
             {
-                <FastTab Title="@L.T("Common")" Wide="true">
+                <FastTab Title="@L.T("General")" Wide="true">
                     <div class="ll-form-grid ll-rows">
                         <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Clearable="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -154,7 +154,7 @@ else
             }
             else
             {
-                <FastTab Title="@L.T("Common")">
+                <FastTab Title="@L.T("General")">
                     <Field Label="@PartyText" Value="@doc!.Contact" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Posting date")" Value="@doc.Date" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Payment terms")" Value="@doc.PaymentTerms" />
@@ -214,7 +214,7 @@ else
                 @* Style follows the list (ll-dt). Column widths are fixed (table-layout: fixed): the widths do not jump when a row is opened for editing; the item and description columns share the remaining width. Number columns are right-aligned. *@
                 <HeaderContent>
                     @* Column widths are in app.css (ll-lc-*): one set for wide screens and a tighter one for narrow screens (under 1400); the type has a fixed width, the number takes 22%, and everything else goes to the description column. *@
-                    <MudTh Class="ll-lc-no">@L.T("Lines")</MudTh>
+                    <MudTh Class="ll-lc-no">@L.T("Line")</MudTh>
                     <MudTh Class="ll-lc-type">@L.T("Type")</MudTh>
                     <MudTh Class="ll-lc-item">@L.T("No.")</MudTh>
                     <MudTh>@L.T("Description")</MudTh>
@@ -482,7 +482,7 @@ else
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_pv?.Error != null)">@(_thenNew ? L.T("Post and create new") : L.T("Posting"))</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_pv?.Error != null)">@(_thenNew ? L.T("Post and new") : L.T("Post"))</MudButton>
         </DialogActions>
     </MudDialog>
 
@@ -751,7 +751,7 @@ else
     /// Lines of the posted invoice (read-only): the same DataTable as the list.
     List<DataCol<InvoiceDraftLineView>> PostedCols =>
     [
-        DataCol<InvoiceDraftLineView>.Int("line", L.T("Lines"), l => l.LineNo, Id: true, MinWidth: 40),
+        DataCol<InvoiceDraftLineView>.Int("line", L.T("Line"), l => l.LineNo, Id: true, MinWidth: 40),
         DataCol<InvoiceDraftLineView>.Text("type", L.T("Type"), l => LineTypeText(l.LineType), MinWidth: 60),
         DataCol<InvoiceDraftLineView>.Text("what", L.T("No."), l => LineWhat(l), MinWidth: 220, MaxWidth: 420, Cell: PostedWhatCell),
         DataCol<InvoiceDraftLineView>.Text("desc", L.T("Description"), l => l.Description),
@@ -798,7 +798,7 @@ else
     [
         DataCol<SourceLinePick>.Text("pick", "", s => "", MinWidth: 40, Sortable: false, Filterable: false, Cell: SourcePickCell),
         DataCol<SourceLinePick>.Text("doc", IsSales ? L.T("Shipment") : L.T("Receipt"), s => s.DocNo),
-        DataCol<SourceLinePick>.Int("line", L.T("Lines"), s => s.LineNo, Id: true, MinWidth: 40),
+        DataCol<SourceLinePick>.Int("line", L.T("Line"), s => s.LineNo, Id: true, MinWidth: 40),
         DataCol<SourceLinePick>.Text("date", L.T("Date"), s => s.Date),
         DataCol<SourceLinePick>.Text("item", L.T("Item"), s => s.Item),
         DataCol<SourceLinePick>.Text("track", L.T("Lot no. / serial no."), s => s.Track),
@@ -1335,7 +1335,7 @@ else
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0} draft", SideText), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0} draft", L.Lower(SideText)), L.T("Delete {0}?", L.Lower(no)), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Trade.DeleteInvoiceDraft(Book.Me, no); }

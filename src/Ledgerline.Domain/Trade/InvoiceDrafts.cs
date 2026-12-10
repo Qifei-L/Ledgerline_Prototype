@@ -148,7 +148,7 @@ public static class InvoiceDraftOps
 
     public static string InvoiceText(OrderSide s) => s == OrderSide.Sales ? L.T("Sales invoice") : L.T("Purchase invoice");
     public static string DraftPrefix(OrderSide s) => s == OrderSide.Sales ? "SID" : "PID";
-    public static string StatusText(this InvoiceDraftStatus s) => s == InvoiceDraftStatus.Open ? L.T("Unposted") : L.T("Posted");
+    public static string StatusText(this InvoiceDraftStatus s) => s == InvoiceDraftStatus.Open ? L.T("Not posted") : L.T("Posted");
 
     static string Table(OrderSide s) => InvoiceText(s);
 

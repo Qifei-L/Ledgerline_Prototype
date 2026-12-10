@@ -107,7 +107,7 @@ else
         if (_end is not { } end) return;
         var ok = await Dialogs.ShowMessageBoxAsync(L.T("Run foreign currency revaluation"),
             L.T("Revalue {1} groups of foreign currency balances as of {0:yyyy-MM-dd}; this posting totals {2:N2}. Posted on {3:yyyy-MM-dd}, automatically reversed on {4:yyyy-MM-dd}.", end, changed.Count, changed.Sum(l => l.Amount), end, end.AddDays(1)),
-            yesText: L.T("Posting"), cancelText: L.T("Cancel"));
+            yesText: L.T("Post"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         try
         {

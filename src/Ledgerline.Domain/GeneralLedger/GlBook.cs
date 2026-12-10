@@ -390,7 +390,7 @@ public partial class GlBook
         GlKind.Transfer => "TRANSFER",
         GlKind.Revaluation => "REVAL",
         GlKind.ProductionConsumption or GlKind.ProductionOutput => "MFG",
-        _ => L.StartsWithText(d.Origin, "Payment received", "Receipt document", "Receipt voucher") ? "RECEIPT"
+        _ => L.StartsWithText(d.Origin, "Payment received", "Receipt document", "Receipt document") ? "RECEIPT"
            : L.StartsWithText(d.Origin, "Payment") ? "PAYMENT"
            : L.StartsWithText(d.Origin, "Expense bill") ? "PURCHASES"
            : "VOUCHER"
@@ -592,8 +592,8 @@ public partial class GlBook
                     for (var i = 0; i < vatDrafts.Count; i++) AddVatEntry(d, L.T("Voucher"), vatDrafts[i], null, vatDraftsF?[i]);
                     continue;
                 }
-                if (l.BankAccountId != 0) _bankCtx = (l.BankAccountId, l.BankAmount, L.StartsWithText(d.Origin, "Payment received", "Payment", "Receipt document", "Receipt voucher") ? L.T("Payment") : "");
-                else if (l.BankCode != null) _bankCtx = (Bank(l.BankCode).Id, l.BankAmount, L.StartsWithText(d.Origin, "Payment received", "Payment", "Receipt document", "Receipt voucher") ? L.T("Payment") : "");
+                if (l.BankAccountId != 0) _bankCtx = (l.BankAccountId, l.BankAmount, L.StartsWithText(d.Origin, "Payment received", "Payment", "Receipt document", "Receipt document") ? L.T("Payment") : "");
+                else if (l.BankCode != null) _bankCtx = (Bank(l.BankCode).Id, l.BankAmount, L.StartsWithText(d.Origin, "Payment received", "Payment", "Receipt document", "Receipt document") ? L.T("Payment") : "");
                 Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? L.T("Manual voucher") : d.Origin), l.Debit - l.Credit, l.Memo, 0, 0, l, l.AmountFcy);
                 _bankCtx = null;
                 continue;

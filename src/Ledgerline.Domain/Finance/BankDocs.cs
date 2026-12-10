@@ -139,8 +139,8 @@ public record BankTransferReq(string FromBank, string ToBank, DateTime Date, dec
 
 public static class BankDocOps
 {
-    static string ReceiptTable => L.T("Receipt voucher");
-    static string PaymentTable => L.T("Payment voucher");
+    static string ReceiptTable => L.T("Receipt document");
+    static string PaymentTable => L.T("Payment document");
     static string TransferTable => L.T("Transfer voucher");
     const string ReceiptPrefix = "BR";
     const string PaymentPrefix = "BP";
@@ -150,7 +150,7 @@ public static class BankDocOps
         nos.Where(x => x.StartsWith(prefix + "-"))
             .Select(x => int.TryParse(x[(prefix.Length + 1)..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
-    public static string StatusText(this BankDocStatus s) => s == BankDocStatus.Open ? L.T("Unposted") : L.T("Posted");
+    public static string StatusText(this BankDocStatus s) => s == BankDocStatus.Open ? L.T("Not posted") : L.T("Posted");
     public static string TableOf(PaymentDirection d) => d == PaymentDirection.Receipt ? ReceiptTable : PaymentTable;
     public static CvSide SideOf(PaymentDirection d) => d == PaymentDirection.Receipt ? CvSide.Customer : CvSide.Vendor;
 

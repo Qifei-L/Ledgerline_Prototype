@@ -548,7 +548,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceBankRecChanged, gl =>
         {
             var rec = gl.Rec(bank, no);
-            if (rec.Posted) throw new ArgumentException(L.T("The bank statement is posted"));
+            if (rec.Posted) throw new ArgumentException(L.T("The statement is already posted"));
             if (r.StatementDate is { } sd) rec.StatementDate = sd;
             if (r.EndingBalance is { } eb) rec.EndingBalance = eb;
             return Rec(gl, rec);

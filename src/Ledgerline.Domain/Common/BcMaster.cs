@@ -686,7 +686,7 @@ public partial class BcMaster
 
     // ---------- lookups ----------
     public Account? Acc(int id) => Accounts.FirstOrDefault(a => a.Id == id);
-    public string AccLabel(int id) => Acc(id)?.Label ?? L.T("(not set)");
+    public string AccLabel(int id) => Acc(id)?.Label ?? L.T("(Not set)");
     public int AccByCode(string code) => Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException(L.T("Account not found: {0}", code));
     // Item lookups by id and exact name live in the item table (cached there).
     public Item? ItemById(int id) => Items.ById(id);

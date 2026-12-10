@@ -44,7 +44,7 @@ public static class PartyCardText
     {
         var b = L.Norm(s) switch
         {
-            "" or "none" => PartyBlocked.None, "ship" or "Shipping" => PartyBlocked.Ship, "invoice" or "Invoicing" => PartyBlocked.Invoice,
+            "" or "none" => PartyBlocked.None, "ship" or "Shipping" or "Ship" => PartyBlocked.Ship, "invoice" or "Invoicing" => PartyBlocked.Invoice,
             "payment" or "Payment" => PartyBlocked.Payment, "all" or "All" => PartyBlocked.All,
             _ => throw new ArgumentException(L.T("Unknown block: {0} ({1})", s, (customer ? "ship / invoice / all" : "payment / all")))
         };

@@ -10,7 +10,7 @@
     var primary = c.People.FirstOrDefault(p => p.No == c.PrimaryContactNo);
     var NotUsed = L.T("Recorded and displayed only; not used when posting");
 }
-<FastTab Title="@L.T("Common")">
+<FastTab Title="@L.T("General")">
     <Field Label="@L.T("No.")" Value="@s.No" Importance="Importance.Promoted" />
     <Field Label="@L.T("Name")" Value="@c.Name" Importance="Importance.Promoted" />
     <Field Label="@L.T("Name 2")" Value="@c.Name2" Importance="Importance.Additional" />

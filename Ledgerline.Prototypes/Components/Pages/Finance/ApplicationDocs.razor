@@ -40,7 +40,7 @@ else
     var open = doc == null || doc.Status == ApplicationDocStatus.Open.StatusText();
     var side = doc == null ? _side : SideOf(doc.Side);
     var money = MoneySign(side);
-    var title = doc == null ? L.T("New {0} application", side.Text()) : L.T("{0} application {1}", side.Text(), doc.No);
+    var title = doc == null ? L.T("New {0} application", L.Lower(side.Text())) : L.T("{0} application {1}", side.Text(), doc.No);
     var contacts = open ? Finance.PartyContacts(Book.Me, side).OrderBy(c => Ui.PartyLabel(c, side)).ToList() : [];
     var entries = open && _contact is int cid ? Finance.ApplicationEntries(Book.Me, side, cid).ToList() : [];
     var curs = entries.Select(e => e.Currency ?? "").Distinct().ToList();
@@ -69,7 +69,7 @@ else
                     </MudTooltip>
                 }
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
-                           Disabled="@(_from.Count == 0 || _lines.Count == 0)">@L.T("Posting")</MudButton>
+                           Disabled="@(_from.Count == 0 || _lines.Count == 0)">@L.T("Post")</MudButton>
             }
             else
             {
@@ -86,7 +86,7 @@ else
             }
             @if (open)
             {
-                <FastTab Title="@L.T("Common")" Wide="true">
+                <FastTab Title="@L.T("General")" Wide="true">
                     <div class="ll-form-grid">
                         <MudAutocomplete T="int?" Value="_contact" ValueChanged="PickContact" Label="@side.Text()"
                                          SearchFunc="@((t, _) => FindParty(contacts, side, t))"
@@ -117,7 +117,7 @@ else
             }
             else
             {
-                <FastTab Title="@L.T("Common")">
+                <FastTab Title="@L.T("General")">
                     <Field Label="@side.Text()" Value="@doc!.Contact" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Posting date")" Value="@doc.Date" Importance="Importance.Promoted" />
                     <Field Label="@L.T("To apply with")" Value="@FromText(doc)" Importance="Importance.Promoted" />
@@ -329,7 +329,7 @@ else
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_postPreview?.Error != null)">@L.T("Posting")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_postPreview?.Error != null)">@L.T("Post")</MudButton>
         </DialogActions>
     </MudDialog>
 
@@ -676,7 +676,7 @@ else
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete application draft"), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete application draft"), L.T("Delete {0}?", L.Lower(no)), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Finance.DeleteApplicationDoc(Book.Me, no); }

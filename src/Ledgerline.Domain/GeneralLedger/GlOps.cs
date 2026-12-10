@@ -489,7 +489,7 @@ public static class GlOps
     {
         if (m.ItemByName(r.Name) != null) throw new ArgumentException(L.T("Item {0} already exists", r.Name));
         // Inventory setup - default costing method for an item that neither its template nor the request says.
-        var item = new Item { Id = m.NextId(), No = m.NextItemNo(), Name = r.Name, Unit = r.Unit ?? L.T("pcs"), Costing = m.InvSetup.DefaultCostingMethod };
+        var item = new Item { Id = m.NextId(), No = m.NextItemNo(), Name = r.Name, Unit = r.Unit ?? L.T("Piece"), Costing = m.InvSetup.DefaultCostingMethod };
         if (r.Template != null)
         {
             var t = m.Templates.FirstOrDefault(x => x.Code == r.Template) ?? throw new ArgumentException(L.T("Item template not found: {0}", r.Template));
@@ -1156,7 +1156,7 @@ public static class GlOps
         var i = gl.InfoOf(a.Id);
         i.Type = L.Norm(r.Type) switch
         {
-            null or "posting" or "Posting" => AccType.Posting, "heading" or "Heading" => AccType.Heading,
+            null or "posting" or "Posting" or "Post" => AccType.Posting, "heading" or "Heading" => AccType.Heading,
             "begin-total" or "Begin-total" => AccType.BeginTotal, "end-total" or "End-total" => AccType.EndTotal, "total" or "Total" => AccType.Total,
             _ => throw new ArgumentException(L.T("Unknown account type: {0}", r.Type))
         };

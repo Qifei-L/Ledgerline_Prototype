@@ -152,7 +152,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             var payTerms = row.Get("paymenttermscode", "paymentterms", L.InChinese("Payment terms (alias)"));
             var creditLimitRaw = row.Get("creditlimit", L.InChinese("Credit limit"));
             var email = row.Get("email", L.InChinese("Email address"));
-            var phone = row.Get("phone", L.InChinese("Telephone"));
+            var phone = row.Get("phone", L.InChinese("Phone"));
 
             var rowHasError = false;
             if (string.IsNullOrWhiteSpace(name))
@@ -829,7 +829,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
     {
         switch (L.Norm(s.Trim().ToLowerInvariant()))
         {
-            case "posting" or "Posting":
+            case "posting" or "Posting" or "Post":
                 type = AccType.Posting; return true;
             case "heading" or "Heading":
                 type = AccType.Heading; return true;

@@ -35,11 +35,11 @@ else if ((_cur = LoadCount()) is { } count)
             @if (open)
             {
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="@(() => Delete(count))">@L.T("Deleted")</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => _confirm = true)">@L.T("Posting")</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => _confirm = true)">@L.T("Post")</MudButton>
             }
         </Actions>
         <ChildContent>
-            <FastTab Title="@L.T("Common")">
+            <FastTab Title="@L.T("General")">
                 <Field Label="@L.T("Count date")" Value="@count.Date.ToString("yyyy-MM-dd")" Importance="Importance.Promoted" />
                 <Field Label="@L.T("Warehouse")" Value="@count.Location" Importance="Importance.Promoted" />
                 <Field Label="@L.T("Status")" Value="@(open ? L.T("Not posted") : L.T("Posted"))" />
@@ -106,7 +106,7 @@ else if ((_cur = LoadCount()) is { } count)
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Post(count))">@L.T("Posting")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Post(count))">@L.T("Post")</MudButton>
         </DialogActions>
     </MudDialog>
 }
@@ -301,7 +301,7 @@ else
 
     List<DataCol<LineRow>> MakeLineCols(bool open) =>
     [
-        DataCol<LineRow>.Int("line", L.T("Lines"), l => l.LineNo, MinWidth: 44, Id: true),
+        DataCol<LineRow>.Int("line", L.T("Line"), l => l.LineNo, MinWidth: 44, Id: true),
         DataCol<LineRow>.Text("item", L.T("Item"), l => l.ItemText, Href: l => $"/gl/items/{l.ItemId}", MinWidth: 160, MaxWidth: 320),
         DataCol<LineRow>.Text("lot", L.T("Lot no."), l => l.LotNo, Default: _cur?.AnyLot == true),
         DataCol<LineRow>.Text("serial", L.T("Serial no."), l => l.SerialNo, Default: _cur?.AnySerial == true),

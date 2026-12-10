@@ -895,7 +895,7 @@ public static class BankFormatParsers
         var refCol = FindHeader(headers, "reference", "ref", "docno", "checknum", L.InChinese("Reference no."), L.InChinese("Voucher no."), L.InChinese("Receipt slip no."), L.InChinese("Transaction reference no."));
         var extIdCol = FindHeader(headers, "externalid", "fitid", "txid", "transactionid", L.InChinese("Sequence no."), L.InChinese("Bank sequence no."), L.InChinese("Transaction sequence no."));
         var partyCol = FindHeader(headers, "counterparty", "name", "party", "payee", "payer", "relatedparty", L.InChinese("Counterparty account name"), L.InChinese("Counterparty name"), L.InChinese("Customer/vendor"), L.InChinese("Counterparty"), L.InChinese("Account holder name"));
-        var descCol = FindHeader(headers, "description", "memo", "narrative", "details", "remark", "remarks", L.InChinese("Summary"), L.InChinese("Purpose"), L.InChinese("Remark"), L.InChinese("Postscript"), L.InChinese("Transaction summary"));
+        var descCol = FindHeader(headers, "description", "memo", "narrative", "details", "remark", "remarks", L.InChinese("Summary"), L.InChinese("Purpose"), L.InChinese("Notes"), L.InChinese("Postscript"), L.InChinese("Transaction summary"));
         var balCol = FindHeader(headers, "balance", "runningbalance", "endingbalance", L.InChinese("Balance"), L.InChinese("Account balance"));
 
         if (dateCol < 0)

@@ -84,7 +84,7 @@ public static class VoucherOps
         nos.Where(x => x.StartsWith(prefix + "-"))
             .Select(x => int.TryParse(x[(prefix.Length + 1)..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
-    public static string StatusText(this VoucherStatus s) => s == VoucherStatus.Open ? L.T("Unposted") : L.T("Posted");
+    public static string StatusText(this VoucherStatus s) => s == VoucherStatus.Open ? L.T("Not posted") : L.T("Posted");
 
     /// Save a draft: a new one when no is blank, else replace the open draft's header and lines. Debits and credits
     /// need not agree yet, and a line may still lack its account or amount (the page saves while the accountant types);

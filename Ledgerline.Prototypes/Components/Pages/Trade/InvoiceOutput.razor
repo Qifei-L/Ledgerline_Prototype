@@ -27,7 +27,7 @@
                 <MudSelectItem T="string" Value="@("excel")">Excel</MudSelectItem>
             </MudSelect>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small"
-                       StartIcon="@(_format == "excel" ? Icons.Material.Outlined.TableView : Icons.Material.Outlined.Print)" OnClick="@(() => Export(d, t))">@L.T("Print output")</MudButton>
+                       StartIcon="@(_format == "excel" ? Icons.Material.Outlined.TableView : Icons.Material.Outlined.Print)" OnClick="@(() => Export(d, t))">@L.T("Print")</MudButton>
         </div>
     </div>
 
@@ -64,7 +64,7 @@
         <table class="ll-inv-lines">
             <thead>
                 <tr>
-                    <th class="n">@L.T("Lines")</th><th>@L.T("Item / account")</th><th>@L.T("Description")</th>
+                    <th class="n">@L.T("Line")</th><th>@L.T("Item / account")</th><th>@L.T("Description")</th>
                     <th class="r">@L.T("Quantity")</th><th class="r">@L.T("Unit price")</th>
                     @if (anyDisc) { <th class="r">@L.T("Discount %")</th> }
                     <th>@L.T("Taxes")</th><th class="r">@L.T("Amount")</th>

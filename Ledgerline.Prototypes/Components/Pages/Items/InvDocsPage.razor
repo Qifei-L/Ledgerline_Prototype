@@ -21,7 +21,7 @@
 {
     <PageTitle>@KindName</PageTitle>
     <ActionBar>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{Base}/new")">@L.T("New {0}", KindName)</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{Base}/new")">@L.T("New {0}", L.Lower(KindName))</MudButton>
     </ActionBar>
     <ListViews Page="@($"inv-docs-{Kind}")" Presets="ListPresets" Current="ListDict()" OnUse="UseListView" />
     <DataTable T="InvDocView" Items="@ListRows()" Columns="ListCols" PageKey="@($"inv-docs-{Kind}")"
@@ -34,7 +34,7 @@ else if (Find() is var doc && doc == null && No != "new")
 else
 {
     var open = doc == null || doc.Status == InvDocStatus.Open.StatusText();
-    var title = doc == null ? L.T("New {0}", KindName) : $"{KindName} {doc.No}";
+    var title = doc == null ? L.T("New {0}", L.Lower(KindName)) : $"{KindName} {doc.No}";
     var posted = open ? null : PostedAmounts(doc!.PostedDocument);
     // Unit cost at which each item was actually booked in / out after posting (several lines of the same item share it by total quantity).
     Func<int, decimal> postedUnit = itemId =>
@@ -54,7 +54,7 @@ else
                     <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">@L.T("Deleted")</MudButton>
                 }
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
-                           Disabled="@(!Lines().Any())">@L.T("Posting")</MudButton>
+                           Disabled="@(!Lines().Any())">@L.T("Post")</MudButton>
             }
         </Actions>
         <ChildContent>
@@ -62,7 +62,7 @@ else
             <CorrectionBanner DraftNo="@_no" />
             @if (open)
             {
-                <FastTab Title="@L.T("Common")" Wide="true">
+                <FastTab Title="@L.T("General")" Wide="true">
                     <div class="ll-form-grid">
                         <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="@L.T("Posting date")" Required="true" Width="100%" />
                         <MudSelect T="string" Value="_location" ValueChanged="@(v => { _location = v; _auto?.EditedNow(); })" Label="@L.T("Warehouse")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -89,7 +89,7 @@ else
             }
             else
             {
-                <FastTab Title="@L.T("Common")">
+                <FastTab Title="@L.T("General")">
                     <Field Label="@L.T("Posting date")" Value="@doc!.Date" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Warehouse")" Value="@doc.Location" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Business type")" Value="@doc.GenBusPostingGroup" />
@@ -120,7 +120,7 @@ else
             <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Lines")" Editable="false" HeaderStyle="width:36px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Line")" Editable="false" HeaderStyle="width:36px">
                         <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
                     </TemplateColumn>
                     <TemplateColumn T="LineEdit" Title="@L.T("Item")" HeaderStyle="min-width:280px">
@@ -194,7 +194,7 @@ else
             <MudDataGrid T="InvDocLineView" Items="@doc!.Lines" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="InvDocLineView" Title="@L.T("Lines")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="InvDocLineView" Title="@L.T("Line")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
                     <TemplateColumn T="InvDocLineView" Title="@L.T("Item")"><CellTemplate Context="c"><MudLink Href="@($"/gl/items/{c.Item.ItemId}")">@ctx.ItemText(c.Item.ItemId)</MudLink></CellTemplate></TemplateColumn>
                     <TemplateColumn T="InvDocLineView" Title="@L.T("Lot no. / serial no.")"><CellTemplate Context="c">@(c.Item.Lot ?? c.Item.Serial)</CellTemplate></TemplateColumn>
                     <TemplateColumn T="InvDocLineView" Title="@L.T("Due date")" Hidden="@(!IsReceipt)"><CellTemplate Context="c">@c.Item.Expiry</CellTemplate></TemplateColumn>
@@ -225,7 +225,7 @@ else
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Posting")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Post")</MudButton>
         </DialogActions>
     </MudDialog>
 }
@@ -493,7 +493,7 @@ else
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0}", KindName), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0}", L.Lower(KindName)), L.T("Delete {0}?", L.Lower(no)), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Inventory.DeleteInvDoc(Book.Me, no); }

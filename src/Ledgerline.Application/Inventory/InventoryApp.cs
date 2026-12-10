@@ -996,7 +996,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                     : d.AppliesToDocId != 0 ? L.T("Reversal") : L.T("Manual");
                 var href = count != null ? $"/items/counts/{count.No}" : asm != null ? "/items/assembly"
                     : inv != null ? $"/items/{(inv.Kind == InvDocKind.Receipt ? "receipts" : "shipments")}/{inv.No}" : null;
-                var corr = d.AppliesToDocId != 0 ? L.T("Reversing document") : gl.CorrectedBy(d) is { } by ? L.T("Reversed by {0}", by.No) : "";
+                var corr = d.AppliesToDocId != 0 ? L.T("Reversal document") : gl.CorrectedBy(d) is { } by ? L.T("Reversed by {0}", by.No) : "";
                 return new AdjustmentListRow(d, gl.M.LocName(d.LocationId), source, href,
                     gl.Values.OfDocNo(d.No).Where(v => v.Amount > 0).Sum(v => v.Amount),
                     gl.Values.OfDocNo(d.No).Where(v => v.Amount < 0).Sum(v => v.Amount), corr);

@@ -75,7 +75,7 @@ public static class InvoiceOutputParts
         var ws = wb.Worksheets.Add(d.PostedDocument ?? d.No);
         var anyDisc = d.Lines.Any(l => l.LineDiscountPct != 0);
         // Columns: line, item / account, description, quantity, unit price, [discount %], tax, amount.
-        var heads = new List<string> { L.T("Lines"), L.T("Item / account"), L.T("Description"), L.T("Quantity"), L.T("Unit price") };
+        var heads = new List<string> { L.T("Line"), L.T("Item / account"), L.T("Description"), L.T("Quantity"), L.T("Unit price") };
         if (anyDisc) heads.Add(L.T("Discount %"));
         heads.AddRange([L.T("Taxes"), L.T("Amount")]);
         var last = heads.Count;

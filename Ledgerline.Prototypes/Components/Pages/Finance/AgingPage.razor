@@ -132,7 +132,7 @@
                         </td>
                         <td>
                             <a href="@($"{Ui.PartyPath(side)}/{r.Contact.Id}")" class="ll-rep-drill" style="font-weight:500"
-                               @onclick:stopPropagation="true" title="@(L.T("Open {0} card", side.Text()))">@r.Contact.Name</a>
+                               @onclick:stopPropagation="true" title="@(L.T("Open {0} card", L.Lower(side.Text())))">@r.Contact.Name</a>
                             <span style="color:var(--ll-muted-2);font-size:var(--ll-fs-xs);margin-left:6px">@L.T("({0} items)", r.Items.Count)</span>
                             <a href="@($"{Ui.Root(side)}/statement?contact={r.Contact.Id}")" class="ll-rep-drill"
                                style="color:var(--ll-muted);font-size:var(--ll-fs-xs);margin-left:8px"

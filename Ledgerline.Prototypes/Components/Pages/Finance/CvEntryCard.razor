@@ -26,7 +26,7 @@
             }
         </Actions>
         <ChildContent>
-            <FastTab Title="@L.T("Common")">
+            <FastTab Title="@L.T("General")">
                 <Field Label="@side.Text()" Importance="Importance.Promoted" Summary="@v.ContactName"><MudLink Href="@($"{Ui.PartyPath(side)}/{e.ContactId}")" Typo="Typo.inherit">@v.ContactName</MudLink></Field>
                 <Field Label="@L.T("Posting date")" Value="@Ui.D(e.Date)" Importance="Importance.Promoted" />
                 <Field Label="@L.T("Voucher type / document no.")" Summary="@e.DocNo">@e.DocType.Text() @Ui.Link(v.DocHref, e.DocNo)</Field>

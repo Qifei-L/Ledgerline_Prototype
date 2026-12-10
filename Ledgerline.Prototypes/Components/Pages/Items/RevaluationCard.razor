@@ -38,14 +38,14 @@ else
                 }
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Calculate" OnClick="@(() => _calc = true)">@L.T("Calculate inventory value")</MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
-                           Disabled="@(!ToPost().Any() || _date == null)">@L.T("Posting")</MudButton>
+                           Disabled="@(!ToPost().Any() || _date == null)">@L.T("Post")</MudButton>
             }
         </Actions>
         <ChildContent>
             @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
             @if (open)
             {
-                <FastTab Title="@L.T("Common")" Wide="true">
+                <FastTab Title="@L.T("General")" Wide="true">
                     <div class="ll-form-grid">
                         <DateField Value="_date" ValueChanged="@((DateTime? d) => { _date = d; RefreshAll(); _auto?.EditedNow(); })" Label="@L.T("Posting date")" Required="true" Width="100%" />
                         <MudSelect T="string" Value="_location" ValueChanged="@((string? v) => { _location = v; RefreshAll(); _auto?.EditedNow(); })" Label="@L.T("Warehouse (blank = all)")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -73,7 +73,7 @@ else
             }
             else
             {
-                <FastTab Title="@L.T("Common")">
+                <FastTab Title="@L.T("General")">
                     <Field Label="@L.T("Posting date")" Value="@doc!.Date" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Warehouse")" Value="@(doc.Location ?? L.T("All"))" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Reason code")" Value="@doc.ReasonCode" />
@@ -107,7 +107,7 @@ else
             <MudDataGrid T="Line" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="Line" Title="@L.T("Lines")" Editable="false" HeaderStyle="width:36px">
+                    <TemplateColumn T="Line" Title="@L.T("Line")" Editable="false" HeaderStyle="width:36px">
                         <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
                     </TemplateColumn>
                     <TemplateColumn T="Line" Title="@L.T("Item")" HeaderStyle="min-width:280px">
@@ -180,7 +180,7 @@ else
         <MudDataGrid T="RevalDraftLineView" Items="@doc.Lines" Dense="true" Elevation="0" Outlined="true" Hover="true"
                      SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
             <Columns>
-                <TemplateColumn T="RevalDraftLineView" Title="@L.T("Lines")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                <TemplateColumn T="RevalDraftLineView" Title="@L.T("Line")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
                 <TemplateColumn T="RevalDraftLineView" Title="@L.T("Item")"><CellTemplate Context="c"><MudLink Href="@($"/gl/items/{c.Item.ItemId}")">@c.Item.Item</MudLink></CellTemplate></TemplateColumn>
                 <TemplateColumn T="RevalDraftLineView" Title="@L.T("New unit cost")"><CellTemplate Context="c">@c.Item.NewUnitCost.ToString("N4")</CellTemplate></TemplateColumn>
                 <TemplateColumn T="RevalDraftLineView" Title="@L.T("Revalue entry only")"><CellTemplate Context="c">@(c.Item.ApplyToIleNo is int ile ? $"#{ile}" : L.T("All"))</CellTemplate></TemplateColumn>
@@ -227,7 +227,7 @@ else
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Posting")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Post")</MudButton>
         </DialogActions>
     </MudDialog>
 }
@@ -441,7 +441,7 @@ else
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete inventory revaluation"), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete inventory revaluation"), L.T("Delete {0}?", L.Lower(no)), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Inventory.DeleteRevalDraft(Book.Me, no); }

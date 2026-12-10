@@ -22,7 +22,7 @@
 {
     <PageTitle>@SideText</PageTitle>
     <ActionBar>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{CardBase}/new")">@L.T("New {0}", SideText)</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{CardBase}/new")">@L.T("New {0}", L.Lower(SideText))</MudButton>
     </ActionBar>
     <DataTable T="OrderView" Items="@ListRows()" Columns="ListCols" PageKey="@($"trade-orders-{SideKey}")"
                RowHref="@(o => $"{CardBase}/{o.No}")" Empty="@(L.T("No {0} yet", SideText))" Toolbar="ListBar" />
@@ -35,7 +35,7 @@ else
 {
     var open = order == null || order.Status == OrderStatus.Open.Text();
     var posted = order != null && Posted(order);
-    var title = order == null ? L.T("New {0}", SideText) : $"{SideText} {order.No}";
+    var title = order == null ? L.T("New {0}", L.Lower(SideText)) : $"{SideText} {order.No}";
     var total = open ? Lines().Sum(l => Net(l.Qty, l.Price ?? 0, l.Disc)) : order!.Lines.Sum(l => Net(l.Qty, l.Price, l.LineDiscountPct));
     <PageTitle>@title</PageTitle>
     <CardPage Title="@title" En="@(IsSales ? "Sales Order" : "Purchase Order")">
@@ -71,7 +71,7 @@ else
             @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
             @if (open)
             {
-                <FastTab Title="@L.T("Common")" Wide="true">
+                <FastTab Title="@L.T("General")" Wide="true">
                     <div class="ll-form-grid">
                         <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Clearable="true" Disabled="posted"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -127,7 +127,7 @@ else
             }
             else
             {
-                <FastTab Title="@L.T("Common")">
+                <FastTab Title="@L.T("General")">
                     <Field Label="@PartyText" Value="@order!.Contact" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Order date")" Value="@order.Date" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Document date")" Value="@(order.DocumentDate ?? L.T("Posting date"))" />
@@ -163,7 +163,7 @@ else
             <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Lines")" Editable="false" HeaderStyle="width:36px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Line")" Editable="false" HeaderStyle="width:36px">
                         <CellTemplate Context="c">@(c.Item.LineNo?.ToString() ?? "")</CellTemplate>
                     </TemplateColumn>
                     <TemplateColumn T="LineEdit" Title="@L.T("Item")" HeaderStyle="min-width:260px">
@@ -259,7 +259,7 @@ else
             <MudDataGrid T="PostLine" Items="@_postLines" Dense="true" Elevation="0" Outlined="true" Hover="true" Class="mt-2"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="PostLine" Title="@L.T("Lines")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="PostLine" Title="@L.T("Line")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
                     <TemplateColumn T="PostLine" Title="@L.T("Item")"><CellTemplate Context="c">@c.Item.Item</CellTemplate></TemplateColumn>
                     <TemplateColumn T="PostLine" Title="@L.T("Can still")" HeaderStyle="width:100px"><CellTemplate Context="c">@c.Item.Open.ToString("0.###")</CellTemplate></TemplateColumn>
                     <TemplateColumn T="PostLine" Title="@L.T("This time's quantity")" HeaderStyle="width:120px;min-width:120px">
@@ -304,7 +304,7 @@ else
         </DialogContent>
         <DialogActions>
             <MudButton OnClick="@(() => _prepOpen = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="PostPrepayment">@L.T("Posting")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="PostPrepayment">@L.T("Post")</MudButton>
         </DialogActions>
     </MudDialog>
 }
@@ -563,7 +563,7 @@ else
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0}", SideText), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0}", L.Lower(SideText)), L.T("Delete {0}?", L.Lower(no)), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Trade.DeleteOrder(Book.Me, no); }
@@ -604,7 +604,7 @@ else
     /// Lines of a closed order (read-only): the same DataTable as the list.
     List<DataCol<OrderLineView>> PostedCols =>
     [
-        DataCol<OrderLineView>.Int("line", L.T("Lines"), l => l.LineNo, Id: true, MinWidth: 40),
+        DataCol<OrderLineView>.Int("line", L.T("Line"), l => l.LineNo, Id: true, MinWidth: 40),
         DataCol<OrderLineView>.Text("item", L.T("Item"), l => l.Item, MinWidth: 200),
         DataCol<OrderLineView>.Number("qty", L.T("Quantity"), l => l.Qty, Format: "0.###"),
         DataCol<OrderLineView>.Money("price", L.T("Unit price"), l => l.Price, Sum: false),

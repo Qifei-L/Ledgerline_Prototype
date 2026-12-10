@@ -20,7 +20,7 @@
             <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.Posted" No="@d.No" />
         </Actions>
         <ChildContent>
-            <FastTab Title="@L.T("Common")">
+            <FastTab Title="@L.T("General")">
                 @if (d.ContactId != 0)
                 {
                     <Field Label="@(trade || receipt ? (sale ? L.T("Customer") : L.T("Vendor")) : L.T("Customer/vendor"))" Summary="@v.ContactName" Importance="Importance.Promoted">
@@ -225,7 +225,7 @@ else
         DataCol<ReceiptRow>.Number("open", L.T("Quantity not invoiced"), r => r.L.Qty - r.Invoiced, Format: "#,0.###"),
         DataCol<ReceiptRow>.Int("ile", L.T("Item ledger entry"), r => r.L.IleNo, Id: true),
         DataCol<ReceiptRow>.Text("values", L.T("Value entries"), r => L.T("Open it"), Href: r => $"/gl/values?ile={r.L.IleNo}"),
-        DataCol<ReceiptRow>.Text("invoices", L.T("Invoicing invoices"), r => r.Invoices, MinWidth: 90),
+        DataCol<ReceiptRow>.Text("invoices", L.T("Invoices issued"), r => r.Invoices, MinWidth: 90),
     ];
 
     /// The journal line columns; Currency / Amount (currency), Apply to, VAT and dimensions show by default only when a line has them.

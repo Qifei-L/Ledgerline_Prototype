@@ -11,7 +11,7 @@
     <PageTitle>@r.No</PageTitle>
     <Card Title="@r.No" En="VAT Return">
         <ChildContent>
-            <MudExpansionPanel Text="@L.T("Common")" Expanded="true">
+            <MudExpansionPanel Text="@L.T("General")" Expanded="true">
                 <MudSimpleTable Dense="true" Class="ll-kvt">
                     <tbody>
                         <tr><td style="width:180px">@L.T("Return period")</td><td><MudLink Href="/tax/periods">@r.PeriodNo</MudLink>@L.T("({0} ~ {1}, period status {2})", r.Start.ToString("yyyy-MM-dd"), r.End.ToString("yyyy-MM-dd"), p?.Status.Text())</td></tr>

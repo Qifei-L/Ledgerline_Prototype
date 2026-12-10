@@ -152,7 +152,7 @@ public partial class GlBook
         foreach (var g in M.VendorGroups.Where(g => g.AccountId == accId)) l.Add((AccKind.Payable, L.T("Vendor posting group {0}", g.Code)));
         foreach (var g in M.BankGroups.Where(g => g.AccountId == accId)) l.Add((AccKind.Bank, L.T("Bank account posting group {0}", g.Code)));
         foreach (var s in M.InventorySetups.Where(s => s.InventoryAccountId == accId))
-            l.Add((AccKind.Inventory, L.T("Inventory posting setup {0} × {1}", (s.Location == "" ? L.T("(no warehouse)") : s.Location), s.InvGroup)));
+            l.Add((AccKind.Inventory, L.T("Inventory posting setup {0} × {1}", (s.Location == "" ? L.T("(No warehouse)") : s.Location), s.InvGroup)));
         return l;
     }
 

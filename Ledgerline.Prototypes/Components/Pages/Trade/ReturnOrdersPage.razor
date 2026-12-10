@@ -25,7 +25,7 @@
     var rows = ListRows();
     <PageTitle>@SideText</PageTitle>
     <ActionBar>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{CardBase}/new")">@L.T("New {0}", SideText)</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{CardBase}/new")">@L.T("New {0}", L.Lower(SideText))</MudButton>
     </ActionBar>
     <DataTable T="OrderRow" Items="@rows" Columns="ListCols" PageKey="@($"trade-return-orders-{SideKey}")"
                RowHref="@(r => $"{CardBase}/{r.No}")" Empty="@(L.T("No {0} yet", SideText))" Toolbar="ListBar" />
@@ -44,7 +44,7 @@ else if (Find() is var o && o == null && No != "new")
 else
 {
     var edit = o == null || o.Editable;
-    var title = o == null ? L.T("New {0}", SideText) : $"{SideText} {o.No}";
+    var title = o == null ? L.T("New {0}", L.Lower(SideText)) : $"{SideText} {o.No}";
     var tracked = edit && Lines().Any(l => l.Item?.Tracking is { } t && t != TrackingCode.None);
     var variants = edit && Lines().Any(l => l.Item != null && VariantsOf(l.Item.Id).Count > 0);
     var net = edit ? Lines().Sum(l => Net(l.Qty, l.Price ?? 0m, l.Disc)) : o!.Lines.Sum(l => Net(l.Qty, l.UnitPrice, l.LineDiscountPct));
@@ -78,7 +78,7 @@ else
             @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
             @if (edit)
             {
-                <FastTab Title="@L.T("Common")" Wide="true">
+                <FastTab Title="@L.T("General")" Wide="true">
                     <div class="ll-form-grid">
                         <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var p in ctx.Parties.Where(p => IsSales ? p.IsCustomer : p.IsVendor)) { <MudSelectItem T="string" Value="p.Name">@p.Name</MudSelectItem> }
@@ -116,7 +116,7 @@ else
             }
             else
             {
-                <FastTab Title="@L.T("Common")">
+                <FastTab Title="@L.T("General")">
                     <Field Label="@PartyText" Value="@o!.Contact" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Order date")" Value="@o.Date" Importance="Importance.Promoted" />
                     <Field Label="@L.T("Original invoice")" Summary="@o.OrigInvoiceNo">
@@ -172,7 +172,7 @@ else
             <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="LineEdit" Title="@L.T("Lines")" Editable="false" HeaderStyle="width:36px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Line")" Editable="false" HeaderStyle="width:36px">
                         <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
                     </TemplateColumn>
                     <TemplateColumn T="LineEdit" Title="@L.T("Item")" HeaderStyle="min-width:240px">
@@ -252,7 +252,7 @@ else
             <MudDataGrid T="ReturnOrderLineView" Items="@o!.Lines" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="ReturnOrderLineView" Title="@L.T("Lines")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="ReturnOrderLineView" Title="@L.T("Line")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
                     <TemplateColumn T="ReturnOrderLineView" Title="@L.T("Item")" HeaderStyle="min-width:220px">
                         <CellTemplate Context="c">
                             @{ var l = c.Item; }
@@ -309,7 +309,7 @@ else
         <MudDataGrid T="CopyLine" Items="@_copyLines" Dense="true" Elevation="0" Outlined="true" Hover="true"
                      SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
             <Columns>
-                <TemplateColumn T="CopyLine" Title="@L.T("Lines")" HeaderStyle="width:44px"><CellTemplate Context="c">@c.Item.Line.LineNo</CellTemplate></TemplateColumn>
+                <TemplateColumn T="CopyLine" Title="@L.T("Line")" HeaderStyle="width:44px"><CellTemplate Context="c">@c.Item.Line.LineNo</CellTemplate></TemplateColumn>
                 <TemplateColumn T="CopyLine" Title="@L.T("Item")">
                     <CellTemplate Context="c">@c.Item.Line.Item @(string.Join(" ", new[] { c.Item.Line.Lot, c.Item.Line.Serial }.Where(x => !string.IsNullOrEmpty(x))))</CellTemplate>
                 </TemplateColumn>
@@ -346,7 +346,7 @@ else
         <MudDataGrid T="ActLine" Items="@_actLines" Dense="true" Elevation="0" Outlined="true" Hover="true" Class="mt-3"
                      SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
             <Columns>
-                <TemplateColumn T="ActLine" Title="@L.T("Lines")" HeaderStyle="width:44px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                <TemplateColumn T="ActLine" Title="@L.T("Line")" HeaderStyle="width:44px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
                 <TemplateColumn T="ActLine" Title="@L.T("Item")"><CellTemplate Context="c">@c.Item.Item</CellTemplate></TemplateColumn>
                 <TemplateColumn T="ActLine" Title="@(_act == ActionKind.Credit ? L.T("Credit memo pending") : IsSales ? L.T("To receive") : L.T("To ship"))" HeaderStyle="width:110px">
                     <CellTemplate Context="c">@c.Item.Open.ToString("0.###")</CellTemplate>
@@ -375,7 +375,7 @@ else
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="@(() => _actOpen = false)">@L.T("Cancel")</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="RunAction" Disabled="@(!_actLines.Any(a => a.Qty > 0m))">@L.T("Posting")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="RunAction" Disabled="@(!_actLines.Any(a => a.Qty > 0m))">@L.T("Post")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -688,7 +688,7 @@ else
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0}", SideText), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0}", L.Lower(SideText)), L.T("Delete {0}?", L.Lower(no)), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Notes.DeleteReturnOrder(Book.Me, no); }

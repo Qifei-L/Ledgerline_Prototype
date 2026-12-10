@@ -28,7 +28,7 @@
     {
         var ok = await Dialogs.ShowMessageBoxAsync(L.T("Run closing of profit and loss"),
             L.T("Transfer the balances of {1} profit and loss accounts for {0} to {2}, profit {3:N2}, posted on {4:yyyy-MM-dd} (document {5}).", r.Year, r.Accounts, r.OffsetAccount, r.Amount, r.Date, r.Doc),
-            yesText: L.T("Posting"), cancelText: L.T("Cancel"));
+            yesText: L.T("Post"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         try
         {

@@ -25,7 +25,7 @@ else if (Load(Bank, No) is { } v)
     <CardPage Title="@($"{(pay ? L.T("Payment reconciliation") : rec.Posted ? L.T("Bank account statements") : L.T("Bank account reconciliation"))} {b.Code} {rec.StatementNo}")"
               En="@(pay ? "Payment Reconciliation" : rec.Posted ? "Bank Account Statement" : "Bank Acc. Reconciliation")">
         <ChildContent>
-            <FastTab Title="@L.T("Common")">
+            <FastTab Title="@L.T("General")">
                 <Field Label="@L.T("Bank account")" Importance="Importance.Promoted" Summary="@b.Code"><MudLink Href="@($"/bank/accounts/{b.Id}")" Typo="Typo.inherit">@b.Code @b.Name</MudLink></Field>
                 <Field Label="@L.T("Statement no.")" Value="@rec.StatementNo" Importance="Importance.Promoted" />
                 <Field Label="@L.T("Statement date")" Value="@Ui.D(rec.StatementDate)" />

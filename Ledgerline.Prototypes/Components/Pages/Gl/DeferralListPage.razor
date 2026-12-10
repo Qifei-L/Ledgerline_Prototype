@@ -82,7 +82,7 @@
     List<DataCol<DeferralRowView>> Cols => _cols ??=
     [
         DataCol<DeferralRowView>.Text("doc", L.T("Document"), r => r.DocNo, MinWidth: 90, Href: r => PostedDocActions.PostedHref(r.DocNo)),
-        DataCol<DeferralRowView>.Int("line", L.T("Lines"), r => r.LineNo, Id: true, MinWidth: 40),
+        DataCol<DeferralRowView>.Int("line", L.T("Line"), r => r.LineNo, Id: true, MinWidth: 40),
         DataCol<DeferralRowView>.Text("source", L.T("Source"), r => r.Source, MinWidth: 130),
         DataCol<DeferralRowView>.Date("date", L.T("Posting date"), r => r.PostingDate),
         DataCol<DeferralRowView>.Text("contact", L.T("Customer/vendor"), r => r.Contact ?? "", MinWidth: 120),

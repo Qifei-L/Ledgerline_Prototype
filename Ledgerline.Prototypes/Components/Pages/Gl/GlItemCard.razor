@@ -20,7 +20,7 @@
             <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" OnClick="@(() => { _err = null; _delete = true; })">@L.T("Deleted")</MudButton>
         </Actions>
         <ChildContent>
-            <FastTab Title="@L.T("Common")">
+            <FastTab Title="@L.T("General")">
                 <Field Label="@L.T("Type")" Value="@item.Type.Text()" Importance="Importance.Promoted" />
                 <Field Label="@L.T("Base unit of measure")" Value="@item.Unit" Importance="Importance.Promoted" />
                 <Field Label="@L.T("Item categories")" Summary="@item.Category"><MudLink Href="/items/categories" Typo="Typo.inherit">@item.Category</MudLink></Field>
