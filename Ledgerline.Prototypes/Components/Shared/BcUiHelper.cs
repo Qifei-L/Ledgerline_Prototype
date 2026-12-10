@@ -17,12 +17,12 @@ public static class BcUiHelper
 
     public static string RoleLabel(string roleCode) => roleCode switch
     {
-        RoleCenterCodes.CFO => "财务主管",
-        RoleCenterCodes.Accountant => "会计",
-        RoleCenterCodes.SalesClerk => "销售内勤",
-        RoleCenterCodes.PurchasingAgent => "采购员",
-        RoleCenterCodes.WarehouseManager => "仓管",
-        RoleCenterCodes.Admin => "管理员",
+        RoleCenterCodes.CFO => L.T("Finance supervisor"),
+        RoleCenterCodes.Accountant => L.T("Accountant"),
+        RoleCenterCodes.SalesClerk => L.T("Sales admin"),
+        RoleCenterCodes.PurchasingAgent => L.T("Purchaser"),
+        RoleCenterCodes.WarehouseManager => L.T("Warehouse keeper"),
+        RoleCenterCodes.Admin => L.T("Administrator"),
         _ => roleCode
     };
 

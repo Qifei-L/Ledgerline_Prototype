@@ -19,17 +19,17 @@ public static class DocNav
         var dq = date == null ? "" : $"&date={date:yyyy-MM-dd}";
         var rows = new List<NavRow>
         {
-            new("总账分录", v.GlEntries.Count,
+            new(L.T("G/L entries"), v.GlEntries.Count,
                 $"/gl/entries?doc={q}" + (date == null ? "" : $"&from={date:yyyy-MM-dd}&to={date:yyyy-MM-dd}")),
-            new("客户分类账分录", v.CustomerEntries.Count, $"/ar/entries?doc={q}{dq}"),
-            new("明细客户分类账分录", v.CustomerDetails.Count, $"/ar/detailed?doc={q}{dq}"),
-            new("供应商分类账分录", v.VendorEntries.Count, $"/ap/entries?doc={q}{dq}"),
-            new("明细供应商分类账分录", v.VendorDetails.Count, $"/ap/detailed?doc={q}{dq}"),
-            new("银行账户分类账分录", v.BankEntries.Count, $"/bank/entries?doc={q}{dq}"),
-            new("增值税分录", v.VatEntries.Count, $"/tax/entries?doc={q}"),
-            new("预扣税分录", v.WhtEntries.Count, $"/tax/wht?doc={q}"),
-            new("商品分类账分录", v.Iles.Count, $"/gl/ile?doc={q}"),
-            new("价值分录", v.Values.Count, $"/gl/values?doc={q}"),
+            new(L.T("Customer ledger entry"), v.CustomerEntries.Count, $"/ar/entries?doc={q}{dq}"),
+            new(L.T("Detailed customer ledger entries"), v.CustomerDetails.Count, $"/ar/detailed?doc={q}{dq}"),
+            new(L.T("Vendor ledger entries"), v.VendorEntries.Count, $"/ap/entries?doc={q}{dq}"),
+            new(L.T("Detailed vendor ledger entries"), v.VendorDetails.Count, $"/ap/detailed?doc={q}{dq}"),
+            new(L.T("Bank account ledger entries"), v.BankEntries.Count, $"/bank/entries?doc={q}{dq}"),
+            new(L.T("VAT entries list"), v.VatEntries.Count, $"/tax/entries?doc={q}"),
+            new(L.T("Withholding tax entries list"), v.WhtEntries.Count, $"/tax/wht?doc={q}"),
+            new(L.T("Item ledger entry"), v.Iles.Count, $"/gl/ile?doc={q}"),
+            new(L.T("Value entries"), v.Values.Count, $"/gl/values?doc={q}"),
         };
         return rows.Where(r => r.Count > 0).ToList();
     }

@@ -34,7 +34,7 @@ public sealed class UiBook(Ledgerline.Application.Ledger.LedgerApp ledger, Ledge
     public int? OrgId => UiAuth.OrgId(auth.GetAuthenticationStateAsync().GetAwaiter().GetResult().User);
 
     /// 登录进的组织号；没有就拒绝。
-    public int Org => OrgId ?? throw new UnauthorizedDomainException("请先登录");
+    public int Org => OrgId ?? throw new UnauthorizedDomainException(L.T("Sign in first"));
 
     /// 当前用户是不是所在组织的管理员（管用户要这个身份）。
     public bool IsOrgAdmin => SignedIn && OrgId is int org && access.IsOrgAdmin(UserId!.Value, org);
@@ -53,19 +53,19 @@ public sealed class UiBook(Ledgerline.Application.Ledger.LedgerApp ledger, Ledge
 
     Caller ResolveMe()
     {
-        var uid = UserId ?? throw new UnauthorizedDomainException("请先登录");
+        var uid = UserId ?? throw new UnauthorizedDomainException(L.T("Sign in first"));
         var mine = Books();
         var pick = prefs.GetEffective(uid).Global.DefaultBookId;
         var book = mine.FirstOrDefault(b => b.BookId == pick) ?? mine.FirstOrDefault(b => b.IsDefault) ?? mine.FirstOrDefault()
-            ?? throw new ForbiddenDomainException("你还没有可以打开的公司，请联系管理员");
+            ?? throw new ForbiddenDomainException(L.T("You do not have a company to open yet. Ask the administrator."));
         return new Caller(uid, book.BookId, Ledgerline.Domain.GeneralLedger.ActorChannel.Page);
     }
 
     /// 换公司：记成这个用户的默认账套，页面整页刷新后生效。
     public void OpenBook(int bookId)
     {
-        var uid = UserId ?? throw new UnauthorizedDomainException("请先登录");
-        if (!access.CanAccessBook(uid, bookId) || Books().All(b => b.BookId != bookId)) throw new ForbiddenDomainException("没有这个公司的权限");
+        var uid = UserId ?? throw new UnauthorizedDomainException(L.T("Sign in first"));
+        if (!access.CanAccessBook(uid, bookId) || Books().All(b => b.BookId != bookId)) throw new ForbiddenDomainException(L.T("You have no access to this company."));
         prefs.UpdateGlobal(uid, new UpdatePreferencesReq(DefaultBookId: bookId));
         _me = null;
     }

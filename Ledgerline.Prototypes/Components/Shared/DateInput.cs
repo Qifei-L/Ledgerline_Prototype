@@ -7,7 +7,7 @@ public static class DateInput
 {
     public static readonly CultureInfo Zh = CultureInfo.GetCultureInfo("zh-CN");
 
-    public const string Hint = "可输入 2026-01-31、20260131、0131（今年）、31（本月）或 t（今天）";
+    public static string Hint => L.T("Enter 2026-01-31, 20260131, 0131 (this year), 31 (this month) or t (today)");
 
     public static string Format(DateTime? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
 
@@ -63,13 +63,13 @@ public static class DateInput
 
     public static string Name(Period p) => p switch
     {
-        Period.ThisMonth => "本月",
-        Period.LastMonth => "上月",
-        Period.ThisQuarter => "本季",
-        Period.ThisYear => "本年",
-        Period.LastYear => "上年",
-        Period.All => "全部",
-        _ => "自定义",
+        Period.ThisMonth => L.T("This month"),
+        Period.LastMonth => L.T("Last month"),
+        Period.ThisQuarter => L.T("This quarter"),
+        Period.ThisYear => L.T("This year"),
+        Period.LastYear => L.T("Last year"),
+        Period.All => L.T("All"),
+        _ => L.T("Custom"),
     };
 
     public static (DateTime? From, DateTime? To) Range(Period p, DateTime today)
