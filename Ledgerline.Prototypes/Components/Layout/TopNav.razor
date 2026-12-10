@@ -8,10 +8,10 @@
 
 @* Top navigation: module tabs whose menus open on hover by CSS alone (no server round trip), each menu laid out in columns,
    with the module's recently visited pages on top. A tab click opens the module's first page. AI 对话 (the home page) comes first. *@
-<nav class="ll-tabs @(_hold ? "ll-nav-hold" : "")" aria-label="主导航" @onclick="@(() => _hold = true)" @onmouseleave="@(() => _hold = false)">
+<nav class="ll-tabs @(_hold ? "ll-nav-hold" : "")" aria-label="@L.T("Main navigation")" @onclick="@(() => _hold = true)" @onmouseleave="@(() => _hold = false)">
     <div class="ll-navitem">
         <a href="/" class="ll-tab @(IsHome ? "active" : "")">
-            <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Class="ll-tab-ai" /><span>AI 对话</span>
+            <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Class="ll-tab-ai" /><span>@L.T("AI chat")</span>
         </a>
     </div>
     @for (var i = 0; i < PageMap.Modules.Length; i++)
@@ -33,7 +33,7 @@
 @* Search: page names as you type, and document numbers (Enter on a number opens 查找分录). *@
 <div class="ll-search ll-qsearch">
     <MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" Class="ll-qsearch-icon" />
-    <input class="ll-qsearch-in" placeholder="搜页面或单据号" value="@_q" autocomplete="off"
+    <input class="ll-qsearch-in" placeholder="@L.T("Search pages or document no.")" value="@_q" autocomplete="off"
            @oninput="@(e => { _q = e.Value?.ToString() ?? ""; _sel = 0; })"
            @onkeydown="Key" @onfocus="@(() => _focus = true)" @onblur="@(() => _focus = false)" />
     @if (_focus && Hits() is { Count: > 0 } hits)
@@ -55,12 +55,12 @@
                     {
                         <MudIcon Icon="@Icons.Material.Outlined.QrCodeScanner" Size="Size.Small" />
                         <span class="ll-qsearch-name">@it.No @it.Name</span>
-                        <span class="ll-qsearch-mod">条码 @it.Barcode</span>
+                        <span class="ll-qsearch-mod">@L.T("Barcode {0}", it.Barcode)</span>
                     }
                     else
                     {
                         <MudIcon Icon="@Icons.Material.Outlined.ManageSearch" Size="Size.Small" />
-                        <span class="ll-qsearch-name">查单据号「@h.Doc」</span>
+                        <span class="ll-qsearch-name">@L.T("Find document no. \"{0}\"", h.Doc)</span>
                     }
                 </div>
             }
@@ -86,7 +86,7 @@
         if (recent.Count > 0)
         {
             <div class="ll-mega-recent">
-                <span class="ll-mega-recent-label">最近</span>
+                <span class="ll-mega-recent-label">@L.T("Recent")</span>
                 @foreach (var p in recent)
                 {
                     <a href="@p!.Path" class="ll-mega-chip">@p.Name</a>
@@ -112,7 +112,7 @@
                             }
                             continue;
                         }
-                        <a href="@p.Path" class="ll-mega-link @(p == Current ? "active" : "") @(PageMap.IsTodo(p) ? "todo" : "")" title="@(PageMap.IsTodo(p) ? "未做：" + p.What : p.What)">
+                        <a href="@p.Path" class="ll-mega-link @(p == Current ? "active" : "") @(PageMap.IsTodo(p) ? "todo" : "")" title="@(PageMap.IsTodo(p) ? L.T("Not built: {0}", p.What) : p.What)">
                             <MudIcon Icon="@p.Icon" Class="ll-mega-icon" />@p.Name
                         </a>
                     }

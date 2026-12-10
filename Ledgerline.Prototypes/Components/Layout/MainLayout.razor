@@ -22,8 +22,8 @@ else if (_gate == Gate.NoBook)
         <div class="ll-login-card">
             <div class="ll-login-lang"><LangSwitch /></div>
             <div class="ll-login-brand"><span class="ll-brand-mark">L</span><span class="ll-brand-text">Ledgerline</span></div>
-            <MudText Class="mb-4">@_user，你还没有可以打开的公司，请联系管理员把你加到公司里。</MudText>
-            <form method="post" action="/ui/logout"><AntiforgeryToken /><MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined">退出登录</MudButton></form>
+            <MudText Class="mb-4">@L.T("{0}, you do not have a company to open yet. Ask the administrator to add you to a company.", _user)</MudText>
+            <form method="post" action="/ui/logout"><AntiforgeryToken /><MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined">@L.T("Sign out")</MudButton></form>
         </div>
     </div>
 }
@@ -41,7 +41,7 @@ else
         @* 公司 = 账套: only the companies this user may open; the choice is the user's own, other users keep theirs. *@
         <div class="ll-company-sel mr-2" style="width:236px">
             <MudSelect T="int" Value="@Book.Me.BookId" ValueChanged="SwitchCompany" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined"
-                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Business" IconSize="Size.Small" aria-label="公司">
+                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Business" IconSize="Size.Small" aria-label="@L.T("Company")">
                 @foreach (var b in Book.Books())
                 {
                     <MudSelectItem T="int" Value="@b.BookId">@b.BookName · @b.Currency</MudSelectItem>
@@ -56,10 +56,10 @@ else
                 <span class="ll-user-chip"><MudIcon Icon="@Icons.Material.Outlined.AccountCircle" Size="Size.Small" />@_user</span>
             </ActivatorContent>
             <ChildContent>
-                <MudMenuItem Href="/settings/my">我的设置</MudMenuItem>
+                <MudMenuItem Href="/settings/my">@L.T("My settings")</MudMenuItem>
                 <form method="post" action="/ui/logout" class="ll-logout">
                     <AntiforgeryToken />
-                    <button type="submit">退出登录</button>
+                    <button type="submit">@L.T("Sign out")</button>
                 </form>
             </ChildContent>
         </MudMenu>
@@ -68,7 +68,7 @@ else
     <MudMainContent Class="ll-main-full">
         <div class="ll-content">
             <div class="ll-crumbs" hidden="@(path == "/")">
-                <a href="/">首页</a>
+                <a href="/">@L.T("Home")</a>
                 @if (cur != null)
                 {
                     <span class="sep">›</span><a href="@PageMap.ModuleHome(cur.Module)">@cur.Module</a>
@@ -88,7 +88,7 @@ else
 }
 
 <div id="blazor-error-ui" data-nosnippet>
-    出错了。<a href="." class="reload">重新加载</a>
+    @L.T("Something went wrong.")<a href="." class="reload">@L.T("Reload")</a>
     <span class="dismiss">🗙</span>
 </div>
 

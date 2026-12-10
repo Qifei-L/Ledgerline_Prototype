@@ -6,15 +6,15 @@
             <div></div>
             <div></div>
         </div>
-        <p class="rc-title components-reconnect-first-attempt-visible">正在重新连接…</p>
-        <p class="rc-title components-reconnect-repeated-attempt-visible">连接没成功</p>
-        <p class="rc-note components-reconnect-repeated-attempt-visible"><span id="components-seconds-to-next-attempt"></span> 秒后再试</p>
-        <p class="rc-title components-reconnect-failed-visible">连不上服务器</p>
-        <p class="rc-note components-reconnect-failed-visible">请重试，或刷新页面。</p>
-        <button id="components-reconnect-button" class="components-reconnect-failed-visible">重试</button>
-        <p class="rc-title components-pause-visible">会话已暂停</p>
-        <p class="rc-title components-resume-failed-visible">恢复失败</p>
-        <p class="rc-note components-resume-failed-visible">请重试，或刷新页面。</p>
-        <button id="components-resume-button" class="components-pause-visible components-resume-failed-visible">继续</button>
+        <p class="rc-title components-reconnect-first-attempt-visible">@L.T("Reconnecting...")</p>
+        <p class="rc-title components-reconnect-repeated-attempt-visible">@L.T("Could not connect")</p>
+        <p class="rc-note components-reconnect-repeated-attempt-visible"><span id="components-seconds-to-next-attempt"></span> @L.T("seconds until the next attempt")</p>
+        <p class="rc-title components-reconnect-failed-visible">@L.T("Cannot reach the server")</p>
+        <p class="rc-note components-reconnect-failed-visible">@L.T("Try again, or refresh the page.")</p>
+        <button id="components-reconnect-button" class="components-reconnect-failed-visible">@L.T("Retry")</button>
+        <p class="rc-title components-pause-visible">@L.T("Session paused")</p>
+        <p class="rc-title components-resume-failed-visible">@L.T("Resume failed")</p>
+        <p class="rc-note components-resume-failed-visible">@L.T("Try again, or refresh the page.")</p>
+        <button id="components-resume-button" class="components-pause-visible components-resume-failed-visible">@L.T("Resume")</button>
     </div>
 </dialog>
