@@ -19,16 +19,16 @@ public static class Companies
             // the demo has bank and payment reconciliations, lots, serials, item charges and every costing method
             SetupSwitches.Sme(unrealizedVat: true, bankRec: true, invLevel: FeatureLevel.Full, tradeLevel: FeatureLevel.Full, moduleLevel: FeatureLevel.Full)),
         new("TH", L.T("Siam Trading Co., Ltd. (Thailand)"), "TH", "THB", 2, 15, ThaiBook.Basic, AsSystem(gl => { ThaiBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
-            // the country books have reverse-charge codes (TH PP36, VN FCT, KH RC10): 标准 + 反向征税
+            // the country books have reverse-charge codes (TH PP36, VN FCT, KH RC10): Standard + reverse charge
             SetupSwitches.Sme(unrealizedVat: true, moduleOn: [ModuleFeature.ReverseCharge])),
         new("VN", L.T("Saigon Trading Services Co., Ltd. (Vietnam)"), "VN", "VND", 0, 20, VietnamBook.Basic, AsSystem(gl => { VietnamBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
             SetupSwitches.Sme(moduleOn: [ModuleFeature.ReverseCharge])),
         new("KH", L.T("Phnom Penh Trading Co., Ltd. (Cambodia)"), "KH", "USD", 2, 20, CambodiaBook.Basic, AsSystem(gl => { CambodiaBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
-            // KHR is a parallel currency (平行币种 on)
+            // KHR is a parallel currency (parallel currency on)
             SetupSwitches.Sme(moduleOn: [ModuleFeature.ReverseCharge, ModuleFeature.ParallelCurrency])),
     ]);
 
-    /// 演示数据没有人点：生成期间账本上的操作人记「系统 · 演示数据」（后台任务）。
+    /// Nobody clicks the demo data: while it is generated the operator on the ledger is recorded as "System - demo data" (a background task).
     static Action<GlBook> AsSystem(Action<GlBook> seed) => gl =>
     {
         var prev = gl.M.Actor;
@@ -49,7 +49,7 @@ static class Kit
 
     public static LineReq Ln(string item, decimal qty, decimal price, string? tax = null) =>
         new(item, qty, price, tax, null, 0, 0, null);
-    /// Purchase documents carry a vendor invoice no. (the SME template turns 外部单据号必填 on for purchases).
+    /// Purchase documents carry a vendor invoice no. (the SME template turns External document no. required on for purchases).
     public static GlDoc Bc(GlBook gl, string type, DateTime date, string contact, params LineReq[] lines) =>
         GlOps.Post(gl, new DocReq(type, date, contact, gl.M.Locations.FirstOrDefault()?.Name, null, lines.ToList(),
             ExternalDocNo: type.StartsWith("purchase", StringComparison.Ordinal) ? $"INV-{date:yyMMdd}-{gl.Docs.Count + 1}" : null));
@@ -71,7 +71,7 @@ static class Kit
     public static VatStmtLineReq Row(string row, string desc, string totaling, string box = "", bool opp = false, bool print = true) =>
         new(row, desc, "row", RowTotaling: totaling, CalcOppositeSign: opp, Print: print, BoxNo: box);
     public static VatStmtLineReq Text(string desc) => new(null, desc, "description");
-    /// 标签汇总: VAT (and WHT) entries carrying the tags; sales lines flip the sign.
+    /// Tag totals: VAT (and WHT) entries carrying the tags; sales lines flip the sign.
     public static VatStmtLineReq Tag(string row, string desc, string tags, string amount, string? type, string box = "", bool print = true) =>
         new(row, desc, "tag", PostingType: type, AmountType: amount, CalcOppositeSign: type == "sale", Print: print, BoxNo: box, Tags: tags);
     public static VatStmtLineReq F(string row, string desc, string formula, string box = "", bool print = true) =>

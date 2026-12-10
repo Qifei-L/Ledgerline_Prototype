@@ -2,7 +2,7 @@ using Ledgerline.Domain.Manufacturing;
 
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-// 账套库：生产（BOM、工作中心、工艺路线、生产订单、委外）。
+// Book database: manufacturing (BOM, work centers, routings, production orders, subcontracting).
 
 /// Repository port for Manufacturing BOMs, Work Centers, Routings, Production Orders, and Subcontract Orders.
 public interface IManufacturingStore

@@ -3,13 +3,13 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Seeding;
 
-/// The switch values a company template writes into a new book: 总账 / 销售与应收 / 采购与应付 / 存货设置.
+/// The switch values a company template writes into a new book: G/L / Sales and receivables / Purchases and payables / Inventory setup.
 /// Every switch is written here, so a book never depends on a value appearing later. docs/setup-switches.md lists them.
 public static class SetupSwitches
 {
-    /// 中小企业 (SME) values. unrealizedVat: the country's VAT has codes recognised on payment / tax payment.
-    /// bankRec: the 银行对账 module is on (off by default). invLevel / tradeLevel / moduleLevel:
-    /// 存货 / 往来与购销 / 模块功能档位 (标准 by default). moduleOn: 模块功能 turned on on top of the level.
+    /// SME values. unrealizedVat: the country's VAT has codes recognised on payment / tax payment.
+    /// bankRec: the Bank reconciliation module is on (off by default). invLevel / tradeLevel / moduleLevel:
+    /// inventory / party and trade / module feature levels (Standard by default). moduleOn: module features turned on on top of the level.
     public static Action<BcMaster> Sme(bool unrealizedVat = false, bool bankRec = false,
         FeatureLevel invLevel = FeatureLevel.Standard, FeatureLevel tradeLevel = FeatureLevel.Standard,
         FeatureLevel moduleLevel = FeatureLevel.Standard, ModuleFeature[]? moduleOn = null) => m =>
@@ -61,7 +61,7 @@ public static class SetupSwitches
         m.WriteModuleLevel(moduleLevel);
         foreach (var f in moduleOn ?? []) m.ModuleFeaturesOff.Remove(f);
 
-        // 模块开关: 银行对账 off unless the template asks for it.
+        // Module switches: Bank reconciliation off unless the template asks for it.
         m.ModulesOff.Remove(BookModule.BankRec);
         if (!bankRec) m.ModulesOff.Add(BookModule.BankRec);
 

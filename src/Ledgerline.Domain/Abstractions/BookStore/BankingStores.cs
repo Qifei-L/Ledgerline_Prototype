@@ -2,7 +2,7 @@ using Ledgerline.Domain.Banking;
 
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-// 账套库：银行对账单导入、自动配款。
+// Book database: bank statement import, automatic matching.
 
 /// Persistence port for imported bank statement batches, lines, and SHA-256 deduplication indexes.
 public interface IBankImportStore

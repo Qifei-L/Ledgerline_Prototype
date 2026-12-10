@@ -11,8 +11,8 @@ namespace Ledgerline.Application.Platform;
 /// Manages isolated live GlBook instances for all books in memory (json / postgres store modes), or — in direct mode
 /// (store is an IDirectBookStore) — no book is kept: every Read / Write builds a new book from the database inside one transaction.
 /// Each book has an immutable integer Id and an editable business Code.
-/// 账本自己不保存：每本账的快照存储由这里持有，统一入口写完后调 Save，其余整本账的操作（建账、复制、重置、恢复、导入）也在这里或经这里保存。
-/// 所有人拿账本都走 Read / Write（不再有人直接拿到"活账本"）：json / postgres 模式是在活账本上加锁，直连模式是一次一个事务。
+/// The ledger does not save itself: the snapshot store of each book is held here; the unified entry calls Save after a write, and the other whole-book operations (creating, copying, resetting, restoring, importing) are also saved here or through here.
+/// Everyone gets the ledger through Read / Write (nobody gets the "live ledger" directly any more): in json / postgres mode it locks the live ledger, in direct mode it is one transaction at a time.
 public sealed class MultiBookManager(
     IBookRegistryStore registry,
     ICompanyCatalog templates,
@@ -26,41 +26,41 @@ public sealed class MultiBookManager(
     readonly ConcurrentDictionary<int, GlBook> _liveBooks = new();
     readonly ConcurrentDictionary<int, IBookStore> _stores = new();
     readonly object _createLock = new();
-    /// 直连模式：存储是直连存储。
+    /// Direct mode: the store is the direct store.
     readonly bool _direct = defaultBookStore is IDirectBookStore;
-    /// 直连模式：这个进程里已经确认"账套的数据在库里"的账套（没有就按模板建好存一份）。
+    /// Direct mode: the books in this process that have already been confirmed to have "the book's data in the database" (otherwise it is built from the template and one copy is saved).
     readonly ConcurrentDictionary<int, bool> _ready = new();
-    /// 直连模式：用默认账本存储的那个账套（它的账本用全部国家的目录，其余账套用只有自己的目录）。
+    /// Direct mode: the book that uses the default ledger store (its ledger uses the catalog of all countries, the other books use a catalog of only their own).
     int _defaultBookId = -1;
     readonly AsyncLocal<Frame?> _frame = new();
 
-    /// 直连模式下正在进行的一次操作：同一个异步调用流里再对同一本账 Read / Write 就并入它（和活账本上 lock 可重入一样）。
+    /// The operation currently running in direct mode: a Read / Write on the same book inside the same async call flow joins it (as a lock on the live ledger is reentrant).
     sealed record Frame(int BookId, GlBook Gl, bool Write, Frame? Parent);
 
     public bool Direct => _direct;
 
     public IReadOnlyList<CompanyDef> Templates => templates.All;
 
-    /// 保存一本账（调用方已持有这本账的锁）。
+    /// Save one book (the caller already holds this book's lock).
     public void Save(int bookId, GlBook gl) => StoreOf(bookId).Save(gl);
 
-    /// 这本账里有没有存过某个公司的快照（公司列表用）。
+    /// Whether this book has ever saved a snapshot for a company (used by the company list).
     public bool CompanyStored(int bookId, string companyCode) => StoreOf(bookId).Exists(companyCode);
 
-    /// 账本里切换公司：先存下要离开的公司，再载入另一个公司存过的快照，没有就从它的初始数据开始。切换后的保存由统一入口在写完后做。
+    /// Switch company inside the ledger: first save the company being left, then load the snapshot saved for the other company, or start from its initial data if there is none. Saving after the switch is done by the unified entry after the write.
     public void OpenCompany(int bookId, GlBook gl, string code)
     {
         var store = StoreOf(bookId);
         var target = gl.CatalogCode(code);
         if (target == gl.Company.Code && target == store.CurrentCompany) return;
         store.Save(gl);
-        gl.UnbindTables();   // 直连模式：离开的公司的数据库表对象不再用（数据留在库里）；新公司在 TryLoad 里重新绑
+        gl.UnbindTables();   // Direct mode: the database table objects of the company that was left are no longer used (the data stays in the database); the new company is bound again in TryLoad
         store.CurrentCompany = target;
         gl.UseCompany(target);
         if (!store.TryLoad(gl)) gl.Reset(false);
     }
 
-    /// 启动时打开默认账本：账套库里存过就载入，没有就用初始数据并存一份。
+    /// When starting, open the default ledger: load it if the book database has stored it, otherwise use the initial data and save a copy.
     internal GlBook LoadDefaultBook()
     {
         var gl = new GlBook(templates, defaultBookStore.CurrentCompany);
@@ -75,7 +75,7 @@ public sealed class MultiBookManager(
     IBookStore StoreOf(int bookId)
     {
         if (_stores.TryGetValue(bookId, out var store)) return store;
-        // 直连模式：存储只有一个当前公司代码，需要时才造。
+        // Direct mode: the store has only one current company code and is built when needed.
         if (_direct && registry.FindById(bookId) is { } rec)
             return _stores.GetOrAdd(bookId, _ => storeFactory!.Create(rec.Code)!);
         throw new NotFoundDomainException(L.T("Book is not loaded: #{0}", bookId));
@@ -90,18 +90,18 @@ public sealed class MultiBookManager(
         ?? registry.List(includeArchived: false).FirstOrDefault()
         ?? throw new NotFoundDomainException(L.T("No active book has been initialized yet"));
 
-    /// 活账本（json / postgres 模式）：按账套号找，第一次用时按模板建或从库里载入。直连模式没有活账本。
+    /// The live ledger (json / postgres mode): found by book number, built from the template on first use or loaded from the database. Direct mode has no live ledger.
     GlBook GetLiveBook(int bookId)
     {
         var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         return _liveBooks.GetOrAdd(rec.Id, _ => BuildGlBook(rec, seedDemoData: true));
     }
 
-    /// 在一本账上读：json / postgres 模式在活账本上加锁；直连模式载入一本新账（可重复读的只读事务，不加锁），用完丢掉。
+    /// Read on a book: in json / postgres mode it locks the live ledger; in direct mode it loads a new ledger (a repeatable-read read-only transaction, no lock) and drops it after use.
     public T Read<T>(int bookId, Func<GlBook, T> f) => Run(bookId, write: false, f);
 
-    /// 在一本账上写：json / postgres 模式在活账本上加锁；直连模式开事务、按账套加锁、载入一本新账。
-    /// 保存仍由调用方在 f 里调 Save（统一入口就是这样）；f 正常返回后直连模式提交事务，抛异常回滚，什么都不留。
+    /// Write on a book: in json / postgres mode it locks the live ledger; in direct mode it opens a transaction, locks by book and loads a new ledger.
+    /// Saving is still called by the caller in f (that is how the unified entry does it); after f returns normally the direct mode commits the transaction, and on an exception it rolls back and leaves nothing.
     public T Write<T>(int bookId, Func<GlBook, T> f) => Run(bookId, write: true, f);
 
     T Run<T>(int bookId, bool write, Func<GlBook, T> f)
@@ -122,9 +122,9 @@ public sealed class MultiBookManager(
         var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         EnsureReady(rec);
         var store = (IDirectBookStore)StoreOf(rec.Id);
-        // 只读操作（含预览 / 试过账）：可重复读的事务里试过账会写行，别的写操作同时提交了同一批行就会冲突（40001 / 23505）。
-        // 只读操作永远回滚、没有副作用，所以冲突时从头再来：不占账套锁，也不会让写操作等预览。
-        // 每次重来换一个新快照；写操作连续提交时一次预览可能连输几次，所以最多 8 次，重试之间按次数等一小会儿（10 ms × 次数 + 随机 0–9 ms）错开。
+        // Read-only operations (including preview / trial posting): a trial posting in a repeatable-read transaction writes rows, and if another write committed the same rows at the same time they conflict (40001 / 23505).
+        // A read-only operation always rolls back and has no side effects, so on a conflict it starts again from the beginning: it does not take the book lock, and writes never wait for a preview.
+        // Each retry takes a new snapshot; when writes commit one after another one preview may lose several times, so at most 8 times, with a short wait between retries by count (10 ms x count + random 0-9 ms) to stagger them.
         for (var attempt = 1; ; attempt++)
         {
             try { return RunOnce(rec, store, write, f); }
@@ -153,24 +153,24 @@ public sealed class MultiBookManager(
         }
         catch
         {
-            // 失败：这次操作写的数据全部撤销，只有已用掉的号码留下（和一直在内存里的账本一样，失败的过账不退号）。
+            // Failure: all the data written by this operation is undone, and only the numbers already used remain (as with a ledger that always stays in memory, a failed posting does not give the number back).
             if (write)
             {
                 try { op.Abandon(gl); }
-                catch { /* 撤销本身出错时事务照样回滚，抛出原来的异常 */ }
+                catch { /* If the undo itself fails the transaction still rolls back, and the original exception is thrown */ }
             }
             throw;
         }
         finally { _frame.Value = frame.Parent; }
     }
 
-    /// 直连模式每次操作用的新账本：只带基础设置，马上被库里的内容盖掉（不用建一遍演示数据）。
+    /// In direct mode, the new ledger used for each operation: it carries only the basic setup and is immediately overwritten by what is in the database (there is no need to build the demo data once).
     GlBook NewDirectBook(BookRecord rec, IBookStore store) =>
         rec.Id == _defaultBookId
             ? new GlBook(templates, store.CurrentCompany, seedStarterData: false)
             : new GlBook(SingleCatalogOf(rec, seedDemoData: false), rec.Code, seedStarterData: false);
 
-    /// 直连模式：这个账套的数据在库里了吗？没有（新建的内置账套之外的、或库被清过）就按模板建好存一份。
+    /// Direct mode: is this book's data in the database? If not (a book other than the newly created built-in ones, or the database was cleared) it is built from the template and one copy is saved.
     void EnsureReady(BookRecord rec)
     {
         if (_ready.ContainsKey(rec.Id)) return;
@@ -183,7 +183,7 @@ public sealed class MultiBookManager(
         }
     }
 
-    /// 账套登记（只读）：按账套号 / 代码 / 缺省找账套记录，不碰账本。
+    /// Book registry (read-only): find the book record by book number / code / default, without touching the ledger.
     public BookRecord ResolveRecord(int? bookId, string? bookCode)
     {
         if (bookId is int id && id > 0)
@@ -193,8 +193,8 @@ public sealed class MultiBookManager(
         return GetDefaultBookRecord();
     }
 
-    /// 模块开关的前置检查（API 在请求进端点之前调用，还没查用户）：路径上有账套号就按它找，否则按请求头/查询里的账套；
-    /// 账套解析不了返回 null，交给端点用自己的话报错。
+    /// Pre-check of the module switches (the API calls it before the request enters the endpoint, before the user is checked): if there is a book number in the path use it, otherwise use the book in the request header / query;
+    /// if the book cannot be resolved it returns null, and the endpoint reports the error in its own words.
     public bool? ModuleOn(BookModule mod, int? routeBookId, int? bookId, string? bookCode)
     {
         int id;
@@ -202,7 +202,7 @@ public sealed class MultiBookManager(
         catch (Exception) { return null; }
         if (_direct && !InFrame(id))
         {
-            // 直连模式：只读 book_setting.modules_off，不载入账本。
+            // Direct mode: only reads book_setting.modules_off, without loading the ledger.
             var rec = registry.FindById(id)!;
             EnsureReady(rec);
             return !((IDirectBookStore)StoreOf(id)).ModulesOff().Contains(mod);
@@ -354,8 +354,8 @@ public sealed class MultiBookManager(
             if (registry.CodeExists(code, excludeId: bookId))
                 throw new ConflictDomainException(L.T("The book code is already taken: {0}", code));
             oldCode = rec.Code;
-            // 账套数据存在数据库里时：内置账套（启动时按代码认的那几本）不能改码；新代码不能和别的账套落在同一个存储区域；
-            // 存储区域改名和登记行改码在一个事务里做完，再往下走 registry.Update（写的是同一个代码）。
+            // When the book's data is in the database: a built-in book (the ones recognized by code at startup) cannot change its code; a new code cannot land in the same storage area as another book;
+            // renaming the storage area and changing the code of the registry row are done in one transaction, and then it goes on to registry.Update (which writes the same code).
             if (lifecycle is { Persistent: true })
             {
                 if (templates.All.Any(c => c.Code.Equals(oldCode, StringComparison.OrdinalIgnoreCase)))
@@ -418,7 +418,7 @@ public sealed class MultiBookManager(
                 UpdatedAtUtc = now
             });
 
-            // 账套登记之后任何一步失败，都要把已经建出来的半成品账套（schema 和管理库里的行）清掉，再把原来的异常抛出去。
+            // If any step fails after the book is registered, the half-built book that was already created (schema and rows in the management database) must be cleaned up, and then the original exception is thrown.
             try
             {
                 var built = BuildGlBook(created, seedDemoData: false);
@@ -450,7 +450,7 @@ public sealed class MultiBookManager(
                     }
                     ApplyCompanyInfo(targetBook, created);
                     Save(created.Id, targetBook);
-                    // 账本快照以外的模块表（固定资产、审批、文件……）：数据库模式下一起复制，json 模式什么都不做。
+                    // Module tables other than the ledger snapshot (fixed assets, approval, files ...): copied together in database mode, and nothing is done in json mode.
                     lifecycle?.CopyModuleData(sourceBookId, created.Id, req.IncludeTransactions);
                 });
             }
@@ -489,9 +489,9 @@ public sealed class MultiBookManager(
         return ToSummary(created, "owner", ownerRole?.Name ?? L.T("Book owner"));
     }
 
-    /// 复制账套 / 从备份恢复成新账套时，账套登记之后某一步失败：数据库模式下把这个新账套整个清掉
-    /// （schema 和管理库里指向它的行，包括账套登记行），内存里的缓存也丢掉。清理自己出错不盖住原来的异常。
-    /// json 模式（lifecycle 不持久）什么都不做，和以前一样。
+    /// When copying a book / restoring from a backup as a new book fails at a step after the book is registered: in database mode this new book is removed entirely
+    /// (the schema and the rows in the management database that point to it, including the book registry row), and the cache in memory is dropped too. If the cleanup itself fails it does not cover the original exception.
+    /// In json mode (lifecycle is not persisted) nothing is done, as before.
     public void DiscardNewBook(int bookId)
     {
         if (lifecycle is not { Persistent: true }) return;
@@ -499,7 +499,7 @@ public sealed class MultiBookManager(
         _stores.TryRemove(bookId, out _);
         _ready.TryRemove(bookId, out _);
         try { lifecycle.DeleteBook(bookId); }
-        catch { /* 保留原来的异常 */ }
+        catch { /* Keep the original exception */ }
     }
 
     public BookSummaryView SetStatus(int actorUserId, int bookId, BookStatus status, string? ip = null)
@@ -531,7 +531,7 @@ public sealed class MultiBookManager(
             book.Reset(empty);
             ApplyCompanyInfo(book, rec);
             Save(bookId, book);
-            // 模块表也清空（数据库模式）；json 模式什么都不做。
+            // Module tables are also emptied (database mode); in json mode nothing is done.
             lifecycle?.ClearModuleData(bookId);
             return 0;
         });
@@ -573,7 +573,7 @@ public sealed class MultiBookManager(
         return created;
     }
 
-    /// 启动时把默认账本登记成某个账套：它的快照存在默认账套库里。
+    /// At startup register the default ledger as a book: its snapshot is stored in the default book database.
     void Register(int bookId, GlBook gl, IBookStore store)
     {
         _stores[bookId] = store;
@@ -581,14 +581,14 @@ public sealed class MultiBookManager(
         Remember(bookId, gl);
     }
 
-    /// 建好 / 登记好的账本：json / postgres 模式放进活账本表；直连模式不留账本，只记下"数据已经在库里"。
+    /// The ledger that was built / registered: in json / postgres mode it is put into the live ledger table; direct mode keeps no ledger and only records that "the data is already in the database".
     void Remember(int bookId, GlBook gl)
     {
         if (_direct) _ready[bookId] = true;
         else _liveBooks[bookId] = gl;
     }
 
-    /// 新建账套的第二步（复制账套用）：json / postgres 模式在刚建好的活账本上做（并从此留着它）；直连模式在新账套上开一次写操作。
+    /// Step two of creating a new book (used for copying a book): in json / postgres mode it works on the live ledger just created (and keeps it from then on); in direct mode it opens one write operation on the new book.
     void WriteNew(int bookId, GlBook built, Action<GlBook> init)
     {
         if (_direct)
@@ -622,8 +622,8 @@ public sealed class MultiBookManager(
     {
         var singleCatalog = SingleCatalogOf(rec, seedDemoData);
 
-        // 注册了账本存储工厂（postgres / direct 模式）：每个账套用自己的存储，库里存过就载入，没有才用模板数据并存一份。
-        // 没注册就一直是纯内存存储，和以前一样。
+        // A ledger store factory is registered (postgres / direct mode): each book uses its own store; if the database has it, it is loaded, and only if not is the template data used and one copy saved.
+        // When none is registered it stays a pure in-memory store, as before.
         IBookStore store;
         IBookStore? external = null;
         if (_direct) store = StoreOf(rec.Id);
@@ -636,7 +636,7 @@ public sealed class MultiBookManager(
         var gl = new GlBook(singleCatalog, rec.Code);
         if (external != null && store.TryLoad(gl)) return gl;
         ApplyCompanyInfo(gl, rec);
-        store.Save(gl);   // 直连模式：没有进行中的操作，整本写进库里
+        store.Save(gl);   // Direct mode: there is no operation in progress, the whole ledger is written into the database
         return gl;
     }
 
@@ -644,7 +644,7 @@ public sealed class MultiBookManager(
     {
         if (_direct)
         {
-            // 直连模式没有"已加载"的账本：每次都在库里改。
+            // Direct mode has no "loaded" ledger: every time the change is made in the database.
             Write(rec.Id, book =>
             {
                 ApplyCompanyInfo(book, rec);
@@ -673,7 +673,7 @@ public sealed class MultiBookManager(
         gl.M.Company.VatDueDay = rec.VatDueDay;
     }
 
-    /// 账套的汇总数字：直连模式用几条聚合查询（不载入账本、不占账套锁）；这本账正在本线程的操作里时用操作里的账本（看得到还没提交的改动）。
+    /// The summary numbers of a book: direct mode uses a few aggregate queries (the ledger is not loaded and the book lock is not taken); when this book is inside an operation of this thread, the ledger in the operation is used (so uncommitted changes are visible).
     (int PostedDocs, int Entries, int Taxes, int Contacts, int Items, decimal TotalDebit) CountsOf(BookRecord rec)
     {
         if (_direct && !InFrame(rec.Id))
@@ -685,7 +685,7 @@ public sealed class MultiBookManager(
         return Read(rec.Id, gl => (gl.Docs.CountPosted(), gl.Entries.Count, gl.M.Taxes.Count, gl.M.Contacts.Count, gl.M.Items.Count, gl.Entries.Totals().Debit));
     }
 
-    /// 本线程的异步流里有没有一个这本账的操作在进行（直连模式）。
+    /// Whether an operation on this book is in progress in the async flow of this thread (direct mode).
     bool InFrame(int bookId)
     {
         for (var fr = _frame.Value; fr != null; fr = fr.Parent) if (fr.BookId == bookId) return true;

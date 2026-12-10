@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 
 namespace Ledgerline.Application.Platform;
 
-/// 把账本里的可变对象（付款条件、保存的分析、汇兑调整记录等）在加锁时抄一份交出去：
-/// 类型不变、JSON 不变，但和账本里的原对象断开，锁外改不到账本。
+/// Copy the mutable objects in the ledger (payment terms, saved analyses, exchange adjustment records etc.) while the lock is held and hand the copy out:
+/// the type and JSON are unchanged, but it is disconnected from the original object in the ledger, so changes outside the lock cannot reach the ledger.
 public static class Snapshot
 {
     static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)

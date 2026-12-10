@@ -4,7 +4,7 @@ using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Application.Platform;
 
-// ---------- Request DTOs（原在 API 里，挪到应用层，API 只转发） ----------
+// ---------- Request DTOs (originally in the API, moved to the application layer; the API only forwards) ----------
 
 public sealed record SendNotificationReq(
     int? UserId,
@@ -41,8 +41,8 @@ public sealed record UpdateWebhookReq(
     string? Secret = null,
     bool? Active = null);
 
-/// 通知、数据保留、Webhook、运行指标的应用层入口：授权在这里做，API 只转发。
-/// 通知、保留策略、运行指标不属于某一个账套（账套可选），在这里直接查用户和权限；Webhook 按账套，经统一入口。
+/// The application-layer entry of notifications, data retention, webhooks and runtime metrics: authorization is done here, and the API only forwards.
+/// Notifications, retention policies and runtime metrics do not belong to one book (the book is optional); user and permissions are checked here directly; webhooks are per book and go through the unified entry.
 public sealed class InfraGovernanceApp(
     AccessControlService access,
     BookCommandExecutor exec,
@@ -53,7 +53,7 @@ public sealed class InfraGovernanceApp(
 {
     static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Changes webhook subscriptions only; nothing is posted")));
 
-    // ---------- 我的通知（只看自己的） ----------
+    // ---------- My notifications (only my own) ----------
 
     public IReadOnlyList<UserNotification> Notifications(int userId, bool unreadOnly, bool includeDismissed, string? category, int limit)
     {
@@ -67,7 +67,7 @@ public sealed class InfraGovernanceApp(
         return notifications.UnreadCount(userId);
     }
 
-    /// 发给自己不用额外权限；发给别人要设置管理权限。被对方的通知偏好挡掉时返回 null。
+    /// Sending to oneself needs no extra permission; sending to others needs setup management permission. Returns null when blocked by the recipient's notification preferences.
     public UserNotification? SendNotification(int userId, int? requestBookId, SendNotificationReq r)
     {
         access.RequireActiveUser(userId);
@@ -126,7 +126,7 @@ public sealed class InfraGovernanceApp(
         return notifications.UpdateSetting(userId, r.Category, r.Enabled, r.EmailDigest);
     }
 
-    // ---------- 数据保留策略（账套可选：不给账套就是平台级） ----------
+    // ---------- Data retention policies (the book is optional: without a book it is platform level) ----------
 
     public IReadOnlyList<RetentionPolicy> RetentionPolicies(int userId, int? bookId, int? requestBookId)
     {
@@ -159,7 +159,7 @@ public sealed class InfraGovernanceApp(
         return retention.RunAllDue(userId, dryRun, bookId);
     }
 
-    // ---------- Webhook（按账套） ----------
+    // ---------- Webhooks (per book) ----------
 
     public IReadOnlyList<WebhookSubscription> Webhooks(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, _ => webhooks.ListSubscriptions(c.BookId));
@@ -182,7 +182,7 @@ public sealed class InfraGovernanceApp(
             return id;
         }, x => $"#{x}");
 
-    /// 测试发送是异步的外部请求，不能放进账套锁里：先经统一入口查权限，再发。
+    /// A test send is an asynchronous external request and cannot be put inside the book lock: first check permission through the unified entry, then send.
     public async Task<WebhookDeliveryLog> TestWebhookAsync(Caller c, int id, bool dryRun, CancellationToken ct)
     {
         exec.Read(c, Permissions.SettingsManage, _ => 0);
@@ -192,9 +192,9 @@ public sealed class InfraGovernanceApp(
     public IReadOnlyList<WebhookDeliveryLog> WebhookDeliveries(Caller c, int? subscriptionId, int limit) =>
         exec.Read(c, Permissions.SettingsRead, _ => webhooks.ListDeliveries(c.BookId, subscriptionId, limit));
 
-    // ---------- 运行指标 ----------
+    // ---------- Runtime metrics ----------
 
-    /// 设置读或审计读二选一；都没有时按设置读报错。
+    /// Either setup read or audit read; when neither is present the error is for setup read.
     public TelemetryOverview TelemetryOverview(int userId, int? requestBookId)
     {
         access.RequireActiveUser(userId);

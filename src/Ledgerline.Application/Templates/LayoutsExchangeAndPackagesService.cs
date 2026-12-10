@@ -7,7 +7,7 @@ namespace Ledgerline.Application.Templates;
 
 /// RapidStart Configuration Package service: exports a book's master configuration
 /// (Accounts, Taxes, FiscalPositions, PaymentTerms, Locations) and idempotently applies it to any target book with dry-run support.
-/// 只做技术活：权限和审计在应用层 InfraIoApp 里。
+/// Only does the technical work: permissions and audit are in the application layer InfraIoApp.
 public sealed class RapidStartConfigPackageService(
     MultiBookManager books) : IConfigPackageService
 {
@@ -113,7 +113,7 @@ public sealed class RapidStartConfigPackageService(
         return snapshot;
     }
 
-    /// 账本由统一入口交来（已加锁、已设操作人，写完由入口保存），这里不取账本、不加锁、不保存。
+    /// The ledger is handed over by the unified entry (already locked, operator set, saved by the entry after the write), so it does not fetch the ledger, take locks or save here.
     public ConfigPackageApplyResult ApplyPackage(GlBook gl, int bookId, string bookCode, ConfigPackageSnapshot pkg, bool dryRun)
     {
         if (pkg == null)

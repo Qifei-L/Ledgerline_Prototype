@@ -2,7 +2,7 @@ using Ledgerline.Domain.FixedAssets;
 
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-// 账套库：固定资产。
+// Book database: fixed assets.
 
 /// Repository port for Fixed Assets master cards, depreciation books, ledger entries, and insurance policies.
 public interface IFixedAssetStore

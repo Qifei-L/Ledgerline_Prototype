@@ -213,7 +213,7 @@ public sealed record ProjectSummaryView(
 
 /// Multi-book Projects (WBS tasks, project usage/sales ledger, 4 BC/Rust WIP recognition methods + G/L bridge)
 /// and Resources (Person/Machine masters, cost/price rates, timesheet/usage ledger & utilization reporting) service.
-/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
+/// Every method goes through BookCommandExecutor (permissions, this book's lock, saving, audit); what is returned is a copy.
 public sealed class ProjectAndResourceService(
     IProjectAndResourceStore store,
     BookCommandExecutor exec)
@@ -1071,7 +1071,7 @@ public sealed class ProjectAndResourceService(
 
     /// Calculates WIP as of <paramref name="asOfDate"/> using one of the 4 BC/Rust WIP methods
     /// (CostValue, SalesValue, PercentageOfCompletion, CompletedContract) and stages the unposted snapshot.
-    /// 和原来一样按「读」的权限：只暂存未过账的 WIP 快照，不过账。
+    /// As before it follows the "read" permission: only stages the unposted WIP snapshot, does not post.
     public ProjectWipEntry CalculateWip(
         Caller caller,
         int projectId,
@@ -1447,7 +1447,7 @@ public sealed class ProjectAndResourceService(
     static LineReq JLine(string accountCode, decimal debit, decimal credit, string memo, string? dept = null, string? project = null) =>
         new(null, 0m, 0m, null, accountCode, debit, credit, memo, Dept: dept, Project: project);
 
-    /// The module's own voucher: 直接过账 is not checked, as for other system-created entries.
+    /// The module's own voucher: Direct posting is not checked, as for other system-created entries.
     static GlDoc PostGlVoucher(GlBook gl, DateTime postingDate, List<LineReq> lines, string? dept = null, string? project = null)
     {
         using var _ = gl.SystemPosting();
@@ -1777,7 +1777,7 @@ public sealed class ProjectAndResourceService(
         _ => throw new ArgumentException(L.T("Unsupported project consumption source type: {0} (available: Resource / Item / GlExpense)", raw))
     };
 
-    /// What this service holds that still uses a 模块功能: resources, WIP entries of projects not yet completed.
+    /// What this service holds that still uses a module feature: resources, WIP entries of projects not yet completed.
     public List<string> ModuleFeatureUse(int bookId, ModuleFeature f)
     {
         switch (f)

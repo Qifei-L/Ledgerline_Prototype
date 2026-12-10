@@ -34,27 +34,27 @@ public sealed record StmtLineView(int LineNo, string RowNo, string Description, 
 public sealed record VatStatementView(string Template, string Name, string Description, IReadOnlyList<StmtLineView> Lines);
 public sealed record StatementPreviewView(string Template, string Name, string From, string To, string Selection, string Currency, decimal? Rate,
     IReadOnlyList<StmtLineView> Lines);
-/// 增值税结算页（界面只读）：申报期间、默认期间、选中期间、测算、结算科目名和系统号、结算记录、按记录号的分录和起始分录、
-/// 按税种系统号的标签、名称表。
+/// The VAT settlement page (read-only for the UI): return periods, default period, selected period, the calculation, settlement account names and system ids, settlement records, entries and starting entries by record number,
+/// labels by tax code system id, the name table.
 public sealed record VatSettlementPageData(List<VatReturnPeriod> Periods, string DefaultPeriod, VatReturnPeriod? Period, SettleResult? Preview,
     string SettlementAccount, int SettlementAccountId, List<GlRegister> Registers, IReadOnlyDictionary<int, List<GlEntry>> RegisterEntries,
     IReadOnlyDictionary<int, GlEntry?> FirstEntries, IReadOnlyDictionary<int, string> TaxLabels, NamesView Names);
-/// 增值税申报报表页的抬头（界面只读）：报表模板、申报期间、默认期间、工作日期、可选的币种（本位币在前，再是各平行币种）。
+/// The heading of the VAT return report page (read-only for the UI): report template, return periods, default period, work date, selectable currencies (local currency first, then each parallel currency).
 public sealed record VatStatementPageHead(List<VatStatementName> Names, List<VatReturnPeriod> Periods, string DefaultPeriod, DateTime WorkDate,
     IReadOnlyList<string> Currencies);
-/// 预扣税页（界面只读）：按申报表汇总行、预扣税分录、预扣税种、按单号的单据系统号、名称表。
+/// The withholding tax page (read-only for the UI): summary rows by return, withholding tax entries, withholding tax codes, document system ids by document number, the name table.
 public sealed record WhtPageData(List<WhtFormLine> Lines, List<WhtEntry> Rows, List<Tax> Taxes, IReadOnlyDictionary<string, int> Docs, NamesView Names);
-/// 增值税申报卡片（界面只读）：申报、申报期间、报表行、期间内的增值税分录（不含结算）、本位币。
+/// The VAT return card (read-only for the UI): the return, its return period, report lines, VAT entries in the period (settlement excluded), local currency.
 public sealed record VatReturnCardData(VatReturn Return, VatReturnPeriod? Period, List<VatStatementLine> Lines, List<VatEntry> PeriodEntries, string CompanyCurrency);
-/// 增值税分录列表页的筛选；template / name / line / sel 是从增值税报表行钻取。
+/// The filter of the VAT entry list page; template / name / line / sel are for drilling down from a VAT report line.
 public sealed record VatEntryFilter(DateTime? From, DateTime? To, string? Type, string? TaxCode, string? Closed, string? Doc, int? No,
     string? Template, string? Name, int? Line, string? Sel);
-/// 增值税分录列表页（界面只读）：分录；钻取时 Drill 为真，带报表行的行号和说明，出错时带错误文字。
+/// The VAT entry list page (read-only for the UI): entries; when drilling down Drill is true, with the row number and description of the report line, and the error text on an error.
 public sealed record VatEntryListData(List<VatEntry> Rows, bool Drill, string? RowNo, string? Description, string? Error);
-/// 税种配置页（界面只读）：税种、按税种系统号的分配行文字和分录条数、按科目系统号的科目名。
+/// The tax codes page (read-only for the UI): tax codes, the allocation line text and entry count by tax code system id, the account names by account system id.
 public sealed record TaxListData(IReadOnlyList<Tax> Taxes, IReadOnlyDictionary<int, string> RepText, IReadOnlyDictionary<int, int> Entries,
     IReadOnlyDictionary<int, string> Accounts);
-/// 增值税申报期间列表（界面只读）：期间、按期间编号的未结分录条数。
+/// The VAT return period list (read-only for the UI): periods, the number of open entries by period number.
 public sealed record VatPeriodListData(IReadOnlyList<VatReturnPeriod> Periods, IReadOnlyDictionary<string, int> OpenCounts);
 public sealed record VatPeriodView(string No, string Start, string End, string Due, string Status, string? VatReturn);
 public sealed record VatReturnView(string No, string Period, string Start, string End, string Statement, string Selection, string Status,
@@ -64,14 +64,14 @@ public sealed record VatReturnLineView(string BoxNo, string RowNo, string Descri
 public sealed record SettleView(string DocNo, bool Posted, decimal NetVatPayable, IReadOnlyList<SettleLineView> Lines, RegisterView? Register);
 public sealed record SettleLineView(string Account, int TaxId, string TaxCode, string Type, string AmountType, decimal Base, decimal Amount, int Entries);
 
-/// 税务应用层：纯配置化税种、税务映射规则、预扣税、增值税（设置、试算、明细、申报表、申报期间、申报、结转）。
+/// The tax application layer: purely configurable taxes, tax mapping rules, withholding tax, VAT (setup, trial calculation, details, returns, return periods, filing, closing).
 public sealed class TaxApp(BookCommandExecutor exec)
 {
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
     static string? D(DateTime? d) => d?.ToString("yyyy-MM-dd");
     static string? T(DateTime? d) => d?.ToString("yyyy-MM-dd HH:mm");
 
-    // ---------- 税种、税务映射规则 ----------
+    // ---------- Tax codes, tax mapping rules ----------
 
     public IReadOnlyList<TaxView> Taxes(Caller c, TaxCategory? category) =>
         exec.Read(c, Permissions.TaxRead, gl =>
@@ -96,12 +96,12 @@ public sealed class TaxApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.TaxFiscalPositionCodeChanged,
             gl => FiscalPosition(gl, GlOps.RenameFiscalPositionCode(gl.M, id, r.Code)), v => $"#{v.Id} {v.Code}");
 
-    // ---------- 预扣税 ----------
+    // ---------- Withholding tax ----------
 
     public IReadOnlyList<TaxView> WhtSetup(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => gl.M.Taxes.Where(t => t.IsWithholding).Select(t => Tax(gl, t)).ToList());
 
-    /// 收付款（可带预扣税）。
+    /// Receipts / payments (can carry withholding tax).
     public PostedView Payment(Caller c, WhtPaymentReq r) =>
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Check(gl => WhtPaymentApproval(gl, r)), AuditAction.TaxPaymentPosted,
             gl => LedgerViews.Timed(gl, () => gl.PostWhtPayment(r)), v => $"{r.Invoice} → {v.Document.No}");
@@ -114,7 +114,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
             gl.WhtIn(form, from, to).GroupBy(w => w.ReturnForm)
                 .Select(g => new WhtTotalView(g.Key, g.Count(), g.Sum(x => x.Base), g.Sum(x => x.Amount))).ToList()));
 
-    // ---------- 增值税设置、试算、缴税 ----------
+    // ---------- VAT setup, trial calculation, tax payment ----------
 
     public VatSetupView VatSetup(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => new VatSetupView(VatSettings(gl), gl.M.Taxes.Select(t => Tax(gl, t)).ToList(),
@@ -139,7 +139,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt(L.T("Tax return")), AuditAction.TaxTaxPaymentPosted,
             gl => LedgerViews.Doc(gl, gl.PostTaxPayment(r)), v => v.No);
 
-    // ---------- 增值税明细、申报表 ----------
+    // ---------- VAT details, returns ----------
 
     public IReadOnlyList<VatEntryView> VatEntries(Caller c, DateTime? from, DateTime? to, string? type, string? taxCode, bool? closed, string? doc, string? tag) =>
         exec.Read(c, Permissions.TaxRead, gl =>
@@ -157,7 +157,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.TaxManage, ApprovalRequirement.Exempt(L.T("Tax setup")), AuditAction.TaxVatStatementSaved,
             gl => GlOps.PutVatStatement(gl.M, template, name, r).Select(l => StmtLine(l)).ToList(), _ => $"{template} / {name}");
 
-    /// 增值税报表试算：currency 空或本位币 = 本位币金额；平行币种 = 各分录上的该平行币种金额加总（Rate 不再有，为 null）。
+    /// VAT report trial calculation: currency empty or local currency = local currency amounts; a parallel currency = the sum of that parallel currency's amounts on the entries (Rate no longer exists, it is null).
     public StatementPreviewView StatementPreview(Caller c, string template, string name, DateTime from, DateTime to, string? selection, string? currency) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
@@ -166,17 +166,17 @@ public sealed class TaxApp(BookCommandExecutor exec)
                 gl.CalcStatement(template, name, from, to, selection ?? "all", slot).Select(x => StmtLine(x.Line, x.Amount, true)).ToList());
         });
 
-    /// 增值税申报报表页的抬头（界面只读）：报表模板、申报期间、默认期间（第一个有增值税分录的未关闭期间，否则最后一个期间，
-    /// 再否则工作日期的年份）、工作日期、可选的币种（本位币和各平行币种）。
+    /// The heading of the VAT return report page (read-only for the UI): report template, return periods, default period (the first open period that has VAT entries, otherwise the last period,
+    /// otherwise the year of the work date), work date, selectable currencies (local currency and each parallel currency).
     public VatStatementPageHead StatementPageHead(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => new VatStatementPageHead(gl.M.VatStatementNames.ToList(), gl.VatPeriods.ScanAll().ToList(),
             (gl.VatPeriods.ScanAll().FirstOrDefault(p => p.Status != VatPeriodStatus.Closed && gl.VatEntries.VatDateBetween(p.Start, p.End).Any())
                 ?? gl.VatPeriods.Last())?.No ?? gl.WorkDate.Year.ToString(),
             gl.WorkDate, [gl.Company.Currency, .. gl.M.ParallelCurrencies.Select(p => p.Currency)]));
 
-    /// 增值税申报报表页的结果（界面只读）：金额的币种和小数位、各行金额。currency 是本位币（或空）时按本位币；
-    /// 是平行币种时加总各分录上的该平行币种金额（每笔过账时按它自己日期的汇率换算好的）。
-    /// 模板配置不对时报 ArgumentException（页面照旧显示「报表计算异常」）。
+    /// The result of the VAT return report page (read-only for the UI): the currency and decimals of the amounts, the amount of each row. When currency is the local currency (or empty) it is by local currency;
+    /// when it is a parallel currency the amounts of that parallel currency on each entry are summed (each was converted at posting by the rate on its own date).
+    /// When the template configuration is wrong it reports ArgumentException (the page still shows "Report calculation error" as before).
     public (string Currency, int Decimals, List<VatStmtRow> Rows) StatementPageRun(Caller c, string template, string name, DateTime from, DateTime to,
         string selection, string? currency) =>
         exec.Read(c, Permissions.TaxRead, gl =>
@@ -186,7 +186,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
             return (p?.Currency ?? gl.Company.Currency, p?.Decimals ?? gl.Company.AmountDecimals, gl.CalcStatement(template, name, from, to, selection, slot));
         });
 
-    /// 增值税报表用哪个币种：空或本位币 = null（本位币），否则是平行币种的位置（不是平行币种时报错）。
+    /// Which currency the VAT report uses: empty or local currency = null (local currency), otherwise the position of the parallel currency (an error when it is not a parallel currency).
     static int? StatementSlot(GlBook gl, string? currency)
     {
         var code = (currency ?? "").Trim().ToUpperInvariant();
@@ -197,7 +197,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TaxRead, gl =>
             gl.DrillStatement(template, name, lineNo, from, to, selection ?? "all").Select(v => LedgerViews.Vat(gl, v)).ToList());
 
-    // ---------- 申报期间、申报、结转 ----------
+    // ---------- Return periods, filing, closing ----------
 
     public IReadOnlyList<VatPeriodView> Periods(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => gl.VatPeriods.ScanAll().Select(Period).ToList());
@@ -216,7 +216,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt(L.T("Tax return")), AuditAction.TaxVatReturnCreated,
             gl => Return(gl.CreateVatReturn(r.Period, r.Template, r.Statement)), v => v.No);
 
-    /// 申报动作：suggest（建议行）/ release（下达）/ reopen（重开）/ submit（提交）。
+    /// Return actions: suggest (suggest lines) / release / reopen / submit.
     public VatReturnView ReturnAction(Caller c, string no, string action)
     {
         var (audit, run) = action switch
@@ -238,7 +238,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
             return gl.DrillStatement(r.Template, r.Statement, line.LineNo, r.Start, r.End, r.Selection).Select(v => LedgerViews.Vat(gl, v)).ToList();
         });
 
-    /// 增值税结转：Post = false 只算不过账（读权限），Post = true 过账（申报权限）。
+    /// VAT closing: Post = false only works it out without posting (read permission), Post = true posts (return permission).
     public SettleView Settle(Caller c, VatSettleReq r) =>
         r.Post
             ? exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt(L.T("Tax return")), AuditAction.TaxVatSettled,
@@ -248,17 +248,17 @@ public sealed class TaxApp(BookCommandExecutor exec)
     public IReadOnlyList<RegisterView> Settlements(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => gl.Registers.OfSource("VATSTMT").Select(x => LedgerViews.Register(gl, x)).ToList());
 
-    // ---------- 界面 ----------
+    // ---------- UI ----------
 
-    /// 税种配置页：税种（界面只读），按税种系统号的分配行文字和分录条数（增值税 + 预扣税），分配行用到的科目名（按科目系统号）。
+    /// The tax codes page: tax codes (read-only for the UI), the allocation line text and entry count by tax code system id (VAT + withholding tax), and the account names used by allocation lines (by account system id).
     public TaxListData TaxList(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => new TaxListData(gl.M.Taxes.ToList(),
             gl.M.Taxes.ToDictionary(t => (int)t.Id, t => GlOps.RepText(gl.M, t.Repartition)),
             gl.M.Taxes.ToDictionary(t => (int)t.Id, t => gl.VatEntries.CountOfTax(t.Id) + gl.WhtEntries.CountOfTax(t.Id)),
             gl.M.Taxes.SelectMany(t => t.Repartition).Select(r => (int)r.AccountId).Where(a => a != 0).Distinct().ToDictionary(a => a, a => gl.M.AccLabel(a))));
 
-    /// 增值税分录列表页：按筛选取增值税分录（界面只读）。从增值税报表行钻取时（template / name / line / from / to 都有）
-    /// 取那一行的分录，并带上那一行（行号、说明）；钻取出错时带上错误文字、没有分录。
+    /// The VAT entry list page: VAT entries by the filter (read-only for the UI). When drilling down from a VAT report line (template / name / line / from / to all present)
+    /// take that line's entries and bring that line (row number, description); on a drill-down error bring the error text and no entries.
     public VatEntryListData VatEntryList(Caller c, VatEntryFilter f) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
@@ -276,8 +276,8 @@ public sealed class TaxApp(BookCommandExecutor exec)
                 .ToList(), false, null, null, null);
         });
 
-    /// 增值税结算页（界面只读）：申报期间（开始日期新的在前）、默认期间（第一个没关闭的，没有时为最后一个）、
-    /// 选中期间的结算测算（不过账）、结算科目名、已过账的结算记录（新的在前）和每条记录的分录、名称表（科目名、税种标签）。
+    /// The VAT settlement page (read-only for the UI): return periods (start date newest first), the default period (the first one not closed, the last when none),
+    /// the settlement calculation of the selected period (not posted), settlement account names, posted settlement records (newest first) and each record's entries, the name table (account names, tax labels).
     public VatSettlementPageData SettlementPage(Caller c, string period) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
@@ -292,8 +292,8 @@ public sealed class TaxApp(BookCommandExecutor exec)
                 gl.M.Taxes.ToDictionary(t => (int)t.Id, t => t.Label), NamesView.Of(gl));
         });
 
-    /// 预扣税页：按申报表汇总行、期间内的预扣税分录（docNo 有值时只要这张单据的）、预扣税种（界面只读），
-    /// 分录上付款单 / 发票的单据系统号（按单号）、名称表。
+    /// The withholding tax page: summary rows by return, withholding tax entries in the period (only this document's when docNo has a value), withholding tax codes (read-only for the UI),
+    /// the document system id of the payment document / invoice on the entry (by document number), the name table.
     public WhtPageData WhtPage(Caller c, string? form, DateTime from, DateTime to, string? docNo) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
@@ -304,11 +304,11 @@ public sealed class TaxApp(BookCommandExecutor exec)
             return new WhtPageData(gl.WhtReport(form, from, to), rows, gl.M.Taxes.Where(t => t.IsWithholding).ToList(), docs, NamesView.Of(gl));
         });
 
-    /// 预扣税页默认看的日期：最后一条预扣税分录的日期，没有时为允许过账的第一天。
+    /// The date the withholding tax page looks at by default: the date of the last withholding tax entry, or the first allowed posting day when there is none.
     public DateTime WhtLastDate(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => gl.WhtEntries.MaxDate() ?? gl.AllowFrom);
 
-    /// 增值税申报卡片：申报（界面只读）、它的申报期间、报表行、期间内的增值税分录（不含结算）、本位币；没有时为 null。
+    /// VAT return card: the return (read-only for the UI), its return period, report lines, VAT entries in the period (settlement excluded), local currency; null when there is none.
     public VatReturnCardData? ReturnCard(Caller c, string no) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
@@ -317,11 +317,11 @@ public sealed class TaxApp(BookCommandExecutor exec)
                 gl.VatEntries.VatDateBetween(r.Start, r.End).Where(v => v.Type != VatEntryType.Settlement).ToList(), gl.Company.Currency);
         });
 
-    /// 增值税申报列表：新的在前（界面只读）。
+    /// The VAT return list: newest first (read-only for the UI).
     public IReadOnlyList<VatReturn> ReturnList(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => gl.VatReturns.ScanAll().OrderByDescending(r => r.Start).ToList());
 
-    /// 增值税申报期间列表：新的在前（界面只读），以及每个期间里未结的增值税分录条数（按期间编号）。
+    /// The VAT return period list: newest first (read-only for the UI), and the number of open VAT entries in each period (by period number).
     public VatPeriodListData PeriodList(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
@@ -330,7 +330,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
                 p => gl.VatEntries.VatDateBetween(p.Start, p.End).Count(v => !v.Closed && v.Type != VatEntryType.Settlement)));
         });
 
-    // ---------- 抄出只读数据 ----------
+    // ---------- Copying out read-only data ----------
 
     internal static TaxRepView Rep(GlBook gl, TaxRep r) => new(r.Use, r.Doc, r.Percent,
         r.AccountId == 0 ? L.T("(This line's account)") : gl.M.AccLabel(r.AccountId), r.IsNonDeductible, r.Unrealized, r.Tags.ToList());

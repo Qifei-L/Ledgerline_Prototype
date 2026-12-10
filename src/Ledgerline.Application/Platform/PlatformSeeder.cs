@@ -76,7 +76,7 @@ public sealed class PlatformSeeder(
         if (seededBooks.TryGetValue("VN", out var vnBook))
             EnsureMembership(accountant.Id, vnBook.Id, viewerRole.Id, isDefault: false, assignedBy: admin.Id);
 
-        // 5. 默认组织：拥有全部初始账套；超级管理员是它的 Owner（组织管理员），其他演示账号是普通成员。登录要落在组织里。
+        // 5. Default organization: owns all the initial books; the super administrator is its Owner (organization administrator), the other demo accounts are ordinary members. Sign-in must land in an organization.
         orgService.EnsureDefaultOrgSeeded();
     }
 

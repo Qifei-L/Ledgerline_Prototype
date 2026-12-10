@@ -156,7 +156,7 @@ public sealed record InvoiceServiceOrderResult(
 /// After-Sales Service Management application service porting Service Items & Warranty checks,
 /// Loaner equipment lending/return, Service Contracts with monthly revenue deferral schedules,
 /// and Field Service Orders (warranty auto-application, dispatch, SLA compliance, and G/L invoicing).
-/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
+/// Every method goes through BookCommandExecutor (permissions, this book's lock, saving, audit); what is returned is a copy.
 public sealed class ServiceManagementService(
     IServiceManagementStore store,
     BookCommandExecutor exec)
@@ -500,7 +500,7 @@ public sealed class ServiceManagementService(
     }, r => r.Contract.No);
 
     /// Recognizes all unrecognized monthly deferral entries with PeriodDate <= upToDate and posts
-    /// DR Deferred Revenue / CR Service Revenue via GlOps.Post. 截止日不填就用账套今天。
+    /// DR Deferred Revenue / CR Service Revenue via GlOps.Post. If the cut-off date is not filled in the book's today is used.
     public RecognizeDeferralResult RecognizeDeferral(Caller caller, int contractId, DateTime? upToDate, RecognizeDeferralReq? req = null) =>
         exec.Write(caller, Permissions.GlPost, ServicePosting, AuditAction.ServiceDeferralRecognized, gl =>
     {
@@ -932,7 +932,7 @@ public sealed class ServiceManagementService(
     static LineReq JLine(string accountCode, decimal debit, decimal credit, string memo, string? dept = null, string? project = null) =>
         new(null, 0m, 0m, null, accountCode, debit, credit, memo, Dept: dept, Project: project);
 
-    /// The module's own voucher: 直接过账 is not checked, as for other system-created entries.
+    /// The module's own voucher: Direct posting is not checked, as for other system-created entries.
     static GlDoc PostGlVoucher(GlBook gl, DateTime postingDate, List<LineReq> lines, string? dept = null, string? project = null)
     {
         using var _ = gl.SystemPosting();
@@ -1045,7 +1045,7 @@ public sealed class ServiceManagementService(
         _ => throw new ArgumentException(L.T("Unsupported service order line type: {0} (available: Labor / Part / Fee)", raw))
     };
 
-    /// What this service holds that still uses a 模块功能: contracts quoted or signed, loaners not retired,
+    /// What this service holds that still uses a module feature: contracts quoted or signed, loaners not retired,
     /// service items with a warranty period.
     public List<string> ModuleFeatureUse(int bookId, ModuleFeature f) => f switch
     {

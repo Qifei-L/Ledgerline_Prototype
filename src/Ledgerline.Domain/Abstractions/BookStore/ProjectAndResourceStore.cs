@@ -2,7 +2,7 @@ using Ledgerline.Domain.Projects;
 
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-// 账套库：项目与资源。
+// Book database: projects and resources.
 
 /// Repository port for multi-book Projects (WBS Tasks, Project Ledger, WIP) and Resources (Masters & Usage Ledger).
 public interface IProjectAndResourceStore

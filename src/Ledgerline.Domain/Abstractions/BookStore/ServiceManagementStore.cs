@@ -2,7 +2,7 @@ using Ledgerline.Domain.Service;
 
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-// 账套库：售后服务（服务件、借用件、服务合同、服务单）。
+// Book database: after-sales service (service items, loaners, service contracts, service orders).
 
 /// Repository port for After-Sales Service Items, Loaners, Contracts, and Service Orders.
 public interface IServiceManagementStore

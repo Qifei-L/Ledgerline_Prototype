@@ -5,7 +5,7 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Platform;
 
-// ---------- Request DTOs（原在 API 里，挪到应用层，API 只转发） ----------
+// ---------- Request DTOs (originally in the API, moved to the application layer; the API only forwards) ----------
 
 public sealed record SetSecretReq(string Value);
 
@@ -17,8 +17,8 @@ public sealed record AssignBookRegionReq(string RegionCode, string? Shard = null
 
 public sealed record UpgradeDryRunReq(int? BookId = null, int? SimulatedFormat = null, GlSnapshot? Snapshot = null);
 
-/// 运行配置、密钥、运行日志、时区、备份、数据驻留、内嵌 PG、升级预演的应用层入口：授权和审计在这里做，API 只转发。
-/// 这些多数不属于某一个账套（账套可选），在这里直接查用户和权限；要读账套内容的（升级预演）经统一入口。
+/// The application-layer entry of runtime configuration, secrets, runtime logs, time zone, backup, data residency, embedded PG and upgrade rehearsal: authorization and audit are done here, and the API only forwards.
+/// Most of these do not belong to one book (the book is optional); user and permissions are checked here directly; those that read book content (upgrade rehearsal) go through the unified entry.
 public sealed class InfraRuntimeApp(
     AccessControlService access,
     BookCommandExecutor exec,
@@ -33,7 +33,7 @@ public sealed class InfraRuntimeApp(
     ISnapshotUpgradeRunner upgrades,
     IBookLifecycleStore? lifecycle = null)
 {
-    // ---------- 运行配置 ----------
+    // ---------- Runtime configuration ----------
 
     public RuntimeConfigSnapshot Config(int userId, int? bookId)
     {
@@ -41,7 +41,7 @@ public sealed class InfraRuntimeApp(
         return runtimeOptions.ToSafeSnapshot();
     }
 
-    // ---------- 运行时密钥 ----------
+    // ---------- Runtime secrets ----------
 
     public IReadOnlyList<SecretMetadata> Secrets(int userId)
     {
@@ -90,7 +90,7 @@ public sealed class InfraRuntimeApp(
         return user;
     }
 
-    // ---------- 运行日志 ----------
+    // ---------- Runtime logs ----------
 
     public IReadOnlyList<LogRecordEntry> Logs(int userId, int? bookId, string? level, string? category, int? limit)
     {
@@ -98,7 +98,7 @@ public sealed class InfraRuntimeApp(
         return logStore.Query(minLevel: level, categoryPrefix: category, limit: limit ?? 100);
     }
 
-    // ---------- 时区与账套时钟 ----------
+    // ---------- Time zone and the book clock ----------
 
     public IReadOnlyList<TimeZoneOption> TimeZones(int userId)
     {
@@ -112,7 +112,7 @@ public sealed class InfraRuntimeApp(
         return clock.GetContext(bookId);
     }
 
-    // ---------- 备份与恢复 ----------
+    // ---------- Backup and restore ----------
 
     public IReadOnlyList<BookBackupRecord> Backups(int userId, int bookId)
     {
@@ -136,7 +136,7 @@ public sealed class InfraRuntimeApp(
         return meta;
     }
 
-    /// 恢复为新账套：先按备份里的账套信息新建一个空账套（建账套本身也查权限、记审计），再把快照装进去。
+    /// Restore as a new book: first create an empty book from the book information in the backup (creating the book itself also checks permission and writes audit), then load the snapshot into it.
     public BackupRestoreResult RestoreBackup(int userId, string backupId, RestoreBackupReq req, string? ip)
     {
         var actor = access.RequireActiveUser(userId);
@@ -162,13 +162,13 @@ public sealed class InfraRuntimeApp(
             ip);
 
         int postedDocs, entries;
-        // 新账套登记之后任何一步失败，都要把这个半成品账套清掉（数据库模式），再抛原来的异常。
+        // If any step fails after the new book is registered, this half-finished book must be removed (database mode), and then the original exception is thrown.
         try
         {
         postedDocs = 0; entries = 0;
         books.Write(created.Id, targetGl =>
         {
-            // 数据库模式的备份带着模块表内容：在新账套里一个事务装回去（账本快照下面照旧装）。
+            // A backup in database mode carries the module table contents: they are loaded back in the new book in one transaction (the ledger snapshot below is loaded as before).
             if (source.ModuleData != null) lifecycle?.ImportModuleData(created.Id, source.ModuleData);
             targetGl.FromSnapshot(source.Snapshot);
             targetGl.M.Company.Code = created.Code;
@@ -177,7 +177,7 @@ public sealed class InfraRuntimeApp(
             targetGl.M.Company.Currency = created.Currency;
             targetGl.M.Company.AmountDecimals = created.AmountDecimals;
             targetGl.M.Company.VatDueDay = created.VatDueDay;
-            // 变更日志随账套原样带过来；再加一行：谁、何时、从哪个备份恢复。
+            // The change log comes over with the book unchanged; then one more line is added: who, when, restored from which backup.
             var prevActor = targetGl.M.Actor;
             targetGl.M.Actor = new BookActor(actor.Id, actor.DisplayName != "" ? actor.DisplayName : actor.Username, ActorChannel.Api);
             try
@@ -244,7 +244,7 @@ public sealed class InfraRuntimeApp(
         return new { ok = true, backupId };
     }
 
-    // ---------- 数据驻留 ----------
+    // ---------- Data residency ----------
 
     public IReadOnlyList<DataRegionDef> ResidencyRegions(int userId)
     {
@@ -276,7 +276,7 @@ public sealed class InfraRuntimeApp(
         return a;
     }
 
-    // ---------- 内嵌 PostgreSQL ----------
+    // ---------- Embedded PostgreSQL ----------
 
     public EmbeddedPgStatus EmbeddedPg(int userId, int? bookId)
     {
@@ -284,7 +284,7 @@ public sealed class InfraRuntimeApp(
         return embeddedDb.GetStatus();
     }
 
-    // ---------- 数据升级 ----------
+    // ---------- Data upgrade ----------
 
     public object UpgradeSteps(int userId)
     {

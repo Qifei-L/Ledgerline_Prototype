@@ -2,7 +2,7 @@ using Ledgerline.Domain.Wms;
 
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-// 账套库：仓库（库位、作业、调拨单、存货重估）。
+// Book database: warehouse (bins, activities, transfer orders, inventory revaluation).
 
 /// Repository port for Advanced Warehouse WMS bins, bin contents, activities, two-step transfer orders, and inventory revaluations.
 public interface IWmsStore

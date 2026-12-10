@@ -2,7 +2,7 @@ using Ledgerline.Domain.Files;
 
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-// 账套库：附件、单据历史。
+// Book database: attachments, document history.
 
 /// Metadata repository for book-scoped file attachments.
 public interface IFileAttachmentStore

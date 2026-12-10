@@ -3,14 +3,14 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-// 账套库：BC 设置（用户过账窗口、维度和维度规则、商品计量单位换算、商品变体）。原来放在 BcConfigService 的内存状态里。
-// 角色中心（RoleCenters）是代码里的常量模板，不是用户数据，不存。
+// Book database: BC setup (user posting window, dimensions and dimension rules, item unit of measure conversions, item variants). It used to live in the in-memory state of BcConfigService.
+// Role centers (RoleCenters) are constant templates in code, not user data, and are not stored.
 
-/// 一个账套的 BC 设置全部内容（读出来的是副本）。Next* = 各类下一个 id（删了最大的以后也不回头用）。
+/// All the content of one book's BC setup (what is read out is a copy). Next* = the next id of each kind (not reused even after the largest one is deleted).
 public sealed class BcConfigData
 {
     public List<UserPostingSetup> UserSetups { get; set; } = [];
-    /// 维度按加入的先后。
+    /// Dimensions are in the order they were added.
     public List<DimensionDef> Dimensions { get; set; } = [];
     public List<DefaultDimensionRule> DefaultDimensions { get; set; } = [];
     public List<DimensionCombinationRule> DimensionCombinations { get; set; } = [];
@@ -22,21 +22,21 @@ public sealed class BcConfigData
     public int NextVariantId { get; set; } = 1;
 }
 
-/// BC 设置的存放处。Load 返回 null = 这个账套还没初始化过（由调用方放种子、再 Initialize）。
-/// 写入的方法每次只写变了的那几条，和调用方内存里的改动一一对应。
+/// The store of BC setup. Load returning null = this book has not been initialized yet (the caller puts in the seed, then Initialize).
+/// Each write method writes only the few rows that changed, matching the changes in the caller's memory one to one.
 public interface IBcConfigStore
 {
-    /// 账套的模块数据被整体换掉（复制、重置、从备份恢复、删除）时触发，参数是账套 id：调用方要丢掉自己缓存的这个账套的设置。
+    /// Triggered when a book's module data is replaced as a whole (copy, reset, restore from backup, delete); the argument is the book id: the caller must drop the settings of this book it has cached.
     event Action<int>? BookDataReplaced;
 
     BcConfigData? Load(int bookId);
-    /// 第一次初始化：把种子整个写进去（已经初始化过就什么都不做）。
+    /// First initialization: write the whole seed in (if it has already been initialized nothing is done).
     void Initialize(int bookId, BcConfigData data);
 
     void PutUserSetup(int bookId, UserPostingSetup setup);
     void RemoveUserSetup(int bookId, UserId userId);
 
-    /// 维度和它们的维度值整个换成给定的这些（按给的顺序）。
+    /// Replace the dimensions and their dimension values entirely with the given ones (in the given order).
     void ReplaceDimensions(int bookId, IReadOnlyList<DimensionDef> dimensions);
 
     void PutDefaultDimension(int bookId, DefaultDimensionRule rule, int nextId);
@@ -45,7 +45,7 @@ public interface IBcConfigStore
     void PutCombination(int bookId, DimensionCombinationRule rule, int nextId);
     void RemoveCombination(int bookId, int id);
 
-    /// 一次写几条计量单位（改基本单位时同一个商品的几条一起变）。
+    /// Write several units of measure at once (when the base unit is changed several rows of the same item change together).
     void PutItemUoms(int bookId, IReadOnlyList<ItemUom> uoms, int nextId);
     void RemoveItemUom(int bookId, int id);
 

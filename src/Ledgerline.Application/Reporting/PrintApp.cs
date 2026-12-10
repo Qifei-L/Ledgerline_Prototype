@@ -16,13 +16,13 @@ public sealed record RenderPdfReq(
     string? FooterText = null,
     string? Html = null);
 
-/// 出好的打印文件：文件名不带扩展名，扩展名按实际格式（pdf 或退回的 html）。
+/// The print file that was produced: the file name has no extension, and the extension follows the actual format (pdf or the fallback html).
 public sealed record RenderedPrintFile(PdfRenderResult Result, string FileBase)
 {
     public string FileName => $"{FileBase}.{(Result.Format.Equals("pdf", StringComparison.OrdinalIgnoreCase) ? "pdf" : "html")}";
 }
 
-/// 打印成 PDF 的应用层入口：标准报表按报表读权限出 HTML；直接给 HTML 的要报表导出权限。API 只转发、设响应头。
+/// The application-layer entry for printing to PDF: standard reports produce HTML by report read permission; giving HTML directly needs report export permission. The API only forwards and sets the response headers.
 public sealed class PrintApp(
     StandardReportService reports,
     IPdfRenderer pdfRenderer,
@@ -49,7 +49,7 @@ public sealed class PrintApp(
         {
             if (books.FindRecord(c.BookId) == null)
                 throw new NotFoundDomainException(L.T("Book does not exist: #{0}", c.BookId));
-            // 渲染是异步的外部进程，不能放进账套锁里：先经统一入口查权限，再渲染。
+            // Rendering is an asynchronous external process and cannot be put inside the book lock: first check permission through the unified entry, then render.
             exec.Read(c, Permissions.ReportsExport, _ => 0);
             html = req.Html;
             fileBase = $"document-{c.BookId}-{DateTime.UtcNow:yyyyMMdd}";

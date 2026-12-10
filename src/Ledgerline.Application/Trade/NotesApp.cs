@@ -8,14 +8,14 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Trade;
 
-/// 贷项 / 借项通知单（SCM/PCM、SDN/PDN）、退货订单（SRO/PRO → 收货/发货 → 贷项通知单，可撤销）、已退未开票报表。
-/// 每个方法先经过 BookCommandExecutor（权限、锁、要过账的先过审批），写操作再记审计；返回只读数据。
+/// Credit / debit memos (SCM/PCM, SDN/PDN), return orders (SRO/PRO -> receive / ship -> credit memo, can be undone), returned-not-invoiced report.
+/// Every method first goes through BookCommandExecutor (permissions, lock, and for those to be posted, approval first), writes are then audited; it returns read-only data.
 public sealed class NotesApp(BookCommandExecutor exec)
 {
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
     static string? D(DateTime? d) => d?.ToString("yyyy-MM-dd");
 
-    // ---------- 通知单 ----------
+    // ---------- Memos ----------
 
     public IReadOnlyList<NoteView> Notes(Caller c, bool isDebitNote, string? side, string? status) =>
         exec.Read(c, Permissions.TradeRead, gl => ListNotes(gl, isDebitNote, side, status));
@@ -23,7 +23,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
     public NoteView Note(Caller c, bool isDebitNote, string no) =>
         exec.Read(c, Permissions.TradeRead, gl => GetNote(gl, isDebitNote, no));
 
-    /// 新建通知单草稿；PostImmediately 时直接过账（先过审批）。
+    /// Create a new memo draft; with PostImmediately it posts directly (approval first).
     public NoteView NewNote(Caller c, bool isDebitNote, NoteDraftReq r)
     {
         var kind = isDebitNote ? NoteText.ParseDebitSide(r.Side) : NoteText.ParseCreditSide(r.Side);
@@ -39,7 +39,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
             }, NoteNo);
     }
 
-    /// 从原发票复制出通知单；PostImmediately 时直接过账。
+    /// Create a memo by copying from the original invoice; with PostImmediately it posts directly.
     public NoteView CopyFromInvoice(Caller c, bool isDebitNote, CopyFromInvoiceReq r) =>
         exec.Write(c, CopyPerm(r), ApprovalRequirement.Check(gl => CopyApproval(gl, isDebitNote, r)),
             r.PostImmediately
@@ -77,9 +77,9 @@ public sealed class NotesApp(BookCommandExecutor exec)
             return PostedOf(gl, doc);
         }, v => $"{no} → {v.No}");
 
-    // ---------- 通知单卡片（页面边填边存，过账时才查） ----------
+    // ---------- Memo card (the page saves as you fill in, and checks only at posting) ----------
 
-    /// 一张通知单草稿（还没过账的、已过账的都给），不是这一类时找不到。
+    /// One memo draft (both unposted and posted ones are given); not found when it is not of this kind.
     public DraftNoteView NoteDraft(Caller c, bool isDebitNote, string no) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
@@ -88,7 +88,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
             return DraftOf(gl, d);
         });
 
-    /// 保存草稿：no = null 新建；往来方、行可以先不全，过账时才查。
+    /// Save the draft: no = null creates a new one; the party and lines may be incomplete, and are checked only at posting.
     public DraftNoteView SaveNote(Caller c, bool isDebitNote, string? no, NoteDraftReq r)
     {
         var kind = isDebitNote ? NoteText.ParseDebitSide(r.Side) : NoteText.ParseCreditSide(r.Side);
@@ -98,7 +98,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
             gl => DraftOf(gl, NoteOps.SaveNoteDraft(gl, kind, no, r)), v => v.No);
     }
 
-    /// 草稿的合计：按草稿试过账一遍（和过账同一条路，含更正时先冲销原单），取往来分录上的含税合计；税额 = 含税合计 − 不含税。
+    /// The draft's totals: trial-post the draft once (the same path as posting, and for a correction the original is reversed first), and take the total including tax from the party entry; tax amount = total including tax - excluding tax.
     public NoteTotalsView NoteTotals(Caller c, string no) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
@@ -114,7 +114,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
                 TradeViews.ParallelTotals(gl, p));
         });
 
-    /// 通知单卡片要选的（界面只读）。
+    /// What the memo card needs to pick from (read-only for the UI).
     public NoteCardData NoteCardPage(Caller c) =>
         exec.Read(c, Permissions.TradeRead, gl => new NoteCardData(Parties(gl), gl.M.Locations.Select(l => l.Name).ToList(),
             gl.M.Currencies.Select(x => x.Code).ToList(), gl.M.Company.Currency, TaxPicks(gl), Reasons(gl),
@@ -124,7 +124,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
                 .Select(d => new InboundDocPick(d.No, d.Kind.Text(), gl.M.ContactById(d.ContactId)?.Name ?? "", D(d.Date))).ToList(),
             InvoicePicks(gl), LedgerApp.DefaultPostDateOf(gl), DefaultLoc(gl)));
 
-    /// 从已过账发票复制时可选的商品行：贷项通知单 / 退货订单按还能冲减的数量（开票数量减去已冲减 / 已退的），借项通知单按开票数量。
+    /// The item lines selectable when copying from a posted invoice: for credit memos / return orders by the quantity that can still be credited (invoiced quantity less what was already credited / returned), for debit memos by the invoiced quantity.
     public IReadOnlyList<InvoiceCopyLineView> InvoiceCopyLines(Caller c, string invoiceNo, bool forDebitNote) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
@@ -154,7 +154,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
             return new CreditMemoAppliedView(appNo, e.DocNo, e.No, e.Open, e.Remaining, e.RemainingLcy);
         }, v => $"{v.DocumentNo} #{v.ApplicationNo}");
 
-    // ---------- 退货订单 ----------
+    // ---------- Return orders ----------
 
     public IReadOnlyList<ReturnOrderView> ReturnOrders(Caller c, string? side) =>
         exec.Read(c, Permissions.TradeRead, gl =>
@@ -173,17 +173,17 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Return order draft")), AuditAction.TradeReturnOrderCreated,
             gl => ReturnOrderOf(gl, ReturnOrderOps.NewReturnOrder(gl, r)), v => v.No);
 
-    /// 保存退货订单（页面边填边存）：no = null 新建；还没收货 / 发货 / 开贷项过的才能改。往来方、行可以先不全，收货 / 发货 / 开贷项时才查。
+    /// Save a return order (the page saves as you fill in): no = null creates a new one; it can be changed only if nothing was received / shipped / credited yet. The party and lines may be incomplete, and are checked only on receive / ship / credit memo.
     public ReturnOrderView SaveReturnOrder(Caller c, string? no, ReturnOrderReq r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Return order draft")), AuditAction.TradeReturnOrderSaved,
             gl => ReturnOrderOf(gl, ReturnOrderOps.SaveReturnOrder(gl, no, r)), v => v.No);
 
-    /// 删除退货订单：只有还没收货 / 发货 / 开贷项过的。
+    /// Delete a return order: only one that has not been received / shipped / credited yet.
     public DeletedView<string> DeleteReturnOrder(Caller c, string no) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Return order draft")), AuditAction.TradeReturnOrderDeleted,
             gl => new DeletedView<string>(ReturnOrderOps.DeleteReturnOrder(gl.M, no).No), v => v.Deleted);
 
-    /// 退货订单卡片要选的（界面只读）。
+    /// What the return order card needs to pick from (read-only for the UI).
     public ReturnCardData ReturnCardPage(Caller c) =>
         exec.Read(c, Permissions.TradeRead, gl => new ReturnCardData(Parties(gl), gl.M.Locations.Select(l => l.Name).ToList(),
             gl.M.Currencies.Select(x => x.Code).ToList(), gl.M.Company.Currency, TaxPicks(gl), Reasons(gl), InvoicePicks(gl),
@@ -209,7 +209,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Undo purchase return shipment")), AuditAction.TradeReturnShipmentUndone,
             gl => ReturnDoc(gl, ReturnOrderOps.UndoReturnShipment(gl, no, r)), v => $"{no} → {v.No}");
 
-    // ---------- 已退未开票 ----------
+    // ---------- Returned, not invoiced ----------
 
     public ReturnedNotCreditedView ReturnedNotCredited(Caller c, DateTime? asOf) =>
         exec.Read(c, Permissions.InventoryRead, gl =>
@@ -223,11 +223,11 @@ public sealed class NotesApp(BookCommandExecutor exec)
                 rows.Where(r => r.Side == "PurchaseReturn").Sum(r => r.ExpectedOpen));
         });
 
-    // ---------- 界面 ----------
+    // ---------- UI ----------
 
-    /// 贷项 / 借项通知单页（界面只读）：草稿（还没过账的）、已过账的通知单、每张已过账单据的往来分录和冲的单据号（按单据系统号），
-    /// 往来方、已过账的销售 / 采购发票（新的在前）、有入库数量的采购收货单 / 发票（新的在前）、明细科目（按代码排）、
-    /// 未冻结的商品和税种、仓库、默认仓库名、商品附加费、未结清的发票 / 借项往来分录、名称表、公司名。
+    /// The credit / debit memo page (read-only for the UI): drafts (not yet posted), posted memos, the party entries and the number of the document reversed for each posted document (by document system id),
+    /// parties, posted sales / purchase invoices (newest first), purchase receipts / invoices that have an inbound quantity (newest first), detail accounts (sorted by code),
+    /// items and tax codes that are not blocked, warehouses, default warehouse name, item charges, open invoice / debit-memo party entries, the name table, company name.
     public NotePageData NotePage(Caller c, bool isDebitNote) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
@@ -252,8 +252,8 @@ public sealed class NotesApp(BookCommandExecutor exec)
                 gl.M.ItemCharges.ToList(), open, NamesView.Of(gl));
         });
 
-    /// 退货订单页（界面只读）：退货订单（新的在前）、已退未开票的截止日期（asOf 空时取最晚的已过账单据日期和默认过账日期中较晚的）
-    /// 和那天的已退未开票行、往来方、已过账单据（新的在前）、未冻结的存货商品（按编号）、仓库、默认仓库名、名称表、公司名。
+    /// The return order page (read-only for the UI): return orders (newest first), the cut-off date of returned-not-invoiced (when asOf is empty, the later of the latest posted document date and the default posting date)
+    /// and the returned-not-invoiced rows on that day, parties, posted documents (newest first), inventory items that are not blocked (by number), warehouses, default warehouse name, the name table, company name.
     public ReturnPageData ReturnPage(Caller c, DateTime? asOf) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
@@ -268,7 +268,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
                 NamesView.Of(gl), gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, i => i.No));
         });
 
-    // ---------- 权限、审批 ----------
+    // ---------- Permissions, approval ----------
 
     static string NoteNo(NoteView v) => v switch { DraftNoteView d => d.No, PostedNoteView p => p.No, _ => "" };
 
@@ -339,7 +339,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         return new PostingApprovalCheck(docType, o.No, amt, CurrencyOf(gl, o.Currency));
     }
 
-    // ---------- 抄数据（只在锁里调用） ----------
+    // ---------- Copying data (only called inside the lock) ----------
 
     static List<NoteView> ListNotes(GlBook gl, bool isDebitNote, string? side, string? status)
     {

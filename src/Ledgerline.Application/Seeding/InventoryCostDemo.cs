@@ -2,7 +2,7 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Seeding;
 
-/// DEMO: item charges (商品附加费) on an imported steel batch, and a receipt invoiced in the next month (货到票未到).
+/// DEMO: item charges on an imported steel batch, and a receipt invoiced in the next month (goods received, invoice not yet received).
 /// VAT is placed so that the tax amounts of the existing returns stay the same: the goods vendor is foreign (0%, the import VAT
 /// is customs' business), international freight is zero-rated, customs duty is not VAT, and the steel is exported (0%).
 public static class InventoryCostDemo
@@ -30,7 +30,7 @@ public static class InventoryCostDemo
             [new(SourceCategory: TaxCategory.Vat, DestTax: "IMP0")]));
         GlOps.PutFiscalPosition(m, new("CUSTOMS", L.T("Customs (duty and import VAT)"), L.T("Customs duty is not subject to VAT; import VAT uses the full-tax type"),
             [new(SourceTax: "VAT13", DestTax: "NOVAT"), new(SourceTax: "VAT6", DestTax: "NOVAT")]));
-        // A foreign goods vendor posts its goods with the 进口 business group.
+        // A foreign goods vendor posts its goods with the Import business group.
         GlOps.PutGeneralSetup(m, new(L.T("Import"), L.T("Steel"), null, "640103", "1401", "1901", OverheadApplied: "640190"));
         // Item charges: purchase account and direct cost applied account (the same clearing account).
         foreach (var bus in new[] { L.T("Domestic"), L.T("Import") })
@@ -62,7 +62,7 @@ public static class InventoryCostDemo
     }
 
     /// November / December (October closed for posting): a second export, the forwarder's and customs' invoices assigned to the
-    /// October receipt, Adjust Cost for the two steel items; then the 货到票未到 case.
+    /// October receipt, Adjust Cost for the two steel items; then the goods received, invoice not yet received case.
     public static void NovemberDecember(GlBook gl)
     {
         var m = gl.M;
@@ -76,7 +76,7 @@ public static class InventoryCostDemo
             ExternalDocNo: L.T("Customs payment certificate 2611-0042")));
         gl.AdjustCost([GlOps.FindItem(m, Cr).Id, GlOps.FindItem(m, Ss).Id]);
 
-        // 货到票未到: received 11-28 at the order price; one part exported 12-01; the invoice comes 12-05 at 5,050.
+        // Goods received, invoice not yet received: received 11-28 at the order price; one part exported 12-01; the invoice comes 12-05 at 5,050.
         var pipe = GlOps.Post(gl, new("receipt", D(2026, 11, 28), L.T("Shanghai Steel Supply"), L.T("Main warehouse"), null, [Ln(Pipe, 20, 5000)], ExternalDocNo: "SHGC-DN-1128"));
         GlOps.Post(gl, new("sale", D(2026, 12, 1), "Pacific Trading", L.T("Main warehouse"), null, [Ln(Pipe, 8, 6500)], ExternalDocNo: "PT-PO-1201"));
         GlOps.Post(gl, new("purchase", D(2026, 12, 5), L.T("Shanghai Steel Supply"), L.T("Main warehouse"), null,

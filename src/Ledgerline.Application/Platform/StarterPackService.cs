@@ -31,7 +31,7 @@ public sealed class StarterPackService
 
     public StarterPackApplyResult ApplyToBook(Caller c, string packCode)
     {
-        // 原来先查权限、再查账套和模板包；保持同样的报错顺序。
+        // It used to check permissions first and then the book and the template pack; the same order of errors is kept.
         _exec.Read(c, Permissions.GlCoaManage, _ => 0);
 
         var rec = _books.FindRecord(c.BookId)
@@ -77,7 +77,7 @@ public sealed class StarterPackService
                 addedCodes.Add(acc.Code);
             }
 
-            // 模块开关: the pack's default_modules are on, every other switchable module off (总账、税务、应收应付、银行 always on).
+            // Module switches: the pack's default_modules are on, every other switchable module off (G/L, tax, receivables and payables, bank always on).
             if (pack.Modules is { } on)
                 foreach (var m in Enum.GetValues<BookModule>())
                     gl.M.SetModule(m, on.Contains(m));

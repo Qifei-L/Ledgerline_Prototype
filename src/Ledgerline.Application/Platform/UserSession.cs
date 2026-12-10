@@ -2,8 +2,8 @@ using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Application.Platform;
 
-/// 界面的登录会话：这个浏览器连接里是谁、在用哪本账。Blazor 每个连接一份（scoped），
-/// 界面调用应用层时用 Caller 带上它；没登录、没选账套就拒绝，不会落到某个默认用户或全局那本账上。
+/// The UI's sign-in session: who is in this browser connection and which book they use. One per Blazor connection (scoped),
+/// and when the UI calls the application layer it carries it with Caller; without signing in or without picking a book it is refused and never falls onto some default user or the global book.
 public sealed class UserSession(AuthService auth, AccessControlService access)
 {
     int _userId;
@@ -17,13 +17,13 @@ public sealed class UserSession(AuthService auth, AccessControlService access)
 
     public int BookId => _bookId > 0 ? _bookId : throw new ValidationDomainException(L.T("Select a book first"));
 
-    /// 当前调用方；没登录或没选账套时拒绝。
+    /// The current caller; refused when not signed in or no book is picked.
     public Caller Caller => new(UserId, BookId, Ledgerline.Domain.GeneralLedger.ActorChannel.Page, _ip);
 
-    /// 这个用户能打开的账套。
+    /// The books this user can open.
     public IReadOnlyList<UserBookAccessView> Books => access.GetUserBookAccess(UserId);
 
-    /// 用户名或邮箱 + 密码登录；登录后先打开默认账套（个人偏好里的，其次成员关系里标为默认的，再其次第一本）。
+    /// Sign in with user name or email + password; after signing in the default book is opened first (the one in personal preferences, then the one marked default in the memberships, then the first).
     public UserView SignIn(string login, string password, string? ip = null)
     {
         var s = auth.Login(new LoginReq(login, password, "web"), ip);
@@ -38,7 +38,7 @@ public sealed class UserSession(AuthService auth, AccessControlService access)
         return s.User;
     }
 
-    /// 换账套：只能换到这个用户有成员关系的账套。
+    /// Switch book: only to a book the user has a membership in.
     public void SelectBook(int bookId)
     {
         if (!access.CanAccessBook(UserId, bookId))

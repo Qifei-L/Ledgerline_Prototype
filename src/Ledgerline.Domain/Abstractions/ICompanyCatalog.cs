@@ -16,7 +16,7 @@ public record CompanyDef(
     DateTime AllowTo,
     Action<BcMaster>? Setups = null)
 {
-    /// Setups: the template's switch values (总账 / 销售 / 采购 / 存货设置, modules), written when the book is made.
+    /// Setups: the template's switch values (G/L / Sales / Purchases / Inventory setup, modules), written when the book is made.
     public CompanyInfo Info() => new()
     {
         Code = Code,

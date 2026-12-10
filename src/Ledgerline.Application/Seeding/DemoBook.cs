@@ -15,7 +15,7 @@ public static class DemoBook
     static LineReq J(string acc, decimal debit, decimal credit, string memo, List<AllocReq>? alloc = null) =>
         new(null, 0, 0, null, acc, debit, credit, memo, Allocations: alloc);
 
-    /// A voucher line on the 工行 bank account: the bank ledger records it and posts its G/L account (1002 is a control account).
+    /// A voucher line on the ICBC bank account: the bank ledger records it and posts its G/L account (1002 is a control account).
     static LineReq B(decimal debit, decimal credit, string memo) => new(null, 0, 0, null, null, debit, credit, memo, Bank: L.T("ICBC"));
 
     /// Move the allowed posting period the way an accountant would (logged in the change log).
@@ -114,8 +114,8 @@ public static class DemoBook
         gl.Notes.Add(L.T("VAT: every month from 2024-01 to 2026-10 is filed (submitted) with the VAT settlement posted, and the periods are closed; 2026-11 is an open period, with the return lines suggested but not yet published."));
         gl.Notes.Add(L.T("VAT special cases in 2026-11: 11-07 overseas software service (reverse charge, output and input tax both recorded); 11-09 staff welfare goods (input tax 100% non-deductible, expensed to administrative expenses); 11-15 equipment maintenance fee on a direct voucher (includes 6% tax, input tax split out on posting); 11-16 customs import VAT (full tax)."));
 
-        // Warehouse setup for 组装 and 补货计划: galvanized pipe is made from hot-rolled plate; two items have reorder rules,
-        // and 精密轴承 (274 in stock, reorder point 300) already shows a suggestion.
+        // Warehouse setup for Assembly and Replenishment plan: galvanized pipe is made from hot-rolled plate; two items have reorder rules,
+        // and Precision bearing (274 in stock, reorder point 300) already shows a suggestion.
         gl.M.Clock = D(2026, 11, 25).AddHours(10);
         try
         {
@@ -144,7 +144,7 @@ public static class DemoBook
         GlOps.PutPartyGroup(m, m.VendorGroups, new(L.T("Domestic vendors"), "2202"));
         GlOps.PutPartyGroup(m, m.VendorGroups, new(L.T("Overseas vendor"), "2202"));
 
-        // General business posting groups: 国内 both ways, 出口 = foreign customers, 进口 = foreign vendors.
+        // General business posting groups: Domestic both ways, Export = foreign customers, Import = foreign vendors.
         Kit.Groups(m, "gen-bus", (L.T("Domestic"), L.T("Domestic customers and vendors")), (L.T("Export"), L.T("Overseas customers (export sales)")), (L.T("Import"), L.T("Overseas vendors (import purchases)")));
         Kit.Groups(m, "gen-prod", (L.T("Steel"), L.T("Steel such as plates and sections")), (L.T("Precious metals"), L.T("Precious metals such as gold and silver")), (L.T("Finished goods"), L.T("Finished goods that can be sold directly")),
             (L.T("Service"), L.T("Services provided or purchased")), (L.T("Auxiliary materials"), L.T("Auxiliary materials such as packaging (not stocked)")), (L.T("Welfare"), L.T("Staff welfare supplies (input tax not deductible)")));
@@ -156,7 +156,7 @@ public static class DemoBook
             GlOps.PutGeneralSetup(m, new(bus, L.T("Precious metals"), sales ?? (bus == "" ? null : "600101"), "640101", "1401", "1901"));
             GlOps.PutGeneralSetup(m, new(bus, L.T("Finished goods"), sales ?? (bus == "" ? null : "600101"), "640101", "1401", "1901"));
         }
-        // 已分摊间接费用 (Overhead Applied): the credit side of 热轧钢板's 2% 间接成本 put into inventory on each purchase;
+        // Overhead Applied: the credit side of Hot-rolled steel plate's 2% indirect cost put into inventory on each purchase;
         // kept with the cost of sales accounts (as BC's CRONUS does) and set against the real overheads at period end.
         GlOps.AddAccount(m, new("640190", L.T("Overhead applied")));
         foreach (var bus in new[] { L.T("Domestic"), L.T("Export"), "" })
@@ -322,7 +322,7 @@ public static class DemoBook
         gl.M.Clock = d(8, 1).AddHours(9);
         FinanceOps.PutRates(m, "USD", [new(d(8, 1), 7.10m), new(d(9, 1), 7.15m), new(d(9, 30), 7.20m), new(d(10, 31), 7.05m), new(d(11, 1), 7.08m), new(d(11, 15), 7.12m)]);
 
-        // 2. 华东机械: receipts applied to several invoices, a partial payment, a wrong application unapplied and applied again.
+        // 2. East China Machinery: receipts applied to several invoices, a partial payment, a wrong application unapplied and applied again.
         var aug = Si(8, 25, L.T("East China Machinery")); var sep = Si(9, 25, L.T("East China Machinery")); var oct = Si(10, 25, L.T("East China Machinery"));
         // The June receipt paid December 2025 and January to April, and 6,260 of May; the rest of May, June and July paid on 08-10.
         gl.PostDirectPayment(new("customer", L.T("East China Machinery"), d(8, 10), 6460, L.T("ICBC"), L.T("Received from East China Machinery: service fee May-Jul"),
@@ -348,7 +348,7 @@ public static class DemoBook
         // 5. Payment tolerance: Pacific Trading pays the 11-05 export invoice 5 short (bank charge); 5 ≤ 0.5%, max 10 → written off.
         Receipt(gl, d(11, 19), "Pacific Trading", 7195, L.T("Received from Pacific Trading: silver payment (their bank deducted 5)"), Si(11, 5, "Pacific Trading"));
 
-        // 6. Unrealized VAT (收款时实现): 杭州设计院 pays half; half of the output VAT is realized on 11-19.
+        // 6. Unrealized VAT (realized on receipt): Hangzhou Design Institute pays half; half of the output VAT is realized on 11-19.
         var hz = GlOps.Post(gl, new("sale", d(11, 6), L.T("Hangzhou Design Institute"), L.T("Main warehouse"), null, [new(L.T("Installation service"), 3, 2000, "VAT13C", null, 0, 0, null)]));
         Receipt(gl, d(11, 19), L.T("Hangzhou Design Institute"), 3390, L.T("Received from Hangzhou Design Institute: design fee (half)"), hz.No);
 
@@ -391,7 +391,7 @@ public static class DemoBook
     static string Receipt(GlBook gl, DateTime date, string customer, decimal amount, string desc, string appliesTo, string? bank = null) =>
         gl.PostDirectPayment(new("customer", customer, date, amount, bank ?? L.T("ICBC"), desc, AppliesToDocNo: appliesTo)).No;
 
-    /// Bank statements: 工行 to September and October (imported, matched, posted), November imported with a bank fee and interest the
+    /// Bank statements: ICBC to September and October (imported, matched, posted), November imported with a bank fee and interest the
     /// books don't have yet (left open); the USD account's September statement, and November through the payment reconciliation journal.
     static void BankStatements(GlBook gl)
     {
@@ -426,7 +426,7 @@ public static class DemoBook
         gl.PostRec(L.T("BOC USD account"), "2026-11");
 
         gl.Notes.Add(L.T("Bank reconciliation: the ICBC statements up to and including 2026-09 and for 2026-10 are imported, auto-matched and posted; the 2026-11 import has two extra lines (account management fee -25, interest 8.60) that are not in the books yet, so they are left unposted. For the BOC USD account in November, payment reconciliation is used: lines are auto-matched by name / document number to the Lakeside and Global Freight entries, the bank charge is manually assigned to 660305, and posting creates the payment and applies it. See Banking > Bank reconciliation."));
-        // 工行, November: imported and matched, not posted: the fee and the interest are still to be booked.
+        // ICBC, November: imported and matched, not posted: the fee and the interest are still to be booked.
         Statement(L.T("ICBC"), "2026-11", D(2026, 11, 1), D(2026, 11, 20), false,
             new StmtLineReq(D(2026, 11, 20), L.T("Account management fee"), -25, "FEE202611"), new StmtLineReq(D(2026, 11, 20), L.T("Interest credited"), 8.6m, "INT202611"));
     }
@@ -573,7 +573,7 @@ public static class DemoBook
         foreach (var (acc, amt) in new[] { ("6602", 5000m), ("6601", 1000m), ("600101", 10000m), ("600103", 30000m), ("640103", 25000m), ("640101", 6000m) })
             for (var m = 1; m <= 12; m++)
                 GlOps.SetBudget(gl, new(acc, $"2026-{m:00}", amt));
-        // Budget by department for 6602 (so the balance/budget matrix can filter by 部门)
+        // Budget by department for 6602 (so the balance / budget matrix can filter by department)
         for (var m = 1; m <= 12; m++)
         {
             GlOps.SetBudget(gl, new("6602", $"2026-{m:00}", 3000, L.T("Sales department")));

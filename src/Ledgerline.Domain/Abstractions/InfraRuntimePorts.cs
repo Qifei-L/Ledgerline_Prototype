@@ -164,8 +164,8 @@ public sealed record BackupRestoreResult(
     int PostedDocCount,
     int GlEntryCount);
 
-/// 恢复用的备份内容：已校验 SHA-256、已升级到当前格式；SourceBook 是备份时账套登记信息的副本。
-/// ModuleData = 账本快照以外的模块表内容（数据库模式的备份才有，json 模式为 null）。
+/// The backup content used for restore: SHA-256 already verified and already upgraded to the current format; SourceBook is a copy of the book registry information at backup time.
+/// ModuleData = the module table contents other than the ledger snapshot (only in a backup made in database mode, null in json mode).
 public sealed record BackupRestoreSource(
     BookBackupRecord Meta,
     GlSnapshot Snapshot,
@@ -173,7 +173,7 @@ public sealed record BackupRestoreSource(
     byte[]? ModuleData = null);
 
 /// Manual & scheduled per-book snapshot backup with retention pruning and isolated restore-as-new-book.
-/// 只做技术活，不查权限、不记审计；恢复时新建账套由应用层做。
+/// Only does the technical work: does not check permissions or write audit; creating the new book on restore is done by the application layer.
 public interface IBackupService
 {
     BookBackupRecord CreateBackup(int bookId, bool automatic = false, string? notes = null);
@@ -211,7 +211,7 @@ public interface IDataResidencyService
     IReadOnlyList<DataRegionDef> ListRegions();
     BookResidencyAssignment GetAssignment(int bookId);
     IReadOnlyList<BookResidencyAssignment> ListAssignments();
-    /// 只做技术活，不查权限、不记审计（在应用层做）。
+    /// Only does the technical work: does not check permissions or write audit (done in the application layer).
     BookResidencyAssignment AssignBookRegion(
         int bookId,
         string regionCode,

@@ -195,7 +195,7 @@ public sealed record SettleSubcontractResult(
 /// Manufacturing application service porting multi-version Production BOMs, Work Centers, Routings,
 /// bottom-up Standard Cost Roll-Up, multi-level net MRP planning, Shopfloor output/scrap/variance,
 /// Subcontracting, and G/L finish/settlement posting via GlOps.Post.
-/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
+/// Every method goes through BookCommandExecutor (permissions, this book's lock, saving, audit); what is returned is a copy.
 public sealed class ManufacturingService(
     IManufacturingStore store,
     BookCommandExecutor exec)
@@ -1703,7 +1703,7 @@ public sealed class ManufacturingService(
     static LineReq JLine(string accountCode, decimal debit, decimal credit, string memo, string? dept = null, string? project = null) =>
         new(null, 0m, 0m, null, accountCode, debit, credit, memo, Dept: dept, Project: project);
 
-    /// The module's own voucher: it may post to inventory control accounts, so 直接过账 is not checked.
+    /// The module's own voucher: it may post to inventory control accounts, so Direct posting is not checked.
     static GlDoc PostGlVoucher(GlBook gl, DateTime postingDate, List<LineReq> lines, string? dept = null, string? project = null)
     {
         using var _ = gl.SystemPosting();
@@ -1783,7 +1783,7 @@ public sealed class ManufacturingService(
         _ => throw new ArgumentException(L.T("Unsupported production order status: {0} (available: Planned / FirmPlanned / Released / Finished / Cancelled)", raw))
     };
 
-    /// What this service holds that still uses a 模块功能: routings and work centers, subcontract orders not settled or cancelled.
+    /// What this service holds that still uses a module feature: routings and work centers, subcontract orders not settled or cancelled.
     public List<string> ModuleFeatureUse(int bookId, ModuleFeature f) => f switch
     {
         ModuleFeature.Routings => FeatureSwitches.Few(store.ListRoutings(bookId).Select(r => L.T("Routing {0}", r.Code))

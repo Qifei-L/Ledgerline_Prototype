@@ -1,39 +1,39 @@
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-/// 整本账套的生命周期里"账本快照以外的数据"（postgres 模式：账套 schema 里除账本快照那些表以外的所有业务模块表）：
-/// 复制账套、重置账套、备份和恢复、改账套代码、删账套都要带上它们。
-/// 账本快照本身还是走 IBookStore；这里只管模块表、管理库里指向这个账套的行、以及账套代码和存储区域（schema）名的对应。
-/// json / 纯内存模式用 NoBookLifecycleStore：什么都不做，和以前一样。
+/// "Data other than the ledger snapshot" in the whole-book lifecycle (postgres mode: all business module tables in the book schema other than the ledger snapshot tables):
+/// copying a book, resetting a book, backup and restore, changing the book code and deleting a book all have to carry them.
+/// The ledger snapshot itself still goes through IBookStore; this only handles the module tables, the rows in the management database that point to this book, and the mapping between the book code and the storage area (schema) name.
+/// json / pure in-memory mode uses NoBookLifecycleStore: it does nothing, as before.
 public interface IBookLifecycleStore
 {
-    /// 账套数据是不是存在数据库里（postgres 模式 true；json / 纯内存模式 false）。
+    /// Whether the book's data is stored in a database (true in postgres mode; false in json / pure in-memory mode).
     bool Persistent { get; }
 
-    /// 这个代码能不能给账套用：和别的账套在数据库里是同一个区域名（如 A-B 和 A_B），或者库里已有没人认领的残留区域，就抛冲突。
-    /// excludeBookId = 正在改码的账套自己（它自己的区域不算冲突）。
+    /// Whether this code can be used for a book: if it is the same area name in the database as another book (such as A-B and A_B), or the database has a leftover area that nobody claimed, a conflict is thrown.
+    /// excludeBookId = the book whose code is being changed (its own area does not count as a conflict).
     void CheckCodeFree(string code, int? excludeBookId = null);
 
-    /// 复制账套：源账套的模块表数据复制到新账套（新账套的 id 列和引用重新编号、账套号换成新账套的）。
-    /// includeTransactions = false 时只复制设置类的表（编号规则、审批规则、BOM、库位等），带过去的编号规则不带"已用到哪个号"。
+    /// Copy a book: copy the module table data of the source book into the new book (the id columns and references of the new book are renumbered, and the book number is replaced with the new book's).
+    /// When includeTransactions = false only the setup tables are copied (numbering rules, approval rules, BOM, bins etc.), and the numbering rules carried over do not carry "which number has been used up to".
     void CopyModuleData(int sourceBookId, int targetBookId, bool includeTransactions);
 
-    /// 重置账套：清空这个账套的所有模块表。
+    /// Reset a book: empty all the module tables of this book.
     void ClearModuleData(int bookId);
 
-    /// 备份：这个账套所有模块表的内容（一致的一刻）。不需要带的实现返回 null。
+    /// Backup: the contents of all the module tables of this book (at a consistent instant). An implementation that does not need to carry them returns null.
     byte[]? ExportModuleData(int bookId);
 
-    /// 恢复：用备份里的模块表内容替换这个账套的所有模块表（一个事务，失败整个回滚）。
+    /// Restore: replace all the module tables of this book with the module table contents in the backup (one transaction, rolled back entirely on failure).
     void ImportModuleData(int bookId, byte[] data);
 
-    /// 改账套代码：账套的存储区域改名，登记行、当前公司设置里的旧代码一起改，一个事务。
+    /// Change the book code: rename the book's storage area, and change the registry row and the old code in the current company setting together, in one transaction.
     void RenameBook(int bookId, string oldCode, string newCode);
 
-    /// 删账套：账套的存储区域整个删掉，管理库里所有指向这个账套的行一起删，一个事务。
+    /// Delete a book: drop the whole storage area of the book and delete all the rows in the management database that point to this book, in one transaction.
     void DeleteBook(int bookId);
 }
 
-/// 不做任何事的生命周期（json / 纯内存模式）。
+/// The lifecycle that does nothing (json / pure in-memory mode).
 public sealed class NoBookLifecycleStore : IBookLifecycleStore
 {
     public bool Persistent => false;

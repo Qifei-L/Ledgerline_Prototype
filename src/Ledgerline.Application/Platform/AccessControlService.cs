@@ -5,7 +5,7 @@ using Ledgerline.Domain.Abstractions.ManagementStore;
 namespace Ledgerline.Application.Platform;
 
 /// Manages users, roles, book-scoped memberships, permission evaluation, and security audit logging.
-/// 用户在组织里登录；组织拥有账套；用户管理（新建、修改、停用、重置密码、分配账套角色）凭组织管理员身份（Owner / Admin），不看账套权限。
+/// Users sign in to an organization; an organization owns books; user management (create, change, disable, reset password, assign book roles) uses the organization administrator's identity (Owner / Admin) and does not look at book permissions.
 public sealed class AccessControlService(
     IUserStore users,
     IRoleStore roles,
@@ -88,8 +88,8 @@ public sealed class AccessControlService(
 
     // ---------- Organizations ----------
 
-    /// 登录进哪个组织：写了组织代码就进那个（要是它的成员；超级管理员可进任何组织）；没写时只在一个组织里就进它，
-    /// 不在任何组织或在多个组织里都拒绝，不替用户挑。
+    /// Which organization to sign in to: if an organization code is given, that one (the user must be a member; a super administrator can enter any organization); if none is given and the user is in only one organization, that one;
+    /// when in no organization or in several it is refused, and the system does not pick for the user.
     public Organization ResolveLoginOrg(UserAccount user, string? orgCode)
     {
         var mine = orgs.ListMembershipsByUser(user.Id).Select(m => orgs.FindById(m.OrgId)).OfType<Organization>().ToList();
@@ -108,7 +108,7 @@ public sealed class AccessControlService(
         };
     }
 
-    /// 会话里的组织还能不能用：组织还在，用户还是它的成员（超级管理员不要求成员关系）。
+    /// Whether the organization in the session can still be used: the organization still exists and the user is still its member (a super administrator does not need to be a member).
     public Organization RequireSessionOrg(int userId, int orgId)
     {
         var user = RequireActiveUser(userId);
@@ -121,7 +121,7 @@ public sealed class AccessControlService(
     public bool IsOrgMember(int userId, int orgId) =>
         users.FindById(userId) is { IsActive: true } u && orgs.FindById(orgId) != null && (u.IsSuperAdmin || orgs.FindMembership(orgId, userId) != null);
 
-    /// 组织管理员：组织的 Owner / Admin 成员；超级管理员也算。
+    /// Organization administrator: an Owner / Admin member of the organization; a super administrator counts too.
     public bool IsOrgAdmin(int userId, int orgId)
     {
         var user = users.FindById(userId);
@@ -140,10 +140,10 @@ public sealed class AccessControlService(
 
     public OrgSessionView OrgSession(int userId, Organization org) => new(org.Id, org.Code, org.Name, IsOrgAdmin(userId, org.Id));
 
-    /// 账套属于哪个组织（一本账套最多属于一个组织）；不属于任何组织返回 null。
+    /// Which organization a book belongs to (a book belongs to at most one organization); returns null when it belongs to none.
     public Organization? OrgOfBook(int bookId) => orgs.List().FirstOrDefault(o => o.BookIds.Contains(bookId));
 
-    /// 组织管理员看的本组织账套（不含已归档的）。
+    /// The books of this organization that the organization administrator sees (archived ones excluded).
     public IReadOnlyList<OrgBookView> OrgBooks(int actorUserId, int orgId)
     {
         RequireOrgAdmin(actorUserId, orgId);
@@ -152,7 +152,7 @@ public sealed class AccessControlService(
             .Select(b => new OrgBookView(b.Id, b.Code, b.Name)).ToList();
     }
 
-    /// 组织管理员看的本组织成员，以及他们在本组织各账套里的角色。
+    /// The members of this organization that the organization administrator sees, and their roles in each book of this organization.
     public IReadOnlyList<OrgUserView> ListOrgUsers(int actorUserId, int orgId)
     {
         RequireOrgAdmin(actorUserId, orgId);
@@ -172,18 +172,18 @@ public sealed class AccessControlService(
         return result.OrderBy(x => x.User.Id).ToList();
     }
 
-    /// 自助注册时把新用户加为组织的普通成员。
+    /// On self-registration, add the new user as an ordinary member of the organization.
     internal void AddOrgMember(int orgId, int userId) =>
         orgs.UpsertMembership(new OrgMembership { OrgId = orgId, UserId = userId, Role = OrgRole.Member, JoinedAtUtc = DateTime.UtcNow });
 
-    /// 被管理的用户要是本组织成员。
+    /// The managed user must be a member of this organization.
     void RequireInOrg(int orgId, UserAccount target)
     {
         if (orgs.FindMembership(orgId, target.Id) == null)
             throw new ForbiddenDomainException(L.T("User {0} is not in this organization", target.Username));
     }
 
-    /// 管账套成员要是这本账套所属组织的管理员；返回那个组织。
+    /// Managing book members requires being an administrator of the organization the book belongs to; returns that organization.
     Organization RequireBookOrgAdmin(int actorUserId, BookRecord book)
     {
         var org = OrgOfBook(book.Id) ?? throw new ForbiddenDomainException(L.T("Book {0} does not belong to any organization", book.Code));
@@ -191,7 +191,7 @@ public sealed class AccessControlService(
         return org;
     }
 
-    /// 这个用户能打开的账套；给了组织就只算这个组织的账套。
+    /// The books this user can open; when an organization is given only the books of that organization are counted.
     public IReadOnlyList<UserBookAccessView> GetUserBookAccess(int userId, bool includeArchived = false, int? orgId = null)
     {
         var user = RequireActiveUser(userId);
@@ -232,7 +232,7 @@ public sealed class AccessControlService(
         return users.List().Select(ToView).ToList();
     }
 
-    /// 组织管理员在本组织里新建用户：新用户成为本组织成员；给了初始账套就要是本组织的账套。
+    /// An organization administrator creates a user in this organization: the new user becomes a member of this organization; if an initial book is given it must be a book of this organization.
     public UserView CreateUser(int actorUserId, int orgId, CreateUserReq req, string? ip = null)
     {
         var actor = RequireOrgAdmin(actorUserId, orgId);
@@ -287,7 +287,7 @@ public sealed class AccessControlService(
         return ToView(created);
     }
 
-    /// 组织管理员修改本组织成员（含停用）。
+    /// An organization administrator changes a member of this organization (including disabling).
     public UserView UpdateUser(int actorUserId, int orgId, int targetUserId, UpdateUserReq req, string? ip = null)
     {
         var actor = RequireOrgAdmin(actorUserId, orgId);
@@ -332,7 +332,7 @@ public sealed class AccessControlService(
         return ToView(updated);
     }
 
-    /// 组织管理员给本组织成员重设密码。
+    /// An organization administrator resets the password of a member of this organization.
     public void AdminResetPassword(int actorUserId, int orgId, int targetUserId, string newPassword, string? ip = null)
     {
         var actor = RequireOrgAdmin(actorUserId, orgId);
@@ -412,7 +412,7 @@ public sealed class AccessControlService(
 
     // ---------- Book Memberships ----------
 
-    /// 账套成员：账套所属组织的管理员可以看，账套里有「查看用户」权限的人也可以看。
+    /// Book members: administrators of the organization the book belongs to can see them, and so can people with the "view users" permission in the book.
     public IReadOnlyList<BookMemberView> ListBookMembers(int actorUserId, int bookId)
     {
         RequireActiveUser(actorUserId);
@@ -433,7 +433,7 @@ public sealed class AccessControlService(
         return result.OrderBy(x => x.RoleId).ThenBy(x => x.Username).ToList();
     }
 
-    /// 分配账套角色：账套所属组织的管理员，给本组织成员。
+    /// Assign a book role: an administrator of the organization the book belongs to, to a member of this organization.
     public BookMemberView AssignBookMember(int actorUserId, int bookId, int targetUserId, AssignMemberReq req, string? ip = null)
     {
         var actor = RequireActiveUser(actorUserId);
@@ -471,7 +471,7 @@ public sealed class AccessControlService(
             role.Id, role.Code, role.Name, saved.IsDefault, saved.AssignedAtUtc);
     }
 
-    /// 移出账套成员：账套所属组织的管理员。
+    /// Remove a book member: an administrator of the organization the book belongs to.
     public void RemoveBookMember(int actorUserId, int bookId, int targetUserId, string? ip = null)
     {
         var actor = RequireActiveUser(actorUserId);

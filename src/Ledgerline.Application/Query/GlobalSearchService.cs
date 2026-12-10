@@ -63,7 +63,7 @@ public sealed class GlobalSearchService(
 
         var hits = new List<GlobalSearchHit>();
 
-        // 1. Live GlBook entities（统一入口的读：查账套读权限，一次加锁取一致快照）；搜索词为空时只查权限
+        // 1. Live GlBook entities (read through the unified entry: checks book read permission, one lock to take a consistent snapshot); when the search term is empty only the permission is checked
         var emptyTerm = exec.Read(caller, Permissions.BooksRead, gl =>
         {
             if (term.Length == 0) return true;
@@ -99,7 +99,7 @@ public sealed class GlobalSearchService(
             {
                 var kindTexts = Enum.GetValues<GlKind>().Select(k => (k, k.Text())).ToList();
                 var candidates = gl.Docs.PostedSearchCandidates(term, tokens, kindTexts).Where(x => x.Posted).ToList();
-                // 这些单据的往来方一次取回（不是每个往来方单独查一次）。
+                // The parties of these documents are fetched in one go (not one query per party).
                 var wanted = candidates.Select(x => (int)x.ContactId).Where(i => i != 0 && !contactsById.ContainsKey(i)).Distinct().ToList();
                 if (wanted.Count > 0)
                 {

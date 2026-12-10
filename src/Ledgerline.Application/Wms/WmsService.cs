@@ -118,7 +118,7 @@ public sealed record RevaluationPreview(
 /// warehouse bins and bin balances, atomic Put-away / Pick / Movement activities,
 /// two-step Transfer Orders with In-Transit location and G/L transfer bridge,
 /// and live Inventory Revaluation preview & balanced G/L variance voucher posting.
-/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本。
+/// Every method goes through BookCommandExecutor (permissions, this book's lock, saving, audit); what is returned is a copy.
 public sealed class WmsService(
     IWmsStore store,
     BookCommandExecutor exec)
@@ -1210,7 +1210,7 @@ public sealed class WmsService(
         _ => throw new ArgumentException(L.T("Unsupported transfer order status: {0} (available: Open / Shipped / PartiallyReceived / Received / Cancelled)", raw))
     };
 
-    /// What this service holds that still uses a 模块功能: bins, open warehouse activities.
+    /// What this service holds that still uses a module feature: bins, open warehouse activities.
     public List<string> ModuleFeatureUse(int bookId, ModuleFeature f) => f switch
     {
         ModuleFeature.Bins => FeatureSwitches.Few(store.ListBins(bookId).Select(b => L.T("Bin {0}/{1}", b.LocationCode, b.Code))),

@@ -2,7 +2,7 @@ using Ledgerline.Domain.TradeExt;
 
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-// 账套库：高级购销（框架订单、请购、直运、阶梯价、撤销记录）。
+// Book database: advanced trade (blanket orders, requisitions, drop shipments, tiered prices, undo records).
 
 /// Book-scoped repository port for Advanced Trade & Procurement extensions.
 public interface ITradeExtStore

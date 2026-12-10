@@ -4,7 +4,7 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Platform;
 
-/// 汇率源服务：列出注册的汇率源（IRateSourceProvider），把拉到的汇率换算成本位币写进账套。
+/// The rate source service: lists the registered rate sources (IRateSourceProvider) and converts the rates pulled into local currency and writes them into the book.
 public sealed class RateSourceService
 {
     readonly IReadOnlyDictionary<string, IRateSourceProvider> _providers;
@@ -30,7 +30,7 @@ public sealed class RateSourceService
             .ThenBy(i => i.Code, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    /// 不看账套取一天的汇率：按欧元，来源有的币种全部。
+    /// Get one day's rates without looking at the book: in euros, all the currencies the source has.
     public async Task<IReadOnlyList<FetchedExchangeRate>> FetchAsync(
         string sourceCode,
         DateTime date,
@@ -41,15 +41,15 @@ public sealed class RateSourceService
         return await provider.FetchRatesAsync(new RateQuery(effectiveDate, "EUR", []), ct);
     }
 
-    /// 账套要的汇率：按本位币；currencies 空 = 来源有的全部；带上国家和已有的币种（外币、平行币种），来源据此决定取哪家的数。
+    /// The rates the book needs: in local currency; currencies empty = all the source has; the country and the existing currencies (foreign, parallel) are passed, and the source decides whose figures to take from them.
     static RateQuery BookQuery(GlBook gl, DateTime date, IReadOnlyList<string> currencies) =>
         new(date, gl.M.Company.Currency.Trim().ToUpperInvariant(), currencies, gl.M.Company.Country,
             gl.M.Currencies.Select(x => x.Code).Concat(gl.M.ParallelCurrencies.Select(p => p.Currency)).Distinct().ToList());
 
-    /// 账套里存的汇率：来源给的是「1 本位币 = r 外币」，按两个金额原样存「r 外币 = 1 本位币」（如 4081 KHR = 1 USD），不舍入。
+    /// The rates stored in the book: the source gives "1 local currency = r foreign", and it is stored as given as two amounts "r foreign = 1 local currency" (such as 4081 KHR = 1 USD), without rounding.
     static ExchRateReq BookRate(FetchedExchangeRate r) => ExchRateReq.Pair(r.Date.Date, r.Rate, 1m);
 
-    /// 汇率存在哪个来源名下：来源名，带上是哪家公布的（如 Frankfurter（NBC））。
+    /// Under which source a rate is stored: the source name, with who published it (such as Frankfurter (NBC)).
     static string ProviderLabel(IRateSourceProvider provider, FetchedExchangeRate r) =>
         r.Publisher == "" ? provider.Info.Name : L.T("{0} ({1})", provider.Info.Name, r.Publisher);
 
@@ -59,7 +59,7 @@ public sealed class RateSourceService
         DateTime date,
         CancellationToken ct = default)
     {
-        // 先过权限再去外部拉汇率：没权限的人不会触发外部请求（写入时入口还会再查一次）。
+        // Check permission before pulling rates from outside: a person without permission does not trigger an external request (the entry checks once more at write time).
         _exec.Read(c, Permissions.SettingsManage, _ => 0);
 
         var rec = _books.FindRecord(c.BookId)
@@ -90,8 +90,8 @@ public sealed class RateSourceService
             DateTime.UtcNow);
     }
 
-    /// 币种汇率页「拉取汇率」：从一个汇率源取这一天的汇率，只写账套里已有的外币（不新增币种），每个币种存在来源给出的日期上
-    /// （这天或之前最近的一天）。来源里没有的外币列在 Missing 里，其他照常写；一个都没取到就报错。
+    /// "Pull rates" on the currency rates page: take the rates of this day from one rate source and write only the foreign currencies the book already has (no new currencies); each currency is stored on the date the source gives
+    /// (this day or the nearest earlier day). Foreign currencies the source does not have are listed in Missing and the others are written as usual; if none was fetched it is an error.
     public async Task<RatePullResult> PullIntoBookAsync(Caller c, string sourceCode, DateTime date, CancellationToken ct = default)
     {
         var provider = ResolveProvider(sourceCode);
@@ -119,10 +119,10 @@ public sealed class RateSourceService
         }, _ => provider.Info.Code);
     }
 
-    /// 币种汇率页「按区间拉取」：补历史汇率（如账套 2024 年开账、2026 年才加平行币种，先把 2024 ~ 2026 每天的汇率补齐）。
-    /// 从一个汇率源取 from ~ to 每个公布日的汇率，只写账套里已有的外币（含平行币种），每天存在来源给出的日期上；
-    /// from 是周末、节假日时另存它之前最近的一个公布日。来源里没有的外币列在 Missing 里；一个都没取到就报错。
-    /// only：只取这一个外币（币种卡片页上拉取）；空 = 账套全部外币。
+    /// "Pull by range" on the currency rates page: fill in historical rates (such as a book opened in 2024 and a parallel currency only added in 2026: first fill in the rates for each day from 2024 to 2026).
+    /// Take the rates of every published day from from to to from one rate source, write only the foreign currencies the book already has (including parallel currencies), each day stored on the date the source gives;
+    /// when from is a weekend or holiday, the nearest earlier published day is stored too. Foreign currencies the source does not have are listed in Missing; if none was fetched it is an error.
+    /// only: pull only this one foreign currency (pulling on the currency card page); empty = all the book's foreign currencies.
     public async Task<RateRangePullResult> PullRangeIntoBookAsync(Caller c, string sourceCode, DateTime from, DateTime to, string? only = null,
         CancellationToken ct = default)
     {
@@ -147,7 +147,7 @@ public sealed class RateSourceService
             foreach (var cur in gl.M.Currencies.Select(x => x.Code).Where(x => Want(gl, x)).Order())
             {
                 if (!byQuote.TryGetValue(cur, out var rs)) { missing.Add(cur); continue; }
-                // 一个来源名下（如 Frankfurter（NBC））一批写进去。
+                // Write a batch under one source name (such as Frankfurter (NBC)).
                 foreach (var g in rs.GroupBy(r => r.Publisher))
                 {
                     var rows = FinanceOps.PutRates(gl.M, cur, g.Select(BookRate).ToList(),
@@ -161,7 +161,7 @@ public sealed class RateSourceService
         }, _ => provider.Info.Code);
     }
 
-    /// 账套最早一笔总账分录的日期（「按区间拉取」默认从这天起，补齐开账以来的汇率）；还没有分录时为 null。
+    /// The date of the book's earliest G/L entry ("Pull by range" starts from this day by default, to fill in the rates since the book was opened); null when there are no entries yet.
     public DateTime? FirstEntryDate(Caller c) =>
         _exec.Read(c, Permissions.SettingsManage, gl => gl.Entries.MinDate());
 

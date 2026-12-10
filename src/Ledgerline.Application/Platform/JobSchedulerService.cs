@@ -181,7 +181,7 @@ public sealed class JobSchedulerService(
         return RequireManageableJob(actor, jobId);
     }
 
-    /// 用户手动立即执行：先查能否管理这个任务，再执行。
+    /// A user runs it immediately by hand: first check whether this task can be managed, then run it.
     public Task<BackgroundJob> RunJobNow(int actorUserId, long jobId, CancellationToken ct = default)
     {
         EnsureCanRunJob(actorUserId, jobId);
@@ -311,7 +311,7 @@ public sealed class JobSchedulerService(
         var vendors = ReadBool(payload, "vendors") ?? true;
         var banks = ReadBool(payload, "banks") ?? true;
 
-        // 和折旧预览一样：按排队人的身份走统一入口读账套（排队时查的是账套读权限）。
+        // Like depreciation preview: read the book through the unified entry with the identity of the person who queued it (what was checked at queuing is book read permission).
         var lines = exec.Read(JobCaller(job, rec.Id, L.T("Exchange rate adjustment preview")), Permissions.BooksRead, g => g.ExchAdjLines(new ExchAdjReq(
             EndDate: endDate,
             Currencies: currencies,
@@ -350,7 +350,7 @@ public sealed class JobSchedulerService(
         var rec = books.ResolveRecord(job.BookId, null);
         var itemFilters = ReadStringList(payload, "items");
 
-        // 按排队人的身份走统一入口写账套：权限、记账期间、过账前校验、审计和页面上的“调整成本”一样。
+        // Write the book through the unified entry with the identity of the person who queued it: permissions, posting period, pre-posting checks and audit are the same as "Adjust cost" on the page.
         var (adjustedCount, valueCount, glCount) = exec.Write(JobCaller(job, rec.Id, L.T("Cost adjustment")), Permissions.InventoryCost,
             ApprovalRequirement.Exempt(L.T("Cost adjustment")), AuditAction.InventoryCostAdjusted, gl =>
             {
@@ -629,7 +629,7 @@ public sealed class JobSchedulerService(
     // Helpers
     // ============================================================
 
-    /// 后台任务没有登录用户，按排队人的身份进统一入口。
+    /// A background task has no signed-in user; it enters the unified entry with the identity of the person who queued it.
     static Caller JobCaller(BackgroundJob job, int bookId, string what)
     {
         var userId = job.CreatedByUserId

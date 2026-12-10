@@ -10,8 +10,8 @@ public sealed record PublishDomainEventReq(
     string? EntityId = null,
     string? PayloadJson = null);
 
-/// 领域事件总线的应用层入口：查询和手动发布事件都在这里查用户和权限，API 只转发。
-/// 不指定账套时只要求是有效用户；指定账套时要求该账套的 books:read。
+/// The application-layer entry of the domain event bus: queries and manual publishing of events both check user and permissions here, and the API only forwards.
+/// When no book is specified only a valid user is required; when a book is specified, books:read of that book is required.
 public sealed class DomainEventsApp(AccessControlService access, IDomainEventBus eventBus)
 {
     public IReadOnlyList<DomainEvent> Recent(int userId, int? bookId, string? eventTypePrefix, int? limit)

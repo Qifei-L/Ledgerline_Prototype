@@ -24,7 +24,7 @@ namespace Ledgerline.Application.Platform;
 
 /// Takes point-in-time UTF-8 JSON snapshots of live GlBooks with SHA-256 integrity verification,
 /// automatic retention pruning (default keep 7 per book), and restore-as-new-book isolation.
-/// 只做技术活：权限、审计、恢复时新建账套都在应用层 InfraRuntimeApp 里。
+/// Only does the technical work: permissions, audit and creating a new book on restore are all in the application layer InfraRuntimeApp.
 public sealed class InMemorySnapshotBackupService : IBackupService
 {
     static readonly JsonSerializerOptions JsonOpts = new()
@@ -34,7 +34,7 @@ public sealed class InMemorySnapshotBackupService : IBackupService
     };
 
     readonly object _lock = new();
-    /// 备份存放处：默认在内存里（json 模式）；postgres 模式换成管理库的表。
+    /// The backup store: in memory by default (json mode); in postgres mode it switches to a table of the management database.
     readonly IBackupStore _backups;
     readonly MultiBookManager _books;
     readonly IBookRegistryStore _registry;
@@ -69,7 +69,7 @@ public sealed class InMemorySnapshotBackupService : IBackupService
         {
             var snapshot = gl.ToSnapshot();
             payloadBytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, JsonOpts);
-            // 数据库模式：账本快照以外的模块表内容和快照同一刻取（json 模式为 null）。
+            // Database mode: the module table contents other than the ledger snapshot are taken at the same instant as the snapshot (null in json mode).
             moduleData = _lifecycle?.ExportModuleData(bookId);
             return 0;
         });
@@ -171,11 +171,11 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
     ]);
 
     readonly object _lock = new();
-    /// 管理员明确分配过的区域：默认在内存里（json 模式）；postgres 模式换成管理库的表。
+    /// The regions the administrator has explicitly assigned: in memory by default (json mode); in postgres mode it switches to a table of the management database.
     readonly IResidencyStore _explicit;
     readonly IBookRegistryStore _registry;
 
-    /// 只做技术活：权限和审计在应用层 InfraRuntimeApp 里。
+    /// Only does the technical work: permissions and audit are in the application layer InfraRuntimeApp.
     public InMemoryDataResidencyService(IBookRegistryStore registry, IResidencyStore? store = null)
     {
         _registry = registry;

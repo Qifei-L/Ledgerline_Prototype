@@ -2,7 +2,7 @@ using Ledgerline.Domain.Numbering;
 
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-// 账套库：编号规则。
+// Book database: numbering rules.
 
 /// Storage port for per-book Number Series and duplicate tracking.
 public interface INoSeriesStore

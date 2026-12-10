@@ -3,14 +3,14 @@ using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Application.Reporting;
 
-/// 导出、打印记在平台审计里（不写账套，所以不进账套的变更日志）；只查看不记。
+/// Exports and prints are recorded in the platform audit (not written to the book, so they do not enter the book's change log); viewing alone is not recorded.
 public sealed class OutputAuditApp(AccessControlService access)
 {
-    /// 导出了一份报表或清单（文件名一起记下）。
+    /// A report or list was exported (the file name is recorded too).
     public void Exported(Caller c, string what, string file) =>
         Record(c, AuditAction.ReportExported, what, L.T("Export {0} ({1})", what, file));
 
-    /// 打印了一份报表或单据。
+    /// A report or document was printed.
     public void Printed(Caller c, string what) =>
         Record(c, AuditAction.ReportPrinted, what, L.T("Print {0}", what));
 

@@ -61,7 +61,7 @@ public sealed class AuthService(
         if (users.UsernameExists(username)) throw new ConflictDomainException(L.T("The username already exists: {0}", username));
         if (users.EmailExists(email)) throw new ConflictDomainException(L.T("The email address already exists: {0}", email));
 
-        // 自助注册的人默认只读进默认账套，所以也成为默认账套所属组织的普通成员（登录要落在组织里）。
+        // A self-registered person only enters the default book with read-only access, so they also become an ordinary member of the organization the default book belongs to (sign-in must land in an organization).
         var defaultBook = bookManager.GetDefaultBookRecord();
         var org = access.OrgOfBook(defaultBook.Id)
             ?? throw new ValidationDomainException(L.T("The default book {0} does not belong to any organization; self-registration is not possible", defaultBook.Code));
@@ -128,7 +128,7 @@ public sealed class AuthService(
         if (!user.IsActive)
             throw new UnauthorizedDomainException(L.T("The account has been disabled"));
 
-        // 刷新留在登录时的组织里，前提是还是它的成员
+        // Refresh stays in the organization signed in to, provided the user is still its member
         access.RequireSessionOrg(user.Id, record.OrgId);
         var nextSession = IssueSession(user, record.OrgId, req.DeviceInfo ?? record.DeviceInfo, ip, out var nextRecordId);
         record.RevokedAtUtc = DateTime.UtcNow;
@@ -183,7 +183,7 @@ public sealed class AuthService(
         return IssueSession(user, orgId, deviceInfo, ip);
     }
 
-    /// 当前用户、所在组织，以及这个组织里他能打开的账套。
+    /// The current user, their organization, and the books they can open in this organization.
     public MeResponse GetMe(int userId, int orgId, int? requestedBookId = null)
     {
         var user = access.RequireActiveUser(userId);

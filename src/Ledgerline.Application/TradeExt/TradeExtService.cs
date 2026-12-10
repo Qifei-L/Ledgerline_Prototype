@@ -157,7 +157,7 @@ public sealed record UndoFulfillmentResult(
 /// Purchase Requisitions with approval & PO conversion, Drop Shipment SO<->PO back-to-back fulfillment,
 /// Quantity-Tiered Pricing resolution, Posted Document Copy (including credit memo sign reversal),
 /// and Uninvoiced Fulfillment Undo.
-/// 每个方法都经过 BookCommandExecutor（权限、本账套锁、保存、审计）；返回的是副本，改它不会动到账套。
+/// Every method goes through BookCommandExecutor (permissions, this book's lock, saving, audit); what is returned is a copy, and changing it does not touch the book.
 public sealed class TradeExtService(
     ITradeExtStore store,
     BookCommandExecutor exec,
@@ -1025,7 +1025,7 @@ public sealed class TradeExtService(
 
     /// Resolves the lowest effective net unit price across all eligible active <see cref="TieredPriceRule"/> entries
     /// (BC lowest-price principle), with fallback to the book's price list and item card when no tiered rule applies.
-    /// 日期不填就用账套今天。
+    /// If the date is not filled in the book's today is used.
     public PriceQuoteResult ResolveBestPrice(
         Caller c,
         string side,
@@ -1169,7 +1169,7 @@ public sealed class TradeExtService(
                     Source: "BookPriceList");
             }
 
-            // 卡片价、标准成本是本位币：询外币价时按汇率表当天的汇率折成询价币种。
+            // The list price and standard cost are in local currency: when quoting in a foreign currency they are converted into the quote currency by that day's rate in the rate table.
             var cardLcy = side == TradeSide.Sales ? gl.EffectivePrice(item) : item.StandardCost;
             var cardPrice = isLcy ? cardLcy : gl.LcyPriceIn(cardLcy, reqCurrency, date);
             return new PriceQuoteResult(
@@ -1623,7 +1623,7 @@ public sealed class TradeExtService(
         _ => []
     };
 
-    /// 复制单据：有购销写权限或总账过账权限之一即可；两个都没有时按购销写权限报错。
+    /// Copy document: either trade write permission or G/L posting permission is enough; when the caller has neither, the error is for trade write permission.
     string TradeOrGlWrite(Caller c) =>
         !access.HasPermission(c.UserId, c.BookId, Permissions.TradeWrite) &&
         access.HasPermission(c.UserId, c.BookId, Permissions.GlPost)

@@ -99,20 +99,20 @@ public interface IMailSender
     Task<MailSendOutcome> SendAsync(EmailAccount account, EmailMessage message, CancellationToken ct = default);
 }
 
-/// 保存后的账户，Created = 这次是新增。
+/// The account after saving; Created = this time it was newly added.
 public sealed record EmailAccountUpsertResult(EmailAccount Account, bool Created);
 
 /// Manages email accounts, per-book scenario templates, token interpolation, and outbox history.
-/// 只做技术活，不查权限、不记审计（在应用层做）。
+/// Only does the technical work: does not check permissions or write audit (done in the application layer).
 public interface IEmailService
 {
     IReadOnlyList<EmailAccount> ListAccounts();
     EmailAccountUpsertResult UpsertAccount(UpsertEmailAccountReq req);
-    /// 删掉的账户代码。
+    /// The account code that was deleted.
     string DeleteAccount(int accountId);
     IReadOnlyList<EmailScenarioMapping> ListScenarios(int bookId);
     EmailScenarioMapping UpsertScenario(int bookId, UpsertEmailScenarioReq req);
-    /// actorName 填进模板里的 {{Actor}}。
+    /// actorName is filled into {{Actor}} in the template.
     Task<SentEmailRecord> SendByScenarioAsync(
         string actorName,
         int bookId,
@@ -151,18 +151,18 @@ public sealed record SpreadsheetImportResult(
     List<ImportRowError> Errors,
     List<string> PreviewLines);
 
-/// 从导入文件里读出的一行：表格里的行号，和「规整后的表头 → 单元格」。只是文件内容，不碰账本。
+/// One row read from the import file: the row number in the sheet, and "normalized header -> cell". It is only file content and does not touch the ledger.
 public sealed record SpreadsheetRow(int RowNumber, IReadOnlyDictionary<string, string> Values);
 
 /// Validates and imports CSV (RFC 4180) or Excel SpreadsheetML XML batches into a book.
-/// 只做技术活，不查权限、不记审计（在应用层做）。读文件和写账本分开：
-/// Parse 只读文件内容；Apply 拿到的是统一入口交来的账本（锁、操作人、保存、审计都由入口负责）。
+/// Only does the technical work: does not check permissions or write audit (done in the application layer). Reading the file and writing the ledger are separate:
+/// Parse only reads the file content; what Apply gets is the ledger handed over by the unified entry (the entry is responsible for lock, operator, saving and audit).
 public interface ISpreadsheetImporter
 {
-    /// 把 CSV / Excel XML 内容读成数据行（不碰账本）。内容为空或读不出数据行时抛 ArgumentException。
+    /// Read CSV / Excel XML content into data rows (the ledger is not touched). Throws ArgumentException when the content is empty or no data rows can be read.
     IReadOnlyList<SpreadsheetRow> Parse(string content);
 
-    /// 把读好的数据行写进这本账（dryRun 时只校验、出预览，不改账本）。
+    /// Write the data rows that were read into this book (with dryRun it only validates and gives a preview, and does not change the ledger).
     SpreadsheetImportResult Apply(GlBook gl, ImportEntityKind kind, IReadOnlyList<SpreadsheetRow> rows, bool dryRun);
 }
 
@@ -228,11 +228,11 @@ public sealed record ConfigPackageApplyResult(
     DateTime AppliedAtUtc);
 
 /// Exports and idempotently applies master configuration packages (RapidStart) across books.
-/// 只做技术活，不查权限、不记审计（在应用层做）。
+/// Only does the technical work: does not check permissions or write audit (done in the application layer).
 public interface IConfigPackageService
 {
     ConfigPackageSnapshot ExportBookPackage(int bookId, string packageCode, string name);
 
-    /// 把配置包应用到统一入口交来的账本（dryRun 时只出预览，不改账本）。锁、操作人、保存、审计都由入口负责。
+    /// Apply the configuration package to the ledger handed over by the unified entry (with dryRun it only gives a preview and does not change the ledger). Lock, operator, saving and audit are the entry's responsibility.
     ConfigPackageApplyResult ApplyPackage(GlBook gl, int bookId, string bookCode, ConfigPackageSnapshot pkg, bool dryRun);
 }

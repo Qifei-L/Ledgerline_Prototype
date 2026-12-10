@@ -2,7 +2,7 @@ using Ledgerline.Domain.Approval;
 
 namespace Ledgerline.Domain.Abstractions.BookStore;
 
-// 账套库：审批规则、代理人、审批请求。
+// Book database: approval rules, delegates, approval requests.
 
 /// Storage port for approval rules, out-of-office delegates, and workflow requests.
 public interface IApprovalStore

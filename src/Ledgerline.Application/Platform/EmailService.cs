@@ -10,7 +10,7 @@ using Microsoft.Extensions.Configuration;
 namespace Ledgerline.Application.Platform;
 
 /// Manages email accounts, per-book scenario templates, {{Token}} interpolation, and sent outbox history.
-/// 只做技术活：权限和审计在应用层 InfraIoApp 里。
+/// Only does the technical work: permissions and audit are in the application layer InfraIoApp.
 public sealed class EmailService : IEmailService
 {
     static readonly Regex TokenRegex = new(@"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}", RegexOptions.Compiled);
@@ -19,7 +19,7 @@ public sealed class EmailService : IEmailService
     readonly MultiBookManager _books;
     readonly object _gate = new();
 
-    /// 发件账户、账套的场景模板、已发记录存放处：默认在内存里；postgres 模式换成数据库的表。
+    /// Where sender accounts, the book's scenario templates and sent records are kept: in memory by default; in postgres mode it switches to database tables.
     readonly IEmailStore _store;
 
     public EmailService(IMailSender sender, MultiBookManager books, IEmailStore? store = null)
@@ -29,7 +29,7 @@ public sealed class EmailService : IEmailService
         _store = store ?? new InMemoryEmailStore();
 
         // Seed built-in DEFAULT account (no SMTP host configured -> safe local outbox mode)
-        // 库里已经有账户（postgres 模式重启）就不再补，不然管理员改过的会被覆盖、删掉的会回来。
+        // If the database already has accounts (restart in postgres mode) they are not added again, otherwise what the administrator changed would be overwritten and what was deleted would come back.
         if (_store.Accounts().Count == 0)
         {
             _store.ApplyAccounts([new EmailAccount
@@ -121,7 +121,7 @@ public sealed class EmailService : IEmailService
             removedCode = acc.Code;
             accounts.Remove(acc);
 
-            // 删账户和改默认账户在同一个事务里
+            // Deleting an account and changing the default account are in the same transaction
             var changed = new List<EmailAccount>();
             if (acc.IsDefault)
             {

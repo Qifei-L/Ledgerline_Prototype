@@ -129,8 +129,8 @@ public static class CambodiaBook
         ]));
     }
 
-    /// NBC 公布的 USD/KHR 汇率（1 USD = ? KHR，经 Frankfurter v2 取的真实数），2026-09-30 ~ 2026-12-04 的每个公布日；
-    /// 周末、节假日没有数，过账时用之前最近一天的。
+    /// The USD/KHR rate published by the NBC (1 USD = ? KHR, real figures taken through Frankfurter v2), each published day from 2026-09-30 to 2026-12-04;
+    /// there are no figures on weekends and holidays, and posting uses the nearest earlier day.
     static readonly (int M, int D, decimal Khr)[] NbcUsdKhr =
     [
         (9, 30, 4055), (10, 1, 4054), (10, 2, 4056), (10, 5, 4057), (10, 6, 4061), (10, 7, 4062), (10, 8, 4066), (10, 9, 4069),
@@ -141,12 +141,12 @@ public static class CambodiaBook
         (12, 4, 4072),
     ];
 
-    /// 瑞尔：币种 KHR（0 位小数）和 NBC 汇率（汇率表存 1 KHR = 1/4081 USD 这种），再设成平行币种（位置 1，按交易币种金额、
-    /// 过账日期的汇率换算；尾差、汇兑差记 6602 管理费用）。在第一笔过账之前设，之后每笔分录和增值税分录都带瑞尔金额。
+    /// Riel: currency KHR (0 decimals) and the NBC rate (the rate table stores things like 1 KHR = 1/4081 USD), then set as a parallel currency (position 1, converted by the transaction currency amount and
+    /// the rate on the posting date; rounding differences and exchange differences go to 6602 administrative expenses). Set before the first posting, after which every entry and VAT entry carries a riel amount.
     static void Riel(GlBook gl)
     {
         var m = gl.M;
-        // 收付款时美元单据在瑞尔里的汇兑差（各按自己日期的汇率）记在 KHR 币种卡的汇兑损益科目；账上没有单独的汇兑损益科目，也记 6602。
+        // The exchange difference of USD documents in riel on receipts / payments (each by the rate on its own date) is recorded to the exchange gain / loss account of the KHR currency card; the book has no separate exchange gain / loss account, so it also goes to 6602.
         FinanceOps.PutCurrency(m, "KHR", new(L.T("Cambodian riel"), 0, "6602", "6602", "6602", "6602"));
         FinanceOps.PutRates(m, "KHR", NbcUsdKhr.Select(r => ExchRateReq.Pair(D(r.M, r.D), r.Khr, 1m)).ToList(),
             RateSource.Download, L.T("Frankfurter (NBC)"));

@@ -12,11 +12,11 @@ using Ledgerline.Domain.GeneralLedger;
 namespace Ledgerline.Application.Reporting;
 
 /// Executes the 27 standard ERP reports live against a book's GlBook and renders CSV, Excel XML, and Print HTML exports.
-/// 读报表经过 BookCommandExecutor（权限、本账套锁）。
+/// Reading reports goes through BookCommandExecutor (permissions, this book's lock).
 public sealed class StandardReportService(
     BookCommandExecutor exec)
 {
-    /// 这本账能跑的标准报表清单（要有报表查看权限）。
+    /// The list of standard reports this book can run (needs report view permission).
     public IReadOnlyList<StandardReportDef> ListDefinitions(Caller caller) =>
         exec.Read(caller, Permissions.ReportsRead, gl => StandardReports.Catalog);
 
@@ -258,7 +258,7 @@ public sealed class StandardReportService(
         var totals = new Dictionary<string, object?> { ["opening"] = 0m, ["endingBalance"] = 0m };
         foreach (var p in periods) totals[p.Key] = 0m;
 
-        // 按科目 / 期间在数据库里汇总：期初 = 期间开始前的余额，每个月 = 当月净发生额。
+        // Summed in the database by account / period: opening = the balance before the period starts, each month = that month's net movement.
         var openBy = gl.Entries.BalancesAsOf(startMonth.AddTicks(-1));
         var netBy = periods.Select(p => gl.Entries.NetByAccount(p.Start, p.End, true)).ToList();
         foreach (var acc in gl.M.Accounts

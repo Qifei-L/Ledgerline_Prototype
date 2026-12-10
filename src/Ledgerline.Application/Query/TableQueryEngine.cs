@@ -666,9 +666,9 @@ public sealed class DatasetQueryService(
         return fast ?? TableQueryEngine.Execute(rows!, req);
     }
 
-    /// 数据集查询的第一页不整表建行：没有搜索词、没有筛选、最多一个排序列（数据库能排的列）时，数据库按这一列排好直接取这一页的行
-    /// （只对这一页的单据 / 分录建行），总数是表的行数。别的请求（搜索、筛选、多列排序、别的列）返回 null，走原来的整表筛选。
-    /// 支持的数据集：documents（排序列 id / date / registerNo）、entries（no / date / docId / accountId / transactionNo / registerNo）。
+    /// The first page of a dataset query does not build the whole table's rows: when there is no search term, no filter and at most one sort column (a column the database can sort), the database sorts by this column and fetches this page directly
+    /// (rows are built only for the documents / entries of this page), and the total is the number of rows of the table. Other requests (search, filter, multi-column sort, other columns) return null and go through the original whole-table filtering.
+    /// Supported datasets: documents (sort columns id / date / registerNo), entries (no / date / docId / accountId / transactionNo / registerNo).
     static TableQueryResult<Dictionary<string, object?>>? PagedFast(GlBook gl, string dataset, TableQueryReq? req)
     {
         if (dataset is not ("documents" or "entries")) return null;
@@ -683,7 +683,7 @@ public sealed class DatasetQueryService(
         if (skipL > int.MaxValue / 2) return null;
         var skip = (int)skipL;
         var (field, desc) = sorts.Count == 0 ? (dataset == "documents" ? "pos" : "no", false) : (sorts[0].Field.Trim(), sorts[0].Desc);
-        // 列名不分大小写（行是不分大小写的字典）
+        // Column names are case-insensitive (the row is a case-insensitive dictionary)
         string[] known = dataset == "documents" ? ["pos", "id", "date", "registerNo"] : ["no", "date", "docId", "accountId", "transactionNo", "registerNo"];
         var canon = known.FirstOrDefault(k => k.Equals(field, StringComparison.OrdinalIgnoreCase));
         if (canon == null) return null;
@@ -715,7 +715,7 @@ public sealed class DatasetQueryService(
             throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
     }
 
-    /// 数据集要的读权限；往来方和往来明细是“应收读或应付读”二选一，挑调用方有的那个，两个都没有时报原来的错。
+    /// The read permission a dataset needs; for parties and party details it is "receivables read or payables read", whichever the caller has, and when neither is present the original error is reported.
     (string Perm, bool CanAr, bool CanAp) DatasetPermission(Caller caller, TableDatasetInfo info)
     {
         if (info.Name is "contacts" or "cv-entries")
@@ -818,7 +818,7 @@ public sealed class DatasetQueryService(
         var accById = IndexById(gl.M.Accounts, a => a.Id);
         var contactById = contacts ?? IndexById(gl.M.Contacts.ScanAll(), c => c.Id);
 
-        // 整表扫描（剩余）：数据集查询先建全部行再筛选分页。
+        // Whole-table scan (remaining): the dataset query builds all rows first and then filters and pages.
         return (entries ?? gl.Entries.ScanAll()).Select(e =>
         {
             accById.TryGetValue(e.AccountId, out var acc);

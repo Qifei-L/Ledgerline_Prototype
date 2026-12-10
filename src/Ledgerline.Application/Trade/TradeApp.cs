@@ -9,14 +9,14 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Trade;
 
-/// 购销应用层：订单、价目表、预付款科目、费用单、单据更正。每个方法先经过 BookCommandExecutor
-/// （权限、锁、要过账的先过审批），写操作再记审计；返回只读数据。
+/// The trade application layer: orders, price lists, prepayment accounts, expense documents, document correction. Every method first goes through BookCommandExecutor
+/// (permissions, lock, and for those to be posted, approval first), writes are then audited; it returns read-only data.
 public sealed class TradeApp(BookCommandExecutor exec)
 {
     static string D(DateTime d) => d.ToString("yyyy-MM-dd");
     static string? D(DateTime? d) => d?.ToString("yyyy-MM-dd");
 
-    // ---------- 订单 ----------
+    // ---------- Orders ----------
 
     public IReadOnlyList<OrderView> Orders(Caller c, string? type) =>
         exec.Read(c, Permissions.TradeRead, gl =>
@@ -29,17 +29,17 @@ public sealed class TradeApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Order draft")), AuditAction.TradeOrderCreated,
             gl => TradeViews.Order(gl, OrderOps.NewOrder(gl, r)), v => v.No);
 
-    /// 订单草稿保存（页面边填边存）：no = null 新建；往来方、商品、数量可以先空着，收货 / 发货 / 开票时才查。
+    /// Save an order draft (the page saves as you fill in): no = null creates a new one; party, item and quantity may stay empty and are checked only on receive / ship / invoice.
     public OrderView SaveOrder(Caller c, string? no, OrderDraftReq r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Order draft")), AuditAction.TradeOrderSaved,
             gl => TradeViews.Order(gl, OrderOps.SaveOrder(gl, no, r)), v => v.No);
 
-    /// 删除订单：只有还没过账任何东西的。
+    /// Delete an order: only one for which nothing has been posted yet.
     public DeletedView<string> DeleteOrder(Caller c, string no) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Order draft")), AuditAction.TradeOrderDeleted,
             gl => new DeletedView<string>(OrderOps.DeleteOrder(gl.M, no).No), v => v.Deleted);
 
-    /// 订单过账出的单据（按过账顺序），标出收货单 / 发货单上还有没有可撤销（没开票）的数量。
+    /// The documents posted from an order (in posting order), marking whether a receipt / shipment still has a quantity that can be undone (not invoiced).
     public IReadOnlyList<OrderDocView> OrderDocs(Caller c, string no) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
@@ -53,7 +53,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
                 .ToList();
         });
 
-    /// 订单页、发票页（界面只读）：往来方、仓库、币种、税种、默认仓库、默认过账日期、默认收发货数量是不是空白。
+    /// The order page and invoice page (read-only for the UI): parties, warehouses, currencies, tax codes, default warehouse, default posting date, whether the default ship / receive quantity is blank.
     public TradeDocPageData TradeDocPage(Caller c) =>
         exec.Read(c, Permissions.TradeRead, gl => new TradeDocPageData(
             gl.M.Contacts.Parties().OrderBy(x => x.Name)
@@ -79,8 +79,8 @@ public sealed class TradeApp(BookCommandExecutor exec)
             gl.M.GeneralSetups.Where(x => x.GenBus != "").Select(x => new GenSetupPick(x.GenBus, x.GenProd,
                 x.SalesAccountId == 0 ? "" : gl.M.AccLabel(x.SalesAccountId), x.PurchaseAccountId == 0 ? "" : gl.M.AccLabel(x.PurchaseAccountId))).ToList()));
 
-    /// 采购发票附加费行要选的（界面只读）：商品附加费、可以分摊附加费的已过账采购收货单 / 采购发票（有入库数量的，新的在前）、
-    /// 逐条分摊用的入库分录（同样只取采购收货 / 采购发票的入库分录）。
+    /// What the additional fee lines of a purchase invoice need to pick from (read-only for the UI): item charges, posted purchase receipts / purchase invoices that additional fees can be allocated to (those with an inbound quantity, newest first),
+    /// and the receipt entries for entry-by-entry allocation (also only the inbound entries of purchase receipts / purchase invoices).
     public InvoiceChargePageData InvoiceChargePage(Caller c) =>
         exec.Read(c, Permissions.TradeRead, gl => new InvoiceChargePageData(
             gl.M.ItemCharges.OrderBy(x => x.No).Select(x => new ItemChargePick(x.No, x.Description)).ToList(),
@@ -91,8 +91,8 @@ public sealed class TradeApp(BookCommandExecutor exec)
                 .OrderByDescending(e => e.No)
                 .Select(e => new InboundEntryPick(e.No, e.DocNo, gl.M.ItemById(e.ItemId)?.Name ?? "", e.Qty, D(e.Date))).ToList()));
 
-    /// 从收货单 / 发货单带入（界面只读）：这个往来方还没开票的已过账采购收货行（purchase）/ 销售发货行（sales），
-    /// 扣掉别的未过账发票草稿已经带入的数量。
+    /// Bring in from receipts / shipments (read-only for the UI): the posted purchase receipt lines (purchase) / sales shipment lines (sales) of this party that are not yet invoiced,
+    /// less the quantity that other unposted invoice drafts have already brought in.
     public IReadOnlyList<SourceLinePick> InvoiceSourceLines(Caller c, string side, string contact, string? draftNo) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
@@ -102,7 +102,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
                     x.Line.LotNo ?? x.Line.SerialNo, x.Open, x.Line.Price)).ToList();
         });
 
-    /// 订单合计：整张订单当一张发票试过账（不真过账），税额、含税合计和过账的算法一样；订单还不完整时给出原因。
+    /// Order totals: the whole order is trial-posted as one invoice (not really posted), with the tax amount and total including tax computed by the same algorithm as posting; when the order is not complete the reason is given.
     public DocTotalsView OrderTotals(Caller c, string no) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
@@ -111,8 +111,8 @@ public sealed class TradeApp(BookCommandExecutor exec)
                 () => GlOps.Post(gl, OrderOps.TotalsRequest(gl, o)));
         });
 
-    /// 已过账发票草稿的合计（界面只读）：从过账出的那张发票的往来分录取含税合计，从它的税务分录取税额；和 InvoiceDraftTotals 同一形状。
-    /// 草稿还没过账、或找不到过出的发票分录时返回 null。
+    /// The totals of a posted invoice draft (read-only for the UI): the total including tax is taken from the party entry of the invoice that was posted and the tax amount from its tax entries; the same shape as InvoiceDraftTotals.
+    /// Returns null when the draft is not posted yet or the invoice entries it issued cannot be found.
     public DocTotalsView? InvoiceDraftPostedTotals(Caller c, string no) =>
         exec.Read(c, InvoiceWritePermByNo(no), gl =>
         {
@@ -133,7 +133,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
             return new DocTotalsView(d.Currency == "" ? null : d.Currency, d.Lines.Sum(l => l.Amount), gross, grossLcy, taxLcy, grossLcy - taxLcy, null,
                 parallel, byCategory);
         });
-    /// 发票草稿的合计（界面只读）：按过账同一算法试过账算出的不含税金额、税额、含税合计（外币另给本位币）。
+    /// The totals of an invoice draft (read-only for the UI): the amount excluding tax, tax amount and total including tax worked out by trial posting with the same algorithm as posting (a foreign currency also gives the local currency).
     public DocTotalsView InvoiceDraftTotals(Caller c, string no) =>
         exec.Read(c, InvoiceWritePermByNo(no), gl =>
         {
@@ -145,14 +145,14 @@ public sealed class TradeApp(BookCommandExecutor exec)
             });
         });
 
-    /// 发票草稿过账前的预览（查找分录式）：按过账同一请求试过账一遍，收集每张分类账会写的分录，全部退回，不保存。
+    /// Preview of an invoice draft before posting (in the style of Find entries): try posting once with the same request as posting, collect the entries each ledger would write, and roll everything back without saving.
     public PostPreviewView InvoiceDraftPreview(Caller c, string no) =>
         exec.Read(c, InvoiceWritePermByNo(no), gl =>
         {
             var d = InvoiceDraftOps.Draft(gl.M, no);
             return PostPreviewView.Of(gl, gl.DryRun($"{InvoiceDraftOps.InvoiceText(d.Side)} {no}", () =>
             {
-                // 和过账同一个函数：选了递延的行，递延分录也在预览里。
+                // The same function as posting: for lines with a deferral picked, the deferral entries are also in the preview.
                 var (doc, bill) = InvoiceDraftOps.PostRequest(gl.M, no);
                 return InvoiceDraftOps.PostWithDeferrals(gl, d, doc, bill);
             }));
@@ -195,7 +195,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.TradeDocumentPartiallyReturned,
             gl => Ref(GlOps.PartialCreditMemo(gl, no, r)), v => $"{no} → {v.No}");
 
-    // ---------- 发票草稿（销售发票 / 采购发票：草稿 → 过账） ----------
+    // ---------- Invoice drafts (sales invoice / purchase invoice: draft -> post) ----------
 
     public IReadOnlyList<InvoiceDraftView> InvoiceDrafts(Caller c, string? side) =>
         exec.Read(c, Permissions.TradeRead, gl => gl.M.InvoiceDrafts.ScanAll()
@@ -204,7 +204,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
     public InvoiceDraftView InvoiceDraft(Caller c, string no) =>
         exec.Read(c, Permissions.TradeRead, gl => TradeViews.InvoiceDraft(gl, InvoiceDraftOps.Draft(gl.M, no)));
 
-    /// no = null 新建；否则改这张未过账的草稿。往来方、行可以先不全，过账时才查。
+    /// no = null creates a new one; otherwise changes this unposted draft. The party and lines may be incomplete, and are checked only at posting.
     public InvoiceDraftView SaveInvoiceDraft(Caller c, string? no, InvoiceDraftReq r) =>
         exec.Write(c, InvoiceWritePerm(r.Side), ApprovalRequirement.Exempt(L.T("Invoice draft")), AuditAction.TradeInvoiceDraftSaved,
             gl => TradeViews.InvoiceDraft(gl, InvoiceDraftOps.SaveDraft(gl, no, r)), v => v.No);
@@ -213,8 +213,8 @@ public sealed class TradeApp(BookCommandExecutor exec)
         exec.Write(c, InvoiceWritePermByNo(no), ApprovalRequirement.Exempt(L.T("Invoice draft")), AuditAction.TradeInvoiceDraftDeleted,
             gl => new DeletedView<string>(InvoiceDraftOps.DeleteDraft(gl.M, no).No), v => v.Deleted);
 
-    /// 过账：和直接过账发票同一条路——商品发票与 LedgerApp.Post（销售 / 采购发票）同一权限、同一审批检查（DocApproval）、
-    /// 同一审计动作、GlOps.Post；科目行发票与 PostBill 同一权限、审批检查（BillApproval）、审计动作、GlBook.PostBill。
+    /// Post: the same path as posting an invoice directly - an item invoice uses the same permission and approval check (DocApproval) as LedgerApp.Post (sales / purchase invoice),
+    /// the same audit action, GlOps.Post; an invoice with account lines uses the same permission, approval check (BillApproval), audit action and GlBook.PostBill as PostBill.
     public InvoiceDraftView PostInvoiceDraft(Caller c, string no)
     {
         var perm = InvoiceWritePermByNo(no);
@@ -233,14 +233,14 @@ public sealed class TradeApp(BookCommandExecutor exec)
     static string InvoiceWritePermByNo(string no) =>
         no.StartsWith(InvoiceDraftOps.DraftPrefix(OrderSide.Sales) + "-", StringComparison.OrdinalIgnoreCase) ? Permissions.ArWrite : Permissions.ApWrite;
 
-    // ---------- 价目表 ----------
+    // ---------- Price lists ----------
 
     public IReadOnlyList<PriceView> Prices(Caller c, string? type, string? item) =>
         exec.Read(c, Permissions.TradeRead, gl => gl.M.PriceLines.ScanAll()
             .Where(p => (type == null || p.Side == OrderText.ParseSide(type)) && (item == null || p.ItemId == GlOps.FindItem(gl.M, item).Id))
             .Select(p => Price(gl, p)).ToList());
 
-    /// 价格表页（界面只读）：价格行、往来方（按名称排）、币种、用到的商品（按系统号）。
+    /// The price list page (read-only for the UI): price rows, parties (sorted by name), currencies, the items used (by system id).
     public PriceListPageData PriceListPage(Caller c) =>
         exec.Read(c, Permissions.TradeRead, gl => new PriceListPageData(gl.M.PriceLines.ScanAll().ToList(), gl.M.Contacts.ScanAll().OrderBy(x => x.Name).ToList(),
             gl.M.Currencies.ToList(), gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id)));
@@ -260,7 +260,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
             return new DeletedView<int>(id);
         }, v => $"#{v.Deleted}");
 
-    // ---------- 预付款科目 ----------
+    // ---------- Prepayment accounts ----------
 
     public PrepaymentSetupView PrepaymentAccounts(Caller c) => exec.Read(c, Permissions.SettingsRead, Prep);
 
@@ -271,7 +271,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
             return Prep(gl);
         });
 
-    // ---------- 费用单、取消、更正、更新单据 ----------
+    // ---------- Expense documents, cancel, correct, update document ----------
 
     public DocRefView PostBill(Caller c, BillReq r) =>
         exec.Write(c, IsCustomerSide(r.Side) ? Permissions.ArWrite : Permissions.ApWrite, ApprovalRequirement.Check(gl => BillApproval(gl, r)),
@@ -292,7 +292,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
         exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Document metadata maintenance")), AuditAction.TradeDocumentUpdated,
             gl => Ref(gl.UpdateDocument(no, r)), v => v.No);
 
-    // ---------- 审批金额（过账前算） ----------
+    // ---------- Approval amounts (worked out before posting) ----------
 
     static bool IsCustomerSide(string? side) =>
         string.Equals(side, "customer", StringComparison.OrdinalIgnoreCase) || L.Norm(side) == "Customer";
@@ -353,7 +353,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
         return new PostingApprovalCheck(docType, r.ExternalDocNo ?? "", amount, currency);
     }
 
-    // ---------- 抄数据（只在锁里调用） ----------
+    // ---------- Copying data (only called inside the lock) ----------
 
     internal static DocRefView Ref(GlDoc d) => new(d.No, d.Kind == GlKind.Journal && d.Origin != "" ? d.Origin : d.Kind.Text(), D(d.Date));
 

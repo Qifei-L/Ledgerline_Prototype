@@ -5,8 +5,8 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Platform;
 
-/// 配置包、批量导入、邮件的应用层入口：授权和审计在这里做，基础设施只做技术活，API 只转发。
-/// 导入和应用配置包写账本时经统一入口 BookCommandExecutor。
+/// The application-layer entry of configuration packages, bulk import and email: authorization and audit are done here, infrastructure only does the technical work, and the API only forwards.
+/// When importing and applying a configuration package writes to the ledger it goes through the unified entry BookCommandExecutor.
 public sealed class InfraIoApp(
     AccessControlService access,
     BookCommandExecutor exec,
@@ -15,7 +15,7 @@ public sealed class InfraIoApp(
     ISpreadsheetImporter importer,
     IEmailService mail)
 {
-    // ---------- 邮件 ----------
+    // ---------- Email ----------
 
     public IReadOnlyList<EmailAccount> MailAccounts(int userId)
     {
@@ -115,12 +115,12 @@ public sealed class InfraIoApp(
     BookRecord RequireBook(int bookId) =>
         books.FindRecord(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
 
-    // ---------- 批量导入 ----------
+    // ---------- Bulk import ----------
 
     static ApprovalRequirement ImportNoApproval => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Bulk import and applying configuration packages keep the original no-approval behavior")));
 
-    /// 读文件是技术活，先做；写账本经统一入口：真导入走 Write（锁、操作人、保存由入口做），试导入走 Read。
-    /// 审计沿用原来的那一行（入口不再另记）。
+    /// Reading the file is technical work, done first; writing the ledger goes through the unified entry: a real import uses Write (lock, operator, saving done by the entry), a trial import uses Read.
+    /// Audit keeps the original line (the entry no longer records it separately).
     public SpreadsheetImportResult Import(Caller c, ImportEntityKind kind, string content, bool dryRun)
     {
         var userId = c.UserId;
@@ -151,7 +151,7 @@ public sealed class InfraIoApp(
         return result;
     }
 
-    /// 查导入权限，返回交给统一入口的那条权限。往来方三条里有任一条即可，交的是调用方实际有的那条（规则不变）。
+    /// Check the import permission and return the permission handed to the unified entry. Any one of the three party permissions is enough, and what is handed over is the one the caller actually has (the rule is unchanged).
     string RequireImportPermission(int userId, int bookId, ImportEntityKind kind)
     {
         if (kind == ImportEntityKind.Contacts)
@@ -174,7 +174,7 @@ public sealed class InfraIoApp(
         return required;
     }
 
-    // ---------- 配置包 ----------
+    // ---------- Configuration packages ----------
 
     public ConfigPackageSnapshot ExportPackage(int userId, int bookId, string packageCode, string name, string? ip)
     {
@@ -187,7 +187,7 @@ public sealed class InfraIoApp(
         return snapshot;
     }
 
-    /// 写账本经统一入口：真应用走 Write（锁、操作人、保存由入口做），试应用走 Read。审计沿用原来的那一行（入口不再另记）。
+    /// Writing the ledger goes through the unified entry: a real apply uses Write (lock, operator, saving done by the entry), a trial apply uses Read. Audit keeps the original line (the entry no longer records it separately).
     public ConfigPackageApplyResult ApplyPackage(Caller c, ConfigPackageSnapshot pkg, bool dryRun)
     {
         var userId = c.UserId;

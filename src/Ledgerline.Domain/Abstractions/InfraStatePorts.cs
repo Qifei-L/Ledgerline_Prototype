@@ -1,13 +1,13 @@
 namespace Ledgerline.Domain.Abstractions;
 
-// 平台里原来只放在服务对象内存里的状态，抽成小的存储端口：
-// 默认实现是内存（json / 纯内存模式，和以前一样）；postgres 模式换成管理库里的表（Infrastructure/ManagementStore/PostgresInfraStores.cs）。
+// State that used to live only in the memory of service objects in the platform, pulled out into small storage ports:
+// The default implementation is in memory (json / pure in-memory mode, as before); postgres mode switches to tables in the management database (Infrastructure/ManagementStore/PostgresInfraStores.cs).
 
 // ============================================================
-// 备份
+// Backup
 // ============================================================
 
-/// 一份备份的全部内容：登记信息、账本快照（UTF-8 JSON）、备份时账套登记行的副本、模块表内容（数据库模式才有）。
+/// All the content of one backup: registry information, the ledger snapshot (UTF-8 JSON), a copy of the book registry row at backup time, the module table contents (only in database mode).
 public sealed record StoredBackup(
     BookBackupRecord Meta,
     byte[] SnapshotUtf8,
@@ -16,13 +16,13 @@ public sealed record StoredBackup(
 
 public interface IBackupStore
 {
-    /// 存一份备份（同一个 BackupId 就覆盖）。
+    /// Store a backup (the same BackupId overwrites).
     void Save(StoredBackup backup);
     StoredBackup? Find(string backupId);
-    /// 按备份时间从新到旧；同一时间按 BackupId 从大到小。bookId = 只要这个账套的。
+    /// By backup time from newest to oldest; for the same time by BackupId from large to small. bookId = only this book's.
     IReadOnlyList<BookBackupRecord> List(int? bookId = null);
     bool Delete(string backupId);
-    /// 只留这个账套最新的 keepCount 份，返回删掉的份数。
+    /// Keep only the newest keepCount of this book, and return the number deleted.
     int Prune(int bookId, int keepCount);
 }
 
@@ -78,10 +78,10 @@ public sealed class InMemoryBackupStore : IBackupStore
 }
 
 // ============================================================
-// 数据驻留
+// Data residency
 // ============================================================
 
-/// 管理员明确分配过的账套驻留区域（没分配过的按国家推导，不存）。
+/// The residency region of a book that the administrator explicitly assigned (those never assigned are derived from the country and not stored).
 public interface IResidencyStore
 {
     BookResidencyAssignment? Find(int bookId);
@@ -105,18 +105,18 @@ public sealed class InMemoryResidencyStore : IResidencyStore
 }
 
 // ============================================================
-// 站内通知
+// In-app notifications
 // ============================================================
 
-/// 站内通知和每个人的通知偏好的存放处。分类名由调用方先规范成小写；返回的对象都是副本。
+/// The store of in-app notifications and each person's notification preferences. Category names are normalized to lower case by the caller first; the objects returned are all copies.
 public interface INotificationStore
 {
-    /// 存一条新通知（Id 由存储分配）；超过 maxStored 条时按"已关闭的先、已读的先、最旧的先"删掉多出来的。
+    /// Store a new notification (the Id is assigned by the store); when it exceeds maxStored, delete the surplus in the order "closed first, read first, oldest first".
     UserNotification Add(UserNotification item, int maxStored);
-    /// 新的在前（时间、Id 从大到小）。categoryFilter = 只要这个分类（不分大小写）。
+    /// Newest first (time, Id from large to small). categoryFilter = only this category (case-insensitive).
     IReadOnlyList<UserNotification> List(int userId, bool unreadOnly, bool includeDismissed, string? categoryFilter, int take);
     int UnreadCount(int userId);
-    /// 标记已读；通知不存在或不是这个用户的返回 null。
+    /// Mark as read; returns null when the notification does not exist or does not belong to this user.
     UserNotification? MarkRead(int userId, long notificationId, DateTime nowUtc);
     int MarkAllRead(int userId, string? categoryFilter, DateTime nowUtc);
     bool Dismiss(int userId, long notificationId, DateTime nowUtc);
@@ -252,16 +252,16 @@ public sealed class InMemoryNotificationStore : INotificationStore
 }
 
 // ============================================================
-// 数据保留策略
+// Data retention policies
 // ============================================================
 
-/// 保留策略的存放处。返回的对象都是副本；改了字段要调 Save 才算数。
+/// The store of retention policies. The objects returned are all copies; after changing fields Save must be called for it to count.
 public interface IRetentionPolicyStore
 {
     IReadOnlyList<RetentionPolicy> All();
     RetentionPolicy? Find(int id);
     RetentionPolicy? FindByTarget(RetentionTarget target, int? bookId);
-    /// 新增（Id 由存储分配），返回存好的。
+    /// Add (the Id is assigned by the store), and return the one that was stored.
     RetentionPolicy Add(RetentionPolicy policy);
     void Save(RetentionPolicy policy);
 }

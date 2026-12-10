@@ -129,8 +129,8 @@ public sealed class SetupApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.SettingsRead, gl => new GeneralSetupListData(
             gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd).ToList(), gl.M.GenBusGroups.ToList(), gl.M.GenProdGroups.ToList(), NamesView.OfSetup(gl)));
 
-    /// 付款条件 / 银行账户过账组页（界面只读）：银行过账组和银行账户、付款 / 催款 / 财务费用条件、付款容差、客户和供应商过账组、
-    /// 每个付款条件用到它的往来方名（按条件代码）、名称表（科目名和代码）。
+    /// The payment terms / bank account posting groups page (read-only for the UI): bank posting groups and bank accounts, payment / reminder / finance charge terms, payment tolerance, customer and vendor posting groups,
+    /// the names of the parties that use each payment term (by term code), the name table (account names and codes).
     public TermsPageData TermsPage(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => new TermsPageData(gl.M.BankGroups.ToList(), gl.M.BankAccounts.ToList(),
             gl.M.PaymentTermsList.ToList(), gl.M.ReminderTermsList.ToList(), gl.M.FinChargeTermsList.ToList(),
@@ -140,17 +140,17 @@ public sealed class SetupApp(BookCommandExecutor exec)
             NamesView.OfSetup(gl)));
 }
 
-/// 付款条件 / 银行账户过账组页（界面只读）：银行过账组、银行账户、付款 / 催款 / 财务费用条件、付款容差 % 和最大金额、
-/// 客户 / 供应商过账组、按付款条件代码的往来方名、名称表。
+/// The payment terms / bank account posting groups page (read-only for the UI): bank posting groups, bank accounts, payment / reminder / finance charge terms, payment tolerance % and maximum amount,
+/// customer / vendor posting groups, party names by payment term code, the name table.
 public sealed record TermsPageData(List<PartyGroup> BankGroups, List<BankAccount> BankAccounts, List<PaymentTerms> PaymentTerms,
     List<ReminderTerms> ReminderTerms, List<FinChargeTerms> FinChargeTerms, decimal PaymentTolerancePct, decimal MaxPaymentTolerance,
     List<PartyGroup> CustomerGroups, List<PartyGroup> VendorGroups, IReadOnlyDictionary<string, string> TermsUsers, NamesView Names);
 
-/// 一般过账设置页（界面只读）：设置行、一般业务 / 产品过账组、名称表。
+/// The general posting setup page (read-only for the UI): setup rows, general business / product posting groups, the name table.
 public sealed record GeneralSetupListData(List<GeneralSetup> Rows, List<GroupCode> GenBusGroups, List<GroupCode> GenProdGroups, NamesView Names);
 
-/// 一般业务 / 一般产品 / 存货过账组页的一行：代码、说明、用到的地方（没用到 = 空，可以删）。
+/// One row of the general business / general product / inventory posting groups page: code, description, where used (not used = empty, can be deleted).
 public sealed record PostingGroupRow(string Code, string Description, IReadOnlyList<GroupUse> Uses);
 
-/// 过账组页（界面只读）：过账组、按科目系统号的科目名、按组代码的成员名。
+/// The posting groups page (read-only for the UI): posting groups, account names by account system id, member names by group code.
 public sealed record PartyGroupListData(IReadOnlyList<PartyGroup> Groups, IReadOnlyDictionary<int, string> Accounts, IReadOnlyDictionary<string, string> Members);

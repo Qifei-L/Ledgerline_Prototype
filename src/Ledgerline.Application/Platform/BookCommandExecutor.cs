@@ -4,7 +4,7 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Application.Platform;
 
-/// 每次写入时调用方交给入口的说明。入口不看内容，只原样交给各个写前钩子；具体内容由挂钩子的业务功能自己定义。
+/// A note the caller hands to the entry on every write. The entry does not look at the content and passes it as is to each pre-write hook; the content is defined by the business feature that hooks in.
 public abstract record PreWriteContext;
 
 /// Optional hook run by the entry inside the book lock, before the command runs; throwing refuses the write and nothing is saved.
@@ -18,7 +18,7 @@ public interface IUserPostingWindowProvider
 {
     (DateTime? AllowFrom, DateTime? AllowTo)? GetWindow(int bookId, int userId);
 
-    /// 用户设置 · 登记时间: this user's postings go into the time register (also when 总账设置 turns it on for everyone).
+    /// User setup - registration time: this user's postings go into the time register (also when G/L setup turns it on for everyone).
     bool RegisterTime(int bookId, int userId) => false;
 }
 
@@ -43,7 +43,7 @@ public sealed class BookCommandExecutor(
 
     public DateTime TodayInBook(int bookId) => clock.TodayInBook(bookId);
 
-    /// 一个 UTC 时刻在这本账的时区里是几点（页面显示变更时间、过账时间用）。
+    /// What time an UTC instant is in this book's time zone (used by pages to show change times and posting times).
     public DateTime ToBookTime(int bookId, DateTime utc)
     {
         var ctx = clock.GetContext(bookId);
@@ -94,12 +94,12 @@ public sealed class BookCommandExecutor(
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, requiredPermission);
         var userWindow = userPostingWindows?.GetWindow(bookId, actorUserId);
-        // 交给账本的操作人：有人点的写当时的名称；后台任务记「系统」加任务名。
+        // The operator handed to the ledger: for a write clicked by a person, the name at that time; background tasks record "System" plus the task name.
         var bookActor = channel == ActorChannel.Job
             ? new BookActor(null, string.IsNullOrWhiteSpace(jobName) ? L.T("System") : L.T("System · {0}", jobName), channel)
             : new BookActor(actor.Id, actor.DisplayName != "" ? actor.DisplayName : actor.Username, channel);
 
-        // 一次写 = 一本账上的一个单元：json / postgres 模式是活账本加锁；直连模式是一个数据库事务（见 MultiBookManager.Write）。
+        // One write = one unit on one book: in json / postgres mode it locks the live ledger; in direct mode it is one database transaction (see MultiBookManager.Write).
         var result = books.Write(bookId, gl =>
         {
             var prevClock = gl.M.Clock;
@@ -137,11 +137,11 @@ public sealed class BookCommandExecutor(
         return result;
     }
 
-    /// 应用层的读：带着调用方授权。
+    /// Application-layer read: carries the caller's authorization.
     public T Read<T>(Caller c, string requiredPermission, Func<GlBook, T> query) =>
         Read(c.UserId, c.BookId, requiredPermission, query);
 
-    /// 应用层的写：带着调用方授权，并且一定记审计——动作名固定，对象（单号、商品编号等）在写完后由 target 从结果里取。
+    /// Application-layer write: carries the caller's authorization and is always audited - the action name is fixed, and the object (document number, item number etc.) is taken by target from the result after the write.
     public T Write<T>(Caller c, string requiredPermission, PreWriteContext context, AuditAction auditAction,
         Func<GlBook, T> command, Func<T, string>? target = null)
     {
