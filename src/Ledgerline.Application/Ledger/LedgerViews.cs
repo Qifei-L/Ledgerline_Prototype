@@ -190,8 +190,17 @@ public static class LedgerViews
         e.Currency == "" ? null : e.Currency, e.Currency == "" ? null : e.AmountFcy,
         e.Parallel?.ToDictionary(kv => gl.ParallelOf(kv.Key).Currency, kv => kv.Value), e.ParallelOnly);
 
+    /// 一批分录的视图：先一条 SQL 把这批分录用到的往来方读进来（之后每行取名字命中已载入的对象），不再每行查一次。
+    public static List<EntryView> Entries(GlBook gl, IEnumerable<GlEntry> entries)
+    {
+        var list = entries as IList<GlEntry> ?? entries.ToList();
+        var ids = list.Select(e => (int)e.ContactId).Where(i => i != 0).Distinct().ToList();
+        if (ids.Count > 1) gl.M.Contacts.ByIds(ids);
+        return list.Select(e => Entry(gl, e)).ToList();
+    }
+
     public static RegisterView Register(GlBook gl, GlRegister r) => new(r.No, r.What, r.SourceCode, r.From, r.To,
-        gl.Entries.RangeByNo(r.From, r.To).Select(e => Entry(gl, e)).ToList());
+        Entries(gl, gl.Entries.RangeByNo(r.From, r.To)));
 
     public static VatEntryView Vat(GlBook gl, VatEntry v) => new(
         v.No, D(v.PostingDate), D(v.VatDate), v.DocType, v.DocNo, v.Type.Text(), v.Base, v.Amount, v.NonDeductible,

@@ -331,9 +331,9 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var ids = account == null ? null : gl.M.Accounts
                 .Where(a => account.Contains("..") || account.Contains('|') ? GlBook.InTotaling(a.Code, account) : a.Code == account)
                 .Select(a => (int)a.Id).ToList();
-            return gl.Entries.Filter(new Ledgerline.Domain.Tables.EntryQuery(DocNo: doc, From: from, To: to, Dept: dept, Project: project, AccountIds: ids))
-                .Where(e => account == null || gl.AccountMatches(e, account))
-                .Select(e => LedgerViews.Entry(gl, e)).ToList();
+            var rows = gl.Entries.Filter(new Ledgerline.Domain.Tables.EntryQuery(DocNo: doc, From: from, To: to, Dept: dept, Project: project, AccountIds: ids))
+                .Where(e => account == null || gl.AccountMatches(e, account)).ToList();
+            return LedgerViews.Entries(gl, rows);
         });
 
     public TrialBalanceView TrialBalance(Caller c, DateTime? asOf, DateTime? from, DateTime? to, bool? withClosing, bool? includeZero) =>

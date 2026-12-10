@@ -123,13 +123,19 @@ public sealed class MultiBookManager(
         EnsureReady(rec);
         var store = (IDirectBookStore)StoreOf(rec.Id);
         // 只读操作（含预览 / 试过账）：可重复读的事务里试过账会写行，别的写操作同时提交了同一批行就会冲突（40001 / 23505）。
-        // 只读操作永远回滚、没有副作用，所以冲突时从头再来（最多 3 次）：不占账套锁，也不会让写操作等预览。
+        // 只读操作永远回滚、没有副作用，所以冲突时从头再来：不占账套锁，也不会让写操作等预览。
+        // 每次重来换一个新快照；写操作连续提交时一次预览可能连输几次，所以最多 8 次，重试之间按次数等一小会儿（10 ms × 次数 + 随机 0–9 ms）错开。
         for (var attempt = 1; ; attempt++)
         {
             try { return RunOnce(rec, store, write, f); }
-            catch (Exception e) when (!write && attempt < 3 && store.IsConflict(e)) { }
+            catch (Exception e) when (!write && attempt < MaxReadAttempts && store.IsConflict(e))
+            {
+                Thread.Sleep(10 * attempt + Random.Shared.Next(10));
+            }
         }
     }
+
+    const int MaxReadAttempts = 8;
 
     T RunOnce<T>(BookRecord rec, IDirectBookStore store, bool write, Func<GlBook, T> f)
     {
