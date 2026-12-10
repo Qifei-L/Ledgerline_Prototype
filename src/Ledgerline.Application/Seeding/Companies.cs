@@ -14,32 +14,31 @@ public static class Companies
 {
     static readonly DateTime From = new(2026, 10, 1), To = new(2026, 12, 31);
 
-    public static readonly List<CompanyDef> All =
-    [
-        new("DEMO", "演示公司（中国）", "CN", "CNY", 2, 15, BcMaster.Basic, AsSystem(gl => { DemoBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), new(2026, 11, 1), new(2026, 11, 30),
+    public static List<CompanyDef> All => L.Cached<List<CompanyDef>>(() => [
+        new("DEMO", L.T("Demo Company (China)"), "CN", "CNY", 2, 15, BcMaster.Basic, AsSystem(gl => { DemoBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), new(2026, 11, 1), new(2026, 11, 30),
             // the demo has bank and payment reconciliations, lots, serials, item charges and every costing method
             SetupSwitches.Sme(unrealizedVat: true, bankRec: true, invLevel: FeatureLevel.Full, tradeLevel: FeatureLevel.Full, moduleLevel: FeatureLevel.Full)),
-        new("TH", "暹罗贸易有限公司（泰国）", "TH", "THB", 2, 15, ThaiBook.Basic, AsSystem(gl => { ThaiBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
+        new("TH", L.T("Siam Trading Co., Ltd. (Thailand)"), "TH", "THB", 2, 15, ThaiBook.Basic, AsSystem(gl => { ThaiBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
             // the country books have reverse-charge codes (TH PP36, VN FCT, KH RC10): 标准 + 反向征税
             SetupSwitches.Sme(unrealizedVat: true, moduleOn: [ModuleFeature.ReverseCharge])),
-        new("VN", "西贡贸易服务有限公司（越南）", "VN", "VND", 0, 20, VietnamBook.Basic, AsSystem(gl => { VietnamBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
+        new("VN", L.T("Saigon Trading Services Co., Ltd. (Vietnam)"), "VN", "VND", 0, 20, VietnamBook.Basic, AsSystem(gl => { VietnamBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
             SetupSwitches.Sme(moduleOn: [ModuleFeature.ReverseCharge])),
-        new("KH", "金边贸易有限公司（柬埔寨）", "KH", "USD", 2, 20, CambodiaBook.Basic, AsSystem(gl => { CambodiaBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
+        new("KH", L.T("Phnom Penh Trading Co., Ltd. (Cambodia)"), "KH", "USD", 2, 20, CambodiaBook.Basic, AsSystem(gl => { CambodiaBook.Load(gl); PartyCards.Fill(gl); FinReports.Seed(gl); }), From, To,
             // KHR is a parallel currency (平行币种 on)
             SetupSwitches.Sme(moduleOn: [ModuleFeature.ReverseCharge, ModuleFeature.ParallelCurrency])),
-    ];
+    ]);
 
     /// 演示数据没有人点：生成期间账本上的操作人记「系统 · 演示数据」（后台任务）。
     static Action<GlBook> AsSystem(Action<GlBook> seed) => gl =>
     {
         var prev = gl.M.Actor;
-        gl.M.Actor = new BookActor(null, "系统 · 演示数据", ActorChannel.Job);
+        gl.M.Actor = new BookActor(null, L.T("System - demo data"), ActorChannel.Job);
         try { seed(gl); }
         finally { gl.M.Actor = prev; }
     };
 
     public static CompanyDef Find(string code) =>
-        All.FirstOrDefault(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"没有公司：{code}（{string.Join(" / ", All.Select(c => c.Code))}）");
+        All.FirstOrDefault(c => c.Code.Equals(code, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException(L.T("No such company: {0} ({1})", code, string.Join(" / ", All.Select(c => c.Code))));
 }
 
 /// Shorthand the country books share. They only call the same operations as the API.

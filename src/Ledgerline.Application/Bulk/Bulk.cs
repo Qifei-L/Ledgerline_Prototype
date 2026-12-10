@@ -13,11 +13,11 @@ public record GenDoc(string Type, DateTime Date, int Contact, int Loc, int ToLoc
 /// about 2% of documents are entered late (backdated), so some sales go negative before the purchase arrives.
 public static class Bulk
 {
-    static readonly string[] Locs = ["主仓库", "寄售仓", "分仓"];
-    static readonly string[] Customers = ["客户01", "客户02", "客户03", "客户04", "客户05"];
-    static readonly string[] Vendors = ["供应商01", "供应商02", "供应商03"];
-    static readonly string[] Templates = ["钢材", "贵金属", "成品"];
-    static string ItemName(int i) => $"商品{i + 1:00}";
+    static string[] Locs => L.Cached<string[]>(() => [L.T("Main warehouse"), L.T("Consignment warehouse"), L.T("Sub-warehouse")]);
+    static string[] Customers => L.Cached<string[]>(() => [L.T("Customer 01"), L.T("Customer 02"), L.T("Customer 03"), L.T("Customer 04"), L.T("Customer 05")]);
+    static string[] Vendors => L.Cached<string[]>(() => [L.T("Vendor 01"), L.T("Vendor 02"), L.T("Vendor 03")]);
+    static string[] Templates => L.Cached<string[]>(() => [L.T("Steel"), L.T("Precious metals"), L.T("Finished goods")]);
+    static string ItemName(int i) => L.T("Item {0:00}", i + 1);
 
     public static List<GenDoc> Generate(BulkReq r)
     {
@@ -53,15 +53,15 @@ public static class Bulk
     {
         Seeding.DemoBook.Master(gl);
         var m = gl.M;
-        GlOps.AddLocation(m, new("分仓"));
-        GlOps.PutInventorySetup(m, new("分仓", "原材料", "1403"));
-        GlOps.PutInventorySetup(m, new("分仓", "库存商品", "1405"));
+        GlOps.AddLocation(m, new(L.T("Sub-warehouse")));
+        GlOps.PutInventorySetup(m, new(L.T("Sub-warehouse"), L.T("Raw materials"), "1403"));
+        GlOps.PutInventorySetup(m, new(L.T("Sub-warehouse"), L.T("Merchandise"), "1405"));
         for (var i = 0; i < Customers.Length; i++)
             GlOps.AddContact(m, i == 4
-                ? new(Customers[i], GenBusPostingGroup: "出口", FiscalPosition: "EXPORT", CustomerPostingGroup: "国外客户")
-                : new(Customers[i], GenBusPostingGroup: "国内", CustomerPostingGroup: "国内客户"));
+                ? new(Customers[i], GenBusPostingGroup: L.T("Export"), FiscalPosition: "EXPORT", CustomerPostingGroup: L.T("Overseas customers"))
+                : new(Customers[i], GenBusPostingGroup: L.T("Domestic"), CustomerPostingGroup: L.T("Domestic customers")));
         foreach (var v in Vendors)
-            GlOps.AddContact(m, new(v, GenBusPostingGroup: "国内", VendorPostingGroup: "国内供应商"));
+            GlOps.AddContact(m, new(v, GenBusPostingGroup: L.T("Domestic"), VendorPostingGroup: L.T("Domestic vendors")));
         for (var i = 0; i < items; i++)
             GlOps.AddItem(m, new(ItemName(i), Template: Templates[i % 3]));
     }

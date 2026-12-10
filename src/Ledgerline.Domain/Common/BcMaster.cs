@@ -977,15 +977,15 @@ public partial class BcMaster
     /// Basic setup: chart of accounts only (setup tables start empty).
     public static BcMaster Basic() => Basic(new()
         {
-            ("1002", "银行存款"), ("1122", "应收账款"), ("1401", "材料采购"), ("1403", "原材料"), ("1405", "库存商品"), ("1406", "发出商品（寄售）"),
-            ("1901", "待处理财产损溢"), ("2202", "应付账款"), ("2211", "应付职工薪酬"), ("222101", "应交税费—销项税额"), ("222102", "应交税费—进项税额"),
-            ("222103", "应交税费—未交增值税"), ("222104", "应交税费—代扣代缴增值税"),
-            ("222105", "应交税费—待转销项税额（收款时实现）"),
-            ("2241", "其他应付款"), ("4104", "利润分配—未分配利润"),
-            ("600101", "存货收入"), ("600102", "存货收入—出口"), ("600103", "钢材销售"), ("600104", "服务收入"),
-            ("640101", "存货成本"), ("640103", "钢材成本"), ("6601", "销售费用"), ("6602", "管理费用"),
-            ("6301", "营业外收入"), ("6403", "税金及附加"), ("6711", "营业外支出"), ("6801", "所得税费用"),
-        }, "工行");
+            ("1002", L.T("Bank deposits")), ("1122", L.T("Accounts receivable")), ("1401", L.T("Materials purchases")), ("1403", L.T("Raw materials")), ("1405", L.T("Merchandise")), ("1406", L.T("Goods shipped (consignment)")),
+            ("1901", L.T("Pending property gains and losses")), ("2202", L.T("Accounts payable")), ("2211", L.T("Employee compensation payable")), ("222101", L.T("Taxes payable - output tax")), ("222102", L.T("Taxes payable - input tax")),
+            ("222103", L.T("Taxes payable - VAT unpaid")), ("222104", L.T("Taxes payable - VAT withheld and paid on behalf")),
+            ("222105", L.T("Taxes payable - output tax to be recognized (realized on receipt)")),
+            ("2241", L.T("Other payables")), ("4104", L.T("Profit distribution - undistributed profit")),
+            ("600101", L.T("Inventory revenue")), ("600102", L.T("Inventory revenue - export")), ("600103", L.T("Steel sales")), ("600104", L.T("Service revenue")),
+            ("640101", L.T("Inventory cost")), ("640103", L.T("Steel cost")), ("6601", L.T("Selling expenses")), ("6602", L.T("Administrative expenses")),
+            ("6301", L.T("Non-operating income")), ("6403", L.T("Taxes and surcharges")), ("6711", L.T("Non-operating expenses")), ("6801", L.T("Income tax expense")),
+        }, L.T("ICBC"));
 
     /// A chart of accounts plus the source codes, reason codes and one bank account every company starts with.
     public static BcMaster Basic(List<(string Code, string Name)> chart, string bank)
@@ -995,15 +995,15 @@ public partial class BcMaster
             m.Accounts.Add(new Account { Id = m.NextId(), Code = code, Name = name });
         foreach (var (code, d) in new[]
         {
-            ("SALES", "销售"), ("PURCHASES", "采购"), ("VOUCHER", "普通凭证"), ("RECEIPT", "收款单"), ("PAYMENT", "付款单"), ("ADJCOST", "调整成本"),
-            ("REVERSAL", "冲销"), ("CLOSEINC", "结转损益"), ("TRANSFER", "调拨"), ("INVTADJ", "库存调整"), ("VATSTMT", "增值税结算"),
-            ("SALESAPPL", "客户分录核销"), ("PURCHAPPL", "供应商分录核销"), ("UNAPPSALES", "撤销客户核销"), ("UNAPPPURCH", "撤销供应商核销"),
-            ("REMINDER", "催款单"), ("FINVOICE", "财务费用通知单"), ("EXCHRATADJ", "外币重估"), ("BANKREC", "银行对账"), ("PAYMTRECON", "付款对账"),
+            ("SALES", L.T("Sales")), ("PURCHASES", L.T("Purchases")), ("VOUCHER", L.T("Ordinary voucher")), ("RECEIPT", L.T("Receipt document")), ("PAYMENT", L.T("Payment document")), ("ADJCOST", L.T("Adjust cost")),
+            ("REVERSAL", L.T("Reversal")), ("CLOSEINC", L.T("Close profit and loss")), ("TRANSFER", L.T("Transfer")), ("INVTADJ", L.T("Stock adjustment")), ("VATSTMT", L.T("VAT settlement")),
+            ("SALESAPPL", L.T("Customer entry application")), ("PURCHAPPL", L.T("Vendor entry application")), ("UNAPPSALES", L.T("Customer entry unapplication")), ("UNAPPPURCH", L.T("Vendor entry unapplication")),
+            ("REMINDER", L.T("Reminder")), ("FINVOICE", L.T("Finance charge memo")), ("EXCHRATADJ", L.T("Currency revaluation")), ("BANKREC", L.T("Bank reconciliation")), ("PAYMTRECON", L.T("Payment reconciliation")),
         })
             m.SourceCodes.Add(new GroupCode { Id = m.NextId(), Code = code, Description = d });
-        foreach (var (code, d) in new[] { ("CORRECT", "更正"), ("ACCRUAL", "计提"), ("RETURN", "退货"), ("WRITEOFF", "核销") })
+        foreach (var (code, d) in new[] { ("CORRECT", L.T("Correction")), ("ACCRUAL", L.T("Accrual")), ("RETURN", L.T("Goods return")), ("WRITEOFF", L.T("Application")) })
             m.ReasonCodes.Add(new GroupCode { Id = m.NextId(), Code = code, Description = d });
-        var bg = new PartyGroup { Id = m.NextId(), Code = "银行存款", AccountId = m.AccByCode("1002") };
+        var bg = new PartyGroup { Id = m.NextId(), Code = L.T("Bank deposits"), AccountId = m.AccByCode("1002") };
         m.BankGroups.Add(bg);
         m.BankAccounts.Add(new BankAccount { Id = m.NextId(), Code = bank, Name = bank, PostingGroupId = bg.Id, PostingGroup = bg.Code, AccountId = m.AccByCode("1002") });
         return m;

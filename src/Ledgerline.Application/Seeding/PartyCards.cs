@@ -46,52 +46,52 @@ public static class PartyCards
 
     static void Countries(BcMaster m)
     {
-        Put(m, "countries", ("CN", "中国"), ("SG", "新加坡"), ("US", "美国"), ("GB", "英国"), ("TH", "泰国"), ("VN", "越南"), ("KH", "柬埔寨"), ("JP", "日本"));
-        Put(m, "languages", ("ZHS", "中文（简体）"), ("ENU", "英语（美国）"), ("ENG", "英语（英国）"), ("THA", "泰语"), ("VIT", "越南语"), ("KHM", "高棉语"), ("JPN", "日语"));
-        Put(m, "shipment-methods", ("EXW", "工厂交货"), ("FOB", "船上交货"), ("CIF", "成本、保险费加运费"), ("DAP", "目的地交货"), ("DDP", "完税后交货"),
-            ("PICKUP", "客户自提"), ("DELIVERY", "送货上门"));
-        Put(m, "customer-price-groups", ("RETAIL", "零售价"), ("WHOLESALE", "批发价"), ("EXPORT", "出口价"));
-        Put(m, "customer-disc-groups", ("LARGE", "大客户折扣"), ("STANDARD", "标准折扣"));
-        Put(m, "document-sending-profiles", ("EMAIL-PDF", "电子邮件发送 PDF"), ("PRINT", "打印后邮寄"), ("E-INVOICE", "电子发票平台"));
+        Put(m, "countries", ("CN", L.T("China")), ("SG", L.T("Singapore")), ("US", L.T("United States")), ("GB", L.T("United Kingdom")), ("TH", L.T("Thailand")), ("VN", L.T("Vietnam")), ("KH", L.T("Cambodia")), ("JP", L.T("Japan")));
+        Put(m, "languages", ("ZHS", L.T("Chinese (Simplified)")), ("ENU", L.T("English (US)")), ("ENG", L.T("English (UK)")), ("THA", L.T("Thai")), ("VIT", L.T("Vietnamese")), ("KHM", L.T("Khmer")), ("JPN", L.T("Japanese")));
+        Put(m, "shipment-methods", ("EXW", L.T("Ex works")), ("FOB", L.T("Free on board")), ("CIF", L.T("Cost, insurance and freight")), ("DAP", L.T("Delivered at place")), ("DDP", L.T("Delivered duty paid")),
+            ("PICKUP", L.T("Customer pickup")), ("DELIVERY", L.T("Home delivery")));
+        Put(m, "customer-price-groups", ("RETAIL", L.T("Retail price")), ("WHOLESALE", L.T("Wholesale price")), ("EXPORT", L.T("Export price")));
+        Put(m, "customer-disc-groups", ("LARGE", L.T("Key account discount")), ("STANDARD", L.T("Standard discount")));
+        Put(m, "document-sending-profiles", ("EMAIL-PDF", L.T("Send PDF by email")), ("PRINT", L.T("Print and mail")), ("E-INVOICE", L.T("E-invoice platform")));
     }
 
     // ---------- DEMO (China) ----------
     static void Demo(GlBook gl)
     {
         var m = gl.M;
-        Person(m, "ZW", "张伟", "销售经理", "zhang.wei@demo.cn", "138 0000 1001");
-        Person(m, "LN", "李娜", "外贸业务员", "li.na@demo.cn", "138 0000 1002");
-        Person(m, "QJ", "钱军", "采购经理", "qian.jun@demo.cn", "138 0000 1003");
-        Person(m, "ZM", "周敏", "采购员", "zhou.min@demo.cn", "138 0000 1004");
-        Method(m, "BANK", "银行转账", "银行账户", "工行");
-        Method(m, "TT", "电汇（外币）", "银行账户", "中行美元户");
-        Method(m, "ACCEPT", "银行承兑汇票");
-        Method(m, "CASH", "现金");
-        Agent(m, "SF", "顺丰速运", "https://www.sf-express.com", ("STD", "顺丰标快", "1D"), ("ECON", "顺丰特惠", "2D"));
-        Agent(m, "DEPPON", "德邦物流", "https://www.deppon.com", ("LTL", "精准卡航（零担）", "3D"), ("FTL", "整车", "2D"));
-        Agent(m, "DHL", "DHL 国际快递", "https://www.dhl.com", ("EXP", "Express Worldwide", "4D"), ("ECO", "Economy Select", "8D"));
-        Put(m, "responsibility-centers", ("SH", "上海总部"), ("HZ", "杭州分公司"));
-        Put(m, "service-zones", ("EAST", "华东"), ("NORTH", "华北"), ("OVERSEAS", "海外"));
-        Put(m, "base-calendars", ("CN", "中国法定节假日"), ("US", "美国联邦假日"));
+        Person(m, "ZW", L.T("Zhang Wei"), L.T("Sales manager"), "zhang.wei@demo.cn", "138 0000 1001");
+        Person(m, "LN", L.T("Li Na"), L.T("Foreign trade salesperson"), "li.na@demo.cn", "138 0000 1002");
+        Person(m, "QJ", L.T("Qian Jun"), L.T("Purchasing manager"), "qian.jun@demo.cn", "138 0000 1003");
+        Person(m, "ZM", L.T("Zhou Min"), L.T("Purchaser"), "zhou.min@demo.cn", "138 0000 1004");
+        Method(m, "BANK", L.T("Bank transfer"), L.T("Bank account"), L.T("ICBC"));
+        Method(m, "TT", L.T("Telegraphic transfer (foreign currency)"), L.T("Bank account"), L.T("BOC USD account"));
+        Method(m, "ACCEPT", L.T("Bank acceptance bill"));
+        Method(m, "CASH", L.T("Cash"));
+        Agent(m, "SF", L.T("SF Express"), "https://www.sf-express.com", ("STD", L.T("SF Standard Express"), "1D"), ("ECON", L.T("SF Economy Express"), "2D"));
+        Agent(m, "DEPPON", L.T("Deppon Logistics"), "https://www.deppon.com", ("LTL", L.T("Precision truck freight (LTL)"), "3D"), ("FTL", L.T("Full truckload"), "2D"));
+        Agent(m, "DHL", L.T("DHL International Express"), "https://www.dhl.com", ("EXP", "Express Worldwide", "4D"), ("ECO", "Economy Select", "8D"));
+        Put(m, "responsibility-centers", ("SH", L.T("Shanghai head office")), ("HZ", L.T("Hangzhou branch")));
+        Put(m, "service-zones", ("EAST", L.T("East China")), ("NORTH", L.T("North China")), ("OVERSEAS", L.T("Overseas")));
+        Put(m, "base-calendars", ("CN", L.T("China public holidays")), ("US", L.T("US federal holidays")));
 
-        Card(gl, "华东机械", new(Name2: "华东机械制造有限公司", SearchName: "HUADONG", Address: "浦东新区张江路 88 号", Address2: "3 号楼 5 层", City: "上海",
-            PostCode: "201203", County: "上海市", Country: "CN", PhoneNo: "021-5080 1234", MobilePhoneNo: "138 1234 5678", Email: "ap@huadong-mach.cn",
+        Card(gl, L.T("East China Machinery"), new(Name2: L.T("East China Machinery Manufacturing Co., Ltd."), SearchName: "HUADONG", Address: L.T("88 Zhangjiang Road, Pudong New Area"), Address2: L.T("Building 3, 5th floor"), City: L.T("Shanghai"),
+            PostCode: "201203", County: L.T("Shanghai city"), Country: "CN", PhoneNo: "021-5080 1234", MobilePhoneNo: "138 1234 5678", Email: "ap@huadong-mach.cn",
             FaxNo: "021-5080 1235", HomePage: "www.huadong-mach.cn", LanguageCode: "ZHS", FormatRegion: "zh-CN", Gln: "6901234000017",
-            Contacts: [new("CT000010", "王丽", "财务经理", "021-5080 1236", "139 1600 2233", "wang.li@huadong-mach.cn"),
-                       new("CT000020", "陈刚", "采购主管", "021-5080 1237", "139 1600 4455", "chen.gang@huadong-mach.cn")],
+            Contacts: [new("CT000010", L.T("Wang Li"), L.T("Finance manager"), "021-5080 1236", "139 1600 2233", "wang.li@huadong-mach.cn"),
+                       new("CT000020", L.T("Chen Gang"), L.T("Purchasing supervisor"), "021-5080 1237", "139 1600 4455", "chen.gang@huadong-mach.cn")],
             PrimaryContactNo: "CT000010",
             Customer: new(SalespersonPurchaserCode: "ZW", ResponsibilityCenter: "SH", ServiceZoneCode: "EAST", DocumentSendingProfile: "E-INVOICE",
                 PriceGroup: "WHOLESALE", DiscGroup: "LARGE", AllowLineDisc: true, InvoiceDiscCode: "C00010", PricesIncludingVat: false, PrepaymentPercent: 0,
-                InvoiceCopies: 1, CopySellToAddrToQteFrom: "company", PaymentMethodCode: "BANK", PartnerType: "company", CashFlowPaymentTermsCode: "30天",
-                PrintStatements: true, LastStatementNo: 10, BlockPaymentTolerance: false, LocationCode: "主仓库", CombineShipments: true, Reserve: "optional",
+                InvoiceCopies: 1, CopySellToAddrToQteFrom: "company", PaymentMethodCode: "BANK", PartnerType: "company", CashFlowPaymentTermsCode: L.T("30 days"),
+                PrintStatements: true, LastStatementNo: 10, BlockPaymentTolerance: false, LocationCode: L.T("Main warehouse"), CombineShipments: true, Reserve: "optional",
                 ShippingAdvice: "partial", ShipmentMethodCode: "DELIVERY", ShippingAgentCode: "DEPPON", ShippingAgentServiceCode: "LTL", ShippingTime: "2D",
                 BaseCalendarCode: "CN",
-                Addresses: [new("PD", "华东机械 浦东工厂", "浦东新区金海路 1000 号", "", "上海", "201206", "上海市", "CN", "陈刚", "021-5080 2001", "主仓库", "DELIVERY"),
-                            new("KS", "华东机械 昆山工厂", "昆山开发区前进东路 66 号", "", "苏州", "215300", "江苏省", "CN", "吴涛", "0512-5771 3300", "主仓库", "DELIVERY")],
+                Addresses: [new("PD", L.T("East China Machinery Pudong Plant"), L.T("1000 Jinhai Road, Pudong New Area"), "", L.T("Shanghai"), "201206", L.T("Shanghai city"), "CN", L.T("Chen Gang"), "021-5080 2001", L.T("Main warehouse"), "DELIVERY"),
+                            new("KS", L.T("East China Machinery Kunshan Plant"), L.T("66 Qianjin East Road, Kunshan Development Zone"), "", L.T("Suzhou"), "215300", L.T("Jiangsu Province"), "CN", L.T("Wu Tao"), "0512-5771 3300", L.T("Main warehouse"), "DELIVERY")],
                 ShipToCode: "PD",
-                BankAccounts: [new("ICBC", "中国工商银行上海张江支行", "1001 2345 6789 0123 456", "", "ICBKCNBJSHI", "102290012345", "上海", "CN", "")],
+                BankAccounts: [new("ICBC", L.T("ICBC Shanghai Zhangjiang Branch"), "1001 2345 6789 0123 456", "", "ICBKCNBJSHI", "102290012345", L.T("Shanghai"), "CN", "")],
                 PreferredBankAccountCode: "ICBC"),
-            DefaultDimensions: [new("部门", ValuePosting: "code-mandatory"), new("项目", ValuePosting: "same-code")]));
+            DefaultDimensions: [new(L.T("Department"), ValuePosting: "code-mandatory"), new(L.T("Project"), ValuePosting: "same-code")]));
 
         Card(gl, "Pacific Trading", new(Name2: "Pacific Trading Pte. Ltd.", SearchName: "PACIFIC TRADING", Address: "10 Anson Road #20-05", Address2: "International Plaza",
             City: "Singapore", PostCode: "079903", Country: "SG", PhoneNo: "+65 6221 3344", Email: "accounts@pacifictrading.sg", FaxNo: "+65 6221 3345",
@@ -100,13 +100,13 @@ public static class PartyCards
             PrimaryContactNo: "CT000030",
             Customer: new(SalespersonPurchaserCode: "LN", ResponsibilityCenter: "SH", ServiceZoneCode: "OVERSEAS", DocumentSendingProfile: "EMAIL-PDF",
                 PriceGroup: "EXPORT", DiscGroup: "STANDARD", InvoiceDiscCode: "C00020", PrepaymentPercent: 30, InvoiceCopies: 2, PaymentMethodCode: "TT",
-                PartnerType: "company", PrintStatements: true, LastStatementNo: 6, LocationCode: "主仓库", ShippingAdvice: "complete", ShipmentMethodCode: "FOB",
+                PartnerType: "company", PrintStatements: true, LastStatementNo: 6, LocationCode: L.T("Main warehouse"), ShippingAdvice: "complete", ShipmentMethodCode: "FOB",
                 ShippingTime: "12D", BaseCalendarCode: "CN",
                 Addresses: [new("JURONG", "Pacific Trading Jurong Warehouse", "21 Penjuru Lane", "", "Singapore", "609189", "", "SG", "Kumar Raj", "+65 6265 7788", "", "CIF")],
                 ShipToCode: "JURONG",
                 BankAccounts: [new("DBS", "DBS Bank Ltd", "003-912345-6", "", "DBSSSGSG", "7171", "Singapore", "SG", "USD")],
                 PreferredBankAccountCode: "DBS"),
-            DefaultDimensions: [new("部门", ValuePosting: "code-mandatory")]));
+            DefaultDimensions: [new(L.T("Department"), ValuePosting: "code-mandatory")]));
 
         Card(gl, "Lakeside Engineering Inc.", new(Name2: "Lakeside Engineering, Inc.", SearchName: "LAKESIDE", Address: "1200 Lakeshore Drive", Address2: "Suite 400",
             City: "Chicago", PostCode: "60611", County: "IL", Country: "US", PhoneNo: "+1 312 555 0147", Email: "ap@lakeside-eng.com", HomePage: "www.lakeside-eng.com",
@@ -120,29 +120,29 @@ public static class PartyCards
                 BankAccounts: [new("CHASE", "JPMorgan Chase Bank, N.A.", "000123456789", "", "CHASUS33", "021000021", "Chicago", "US", "USD")],
                 PreferredBankAccountCode: "CHASE")));
 
-        Card(gl, "杭州设计院", new(Name2: "杭州建筑设计研究院有限公司", SearchName: "HZSJY", Address: "西湖区文三路 259 号", City: "杭州", PostCode: "310012",
-            County: "浙江省", Country: "CN", PhoneNo: "0571-8888 6666", Email: "caiwu@hzdesign.cn", HomePage: "www.hzdesign.cn", LanguageCode: "ZHS", FormatRegion: "zh-CN",
-            Contacts: [new("CT000060", "赵敏", "财务主管", "0571-8888 6601", "137 5800 1122", "zhao.min@hzdesign.cn")],
+        Card(gl, L.T("Hangzhou Design Institute"), new(Name2: L.T("Hangzhou Architectural Design and Research Institute Co., Ltd."), SearchName: "HZSJY", Address: L.T("259 Wensan Road, Xihu District"), City: L.T("Hangzhou"), PostCode: "310012",
+            County: L.T("Zhejiang Province"), Country: "CN", PhoneNo: "0571-8888 6666", Email: "caiwu@hzdesign.cn", HomePage: "www.hzdesign.cn", LanguageCode: "ZHS", FormatRegion: "zh-CN",
+            Contacts: [new("CT000060", L.T("Zhao Min"), L.T("Finance supervisor"), "0571-8888 6601", "137 5800 1122", "zhao.min@hzdesign.cn")],
             PrimaryContactNo: "CT000060",
             Customer: new(SalespersonPurchaserCode: "ZW", ResponsibilityCenter: "HZ", ServiceZoneCode: "EAST", DocumentSendingProfile: "E-INVOICE",
                 PriceGroup: "RETAIL", InvoiceDiscCode: "C00040", PricesIncludingVat: true, InvoiceCopies: 1, PaymentMethodCode: "BANK", PartnerType: "company",
-                CashFlowPaymentTermsCode: "30天", PrintStatements: false, ShipmentMethodCode: "PICKUP", BaseCalendarCode: "CN",
-                BankAccounts: [new("CCB", "中国建设银行杭州文三支行", "3305 0161 6235 0000 1234", "", "PCBCCNBJZJX", "105331000123", "杭州", "CN", "")],
+                CashFlowPaymentTermsCode: L.T("30 days"), PrintStatements: false, ShipmentMethodCode: "PICKUP", BaseCalendarCode: "CN",
+                BankAccounts: [new("CCB", L.T("China Construction Bank Hangzhou Wensan Branch"), "3305 0161 6235 0000 1234", "", "PCBCCNBJZJX", "105331000123", L.T("Hangzhou"), "CN", "")],
                 PreferredBankAccountCode: "CCB")));
 
-        Card(gl, "上海钢材供应", new(Name2: "上海钢材供应有限公司", SearchName: "SHGC", Address: "宝山区富锦路 1588 号", City: "上海", PostCode: "201906",
-            County: "上海市", Country: "CN", PhoneNo: "021-5678 9000", MobilePhoneNo: "139 0177 6688", Email: "sales@shsteel.cn", FaxNo: "021-5678 9001",
+        Card(gl, L.T("Shanghai Steel Supply"), new(Name2: L.T("Shanghai Steel Supply Co., Ltd."), SearchName: "SHGC", Address: L.T("1588 Fujin Road, Baoshan District"), City: L.T("Shanghai"), PostCode: "201906",
+            County: L.T("Shanghai city"), Country: "CN", PhoneNo: "021-5678 9000", MobilePhoneNo: "139 0177 6688", Email: "sales@shsteel.cn", FaxNo: "021-5678 9001",
             HomePage: "www.shsteel.cn", LanguageCode: "ZHS", FormatRegion: "zh-CN", Gln: "6909876000025",
-            Contacts: [new("CT000070", "刘强", "销售经理", "021-5678 9010", "139 0177 6688", "liu.qiang@shsteel.cn"),
-                       new("CT000080", "孙芳", "应收会计", "021-5678 9020", "", "sun.fang@shsteel.cn")],
+            Contacts: [new("CT000070", L.T("Liu Qiang"), L.T("Sales manager"), "021-5678 9010", "139 0177 6688", "liu.qiang@shsteel.cn"),
+                       new("CT000080", L.T("Sun Fang"), L.T("Accounts receivable accountant"), "021-5678 9020", "", "sun.fang@shsteel.cn")],
             PrimaryContactNo: "CT000070",
             Vendor: new(SalespersonPurchaserCode: "QJ", ResponsibilityCenter: "SH", InvoiceDiscCode: "V00010", PricesIncludingVat: false, PrepaymentPercent: 0,
-                PartnerType: "company", PaymentMethodCode: "BANK", Priority: 1, BlockPaymentTolerance: false, LocationCode: "主仓库", ShipmentMethodCode: "DELIVERY",
+                PartnerType: "company", PaymentMethodCode: "BANK", Priority: 1, BlockPaymentTolerance: false, LocationCode: L.T("Main warehouse"), ShipmentMethodCode: "DELIVERY",
                 LeadTimeCalculation: "7D", BaseCalendarCode: "CN",
-                Addresses: [new("BS", "上海钢材供应 宝山仓库", "宝山区蕰川路 2288 号", "", "上海", "201908", "上海市", "CN", "刘强", "021-5678 9030")],
-                BankAccounts: [new("ABC", "中国农业银行上海宝山支行", "0338 0104 0001 234", "", "ABOCCNBJ", "103290033801", "上海", "CN", "")],
+                Addresses: [new("BS", L.T("Shanghai Steel Supply Baoshan warehouse"), L.T("2288 Yunchuan Road, Baoshan District"), "", L.T("Shanghai"), "201908", L.T("Shanghai city"), "CN", L.T("Liu Qiang"), "021-5678 9030")],
+                BankAccounts: [new("ABC", L.T("Agricultural Bank of China Shanghai Baoshan Branch"), "0338 0104 0001 234", "", "ABOCCNBJ", "103290033801", L.T("Shanghai"), "CN", "")],
                 PreferredBankAccountCode: "ABC"),
-            DefaultDimensions: [new("部门", ValuePosting: "same-code")]));
+            DefaultDimensions: [new(L.T("Department"), ValuePosting: "same-code")]));
 
         Card(gl, "Global Soft Ltd", new(Name2: "Global Soft Limited", SearchName: "GLOBAL SOFT", Address: "25 Old Broad Street", City: "London", PostCode: "EC2N 1HQ",
             Country: "GB", PhoneNo: "+44 20 7946 0321", Email: "billing@globalsoft.co.uk", HomePage: "www.globalsoft.co.uk", LanguageCode: "ENG", FormatRegion: "en-GB",
@@ -210,15 +210,15 @@ public static class PartyCards
         var m = gl.M;
         Person(m, "SK", "Somkiat Kittisak", "Sales Manager", "somkiat@siamtrading.co.th", "+66 81 900 1001");
         Person(m, "PN", "Pornthip Nakorn", "Purchasing Officer", "pornthip@siamtrading.co.th", "+66 81 900 1002");
-        Method(m, "BANK", "银行转账", "银行账户", "Bangkok Bank");
-        Method(m, "CHEQUE", "支票");
-        Method(m, "PROMPTPAY", "PromptPay 即时转账");
+        Method(m, "BANK", L.T("Bank transfer"), L.T("Bank account"), "Bangkok Bank");
+        Method(m, "CHEQUE", L.T("Cheque"));
+        Method(m, "PROMPTPAY", L.T("PromptPay instant transfer"));
         Agent(m, "KERRY", "Kerry Express", "https://th.kerryexpress.com", ("STD", "Standard", "1D"), ("COD", "Cash on Delivery", "2D"));
         Agent(m, "FLASH", "Flash Express", "https://www.flashexpress.co.th", ("STD", "Standard", "2D"));
-        Put(m, "responsibility-centers", ("BKK", "曼谷总部"));
-        Put(m, "service-zones", ("BKK", "曼谷及周边"), ("UPC", "外府"), ("OVERSEAS", "海外"));
-        Put(m, "base-calendars", ("TH", "泰国公众假日"));
-        Rows(gl, new("THA", "th-TH", "SK", "PN", "BANK", "曼谷仓", "TH", "BKK", "BKK", "KERRY", "STD", ""),
+        Put(m, "responsibility-centers", ("BKK", L.T("Bangkok head office")));
+        Put(m, "service-zones", ("BKK", L.T("Bangkok and surroundings")), ("UPC", L.T("Other provinces")), ("OVERSEAS", L.T("Overseas")));
+        Put(m, "base-calendars", ("TH", L.T("Thailand public holidays")));
+        Rows(gl, new("THA", "th-TH", "SK", "PN", "BANK", L.T("Bangkok warehouse"), "TH", "BKK", "BKK", "KERRY", "STD", ""),
             new("Bangkok Retail Co., Ltd.", "999 Rama I Road, Pathum Wan", "Bangkok", "10330", "Bangkok", "+66 2 123 4501", "ap@bangkokretail.co.th",
                 "Somchai Wongsakul", "Accounting Manager", "Kasikornbank", "012-3-45678-9", "KASITHBK"),
             new("Thai Fresh Market Co., Ltd.", "88 Phahonyothin Road, Chatuchak", "Bangkok", "10900", "Bangkok", "+66 2 123 4502", "finance@thaifresh.co.th",
@@ -237,7 +237,7 @@ public static class PartyCards
                 "Kanya Phromma", "Leasing Manager", "Siam Commercial Bank", "111-2-33445-5", "SICOTHBK"),
             new("Sukhumvit Restaurant Co., Ltd.", "321 Sukhumvit Road, Khlong Tan Nuea", "Bangkok", "10110", "Bangkok", "+66 2 392 4455", "info@sukhumvitrestaurant.co.th",
                 "Malee Suksan", "Owner"),
-            new("Nok Srisuk（自由译者）", "59/12 Soi Ari 4, Phaya Thai", "Bangkok", "10400", "Bangkok", "+66 81 234 5678", "nok.srisuk@gmail.com",
+            new(L.T("Nok Srisuk (freelance translator)"), "59/12 Soi Ari 4, Phaya Thai", "Bangkok", "10400", "Bangkok", "+66 81 234 5678", "nok.srisuk@gmail.com",
                 "", "", "Kasikornbank", "078-2-11223-3", "KASITHBK"),
             new("CloudSoft Pte. Ltd.", "8 Marina View #30-01, Asia Square Tower 1", "Singapore", "018960", "", "+65 6800 1234", "billing@cloudsoft.sg",
                 "Rachel Ng", "Billing Specialist", "DBS Bank", "072-012345-6", "DBSSSGSG"));
@@ -248,14 +248,14 @@ public static class PartyCards
         var m = gl.M;
         Person(m, "NLH", "Nguyễn Lan Hương", "Trưởng phòng kinh doanh", "huong.nl@saigontrading.vn", "+84 90 800 1001");
         Person(m, "TVD", "Trần Văn Đức", "Nhân viên mua hàng", "duc.tv@saigontrading.vn", "+84 90 800 1002");
-        Method(m, "BANK", "银行转账（Chuyển khoản）", "银行账户", "Vietcombank");
-        Method(m, "CASH", "现金（Tiền mặt）", "银行账户", "现金");
+        Method(m, "BANK", L.T("Bank transfer (Chuyển khoản)"), L.T("Bank account"), "Vietcombank");
+        Method(m, "CASH", L.T("Cash (Tiền mặt)"), L.T("Bank account"), L.T("Cash"));
         Agent(m, "GHN", "Giao Hàng Nhanh", "https://ghn.vn", ("STD", "Chuẩn", "2D"), ("EXP", "Nhanh", "1D"));
         Agent(m, "VNPOST", "Vietnam Post", "https://www.vnpost.vn", ("EMS", "EMS", "2D"));
-        Put(m, "responsibility-centers", ("HCM", "胡志明市总部"));
-        Put(m, "service-zones", ("SOUTH", "南部"), ("NORTH", "北部"), ("OVERSEAS", "海外"));
-        Put(m, "base-calendars", ("VN", "越南公众假日"));
-        Rows(gl, new("VIT", "vi-VN", "NLH", "TVD", "BANK", "胡志明仓", "VN", "HCM", "SOUTH", "GHN", "STD", ""),
+        Put(m, "responsibility-centers", ("HCM", L.T("Ho Chi Minh City head office")));
+        Put(m, "service-zones", ("SOUTH", L.T("South")), ("NORTH", L.T("North")), ("OVERSEAS", L.T("Overseas")));
+        Put(m, "base-calendars", ("VN", L.T("Vietnam public holidays")));
+        Rows(gl, new("VIT", "vi-VN", "NLH", "TVD", "BANK", L.T("Ho Chi Minh City warehouse"), "VN", "HCM", "SOUTH", "GHN", "STD", ""),
             new("Công ty TNHH Phú Thịnh", "123 Nguyễn Văn Linh, Phường Tân Phong, Quận 7", "Hồ Chí Minh", "700000", "TP. Hồ Chí Minh", "+84 28 3771 2345",
                 "ketoan@phuthinh.vn", "Trần Thị Lan", "Kế toán trưởng", "Vietcombank", "0071001234567", "BFTVVNVX"),
             new("Phòng khám Tâm An", "45 Lê Lợi, Phường Bến Nghé, Quận 1", "Hồ Chí Minh", "700000", "TP. Hồ Chí Minh", "+84 28 3822 6789",
@@ -272,7 +272,7 @@ public static class PartyCards
                 "hongha.vpp@gmail.com", "Đỗ Thu Hà", "Chủ cửa hàng"),
             new("Lion Consulting Pte. Ltd.", "1 Raffles Place #44-01", "Singapore", "048616", "", "+65 6510 8888", "finance@lionconsulting.sg",
                 "Grace Tan", "Finance Manager", "United Overseas Bank", "451-301-234-5", "UOVBSGSG"),
-            new("Nguyễn Văn An（自由译者）", "12 Hẻm 34 Võ Văn Tần, Quận 3", "Hồ Chí Minh", "700000", "TP. Hồ Chí Minh", "+84 90 123 4567",
+            new(L.T("Nguyễn Văn An (freelance translator)"), "12 Hẻm 34 Võ Văn Tần, Quận 3", "Hồ Chí Minh", "700000", "TP. Hồ Chí Minh", "+84 90 123 4567",
                 "an.nguyen.translate@gmail.com", "", "", "Vietcombank", "0011004567890", "BFTVVNVX"));
     }
 
@@ -281,15 +281,15 @@ public static class PartyCards
         var m = gl.M;
         Person(m, "SV", "Sok Vichea", "Sales Manager", "vichea.sok@pptrading.com.kh", "+855 12 700 101");
         Person(m, "CR", "Chea Rithy", "Purchasing Officer", "rithy.chea@pptrading.com.kh", "+855 12 700 102");
-        Method(m, "BANK", "银行转账", "银行账户", "ABA Bank");
-        Method(m, "ABAPAY", "ABA PAY 扫码");
-        Method(m, "CASH", "现金");
+        Method(m, "BANK", L.T("Bank transfer"), L.T("Bank account"), "ABA Bank");
+        Method(m, "ABAPAY", L.T("ABA PAY QR"));
+        Method(m, "CASH", L.T("Cash"));
         Agent(m, "JNT", "J&T Express Cambodia", "https://www.jtexpress.com.kh", ("STD", "Standard", "1D"));
         Agent(m, "CPOST", "Cambodia Post", "https://www.cambodiapost.post", ("EMS", "EMS", "2D"));
-        Put(m, "responsibility-centers", ("PNH", "金边总部"));
-        Put(m, "service-zones", ("PNH", "金边"), ("PROV", "外省"), ("OVERSEAS", "海外"));
-        Put(m, "base-calendars", ("KH", "柬埔寨公众假日"));
-        Rows(gl, new("KHM", "km-KH", "SV", "CR", "BANK", "金边仓", "KH", "PNH", "PNH", "JNT", "STD", "USD"),
+        Put(m, "responsibility-centers", ("PNH", L.T("Phnom Penh head office")));
+        Put(m, "service-zones", ("PNH", L.T("Phnom Penh")), ("PROV", L.T("Provinces")), ("OVERSEAS", L.T("Overseas")));
+        Put(m, "base-calendars", ("KH", L.T("Cambodia public holidays")));
+        Rows(gl, new("KHM", "km-KH", "SV", "CR", "BANK", L.T("Phnom Penh warehouse"), "KH", "PNH", "PNH", "JNT", "STD", "USD"),
             new("Angkor Build Co., Ltd.", "No. 215, Street 271, Sangkat Tuol Tumpung II, Khan Chamkar Mon", "Phnom Penh", "12310", "Phnom Penh", "+855 23 220 101",
                 "finance@angkorbuild.com.kh", "Sok Vanna", "Finance Manager", "ABA Bank", "000 123 456", "ABAAKHPP"),
             new("Phnom Penh Fresh Mart", "No. 88, Monivong Blvd, Sangkat Srah Chak, Khan Daun Penh", "Phnom Penh", "12201", "Phnom Penh", "+855 23 990 222",
@@ -302,9 +302,9 @@ public static class PartyCards
                 "Keo Sophal", "Farm Manager", "ACLEDA Bank", "0700-01-234567-1-2", "ACLBKHPP"),
             new("Riverside Restaurant", "No. 1, Sisowath Quay, Sangkat Chey Chumneah, Khan Daun Penh", "Phnom Penh", "12206", "Phnom Penh", "+855 12 345 678",
                 "riverside.pp@gmail.com", "Lina Meas", "Manager"),
-            new("Dara Chan（仓库业主）", "No. 45, Street 598, Sangkat Boeung Kak II, Khan Toul Kork", "Phnom Penh", "12152", "Phnom Penh", "+855 12 888 456",
+            new(L.T("Dara Chan (warehouse owner)"), "No. 45, Street 598, Sangkat Boeung Kak II, Khan Toul Kork", "Phnom Penh", "12152", "Phnom Penh", "+855 12 888 456",
                 "dara.chan@gmail.com", "", "", "ABA Bank", "002 345 678", "ABAAKHPP"),
-            new("Sophea Lim（顾问）", "No. 9, Street 63, Sangkat Boeung Keng Kang I, Khan Chamkar Mon", "Phnom Penh", "12302", "Phnom Penh", "+855 17 222 333",
+            new(L.T("Sophea Lim (consultant)"), "No. 9, Street 63, Sangkat Boeung Keng Kang I, Khan Chamkar Mon", "Phnom Penh", "12302", "Phnom Penh", "+855 17 222 333",
                 "sophea.lim@gmail.com", "", "", "ABA Bank", "003 456 789", "ABAAKHPP"),
             new("Bangkok IT Services Co., Ltd.", "1000 Phahonyothin Road, Chatuchak", "Bangkok", "10900", "Bangkok", "+66 2 513 8000", "billing@bkkitservices.co.th",
                 "Arthit Somboon", "Account Manager", "Siam Commercial Bank", "052-2-98765-4", "SICOTHBK"));
