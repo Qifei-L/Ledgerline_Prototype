@@ -17,22 +17,22 @@
 }
 @if (No == null)
 {
-    <PageTitle>转账单</PageTitle>
+    <PageTitle>@L.T("Transfer voucher")</PageTitle>
     <ActionBar>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/bank/transfers/new">新建转账单</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/bank/transfers/new">@L.T("New transfer")</MudButton>
     </ActionBar>
     <ListViews Page="bank-transfers" Presets="ListPresets" Current="ListDict()" OnUse="UseListView" />
     <DataTable T="TransferDocView" Items="@ListRows()" Columns="ListCols" PageKey="bank-transfers"
-               RowHref="@(d => $"/bank/transfers/{d.No}")" Empty="还没有转账单" Toolbar="ListBar" />
+               RowHref="@(d => $"/bank/transfers/{d.No}")" Empty="@L.T("No transfers yet")" Toolbar="ListBar" />
 }
 else if (Find() is var doc && doc == null && No != "new")
 {
-    <MudAlert Severity="Severity.Warning">找不到转账单 @No</MudAlert>
+    <MudAlert Severity="Severity.Warning">@L.T("Transfer {0} not found", No)</MudAlert>
 }
 else
 {
     var open = doc == null || doc.Status == BankDocStatus.Open.StatusText();
-    var title = doc == null ? "新建转账单" : $"转账单 {doc.No}";
+    var title = doc == null ? L.T("New transfer") : L.T("Transfer voucher {0}", doc.No);
     var fromCur = CurOf(ctx, _from);
     var toCur = CurOf(ctx, _to);
     var cross = _from != null && _to != null && fromCur != toCur;
@@ -45,10 +45,10 @@ else
                 <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
                 @if (doc != null)
                 {
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">删除草稿</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">@L.T("Delete draft")</MudButton>
                 }
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
-                           Disabled="@(_no == null && !Typed())">过账</MudButton>
+                           Disabled="@(_no == null && !Typed())">@L.T("Posting")</MudButton>
             }
         </Actions>
         <ChildContent>
@@ -56,55 +56,55 @@ else
             <CorrectionBanner DraftNo="@_no" />
             @if (open)
             {
-                <FastTab Title="常规" Wide="true">
+                <FastTab Title="@L.T("Common")" Wide="true">
                     <div class="ll-form-grid">
-                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="过账日期" Required="true" Width="100%" />
-                        <MudSelect T="string" Value="_from" ValueChanged="@(v => { _from = v; _auto?.EditedNow(); })" Label="转出银行账户" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="@L.T("Posting date")" Required="true" Width="100%" />
+                        <MudSelect T="string" Value="_from" ValueChanged="@(v => { _from = v; _auto?.EditedNow(); })" Label="@L.T("From bank account")" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var b in ctx.Banks) { <MudSelectItem T="string" Value="b.Code">@BankText(b)</MudSelectItem> }
                         </MudSelect>
-                        <MudSelect T="string" Value="_to" ValueChanged="@(v => { _to = v; _auto?.EditedNow(); })" Label="转入银行账户" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelect T="string" Value="_to" ValueChanged="@(v => { _to = v; _auto?.EditedNow(); })" Label="@L.T("To bank account")" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var b in ctx.Banks) { <MudSelectItem T="string" Value="b.Code">@BankText(b)</MudSelectItem> }
                         </MudSelect>
-                        <MudNumericField T="decimal?" Value="_amount" ValueChanged="@(v => { _amount = v; _auto?.Edited(); })" Label="@(cross ? $"转出金额（{CurText(ctx, fromCur)}）" : "金额")"
+                        <MudNumericField T="decimal?" Value="_amount" ValueChanged="@(v => { _amount = v; _auto?.Edited(); })" Label="@(cross ? L.T("Amount out ({0})", CurText(ctx, fromCur)) : L.T("Amount"))"
                                          Min="0" HideSpinButtons="true" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         @if (cross)
                         {
-                            <MudNumericField T="decimal?" Value="_amountIn" ValueChanged="@(v => { _amountIn = v; _auto?.Edited(); })" Label="@($"转入金额（{CurText(ctx, toCur)}）")"
+                            <MudNumericField T="decimal?" Value="_amountIn" ValueChanged="@(v => { _amountIn = v; _auto?.Edited(); })" Label="@(L.T("Amount in ({0})", CurText(ctx, toCur)))"
                                              Min="0" HideSpinButtons="true" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                             HelperText="@(_amount is > 0 && _amountIn is > 0 ? $"折合 1 {CurText(ctx, fromCur)} = {_amountIn.Value / _amount.Value:0.######} {CurText(ctx, toCur)}" : null)" />
+                                             HelperText="@(_amount is > 0 && _amountIn is > 0 ? L.T("Equivalent 1 {0} = {1:0.######} {2}", CurText(ctx, fromCur), _amountIn.Value / _amount.Value, CurText(ctx, toCur)) : null)" />
                         }
-                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var r in ctx.ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
                         </MudSelect>
-                        <MudTextField T="string" Value="_desc" ValueChanged="@(v => { _desc = v; _auto?.Edited(); })" Label="说明" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
-                        <MudTextField T="string" Value="_dept" ValueChanged="@(v => { _dept = v; _auto?.Edited(); })" Label="部门" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
-                        <MudTextField T="string" Value="_project" ValueChanged="@(v => { _project = v; _auto?.Edited(); })" Label="项目" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
-                        <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="单据日期" Width="100%" />
+                        <MudTextField T="string" Value="_desc" ValueChanged="@(v => { _desc = v; _auto?.Edited(); })" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
+                        <MudTextField T="string" Value="_dept" ValueChanged="@(v => { _dept = v; _auto?.Edited(); })" Label="@L.T("Department")" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
+                        <MudTextField T="string" Value="_project" ValueChanged="@(v => { _project = v; _auto?.Edited(); })" Label="@L.T("Project")" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" />
+                        <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
                     </div>
                 </FastTab>
                 <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
-                    边填边自动存成草稿；过账时要有转出、转入银行账户和金额。两个账户币种不同时，转出、转入金额都要填。
+                    @L.T("Saved as a draft automatically while you type; posting needs a from and a to bank account and an amount. When the two accounts differ in currency, enter both the out and in amounts.")
                 </MudText>
             }
             else
             {
-                <FastTab Title="常规">
-                    <Field Label="过账日期" Value="@doc!.Date" Importance="Importance.Promoted" />
-                    <Field Label="转出银行账户" Value="@doc.FromBank" Importance="Importance.Promoted" />
-                    <Field Label="转入银行账户" Value="@doc.ToBank" Importance="Importance.Promoted" />
-                    <Field Label="@(doc.AmountIn != null ? "转出金额" : "金额")" Value="@($"{doc.Amount:N2} {doc.FromCurrency ?? ctx.BaseCurrency}")" Importance="Importance.Promoted" />
+                <FastTab Title="@L.T("Common")">
+                    <Field Label="@L.T("Posting date")" Value="@doc!.Date" Importance="Importance.Promoted" />
+                    <Field Label="@L.T("From bank account")" Value="@doc.FromBank" Importance="Importance.Promoted" />
+                    <Field Label="@L.T("To bank account")" Value="@doc.ToBank" Importance="Importance.Promoted" />
+                    <Field Label="@(doc.AmountIn != null ? L.T("Amount out") : L.T("Amount"))" Value="@($"{doc.Amount:N2} {doc.FromCurrency ?? ctx.BaseCurrency}")" Importance="Importance.Promoted" />
                     @if (doc.AmountIn is { } ai)
                     {
-                        <Field Label="转入金额" Value="@($"{ai:N2} {doc.ToCurrency ?? ctx.BaseCurrency}")" Importance="Importance.Promoted" />
-                        @if (doc.Amount > 0) { <Field Label="折合汇率" Value="@($"1 {doc.FromCurrency ?? ctx.BaseCurrency} = {ai / doc.Amount:0.######} {doc.ToCurrency ?? ctx.BaseCurrency}")" /> }
+                        <Field Label="@L.T("Transfer-in amount")" Value="@($"{ai:N2} {doc.ToCurrency ?? ctx.BaseCurrency}")" Importance="Importance.Promoted" />
+                        @if (doc.Amount > 0) { <Field Label="@L.T("Equivalent rate")" Value="@($"1 {doc.FromCurrency ?? ctx.BaseCurrency} = {ai / doc.Amount:0.######} {doc.ToCurrency ?? ctx.BaseCurrency}")" /> }
                     }
-                    <Field Label="说明" Value="@doc.Description" />
-                    <Field Label="部门" Value="@doc.Dept" />
-                    <Field Label="项目" Value="@doc.Project" />
-                    <Field Label="原因代码" Value="@doc.ReasonCode" />
-                    <Field Label="单据日期" Value="@(doc.DocumentDate ?? doc.Date)" />
-                    <Field Label="状态" Value="@doc.Status" />
-                    <Field Label="过账单据" Summary="@doc.PostedDocument">
+                    <Field Label="@L.T("Description")" Value="@doc.Description" />
+                    <Field Label="@L.T("Department")" Value="@doc.Dept" />
+                    <Field Label="@L.T("Project")" Value="@doc.Project" />
+                    <Field Label="@L.T("Reason code")" Value="@doc.ReasonCode" />
+                    <Field Label="@L.T("Document date")" Value="@(doc.DocumentDate ?? doc.Date)" />
+                    <Field Label="@L.T("Status")" Value="@doc.Status" />
+                    <Field Label="@L.T("Posting documents")" Summary="@doc.PostedDocument">
                         <MudLink Href="@($"/gl/doc/{doc.PostedDocument}")" Typo="Typo.inherit">@doc.PostedDocument</MudLink>
                     </Field>
                 </FastTab>
@@ -113,20 +113,20 @@ else
     </CardPage>
 
     <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账转账单</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post transfer")</MudText></TitleContent>
         <DialogContent>
             @if (_preview is { } p)
             {
                 @if (p.Error != null)
                 {
-                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">过账会被拒绝：@p.Error</MudAlert>
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@L.T("Posting would be rejected: {0}", p.Error)</MudAlert>
                 }
                 else
                 {
                     var names = Ledger.Names(Book.Me);
-                    <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 过账，会记下这些分录：</MudText>
+                    <MudText Class="mb-2">@L.T("Posting by {0} will record these entries:", _date?.ToString("yyyy-MM-dd"))</MudText>
                     <MudSimpleTable Dense="true">
-                        <thead><tr><th>科目</th><th>摘要</th><th style="text-align:right">借方</th><th style="text-align:right">贷方</th></tr></thead>
+                        <thead><tr><th>@L.T("Account")</th><th>@L.T("Summary")</th><th style="text-align:right">@L.T("Debit")</th><th style="text-align:right">@L.T("Credit")</th></tr></thead>
                         <tbody>
                             @foreach (var e in p.Entries)
                             {
@@ -138,15 +138,15 @@ else
                     </MudSimpleTable>
                     @foreach (var b in p.Bank)
                     {
-                        <MudText Typo="Typo.body2" Class="mt-2">银行账户 @b.Bank：@(b.Amount >= 0 ? "收入" : "支出") @Math.Abs(b.Amount).ToString("N2") @(b.Currency == "" ? "" : b.Currency)</MudText>
+                        <MudText Typo="Typo.body2" Class="mt-2">@L.T("Bank account {0}: {1} {2} {3}", b.Bank, b.Amount >= 0 ? L.T("Income") : L.T("Expenditure"), Math.Abs(b.Amount).ToString("N2"), b.Currency == "" ? "" : b.Currency)</MudText>
                     }
                 }
             }
             <CorrectionBanner DraftNo="@_no" Chain="true" />
         </DialogContent>
         <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_preview?.Error != null)">过账</MudButton>
+            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post" Disabled="@(_preview?.Error != null)">@L.T("Posting")</MudButton>
         </DialogActions>
     </MudDialog>
 }
@@ -166,7 +166,7 @@ else
 
     static string CurOf(BankDocsPageData ctx, string? code) => ctx.Banks.FirstOrDefault(b => b.Code == code)?.Currency ?? "";
     static string CurText(BankDocsPageData ctx, string cur) => cur == "" ? ctx.BaseCurrency : cur;
-    static string BankText(BankAccount b) => $"{b.Code}{(b.Name != b.Code ? " " + b.Name : "")}{(b.Currency != "" ? $"（{b.Currency}）" : "")}";
+    static string BankText(BankAccount b) => $"{b.Code}{(b.Name != b.Code ? " " + b.Name : "")}{(b.Currency != "" ? L.T("({0})", b.Currency) : "")}";
 
     DateTime? _date, _docDate;
     string? _from, _to, _reason, _desc, _dept, _project, _err;
@@ -204,13 +204,13 @@ else
     string _filter = "all";
     DateTime? _fFrom, _fTo;
 
-    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("open", "未过账"), ("posted", "已过账")];
+    static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("open", L.T("Not posted")), ("posted", L.T("Posted"))];
 
     static readonly (string, Dictionary<string, string>)[] ListPresets =
     [
-        ("全部", new()),
-        ("未过账", new() { ["status"] = "open" }),
-        ("已过账", new() { ["status"] = "posted" }),
+        (L.T("All"), new()),
+        (L.T("Not posted"), new() { ["status"] = "open" }),
+        (L.T("Posted"), new() { ["status"] = "posted" }),
     ];
 
     List<TransferDocView> ListRows() => Bank.TransferDocs(Book.Me)
@@ -235,34 +235,34 @@ else
     List<(string, Action)> ListActive()
     {
         var l = new List<(string, Action)>();
-        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
-        if (_fFrom != null || _fTo != null) l.Add(($"过账日期 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
+        if (_filter != "all") l.Add((L.T("Status {0}", Filters.First(f => f.Key == _filter).Label), () => _filter = "all"));
+        if (_fFrom != null || _fTo != null) l.Add((L.T("Posting date {0}", ViewDict.RangeText(_fFrom, _fTo)), () => { _fFrom = null; _fTo = null; }));
         return l;
     }
 
     RenderFragment ListBar => __builder =>
     {
         <FilterButton Active="ListActive()" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="string" @bind-Value="_filter" Label="@L.T("Status")" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
                 @foreach (var (key, label) in Filters) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
             </MudSelect>
-            <DateRangeFilter Label="过账日期" @bind-From="_fFrom" @bind-To="_fTo" />
+            <DateRangeFilter Label="@L.T("Posting date")" @bind-From="_fFrom" @bind-To="_fTo" />
         </FilterButton>
     };
 
     List<DataCol<TransferDocView>> ListCols => _listCols ??=
     [
-        DataCol<TransferDocView>.Text("no", "编号", d => d.No, MinWidth: 90, Href: d => $"/bank/transfers/{d.No}"),
-        DataCol<TransferDocView>.Text("date", "过账日期", d => d.Date, MinWidth: 96),
-        DataCol<TransferDocView>.Text("status", "状态", d => d.Status, MinWidth: 70, Cell: StatusCell),
-        DataCol<TransferDocView>.Text("from", "转出银行账户", d => d.FromBank ?? ""),
-        DataCol<TransferDocView>.Text("to", "转入银行账户", d => d.ToBank ?? ""),
-        DataCol<TransferDocView>.Number("amount", "金额", d => d.Amount, Format: "N2"),
-        DataCol<TransferDocView>.Number("amountIn", "转入金额", d => d.AmountIn ?? 0, Format: "N2", Default: false),
-        DataCol<TransferDocView>.Text("desc", "说明", d => d.Description, MaxWidth: 240),
-        DataCol<TransferDocView>.Text("doc", "过账单据", d => d.PostedDocument ?? "", Href: d => d.PostedDocument == null ? null : $"/gl/doc/{d.PostedDocument}"),
-        DataCol<TransferDocView>.Text("corrects", "更正自", d => Links.GetValueOrDefault(d.No) ?? "", MinWidth: 90,
+        DataCol<TransferDocView>.Text("no", L.T("No."), d => d.No, MinWidth: 90, Href: d => $"/bank/transfers/{d.No}"),
+        DataCol<TransferDocView>.Text("date", L.T("Posting date"), d => d.Date, MinWidth: 96),
+        DataCol<TransferDocView>.Text("status", L.T("Status"), d => d.Status, MinWidth: 70, Cell: StatusCell),
+        DataCol<TransferDocView>.Text("from", L.T("From bank account"), d => d.FromBank ?? ""),
+        DataCol<TransferDocView>.Text("to", L.T("To bank account"), d => d.ToBank ?? ""),
+        DataCol<TransferDocView>.Number("amount", L.T("Amount"), d => d.Amount, Format: "N2"),
+        DataCol<TransferDocView>.Number("amountIn", L.T("Transfer-in amount"), d => d.AmountIn ?? 0, Format: "N2", Default: false),
+        DataCol<TransferDocView>.Text("desc", L.T("Description"), d => d.Description, MaxWidth: 240),
+        DataCol<TransferDocView>.Text("doc", L.T("Posting documents"), d => d.PostedDocument ?? "", Href: d => d.PostedDocument == null ? null : $"/gl/doc/{d.PostedDocument}"),
+        DataCol<TransferDocView>.Text("corrects", L.T("Correction of"), d => Links.GetValueOrDefault(d.No) ?? "", MinWidth: 90,
             Href: d => Links.TryGetValue(d.No, out var o) ? PostedDocActions.PostedHref(o) : null),
     ];
     List<DataCol<TransferDocView>>? _listCols;
@@ -284,7 +284,7 @@ else
 
     string? SaveDraft()
     {
-        if (_date == null) return "要填过账日期";
+        if (_date == null) return L.T("Posting date is required");
         TransferDocView d;
         try { d = Bank.SaveTransferDoc(Book.Me, _no, Req()); }
         catch (Exception ex) { return ex.Message; }
@@ -318,19 +318,19 @@ else
         try { d = Bank.PostTransferDoc(Book.Me, no); }
         catch (Exception ex) { _err = ex.Message; return; }
         _auto?.Reset();
-        Snackbar.Add($"{no} 已过账，凭证 {d.PostedDocument}", Severity.Success);
+        Snackbar.Add(L.T("{0} posted, voucher {1}", no, d.PostedDocument), Severity.Success);
     }
 
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync("删除转账单草稿", $"删除 {no}？", yesText: "删除", cancelText: "取消");
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete transfer draft"), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Bank.DeleteTransferDoc(Book.Me, no); }
         catch (Exception ex) { _err = ex.Message; return; }
         _auto?.Reset();
-        Snackbar.Add($"已删除 {no}", Severity.Success);
+        Snackbar.Add(L.T("Deleted {0}", no), Severity.Success);
         Nav.NavigateTo("/bank/transfers");
     }
 }

@@ -6,7 +6,7 @@
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 @{ var side = Ui.SideOf(Nav.Uri); }
-<PageTitle>@(side == CvSide.Customer ? "客户分类账分录" : "供应商分类账分录")</PageTitle>
+<PageTitle>@(side == CvSide.Customer ? L.T("Customer ledger entry") : L.T("Vendor ledger entries"))</PageTitle>
 <ActionBar />
 <ListViews Page="@($"{side}-entries")" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
@@ -54,9 +54,9 @@
 
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
-        ("全部", new()),
-        ("未结清", new() { ["open"] = "1" }),
-        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        (L.T("All"), new()),
+        (L.T("Not settled"), new() { ["open"] = "1" }),
+        (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
     ];
 
     Dictionary<string, string> ToDict()
@@ -84,10 +84,10 @@
     {
         var l = new List<(string, Action)>();
         if (Contact is { } cid) l.Add(($"{side.Text()} {(_chosen is { } c ? c.Label : cid.ToString())}", () => Contact = null));
-        if (Open == true) l.Add(("只看未结清", () => Open = null));
-        if (_unappliedPay) l.Add((side == CvSide.Customer ? "未核销完的收款" : "未核销完的付款", () => _unappliedPay = false));
-        if (_from != null || _to != null) l.Add(($"期间 {ViewDict.RangeText(_from, _to)}", () => { _from = null; _to = null; }));
-        if (DocNo != null) l.Add(($"单据 {DocNo}{(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")}", () => { DocNo = null; DocDate = null; }));
+        if (Open == true) l.Add((L.T("Open only"), () => Open = null));
+        if (_unappliedPay) l.Add((side == CvSide.Customer ? L.T("Receipts not fully applied") : L.T("Payments not fully applied"), () => _unappliedPay = false));
+        if (_from != null || _to != null) l.Add((L.T("Period {0}", ViewDict.RangeText(_from, _to)), () => { _from = null; _to = null; }));
+        if (DocNo != null) l.Add((L.T("Document {0}{1}", DocNo, (DocDate == null ? "" : L.T("({0:yyyy-MM-dd})", DocDate))), () => { DocNo = null; DocDate = null; }));
         return l;
     }
 
@@ -108,10 +108,10 @@
                     <MudSelectItem T="int?" Value="c.Id">@c.Name</MudSelectItem>
                 }
             </MudSelect>
-            <MudTextField @bind-Value="DocNo" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <MudTextField @bind-Value="DocNo" Label="@L.T("Document no.")" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
             <DateRangeFilter @bind-From="_from" @bind-To="_to" />
-            <MudCheckBox T="bool" Value="@(Open == true)" ValueChanged="@(v => Open = v ? true : null)" Label="只看未结清" Dense="true" Color="Color.Primary" />
-            <MudCheckBox T="bool" @bind-Value="_unappliedPay" Label="@(side == CvSide.Customer ? "只看未核销完的收款" : "只看未核销完的付款")" Dense="true" Color="Color.Primary" />
+            <MudCheckBox T="bool" Value="@(Open == true)" ValueChanged="@(v => Open = v ? true : null)" Label="@L.T("Open only")" Dense="true" Color="Color.Primary" />
+            <MudCheckBox T="bool" @bind-Value="_unappliedPay" Label="@(side == CvSide.Customer ? L.T("Only receipts not fully applied") : L.T("Only payments not fully applied"))" Dense="true" Color="Color.Primary" />
         </FilterButton>
     };
 
@@ -120,36 +120,36 @@
 
     List<DataCol<CvEntry>> Cols(CvSide side) =>
     [
-        DataCol<CvEntry>.Int("no", "分录号", e => e.No, Href: e => Ui.EntryLink(side, e.No), Id: true),
-        DataCol<CvEntry>.Date("date", "过账日期", e => e.Date),
-        DataCol<CvEntry>.Date("docDate", "单据日期", e => e.DocumentDate ?? e.Date, Default: false),
-        DataCol<CvEntry>.Text("person", "销售员 / 采购员", e => e.Salesperson ?? "", Default: false),
-        DataCol<CvEntry>.Text("docType", "凭证类型", e => e.DocType.Text(), MinWidth: 70),
-        DataCol<CvEntry>.Text("docNo", "单据号", e => e.DocNo, MinWidth: 90, Href: e => _x[e].DocHref),
+        DataCol<CvEntry>.Int("no", L.T("Entry no."), e => e.No, Href: e => Ui.EntryLink(side, e.No), Id: true),
+        DataCol<CvEntry>.Date("date", L.T("Posting date"), e => e.Date),
+        DataCol<CvEntry>.Date("docDate", L.T("Document date"), e => e.DocumentDate ?? e.Date, Default: false),
+        DataCol<CvEntry>.Text("person", L.T("Salesperson / purchaser"), e => e.Salesperson ?? "", Default: false),
+        DataCol<CvEntry>.Text("docType", L.T("Voucher type"), e => e.DocType.Text(), MinWidth: 70),
+        DataCol<CvEntry>.Text("docNo", L.T("Document no."), e => e.DocNo, MinWidth: 90, Href: e => _x[e].DocHref),
         DataCol<CvEntry>.Text("name", side.Text(), e => _x[e].Name, MinWidth: 140, Href: e => $"{Ui.PartyPath(side)}/{e.ContactId}"),
-        DataCol<CvEntry>.Text("desc", "描述", e => e.Description, MinWidth: 140, Default: false),
-        DataCol<CvEntry>.Text("currency", "币种", e => e.Currency, MinWidth: 46),
-        DataCol<CvEntry>.Number("amount", "原始金额", e => e.Amount, Format: "N2"),
-        DataCol<CvEntry>.Number("remaining", "剩余金额", e => e.Remaining, Format: "N2"),
-        DataCol<CvEntry>.Money("amountLcy", "原始金额（本位币）", e => e.AmountLcy, MinWidth: 110, Default: false),
-        DataCol<CvEntry>.Text("applied", "核销情况", e => AppliedUi.Text(_x[e].Applied), MinWidth: 180, MaxWidth: 360, Cell: e => AppliedUi.Cell(_x[e].Applied)),
-        DataCol<CvEntry>.Money("remainingLcy", "剩余金额（本位币）", e => e.RemainingLcy, MinWidth: 110),
-        DataCol<CvEntry>.Date("due", "到期日", e => e.DueDate),
-        DataCol<CvEntry>.Date("discDate", "付款折扣日期", e => e.PmtDiscDate, Default: false),
-        DataCol<CvEntry>.Number("discPossible", "剩余可享付款折扣", e => e.RemPmtDiscPossible, Format: "N2", BlankZero: true),
-        DataCol<CvEntry>.Number("origDisc", "原始可享付款折扣", e => e.OrigPmtDiscPossible, Format: "N2", BlankZero: true, Default: false),
-        DataCol<CvEntry>.Number("tolerance", "最大付款容差", e => e.MaxPaymentTolerance, Format: "N2", BlankZero: true, Default: false),
-        DataCol<CvEntry>.Text("open", "未结清", e => e.Open ? "是" : "", MinWidth: 50),
-        DataCol<CvEntry>.Int("closedBy", "结清分录号", e => e.ClosedByNo, BlankZero: true, Href: e => e.ClosedByNo == 0 ? null : Ui.EntryLink(side, e.ClosedByNo), Id: true),
-        DataCol<CvEntry>.Date("closedAt", "结清日期", e => e.ClosedAt, Default: false),
-        DataCol<CvEntry>.Number("closedAmount", "结清金额", e => e.ClosedByAmount, Format: "N2", BlankZero: true, Default: false),
-        DataCol<CvEntry>.Number("rate", "原始汇率", e => e.Rate, Format: "0.######", Default: false),
-        DataCol<CvEntry>.Number("adjRate", "调整后汇率", e => e.AdjustedRate, Format: "0.######", Default: false),
-        DataCol<CvEntry>.Text("ext", "外部单据号", e => e.ExtDocNo, Default: false),
-        DataCol<CvEntry>.Text("terms", "付款条件", e => e.PaymentTerms, Default: false),
-        DataCol<CvEntry>.Int("reminder", "上次催款级别", e => e.LastReminderLevel, BlankZero: true, Default: side == CvSide.Customer),
-        DataCol<CvEntry>.Text("group", "过账组", e => e.PostingGroup, Default: false),
-        DataCol<CvEntry>.Int("txn", "交易号", e => e.TransactionNo, Default: false, Id: true),
-        DataCol<CvEntry>.Text("reversed", "已冲销", e => e.Reversed ? "是" : "", Default: false),
+        DataCol<CvEntry>.Text("desc", L.T("Descriptive text"), e => e.Description, MinWidth: 140, Default: false),
+        DataCol<CvEntry>.Text("currency", L.T("Currency"), e => e.Currency, MinWidth: 46),
+        DataCol<CvEntry>.Number("amount", L.T("Original amount"), e => e.Amount, Format: "N2"),
+        DataCol<CvEntry>.Number("remaining", L.T("Remaining amount"), e => e.Remaining, Format: "N2"),
+        DataCol<CvEntry>.Money("amountLcy", L.T("Original amount (local currency)"), e => e.AmountLcy, MinWidth: 110, Default: false),
+        DataCol<CvEntry>.Text("applied", L.T("Application status"), e => AppliedUi.Text(_x[e].Applied), MinWidth: 180, MaxWidth: 360, Cell: e => AppliedUi.Cell(_x[e].Applied)),
+        DataCol<CvEntry>.Money("remainingLcy", L.T("Remaining amount (local currency)"), e => e.RemainingLcy, MinWidth: 110),
+        DataCol<CvEntry>.Date("due", L.T("Due date"), e => e.DueDate),
+        DataCol<CvEntry>.Date("discDate", L.T("Payment discount date"), e => e.PmtDiscDate, Default: false),
+        DataCol<CvEntry>.Number("discPossible", L.T("Remaining payment discount available"), e => e.RemPmtDiscPossible, Format: "N2", BlankZero: true),
+        DataCol<CvEntry>.Number("origDisc", L.T("Original payment discount available"), e => e.OrigPmtDiscPossible, Format: "N2", BlankZero: true, Default: false),
+        DataCol<CvEntry>.Number("tolerance", L.T("Maximum payment tolerance"), e => e.MaxPaymentTolerance, Format: "N2", BlankZero: true, Default: false),
+        DataCol<CvEntry>.Text("open", L.T("Not settled"), e => e.Open ? L.T("Yes") : "", MinWidth: 50),
+        DataCol<CvEntry>.Int("closedBy", L.T("Closing entry no."), e => e.ClosedByNo, BlankZero: true, Href: e => e.ClosedByNo == 0 ? null : Ui.EntryLink(side, e.ClosedByNo), Id: true),
+        DataCol<CvEntry>.Date("closedAt", L.T("Closing date"), e => e.ClosedAt, Default: false),
+        DataCol<CvEntry>.Number("closedAmount", L.T("Closing amount"), e => e.ClosedByAmount, Format: "N2", BlankZero: true, Default: false),
+        DataCol<CvEntry>.Number("rate", L.T("Original rate"), e => e.Rate, Format: "0.######", Default: false),
+        DataCol<CvEntry>.Number("adjRate", L.T("Adjusted rate"), e => e.AdjustedRate, Format: "0.######", Default: false),
+        DataCol<CvEntry>.Text("ext", L.T("External document no."), e => e.ExtDocNo, Default: false),
+        DataCol<CvEntry>.Text("terms", L.T("Payment terms"), e => e.PaymentTerms, Default: false),
+        DataCol<CvEntry>.Int("reminder", L.T("Last reminder level"), e => e.LastReminderLevel, BlankZero: true, Default: side == CvSide.Customer),
+        DataCol<CvEntry>.Text("group", L.T("Posting group"), e => e.PostingGroup, Default: false),
+        DataCol<CvEntry>.Int("txn", L.T("Transaction no."), e => e.TransactionNo, Default: false, Id: true),
+        DataCol<CvEntry>.Text("reversed", L.T("Reversed"), e => e.Reversed ? L.T("Yes") : "", Default: false),
     ];
 }

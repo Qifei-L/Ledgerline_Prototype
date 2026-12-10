@@ -16,52 +16,52 @@
     var latestDoc = v.DocNos.GetValueOrDefault(latest);
     string A(string cur, decimal x) => x.ToString("N" + v.Decimals[cur]);
     decimal Sum(params DtlType[] t) => dtl.Where(x => t.Contains(x.Type)).Sum(x => x.AmountLcy);
-    <PageTitle>@side.Text()分录 #@e.No</PageTitle>
-    <CardPage Title="@($"{side.Text()}分类账分录 #{e.No}  {e.DocType.Text()} {e.DocNo}")" En="@(side == CvSide.Customer ? "Customer Ledger Entry" : "Vendor Ledger Entry")">
+    <PageTitle>@L.T("{0} entry #{1}", side.Text(), e.No)</PageTitle>
+    <CardPage Title="@(L.T("{0} ledger entry #{1}  {2} {3}", side.Text(), e.No, e.DocType.Text(), e.DocNo))" En="@(side == CvSide.Customer ? "Customer Ledger Entry" : "Vendor Ledger Entry")">
         <Actions>
             @if (e.Open)
             {
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add"
-                           Href="@($"/trade/applications/new?side={(side == CvSide.Customer ? "customer" : "vendor")}&entry={e.No}")">新建核销单</MudButton>
+                           Href="@($"/trade/applications/new?side={(side == CvSide.Customer ? "customer" : "vendor")}&entry={e.No}")">@L.T("New application")</MudButton>
             }
         </Actions>
         <ChildContent>
-            <FastTab Title="常规">
+            <FastTab Title="@L.T("Common")">
                 <Field Label="@side.Text()" Importance="Importance.Promoted" Summary="@v.ContactName"><MudLink Href="@($"{Ui.PartyPath(side)}/{e.ContactId}")" Typo="Typo.inherit">@v.ContactName</MudLink></Field>
-                <Field Label="过账日期" Value="@Ui.D(e.Date)" Importance="Importance.Promoted" />
-                <Field Label="凭证类型 / 单据号" Summary="@e.DocNo">@e.DocType.Text() @Ui.Link(v.DocHref, e.DocNo)</Field>
-                <Field Label="描述" Value="@e.Description" />
-                <Field Label="外部单据号" Value="@e.ExtDocNo" Importance="Importance.Additional" />
-                <Field Label="到期日" Value="@Ui.D(e.DueDate)" Importance="Importance.Promoted" />
-                <Field Label="付款条件" Value="@e.PaymentTerms" Importance="Importance.Additional" />
-                <Field Label="未结清" Value="@(e.Open ? "是" : "否")" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Posting date")" Value="@Ui.D(e.Date)" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Voucher type / document no.")" Summary="@e.DocNo">@e.DocType.Text() @Ui.Link(v.DocHref, e.DocNo)</Field>
+                <Field Label="@L.T("Descriptive text")" Value="@e.Description" />
+                <Field Label="@L.T("External document no.")" Value="@e.ExtDocNo" Importance="Importance.Additional" />
+                <Field Label="@L.T("Due date")" Value="@Ui.D(e.DueDate)" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Payment terms")" Value="@e.PaymentTerms" Importance="Importance.Additional" />
+                <Field Label="@L.T("Not settled")" Value="@(e.Open ? L.T("Yes") : L.T("No"))" Importance="Importance.Promoted" />
                 @if (!e.Open)
                 {
-                    <Field Label="结清分录号 / 日期 / 金额">
+                    <Field Label="@L.T("Closing entry no. / date / amount")">
                         <MudLink Href="@Ui.EntryLink(side, e.ClosedByNo)" Typo="Typo.inherit">#@e.ClosedByNo</MudLink> @Ui.D(e.ClosedAt) @A(e.Currency, e.ClosedByAmount)
                     </Field>
                 }
-                @if (e.Reversed) { <Field Label="冲销" Value="@(e.ReversalOfNo != 0 ? $"冲销分录 #{e.ReversalOfNo}" : "已被冲销")" /> }
-                @if (side == CvSide.Customer && e.LastReminderLevel > 0) { <Field Label="上次催款级别" Value="@e.LastReminderLevel.ToString()" /> }
+                @if (e.Reversed) { <Field Label="@L.T("Reversal")" Value="@(e.ReversalOfNo != 0 ? L.T("Reverse entry #{0}", e.ReversalOfNo) : L.T("Reversed already"))" /> }
+                @if (side == CvSide.Customer && e.LastReminderLevel > 0) { <Field Label="@L.T("Last reminder level")" Value="@e.LastReminderLevel.ToString()" /> }
             </FastTab>
-            <FastTab Title="金额" Tip="原始金额是初始分录；剩余金额 = 全部明细分录的合计。">
-                <Field Label="币种" Value="@(e.Currency == "" ? $"本位币（{v.CompanyCurrency}）" : e.Currency)" />
-                <Field Label="原始金额" Value="@A(e.Currency, e.Amount)" Numeric="true" Importance="Importance.Promoted" />
-                <Field Label="剩余金额" Value="@A(e.Currency, e.Remaining)" Numeric="true" Importance="Importance.Promoted" />
+            <FastTab Title="@L.T("Amount")" Tip="@L.T("The original amount is the initial entry; remaining amount = total of all detailed entries.")">
+                <Field Label="@L.T("Currency")" Value="@(e.Currency == "" ? L.T("Local currency ({0})", v.CompanyCurrency) : e.Currency)" />
+                <Field Label="@L.T("Original amount")" Value="@A(e.Currency, e.Amount)" Numeric="true" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Remaining amount")" Value="@A(e.Currency, e.Remaining)" Numeric="true" Importance="Importance.Promoted" />
                 @if (e.Currency != "")
                 {
-                    <Field Label="原始金额（本位币）" Value="@Ui.Amt(e.AmountLcy)" Numeric="true" />
-                    <Field Label="剩余金额（本位币）" Value="@Ui.Amt(e.RemainingLcy)" Numeric="true" />
-                    <Field Label="原始汇率" Value="@e.Rate.ToString("0.######")" Numeric="true" Tip="过账日的汇率：1 外币 = ? 本位币" />
-                    <Field Label="调整后汇率" Value="@e.AdjustedRate.ToString("0.######")" Numeric="true" Tip="最近一次外币重估用的汇率" />
+                    <Field Label="@L.T("Original amount (local currency)")" Value="@Ui.Amt(e.AmountLcy)" Numeric="true" />
+                    <Field Label="@L.T("Remaining amount (local currency)")" Value="@Ui.Amt(e.RemainingLcy)" Numeric="true" />
+                    <Field Label="@L.T("Original rate")" Value="@e.Rate.ToString("0.######")" Numeric="true" Tip="@L.T("Rate on the posting day: 1 foreign = ? local")" />
+                    <Field Label="@L.T("Adjusted rate")" Value="@e.AdjustedRate.ToString("0.######")" Numeric="true" Tip="@L.T("Rate used by the latest foreign currency revaluation")" />
                 }
-                <Field Label="付款折扣日期" Value="@Ui.D(e.PmtDiscDate)" />
-                <Field Label="原始 / 剩余可享付款折扣" Value="@($"{A(e.Currency, e.OrigPmtDiscPossible)} / {A(e.Currency, e.RemPmtDiscPossible)}")" />
-                <Field Label="最大付款容差" Value="@A(e.Currency, e.MaxPaymentTolerance)" Importance="Importance.Additional" />
+                <Field Label="@L.T("Payment discount date")" Value="@Ui.D(e.PmtDiscDate)" />
+                <Field Label="@L.T("Original / remaining payment discount available")" Value="@($"{A(e.Currency, e.OrigPmtDiscPossible)} / {A(e.Currency, e.RemPmtDiscPossible)}")" />
+                <Field Label="@L.T("Maximum payment tolerance")" Value="@A(e.Currency, e.MaxPaymentTolerance)" Importance="Importance.Additional" />
             </FastTab>
-            <FastTab Title="@($"明细分录（{dtl.Count}）")" Wide="true" Tip="明细客户 / 供应商分类账分录：只追加；冲销核销时追加相反的一行，两行都标「已冲销」。">
+            <FastTab Title="@(L.T("Detailed entries ({0})", dtl.Count))" Wide="true" Tip="@L.T("Detailed customer / vendor ledger entries: append only; reversing an application appends the opposite line and marks both lines \"Reversed\".")">
                 <MudSimpleTable Dense="true" Hover="true">
-                    <thead><tr><th>#</th><th>过账日期</th><th>分录类型</th><th>单据号</th><th style="text-align:right">金额</th><th style="text-align:right">金额（本位币）</th><th>对方分录</th><th>对方单据</th><th>核销</th><th>科目</th><th>已冲销</th></tr></thead>
+                    <thead><tr><th>#</th><th>@L.T("Posting date")</th><th>@L.T("Entry type")</th><th>@L.T("Document no.")</th><th style="text-align:right">@L.T("Amount")</th><th style="text-align:right">@L.T("Amount (local currency)")</th><th>@L.T("Counterpart entry")</th><th>@L.T("Counterpart document")</th><th>@L.T("Application")</th><th>@L.T("Account")</th><th>@L.T("Reversed")</th></tr></thead>
                     <tbody>
                         @foreach (var x in dtl)
                         {
@@ -71,15 +71,15 @@
                                 <td>@if (x.AppliedEntryNo != 0) { <MudLink Href="@Ui.EntryLink(side, x.AppliedEntryNo)">#@x.AppliedEntryNo</MudLink> }</td>
                                 <td>@if (v.Others.TryGetValue(x.AppliedEntryNo, out var other)) { @other.E.DocType.Text() @(" ") @Ui.Link(other.DocHref ?? Ui.EntryLink(side, other.E.No), other.E.DocNo) }</td>
                                 <td>@(x.ApplicationNo == 0 ? "" : $"#{x.ApplicationNo}")</td>
-                                <td>@(x.OffsetAccountId == 0 ? "" : v.Accounts[x.OffsetAccountId])</td><td>@(x.Unapplied ? "是" : "")</td>
+                                <td>@(x.OffsetAccountId == 0 ? "" : v.Accounts[x.OffsetAccountId])</td><td>@(x.Unapplied ? L.T("Yes") : "")</td>
                             </tr>
                         }
                     </tbody>
                 </MudSimpleTable>
             </FastTab>
-            <FastTab Title="@($"已核销分录（{applied.Count(x => !x.Unapplied)}）")" Wide="true" Tip="和这条分录互相核销过的分录（BC：已核销分录）。">
+            <FastTab Title="@(L.T("Applied entries ({0})", applied.Count(x => !x.Unapplied)))" Wide="true" Tip="@L.T("Entries that were applied against this entry (BC: Applied Entries).")">
                 <MudSimpleTable Dense="true" Hover="true">
-                    <thead><tr><th>核销</th><th>核销单</th><th>日期</th><th>分录</th><th>凭证类型</th><th>单据号</th><th style="text-align:right">核销金额</th><th>状态</th></tr></thead>
+                    <thead><tr><th>@L.T("Application")</th><th>@L.T("Application document")</th><th>@L.T("Date")</th><th>@L.T("Entries")</th><th>@L.T("Voucher type")</th><th>@L.T("Document no.")</th><th style="text-align:right">@L.T("Amount to apply")</th><th>@L.T("Status")</th></tr></thead>
                     <tbody>
                         @foreach (var x in applied.Where(x => x.Amount != 0 && x.UnappliedByNo != x.No))
                         {
@@ -90,7 +90,7 @@
                                 <td>@if (appDoc != null) { <MudLink Href="@($"/trade/applications/{appDoc}")">@appDoc</MudLink> }</td>
                                 <td>@Ui.D(x.Date)</td><td><MudLink Href="@Ui.EntryLink(side, o.E.No)">#@o.E.No</MudLink></td>
                                 <td>@o.E.DocType.Text()</td><td>@Ui.Link(o.DocHref, o.E.DocNo)</td>
-                                <td style="text-align:right">@A(e.Currency, x.Amount)</td><td>@(x.Unapplied ? "已冲销" : "")</td>
+                                <td style="text-align:right">@A(e.Currency, x.Amount)</td><td>@(x.Unapplied ? L.T("Reversed") : "")</td>
                             </tr>
                         }
                     </tbody>
@@ -98,38 +98,38 @@
                 @if (latest != 0 && latestDoc != null)
                 {
                     <MudText Typo="Typo.caption" Class="mt-2" Style="color:var(--ll-gray-600)">
-                        最近一次核销来自核销单 <MudLink Href="@($"/trade/applications/{latestDoc}")" Typo="Typo.inherit">@latestDoc</MudLink>，在核销单上冲销。
+                        @L.T("The latest application came from an application document") <MudLink Href="@($"/trade/applications/{latestDoc}")" Typo="Typo.inherit">@latestDoc</MudLink>@L.T(", reverse on the application document.")
                     </MudText>
                 }
                 else if (latest != 0)
                 {
                     <MudText Typo="Typo.caption" Class="mt-2" Style="color:var(--ll-gray-600)">
-                        最近一次核销 #@latest 是过账时一起做的：在单据 @Ui.Link(v.DocHref, e.DocNo) 上点「冲销」，这次核销随单据一起冲销。
+                        @L.T("The latest application #{0} was made together with posting: click \"Reverse\" on document {1}; this application is reversed with the document.", latest, Ui.Link(v.DocHref, e.DocNo))
                     </MudText>
                 }
             </FastTab>
         </ChildContent>
         <FactBoxes>
-            <CardFactBox Title="本位币变动" Tip="明细分录按类型合计（本位币）">
-                <FactRow Label="初始分录" Value="@Ui.Amt(Sum(DtlType.InitialEntry))" />
-                <FactRow Label="核销" Value="@Ui.Amt(Sum(DtlType.Application))" />
-                <FactRow Label="付款折扣" Value="@Ui.Amt(Sum(DtlType.PaymentDiscount))" />
-                <FactRow Label="付款容差" Value="@Ui.Amt(Sum(DtlType.PaymentTolerance))" />
-                <FactRow Label="已实现收益 / 损失" Value="@Ui.Amt(Sum(DtlType.RealizedGain, DtlType.RealizedLoss))" />
-                <FactRow Label="未实现收益 / 损失" Value="@Ui.Amt(Sum(DtlType.UnrealizedGain, DtlType.UnrealizedLoss))" />
-                <FactRow Label="剩余（本位币）" Value="@Ui.Amt(e.RemainingLcy)" Strong="true" />
+            <CardFactBox Title="@L.T("Local currency change")" Tip="@L.T("Detailed entries totaled by type (local currency)")">
+                <FactRow Label="@L.T("Initial entry")" Value="@Ui.Amt(Sum(DtlType.InitialEntry))" />
+                <FactRow Label="@L.T("Application")" Value="@Ui.Amt(Sum(DtlType.Application))" />
+                <FactRow Label="@L.T("Payment discount")" Value="@Ui.Amt(Sum(DtlType.PaymentDiscount))" />
+                <FactRow Label="@L.T("Payment tolerance")" Value="@Ui.Amt(Sum(DtlType.PaymentTolerance))" />
+                <FactRow Label="@L.T("Realized gain / loss")" Value="@Ui.Amt(Sum(DtlType.RealizedGain, DtlType.RealizedLoss))" />
+                <FactRow Label="@L.T("Unrealized gain / loss")" Value="@Ui.Amt(Sum(DtlType.UnrealizedGain, DtlType.UnrealizedLoss))" />
+                <FactRow Label="@L.T("Remaining (local currency)")" Value="@Ui.Amt(e.RemainingLcy)" Strong="true" />
             </CardFactBox>
-            <CardFactBox Title="过账">
-                <FactRow Label="科目" Value="@v.Accounts[e.AccountId]" />
-                <FactRow Label="过账组" Value="@e.PostingGroup" />
-                <FactRow Label="交易号" Value="@e.TransactionNo.ToString()" />
+            <CardFactBox Title="@L.T("Posting")">
+                <FactRow Label="@L.T("Account")" Value="@v.Accounts[e.AccountId]" />
+                <FactRow Label="@L.T("Posting group")" Value="@e.PostingGroup" />
+                <FactRow Label="@L.T("Transaction no.")" Value="@e.TransactionNo.ToString()" />
             </CardFactBox>
         </FactBoxes>
     </CardPage>
 }
 else
 {
-    <MudText>没有这条分录。</MudText>
+    <MudText>@L.T("This entry does not exist.")</MudText>
 }
 
 @code {

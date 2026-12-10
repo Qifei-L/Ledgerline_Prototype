@@ -6,22 +6,22 @@
 @{
     var fc = FinCharge;
     var docs = Load(fc);
-    var what = fc ? "财务费用通知单" : "催款单";
+    var what = fc ? L.T("Finance charge memo") : L.T("Reminder");
 }
 <PageTitle>@what</PageTitle>
 <ActionBar>
-    <DateField Label="截至日期" @bind-Value="_asOf" Required="true" />
-    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility" OnClick="@(() => Suggest(fc))">预览创建@(what)</MudButton>
+    <DateField Label="@L.T("As-of date")" @bind-Value="_asOf" Required="true" />
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility" OnClick="@(() => Suggest(fc))">@L.T("Preview creating {0}", what)</MudButton>
 </ActionBar>
 @if (_suggested != null)
 {
     <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
-        预览：截至 @_asOf?.ToString("yyyy-MM-dd") 将创建 @_suggested.Count 张@(what)
+        @L.T("Preview: as of {0}, {1} {2} will be created", _asOf?.ToString("yyyy-MM-dd"), _suggested.Count, what)
     </MudAlert>
     @foreach (var r in _suggested) { @DocBlock(r, true) }
 }
 @foreach (var r in docs) { @DocBlock(r, false) }
-@if (docs.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">还没有@(what)。</MudText> }
+@if (docs.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">@L.T("No {0} yet.", what)</MudText> }
 
 @code {
     [Parameter] public bool FinCharge { get; set; }
@@ -72,17 +72,17 @@
         <MudPaper Elevation="0" Class="pa-2 mb-3" Style="border:1px solid var(--ll-border)">
             <div class="d-flex flex-wrap gap-4 align-center mb-1">
                 <b>@(r.Issued ? r.IssuedNo : r.No)</b>
-                <span>@(r.Issued ? "已发出" : preview ? "预览" : "草稿")@(r.Issued ? $"（草稿 {r.No}）" : "")</span>
+                <span>@(r.Issued ? L.T("Issued") : preview ? L.T("Preview") : L.T("Draft"))@(r.Issued ? L.T("(draft {0})", r.No) : "")</span>
                 <MudLink Href="@($"/ar/customers/{r.ContactId}")">@_names[r.ContactId]</MudLink>
-                <span>过账日期 @r.PostingDate.ToString("yyyy-MM-dd")</span>
-                <span>到期日 @r.DueDate.ToString("yyyy-MM-dd")</span>
-                @if (!r.FinCharge) { <span>级别 @r.Level（@r.Terms）</span> } else { <span>条件 @r.Terms</span> }
-                @if (r.Currency != "") { <span>币种 @r.Currency</span> }
-                <span>合计 <b class="ll-num">@Amt(r.Currency, r.Total)</b></span>
-                @if (r.EntryNo != 0) { <MudLink Href="@Ui.EntryLink(CvSide.Customer, r.EntryNo)">客户分录 #@r.EntryNo</MudLink> }
+                <span>@L.T("Posting date {0}", r.PostingDate.ToString("yyyy-MM-dd"))</span>
+                <span>@L.T("Due {0}", r.DueDate.ToString("yyyy-MM-dd"))</span>
+                @if (!r.FinCharge) { <span>@L.T("Level {0} ({1})", r.Level, r.Terms)</span> } else { <span>@L.T("Terms {0}", r.Terms)</span> }
+                @if (r.Currency != "") { <span>@L.T("Currency {0}", r.Currency)</span> }
+                <span>@L.T("Total") <b class="ll-num">@Amt(r.Currency, r.Total)</b></span>
+                @if (r.EntryNo != 0) { <MudLink Href="@Ui.EntryLink(CvSide.Customer, r.EntryNo)">@L.T("Customer entry #{0}", r.EntryNo)</MudLink> }
             </div>
             <MudSimpleTable Dense="true" Hover="true">
-                <thead><tr><th>类型</th><th>单据号</th><th>到期日</th><th style="text-align:right">原始金额</th><th style="text-align:right">剩余金额</th><th style="text-align:right">逾期天数</th><th style="text-align:right">金额</th><th>说明</th></tr></thead>
+                <thead><tr><th>@L.T("Type")</th><th>@L.T("Document no.")</th><th>@L.T("Due date")</th><th style="text-align:right">@L.T("Original amount")</th><th style="text-align:right">@L.T("Remaining amount")</th><th style="text-align:right">@L.T("Days overdue")</th><th style="text-align:right">@L.T("Amount")</th><th>@L.T("Description")</th></tr></thead>
                 <tbody>
                     @foreach (var l in r.Lines)
                     {

@@ -6,7 +6,7 @@
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
 @{ var side = Ui.SideOf(Nav.Uri); }
-<PageTitle>@(side == CvSide.Customer ? "明细客户分类账分录" : "明细供应商分类账分录")</PageTitle>
+<PageTitle>@(side == CvSide.Customer ? L.T("Detailed customer ledger entries") : L.T("Detailed vendor ledger entries"))</PageTitle>
 <ActionBar />
 <ListViews Page="@($"{side}-dtl")" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
@@ -62,9 +62,9 @@
 
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
-        ("全部", new()),
-        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
-        ("核销", new() { ["type"] = DtlType.Application.Text() }),
+        (L.T("All"), new()),
+        (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        (L.T("Application"), new() { ["type"] = DtlType.Application.Text() }),
     ];
 
     Dictionary<string, string> ToDict()
@@ -91,18 +91,18 @@
     List<(string, Action)> Active(CvSide side)
     {
         var l = new List<(string, Action)>();
-        if (_type != null) l.Add(($"分录类型 {_type}", () => _type = null));
-        if (_from != null || _to != null) l.Add(($"期间 {ViewDict.RangeText(_from, _to)}", () => { _from = null; _to = null; }));
+        if (_type != null) l.Add((L.T("Entry type {0}", _type), () => _type = null));
+        if (_from != null || _to != null) l.Add((L.T("Period {0}", ViewDict.RangeText(_from, _to)), () => { _from = null; _to = null; }));
         if (Contact is { } cid) l.Add(($"{side.Text()} {(_chosen is { } c ? c.Label : cid.ToString())}", () => Contact = null));
-        if (Entry != null) l.Add(($"分类账分录 #{Entry}", () => Entry = null));
-        if (DocNo != null) l.Add(($"单据 {DocNo}{(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")}", () => { DocNo = null; DocDate = null; }));
+        if (Entry != null) l.Add((L.T("Ledger entry #{0}", Entry), () => Entry = null));
+        if (DocNo != null) l.Add((L.T("Document {0}{1}", DocNo, (DocDate == null ? "" : L.T("({0:yyyy-MM-dd})", DocDate))), () => { DocNo = null; DocDate = null; }));
         return l;
     }
 
     RenderFragment Bar(CvSide side) => __builder =>
     {
         <FilterButton Active="Active(side)" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="_type" Label="分录类型" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_type" Label="@L.T("Entry type")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var t in Enum.GetValues<DtlType>()) { <MudSelectItem T="string" Value="@t.Text()">@t.Text()</MudSelectItem> }
             </MudSelect>
             <MudSelect T="int?" @bind-Value="Contact" Label="@side.Text()" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
@@ -113,7 +113,7 @@
                 }
             </MudSelect>
             <DateRangeFilter @bind-From="_from" @bind-To="_to" />
-            <MudTextField @bind-Value="DocNo" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <MudTextField @bind-Value="DocNo" Label="@L.T("Document no.")" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
         </FilterButton>
     };
 
@@ -122,24 +122,24 @@
 
     List<DataCol<DtlEntry>> Cols(CvSide side) =>
     [
-        DataCol<DtlEntry>.Int("no", "序号", x => x.No, Id: true),
-        DataCol<DtlEntry>.Int("entry", "分类账分录号", x => x.EntryNo, Href: x => Ui.EntryLink(side, x.EntryNo), MinWidth: 70, Id: true),
-        DataCol<DtlEntry>.Date("date", "过账日期", x => x.Date),
-        DataCol<DtlEntry>.Text("type", "分录类型", x => x.Type.Text(), MinWidth: 80),
-        DataCol<DtlEntry>.Text("docType", "凭证类型", x => x.DocType.Text(), MinWidth: 60),
-        DataCol<DtlEntry>.Text("docNo", "单据号", x => x.DocNo, MinWidth: 100),
+        DataCol<DtlEntry>.Int("no", L.T("Seq. no."), x => x.No, Id: true),
+        DataCol<DtlEntry>.Int("entry", L.T("Ledger entry no."), x => x.EntryNo, Href: x => Ui.EntryLink(side, x.EntryNo), MinWidth: 70, Id: true),
+        DataCol<DtlEntry>.Date("date", L.T("Posting date"), x => x.Date),
+        DataCol<DtlEntry>.Text("type", L.T("Entry type"), x => x.Type.Text(), MinWidth: 80),
+        DataCol<DtlEntry>.Text("docType", L.T("Voucher type"), x => x.DocType.Text(), MinWidth: 60),
+        DataCol<DtlEntry>.Text("docNo", L.T("Document no."), x => x.DocNo, MinWidth: 100),
         DataCol<DtlEntry>.Text("name", side.Text(), x => _x[x].Name, MinWidth: 130),
-        DataCol<DtlEntry>.Text("currency", "币种", x => x.Currency, MinWidth: 46),
-        DataCol<DtlEntry>.Number("amount", "金额", x => x.Amount, Format: "N2"),
-        DataCol<DtlEntry>.Money("lcy", "金额（本位币）", x => x.AmountLcy),
-        DataCol<DtlEntry>.Int("applied", "对方分录", x => x.AppliedEntryNo, BlankZero: true, Href: x => x.AppliedEntryNo == 0 ? null : Ui.EntryLink(side, x.AppliedEntryNo), Id: true),
-        DataCol<DtlEntry>.Text("appliedDoc", "对方单据", x => _x[x].OtherDoc, MinWidth: 120, Href: x => _x[x].OtherHref),
-        DataCol<DtlEntry>.Int("app", "核销号", x => x.ApplicationNo, BlankZero: true, Id: true),
-        DataCol<DtlEntry>.Text("unapplied", "已冲销", x => x.Unapplied ? "是" : "", MinWidth: 50),
-        DataCol<DtlEntry>.Int("unappliedBy", "冲销分录号", x => x.UnappliedByNo, BlankZero: true, Default: false, Id: true),
-        DataCol<DtlEntry>.Text("account", "对方科目", x => _x[x].Account, MinWidth: 160),
-        DataCol<DtlEntry>.Date("initialDue", "初始到期日", x => x.InitialDueDate, Default: false),
-        DataCol<DtlEntry>.Text("initialType", "初始凭证类型", x => x.InitialDocType.Text(), Default: false),
-        DataCol<DtlEntry>.Int("txn", "交易号", x => x.TransactionNo, Default: false, Id: true),
+        DataCol<DtlEntry>.Text("currency", L.T("Currency"), x => x.Currency, MinWidth: 46),
+        DataCol<DtlEntry>.Number("amount", L.T("Amount"), x => x.Amount, Format: "N2"),
+        DataCol<DtlEntry>.Money("lcy", L.T("Amount (local currency)"), x => x.AmountLcy),
+        DataCol<DtlEntry>.Int("applied", L.T("Counterpart entry"), x => x.AppliedEntryNo, BlankZero: true, Href: x => x.AppliedEntryNo == 0 ? null : Ui.EntryLink(side, x.AppliedEntryNo), Id: true),
+        DataCol<DtlEntry>.Text("appliedDoc", L.T("Counterpart document"), x => _x[x].OtherDoc, MinWidth: 120, Href: x => _x[x].OtherHref),
+        DataCol<DtlEntry>.Int("app", L.T("Application no."), x => x.ApplicationNo, BlankZero: true, Id: true),
+        DataCol<DtlEntry>.Text("unapplied", L.T("Reversed"), x => x.Unapplied ? L.T("Yes") : "", MinWidth: 50),
+        DataCol<DtlEntry>.Int("unappliedBy", L.T("Reversal entry no."), x => x.UnappliedByNo, BlankZero: true, Default: false, Id: true),
+        DataCol<DtlEntry>.Text("account", L.T("Offset account"), x => _x[x].Account, MinWidth: 160),
+        DataCol<DtlEntry>.Date("initialDue", L.T("Initial due date"), x => x.InitialDueDate, Default: false),
+        DataCol<DtlEntry>.Text("initialType", L.T("Initial voucher type"), x => x.InitialDocType.Text(), Default: false),
+        DataCol<DtlEntry>.Int("txn", L.T("Transaction no."), x => x.TransactionNo, Default: false, Id: true),
     ];
 }

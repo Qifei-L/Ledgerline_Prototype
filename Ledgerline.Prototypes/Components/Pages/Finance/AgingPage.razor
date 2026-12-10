@@ -15,11 +15,11 @@
     var rows = v.Rows;
     string[] heads =
     [
-        "未到期",
-        $"1-{_days}天",
-        $"{_days + 1}-{2 * _days}天",
-        $"{2 * _days + 1}-{3 * _days}天",
-        $"{3 * _days}天以上"
+        L.T("Not yet due"),
+        L.T("1–{0} days", _days),
+        L.T("{0}–{1} days", _days + 1, 2 * _days),
+        L.T("{0}–{1} days", 2 * _days + 1, 3 * _days),
+        L.T("{0}+ days", 3 * _days)
     ];
 
     var hasFcy = rows.Any(r => !string.IsNullOrEmpty(r.R.Currency));
@@ -35,19 +35,19 @@
     var reconciled = diff == 0;
 }
 
-<PageTitle>@(isAr ? "应收账款账龄分析表" : "应付账款账龄分析表") · @v.CompanyName</PageTitle>
+<PageTitle>@(isAr ? L.T("Accounts receivable aging report") : L.T("Accounts payable aging report")) · @v.CompanyName</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">@L.T("As-of date")</span>
         <DateField Value="_asOf" ValueChanged="OnAsOfChanged" Required="true" Width="142px" />
 
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500;margin-left:4px">账龄跨度</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500;margin-left:4px">@L.T("Aging span")</span>
         <MudToggleGroup T="int" @bind-Value="_days" Color="Color.Primary" Size="Size.Small" Outlined="true">
             @foreach (var d in new[] { 30, 60, 90 })
             {
-                <MudToggleItem Value="d" Text="@($"{d} 天")" />
+                <MudToggleItem Value="d" Text="@(L.T("{0} days", d))" />
             }
         </MudToggleGroup>
 
@@ -55,17 +55,17 @@
         {
             <button type="button" class="ll-rep-btn" @onclick="@(() => ToggleAll(rows, !allExpanded))">
                 <MudIcon Icon="@(allExpanded ? Icons.Material.Outlined.UnfoldLess : Icons.Material.Outlined.UnfoldMore)" Size="Size.Small" />
-                @(allExpanded ? "全部收起" : "展开明细")
+                @(allExpanded ? L.T("Fold all") : L.T("Expand details"))
             </button>
         }
     </div>
 
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(side, v, heads, hasFcy))">
-            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> @L.T("Export CSV")
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
-            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> @L.T("Print / PDF")
         </button>
     </div>
 </div>
@@ -73,39 +73,39 @@
 @* ---------- Formal Financial Statement Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <h1 class="ll-rep-title">@(isAr ? "应收账款账龄分析表" : "应付账款账龄分析表")</h1>
+        <h1 class="ll-rep-title">@(isAr ? L.T("Accounts receivable aging report") : L.T("Accounts payable aging report"))</h1>
         <div class="ll-rep-company">@v.CompanyName</div>
     </header>
 
     <div class="ll-rep-meta">
-        <span>截至日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（按到期日分段）</span>
-        <span>金额单位：<b>@v.Currency</b>（本位币，含外币重估）</span>
-        <span>分段跨度：<b>@_days 天 / 期</b></span>
+        <span>@L.T("As-of date: ")<b>@asOf.ToString(L.T("Written date format yyyy-MM-dd"))</b>@L.T("(bucketed by due date)")</span>
+        <span>@L.T("Amount unit: ")<b>@v.Currency</b>@L.T("(local currency, including foreign currency revaluation)")</span>
+        <span>@L.T("Bucket span: ")<b>@L.T("{0} days / bucket", _days)</b></span>
         <span>
-            未清总额：<b>@Ui.Amt(grandTotal)</b>
-            （<b>@rows.Count</b> 家@(side.Text()) ·<b>@itemCount</b> 笔单据@(overdueTotal != 0 ? $" · 其中逾期 {Ui.Amt(overdueTotal)}" : "")）
+            @L.T("Total open: ")<b>@Ui.Amt(grandTotal)</b>
+            @L.T("(")<b>@rows.Count</b> @L.T("{0}s · ", side.Text())<b>@itemCount</b> @L.T("documents{0})", overdueTotal != 0 ? L.T(" · of which overdue {0}", Ui.Amt(overdueTotal)) : "")
         </span>
     </div>
 
     <table class="ll-rep-table">
         <thead>
             <tr class="tier1">
-                <th class="l" colspan="2">@(isAr ? "客户信息" : "供应商信息")</th>
-                <th class="c gl-sep" colspan="5">账龄分段（本位币 @v.Currency）</th>
-                <th class="c gl-sep" colspan="@(hasFcy ? 2 : 1)">余额合计</th>
+                <th class="l" colspan="2">@(isAr ? L.T("Customer information") : L.T("Vendor information"))</th>
+                <th class="c gl-sep" colspan="5">@L.T("Aging buckets (local currency {0})", v.Currency)</th>
+                <th class="c gl-sep" colspan="@(hasFcy ? 2 : 1)">@L.T("Total balance")</th>
             </tr>
             <tr>
-                <th class="l" style="width:104px">编号</th>
-                <th class="l">@side.Text()名称</th>
+                <th class="l" style="width:104px">@L.T("No.")</th>
+                <th class="l">@L.T("{0} name", side.Text())</th>
                 <th class="r gl-sep" style="width:112px">@heads[0]</th>
                 <th class="r" style="width:112px">@heads[1]</th>
                 <th class="r" style="width:112px">@heads[2]</th>
                 <th class="r" style="width:112px">@heads[3]</th>
                 <th class="r" style="width:112px">@heads[4]</th>
-                <th class="r gl-sep" style="width:128px">本位币合计</th>
+                <th class="r gl-sep" style="width:128px">@L.T("Total in local currency")</th>
                 @if (hasFcy)
                 {
-                    <th class="r" style="width:136px">原币余额</th>
+                    <th class="r" style="width:136px">@L.T("Balance in original currency")</th>
                 }
             </tr>
         </thead>
@@ -115,7 +115,7 @@
             {
                 <tr>
                     <td colspan="@colCount" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
-                        截至 @asOf.ToString("yyyy-MM-dd") 暂无未清@(isAr ? "应收" : "应付")账款记录
+                        @L.T("No open {1} records as of {0}", asOf.ToString("yyyy-MM-dd"), isAr ? L.T("Receivable") : L.T("Payable"))
                     </td>
                 </tr>
             }
@@ -126,17 +126,17 @@
                     var r = pr.R;
                     var open = _open.Contains(r.Contact.Id);
                     var partyNo = PartyCode(r.Contact, side);
-                    <tr class="data-row" style="cursor:pointer" @onclick="@(() => ToggleParty(r.Contact.Id))" title="点击展开或收起未清单据明细">
+                    <tr class="data-row" style="cursor:pointer" @onclick="@(() => ToggleParty(r.Contact.Id))" title="@L.T("Click to expand or collapse open document details")">
                         <td class="ll-rep-code" style="white-space:nowrap">
                             <span style="display:inline-block;width:14px;color:var(--ll-muted)">@(open ? "▾" : "▸")</span>@partyNo
                         </td>
                         <td>
                             <a href="@($"{Ui.PartyPath(side)}/{r.Contact.Id}")" class="ll-rep-drill" style="font-weight:500"
-                               @onclick:stopPropagation="true" title="@($"打开{side.Text()}卡片")">@r.Contact.Name</a>
-                            <span style="color:var(--ll-muted-2);font-size:var(--ll-fs-xs);margin-left:6px">(@r.Items.Count 笔)</span>
+                               @onclick:stopPropagation="true" title="@(L.T("Open {0} card", side.Text()))">@r.Contact.Name</a>
+                            <span style="color:var(--ll-muted-2);font-size:var(--ll-fs-xs);margin-left:6px">@L.T("({0} items)", r.Items.Count)</span>
                             <a href="@($"{Ui.Root(side)}/statement?contact={r.Contact.Id}")" class="ll-rep-drill"
                                style="color:var(--ll-muted);font-size:var(--ll-fs-xs);margin-left:8px"
-                               @onclick:stopPropagation="true" title="@($"查看{side.Text()}对账单")">对账单</a>
+                               @onclick:stopPropagation="true" title="@(L.T("View {0} statement", side.Text()))">@L.T("Statement")</a>
                         </td>
                         @for (var k = 0; k < heads.Length; k++)
                         {
@@ -156,7 +156,7 @@
                                 }
                                 else if (r.Currency == "*")
                                 {
-                                    <span style="font-family:var(--ll-font-sans);font-size:var(--ll-fs-xs);color:var(--ll-muted)">多币种</span>
+                                    <span style="font-family:var(--ll-font-sans);font-size:var(--ll-fs-xs);color:var(--ll-muted)">@L.T("Multiple currencies")</span>
                                 }
                                 else
                                 {
@@ -174,7 +174,7 @@
                             var docHref = ir.Href;
                             <tr style="background:var(--ll-surface-subtle)">
                                 <td class="ll-rep-code" style="padding-left:26px;color:var(--ll-muted)">
-                                    <a href="@Ui.EntryLink(side, item.Entry.No)" class="ll-rep-drill" title="查看分类账分录">#@item.Entry.No</a>
+                                    <a href="@Ui.EntryLink(side, item.Entry.No)" class="ll-rep-drill" title="@L.T("View ledger entries")">#@item.Entry.No</a>
                                 </td>
                                 <td style="padding-left:14px;font-size:var(--ll-fs-sm);color:var(--ll-text-2)">
                                     <span style="color:var(--ll-muted)">@item.Entry.DocType.Text()</span>
@@ -186,14 +186,14 @@
                                     {
                                         <span style="margin-left:4px">@item.Entry.DocNo</span>
                                     }
-                                    <span style="color:var(--ll-muted);margin-left:10px;font-size:var(--ll-fs-xs)">到期 @Ui.D(item.Entry.DueDate)</span>
+                                    <span style="color:var(--ll-muted);margin-left:10px;font-size:var(--ll-fs-xs)">@L.T("Due on {0}", Ui.D(item.Entry.DueDate))</span>
                                     @if (item.DaysOverdue > 0)
                                     {
-                                        <span style="color:var(--ll-danger);margin-left:6px;font-size:var(--ll-fs-xs);font-weight:500">逾期 @item.DaysOverdue 天</span>
+                                        <span style="color:var(--ll-danger);margin-left:6px;font-size:var(--ll-fs-xs);font-weight:500">@L.T("{0} days overdue", item.DaysOverdue)</span>
                                     }
                                     else
                                     {
-                                        <span style="color:var(--ll-success);margin-left:6px;font-size:var(--ll-fs-xs)">未到期</span>
+                                        <span style="color:var(--ll-success);margin-left:6px;font-size:var(--ll-fs-xs)">@L.T("Not yet due")</span>
                                     }
                                 </td>
                                 @for (var k = 0; k < heads.Length; k++)
@@ -201,7 +201,7 @@
                                     <td class="ll-rep-num muted @(k == 0 ? "gl-sep" : "")">
                                         @if (k == item.Bucket)
                                         {
-                                            <a href="@Ui.EntryLink(side, item.Entry.No)" class="ll-rep-drill" title="@($"查看分录 #{item.Entry.No}")">
+                                            <a href="@Ui.EntryLink(side, item.Entry.No)" class="ll-rep-drill" title="@(L.T("View entry #{0}", item.Entry.No))">
                                                 @Ui.Amt(item.RemainingLcy)
                                             </a>
                                         }
@@ -236,7 +236,7 @@
         {
             <tfoot>
                 <tr class="grand">
-                    <td colspan="2">合 计（共 @rows.Count 家@(side.Text()) ·@itemCount 笔未清单据）</td>
+                    <td colspan="2">@L.T("Total ({0} {1}s · {2} open documents)", rows.Count, side.Text(), itemCount)</td>
                     @for (var k = 0; k < heads.Length; k++)
                     {
                         <td class="ll-rep-num @(k == 0 ? "gl-sep" : "")">@Ui.Amt(bucketTotals[k])</td>
@@ -253,18 +253,17 @@
 
     <footer class="ll-rep-footer">
         <span>
-            总账统驭科目核对：@string.Join("，", v.Control.Select(c => $"{c.Label} 余额 {Ui.Amt(c.Balance)}"))
-            ·
+            @L.T("Control account check: {0} ·", string.Join(L.T(", "), v.Control.Select(c => L.T("{0} balance {1}", c.Label, Ui.Amt(c.Balance)))))
             @if (reconciled)
             {
-                <span class="ll-rep-check-ok">账龄合计与总账一致（差额 0.00）</span>
+                <span class="ll-rep-check-ok">@L.T("Aging total agrees with the ledger (difference 0.00)")</span>
             }
             else
             {
-                <span class="ll-rep-check-err">差异 @Ui.Amt(diff)</span>
+                <span class="ll-rep-check-err">@L.T("Difference {0}", Ui.Amt(diff))</span>
             }
         </span>
-        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+        <span>@L.T("Prepared at: {0} · Ledgerline ERP", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))</span>
     </footer>
 </section>
 
@@ -315,7 +314,7 @@
 
     async Task PrintReport()
     {
-        Output.Printed(Book.Me, Ui.SideOf(Nav.Uri) == CvSide.Customer ? "应收账款账龄分析表" : "应付账款账龄分析表");
+        Output.Printed(Book.Me, Ui.SideOf(Nav.Uri) == CvSide.Customer ? L.T("Accounts receivable aging report") : L.T("Accounts payable aging report"));
         await JS.InvokeVoidAsync("window.print");
     }
 
@@ -324,15 +323,15 @@
         var asOf = v.AsOf;
         var rows = v.Rows.Select(pr => pr.R).ToList();
         var sb = new System.Text.StringBuilder();
-        var headerCols = new List<string> { "编号", $"{side.Text()}名称", "币种" };
+        var headerCols = new List<string> { L.T("No."), L.T("{0} name", side.Text()), L.T("Currency") };
         headerCols.AddRange(heads);
-        headerCols.Add($"本位币合计({v.Currency})");
-        if (hasFcy) headerCols.Add("原币余额");
+        headerCols.Add(L.T("Total in local currency ({0})", v.Currency));
+        if (hasFcy) headerCols.Add(L.T("Balance in original currency"));
         sb.AppendLine(string.Join(",", headerCols.Select(Csv)));
 
         foreach (var r in rows)
         {
-            var curText = r.Currency == "" ? v.Currency : r.Currency == "*" ? "多币种" : r.Currency;
+            var curText = r.Currency == "" ? v.Currency : r.Currency == "*" ? L.T("Multiple currencies") : r.Currency;
             var cols = new List<string>
             {
                 Csv(PartyCode(r.Contact, side)),
@@ -346,7 +345,7 @@
             sb.AppendLine(string.Join(",", cols));
         }
 
-        var totalCols = new List<string> { Csv("合计"), Csv($"共 {rows.Count} 家{side.Text()}"), Csv(v.Currency) };
+        var totalCols = new List<string> { Csv(L.T("Total")), Csv(L.T("{0} {1}s in total", rows.Count, side.Text())), Csv(v.Currency) };
         for (var k = 0; k < heads.Length; k++) totalCols.Add(rows.Sum(r => r.Buckets[k]).ToString("0.00"));
         totalCols.Add(rows.Sum(r => r.Total).ToString("0.00"));
         if (hasFcy) totalCols.Add("");
@@ -356,7 +355,7 @@
         var b64 = Convert.ToBase64String(bomBytes);
         var prefix = side == CvSide.Customer ? "AR_Aging" : "AP_Aging";
         var fileName = $"{prefix}_{v.CompanyCode}_{asOf:yyyyMMdd}.csv";
-        Output.Exported(Book.Me, side == CvSide.Customer ? "应收账款账龄分析表" : "应付账款账龄分析表", fileName);
+        Output.Exported(Book.Me, side == CvSide.Customer ? L.T("Accounts receivable aging report") : L.T("Accounts payable aging report"), fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

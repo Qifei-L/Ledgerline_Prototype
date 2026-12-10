@@ -5,7 +5,7 @@
 @inject Ledgerline.Application.Ledger.FinanceApp Finance
 
 @{ var side = Ui.SideOf(Nav.Uri); var (asOf, all) = Load(side); }
-<PageTitle>@(side == CvSide.Customer ? "客户" : "供应商")</PageTitle>
+<PageTitle>@(side == CvSide.Customer ? L.T("Customer") : L.T("Vendor"))</PageTitle>
 <ActionBar />
 <ListViews Page="@($"{side}-list")" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
@@ -44,9 +44,9 @@
 
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
-        ("全部", new()),
-        ("有余额", new() { ["balance"] = "1" }),
-        ("有逾期", new() { ["overdue"] = "1" }),
+        (L.T("All"), new()),
+        (L.T("Has a balance"), new() { ["balance"] = "1" }),
+        (L.T("Has overdue"), new() { ["overdue"] = "1" }),
     ];
 
     Dictionary<string, string> ToDict()
@@ -70,26 +70,26 @@
     List<(string, Action)> Active(CvSide side)
     {
         var l = new List<(string, Action)>();
-        if (_cur != null) l.Add(($"币种 {_cur}", () => _cur = null));
-        if (_group != null) l.Add(($"{(side == CvSide.Customer ? "客户过账组" : "供应商过账组")} {_group}", () => _group = null));
-        if (_hasBal) l.Add(("有余额", () => _hasBal = false));
-        if (_overdue) l.Add(("有逾期", () => _overdue = false));
+        if (_cur != null) l.Add((L.T("Currency {0}", _cur), () => _cur = null));
+        if (_group != null) l.Add(($"{(side == CvSide.Customer ? L.T("Customer posting group") : L.T("Vendor posting group"))} {_group}", () => _group = null));
+        if (_hasBal) l.Add((L.T("Has a balance"), () => _hasBal = false));
+        if (_overdue) l.Add((L.T("Has overdue"), () => _overdue = false));
         return l;
     }
 
     RenderFragment Bar(CvSide side, List<Row> all, DateTime asOf) => __builder =>
     {
         <FilterButton Active="Active(side)" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="_cur" Label="币种" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_cur" Label="@L.T("Currency")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var c in all.Select(r => r.C.Currency).Distinct()) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="_group" Label="@(side == CvSide.Customer ? "客户过账组" : "供应商过账组")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_group" Label="@(side == CvSide.Customer ? L.T("Customer posting group") : L.T("Vendor posting group"))" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var g in all.Select(r => Group(side, r.C)).Where(g => !string.IsNullOrEmpty(g)).Distinct()) { <MudSelectItem T="string" Value="g">@g</MudSelectItem> }
             </MudSelect>
-            <MudCheckBox T="bool" @bind-Value="_hasBal" Label="有余额" Dense="true" Color="Color.Primary" />
-            <MudCheckBox T="bool" @bind-Value="_overdue" Label="有逾期" Dense="true" Color="Color.Primary" />
+            <MudCheckBox T="bool" @bind-Value="_hasBal" Label="@L.T("Has a balance")" Dense="true" Color="Color.Primary" />
+            <MudCheckBox T="bool" @bind-Value="_overdue" Label="@L.T("Has overdue")" Dense="true" Color="Color.Primary" />
         </FilterButton>
-        <span class="mud-text-secondary">余额截至工作日期 @asOf.ToString("yyyy-MM-dd")（本位币）</span>
+        <span class="mud-text-secondary">@L.T("Balance as of work date {0} (local currency)", asOf.ToString("yyyy-MM-dd"))</span>
     };
 
     readonly Dictionary<CvSide, List<DataCol<Row>>> _cols = new();
@@ -97,24 +97,24 @@
 
     List<DataCol<Row>> Cols(CvSide side) =>
     [
-        DataCol<Row>.Text("no", "编号", r => side == CvSide.Customer ? r.C.Cust.No : r.C.Vend.No, MinWidth: 70, Href: r => $"{Ui.PartyPath(side)}/{r.C.Id}"),
-        DataCol<Row>.Text("name", "名称", r => r.C.Name, MinWidth: 180, Href: r => $"{Ui.PartyPath(side)}/{r.C.Id}"),
-        DataCol<Row>.Text("currency", "币种", r => r.C.Currency, MinWidth: 50),
-        DataCol<Row>.Text("terms", "付款条件", r => r.C.PaymentTerms, MinWidth: 90),
-        DataCol<Row>.Text("group", side == CvSide.Customer ? "客户过账组" : "供应商过账组", r => side == CvSide.Customer ? r.C.CustomerGroup : r.C.VendorGroup, MinWidth: 90),
-        DataCol<Row>.Money("balance", "余额（本位币）", r => r.S.Balance, Href: r => $"{Ui.Root(side)}/entries?contact={r.C.Id}&open=true"),
-        DataCol<Row>.Money("due", "逾期余额（本位币）", r => r.S.BalanceDue, MinWidth: 110),
-        DataCol<Row>.Int("open", "未结清发票", r => r.S.OpenInvoices),
-        DataCol<Row>.Int("overdue", "逾期发票", r => r.S.OverdueInvoices),
-        DataCol<Row>.Money("limit", "信用额度（本位币）", r => r.C.CreditLimit, Sum: false, BlankZero: true, Default: side == CvSide.Customer),
-        DataCol<Row>.Text("reminder", "催款条件", r => r.C.ReminderTerms, Default: false),
-        DataCol<Row>.Text("method", "核销方法", r => r.C.ApplyToOldest ? "核销到最早" : "手动", Default: false),
-        DataCol<Row>.Text("vatReg", "增值税登记号", r => r.C.VatRegNo, Default: false),
-        DataCol<Row>.Text("country", "国家", r => r.C.Country, Default: false),
-        DataCol<Row>.Text("city", "城市", r => r.C.City, Default: false),
-        DataCol<Row>.Text("phone", "电话", r => r.C.Phone, Default: false),
-        DataCol<Row>.Text("contact", "联系人", r => r.C.People.Where(p => p.No == r.C.PrimaryContactNo).Select(p => p.Name).FirstOrDefault(), Default: false),
-        DataCol<Row>.Text("person", side == CvSide.Customer ? "销售员代码" : "采购员代码", r => side == CvSide.Customer ? r.C.Cust.PersonCode : r.C.Vend.PersonCode, Default: false),
-        DataCol<Row>.Text("blocked", "冻结", r => (side == CvSide.Customer ? r.C.Cust.Blocked : r.C.Vend.Blocked).Text(), Default: false),
+        DataCol<Row>.Text("no", L.T("No."), r => side == CvSide.Customer ? r.C.Cust.No : r.C.Vend.No, MinWidth: 70, Href: r => $"{Ui.PartyPath(side)}/{r.C.Id}"),
+        DataCol<Row>.Text("name", L.T("Name"), r => r.C.Name, MinWidth: 180, Href: r => $"{Ui.PartyPath(side)}/{r.C.Id}"),
+        DataCol<Row>.Text("currency", L.T("Currency"), r => r.C.Currency, MinWidth: 50),
+        DataCol<Row>.Text("terms", L.T("Payment terms"), r => r.C.PaymentTerms, MinWidth: 90),
+        DataCol<Row>.Text("group", side == CvSide.Customer ? L.T("Customer posting group") : L.T("Vendor posting group"), r => side == CvSide.Customer ? r.C.CustomerGroup : r.C.VendorGroup, MinWidth: 90),
+        DataCol<Row>.Money("balance", L.T("Balance (local currency)"), r => r.S.Balance, Href: r => $"{Ui.Root(side)}/entries?contact={r.C.Id}&open=true"),
+        DataCol<Row>.Money("due", L.T("Overdue balance (local currency)"), r => r.S.BalanceDue, MinWidth: 110),
+        DataCol<Row>.Int("open", L.T("Open invoices"), r => r.S.OpenInvoices),
+        DataCol<Row>.Int("overdue", L.T("Overdue invoices"), r => r.S.OverdueInvoices),
+        DataCol<Row>.Money("limit", L.T("Credit limit (local currency)"), r => r.C.CreditLimit, Sum: false, BlankZero: true, Default: side == CvSide.Customer),
+        DataCol<Row>.Text("reminder", L.T("Reminder terms"), r => r.C.ReminderTerms, Default: false),
+        DataCol<Row>.Text("method", L.T("Application method"), r => r.C.ApplyToOldest ? L.T("Apply to oldest") : L.T("By hand"), Default: false),
+        DataCol<Row>.Text("vatReg", L.T("VAT registration no."), r => r.C.VatRegNo, Default: false),
+        DataCol<Row>.Text("country", L.T("Country"), r => r.C.Country, Default: false),
+        DataCol<Row>.Text("city", L.T("City"), r => r.C.City, Default: false),
+        DataCol<Row>.Text("phone", L.T("Phone"), r => r.C.Phone, Default: false),
+        DataCol<Row>.Text("contact", L.T("Contact"), r => r.C.People.Where(p => p.No == r.C.PrimaryContactNo).Select(p => p.Name).FirstOrDefault(), Default: false),
+        DataCol<Row>.Text("person", side == CvSide.Customer ? L.T("Salesperson code") : L.T("Purchaser code"), r => side == CvSide.Customer ? r.C.Cust.PersonCode : r.C.Vend.PersonCode, Default: false),
+        DataCol<Row>.Text("blocked", L.T("Blocked"), r => (side == CvSide.Customer ? r.C.Cust.Blocked : r.C.Vend.Blocked).Text(), Default: false),
     ];
 }

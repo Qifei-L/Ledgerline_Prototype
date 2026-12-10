@@ -20,39 +20,39 @@
             <PartyCardLists C="c" Side="side" Dept="@v.Dept" Project="@v.Project" />
         </ChildContent>
         <FactBoxes>
-            <CardFactBox Title="@(cust ? "客户统计" : "供应商统计")" Tip="@($"本位币，截至工作日期 {asOf:yyyy-MM-dd}")">
-                <FactRow Label="余额" Value="@Ui.Amt(s.Balance)" Strong="true" />
-                <FactRow Label="逾期余额" Value="@Ui.Amt(s.BalanceDue)" />
-                <FactRow Label="@($"{asOf.Year} 年开票")" Value="@Ui.Amt(s.InvoicedThisYear)" />
-                <FactRow Label="@($"{asOf.Year} 年{(cust ? "收款" : "付款")}")" Value="@Ui.Amt(s.PaidThisYear)" />
-                <FactRow Label="@($"{asOf.Year} 年付款折扣")" Value="@Ui.Amt(s.DiscountsThisYear)" />
-                <FactRow Label="最近一次付款" Value="@(s.LastPayment == null ? "" : $"{s.LastPayment:yyyy-MM-dd}  {Ui.Amt(s.LastPaymentAmount)}")" />
+            <CardFactBox Title="@(cust ? L.T("Customer statistics") : L.T("Vendor statistics"))" Tip="@(L.T("Local currency, as of work date {0:yyyy-MM-dd}", asOf))">
+                <FactRow Label="@L.T("Balance")" Value="@Ui.Amt(s.Balance)" Strong="true" />
+                <FactRow Label="@L.T("Overdue balance")" Value="@Ui.Amt(s.BalanceDue)" />
+                <FactRow Label="@(L.T("{0} invoiced", asOf.Year))" Value="@Ui.Amt(s.InvoicedThisYear)" />
+                <FactRow Label="@(L.T("{0} {1}", asOf.Year, (cust ? L.T("Payment received") : L.T("Payment"))))" Value="@Ui.Amt(s.PaidThisYear)" />
+                <FactRow Label="@(L.T("{0} payment discount", asOf.Year))" Value="@Ui.Amt(s.DiscountsThisYear)" />
+                <FactRow Label="@L.T("Latest payment")" Value="@(s.LastPayment == null ? "" : $"{s.LastPayment:yyyy-MM-dd}  {Ui.Amt(s.LastPaymentAmount)}")" />
                 @if (cust && c.CreditLimit != 0)
                 {
-                    <FactRow Label="信用额度" Value="@Ui.Amt(c.CreditLimit)" />
-                    <FactRow Label="可用额度" Value="@Ui.Amt(c.CreditLimit - s.Balance)" Strong="true" />
+                    <FactRow Label="@L.T("Credit limit")" Value="@Ui.Amt(c.CreditLimit)" />
+                    <FactRow Label="@L.T("Available credit")" Value="@Ui.Amt(c.CreditLimit - s.Balance)" Strong="true" />
                 }
             </CardFactBox>
-            <CardFactBox Title="账龄（按到期日）" Tip="剩余金额（本位币）按逾期天数分段">
-                @{ string[] names = ["未到期", "逾期 1-30 天", "31-60 天", "61-90 天", "超过 90 天"]; }
+            <CardFactBox Title="@L.T("Aging (by due date)")" Tip="@L.T("Remaining amount (local currency) by days overdue")">
+                @{ string[] names = [L.T("Not yet due"), L.T("1–30 days late"), L.T("31–60 days late"), L.T("61–90 days late"), L.T("Over 90 days late")]; }
                 @for (var i = 0; i < names.Length; i++)
                 {
                     <FactRow Label="@names[i]" Value="@Ui.Amt(aging?.Buckets[i] ?? 0)" />
                 }
             </CardFactBox>
-            <CardFactBox Title="分录">
-                <FactRow Label="未结清分录"><MudLink Href="@($"{root}/entries?contact={c.Id}&open=true")" Typo="Typo.inherit">@openCount</MudLink></FactRow>
-                <FactRow Label="全部分类账分录"><MudLink Href="@($"{root}/entries?contact={c.Id}")" Typo="Typo.inherit">@v.EntryCount</MudLink></FactRow>
-                <FactRow Label="明细分类账分录"><MudLink Href="@($"{root}/detailed?contact={c.Id}")" Typo="Typo.inherit">@v.DtlCount</MudLink></FactRow>
-                <FactRow Label="对账单"><MudLink Href="@($"{root}/statement?contact={c.Id}")" Typo="Typo.inherit">打开</MudLink></FactRow>
+            <CardFactBox Title="@L.T("Entries")">
+                <FactRow Label="@L.T("Open entries")"><MudLink Href="@($"{root}/entries?contact={c.Id}&open=true")" Typo="Typo.inherit">@openCount</MudLink></FactRow>
+                <FactRow Label="@L.T("All ledger entries")"><MudLink Href="@($"{root}/entries?contact={c.Id}")" Typo="Typo.inherit">@v.EntryCount</MudLink></FactRow>
+                <FactRow Label="@L.T("Detailed ledger entries")"><MudLink Href="@($"{root}/detailed?contact={c.Id}")" Typo="Typo.inherit">@v.DtlCount</MudLink></FactRow>
+                <FactRow Label="@L.T("Statement")"><MudLink Href="@($"{root}/statement?contact={c.Id}")" Typo="Typo.inherit">@L.T("Opened")</MudLink></FactRow>
             </CardFactBox>
-            <CardFactBox Title="单据">
-                <FactRow Label="未结清发票" Value="@s.OpenInvoices.ToString()" />
-                <FactRow Label="逾期发票" Value="@s.OverdueInvoices.ToString()" />
+            <CardFactBox Title="@L.T("Document")">
+                <FactRow Label="@L.T("Open invoices")" Value="@s.OpenInvoices.ToString()" />
+                <FactRow Label="@L.T("Overdue invoices")" Value="@s.OverdueInvoices.ToString()" />
                 @if (cust)
                 {
-                    <FactRow Label="已发出催款单" Value="@v.RemindersIssued.ToString()" />
-                    <FactRow Label="已发出财务费用通知单" Value="@v.FinChargesIssued.ToString()" />
+                    <FactRow Label="@L.T("Reminders issued")" Value="@v.RemindersIssued.ToString()" />
+                    <FactRow Label="@L.T("Finance charge memos issued")" Value="@v.FinChargesIssued.ToString()" />
                 }
             </CardFactBox>
         </FactBoxes>
@@ -60,7 +60,7 @@
 }
 else
 {
-    <MudText>没有这个往来方。</MudText>
+    <MudText>@L.T("This partner does not exist.")</MudText>
 }
 
 @code {

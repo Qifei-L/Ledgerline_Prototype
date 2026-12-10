@@ -15,10 +15,10 @@
     var board = Finance.RateBoard(Book.Me, _date ?? Book.WorkDate());
     _base = board.BaseCurrency;
     _codes = board.Rows.Select(r => r.Code).ToHashSet();
-    <PageTitle>币种汇率</PageTitle>
+    <PageTitle>@L.T("Currency exchange rates")</PageTitle>
     <ActionBar>
-        <DateField Label="日期" @bind-Value="_date" Required="true" />
-        <MudMenu Label="@(_pulling ? "正在拉取…" : "拉取汇率")" Variant="Variant.Outlined" Size="Size.Small" Dense="true"
+        <DateField Label="@L.T("Date")" @bind-Value="_date" Required="true" />
+        <MudMenu Label="@(_pulling ? L.T("Fetching...") : L.T("Fetch rates"))" Variant="Variant.Outlined" Size="Size.Small" Dense="true"
                  StartIcon="@Icons.Material.Outlined.CloudDownload" EndIcon="@Icons.Material.Filled.ArrowDropDown"
                  AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Disabled="@(_pulling || board.Rows.Count == 0)">
             @foreach (var s in Rates.ListSources())
@@ -30,35 +30,35 @@
             }
             <MudDivider />
             <MudMenuItem OnClick="@(() => _rangeDlg = true)">
-                <div>按日期区间拉取…</div>
-                <div class="ll-fb-note" style="margin:0">补历史汇率：区间里每天一条，全部外币</div>
+                <div>@L.T("Fetch by date range...")</div>
+                <div class="ll-fb-note" style="margin:0">@L.T("Backfill historical rates: one per day in the range, all foreign currencies")</div>
             </MudMenuItem>
         </MudMenu>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => _newDlg = true)">新增币种</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => _newDlg = true)">@L.T("New currency")</MudButton>
     </ActionBar>
-    <MudText Typo="Typo.caption" Class="d-block mb-2">本位币：@board.BaseCurrency</MudText>
+    <MudText Typo="Typo.caption" Class="d-block mb-2">@L.T("Local currency: {0}", board.BaseCurrency)</MudText>
     <DataTable T="Fin.RateBoardRow" Items="board.Rows" Columns="BoardCols" PageKey="currency-rates" Search="false" Paging="false"
-               OnRowClick="@((Fin.RateBoardRow r) => OpenCurrency(r.Code))" Empty="还没有外币。点右上角「新增币种」添加。" />
+               OnRowClick="@((Fin.RateBoardRow r) => OpenCurrency(r.Code))" Empty="@L.T("No foreign currencies yet. Click \"New currency\" at the top right to add one.")" />
 
     <CurrencyDialog @bind-Visible="_newDlg" Existing="_codes" OnSaved="OpenCurrency" />
     <RatePullDialog @bind-Visible="_rangeDlg" OnDone="StateHasChanged" />
 
     <MudDialog @bind-Visible="_rateDlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">录入手工汇率 @_rateCode</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Enter manual rate {0}", _rateCode)</MudText></TitleContent>
         <DialogContent>
             <MudGrid Spacing="2">
-                <MudItem xs="12"><DateField Label="生效日期" @bind-Value="_rate.Date" Required="true" /></MudItem>
+                <MudItem xs="12"><DateField Label="@L.T("Effective date")" @bind-Value="_rate.Date" Required="true" /></MudItem>
                 @* 填哪边，另一边自动变 1。 *@
-                <MudItem xs="6"><MudNumericField T="decimal?" Value="_rate.Amount" ValueChanged="@(v => { _rate.Amount = v; _rate.Relational = 1; })" Label="@($"汇率金额（{_rateCode}）")" Min="0" HideSpinButtons="true"
+                <MudItem xs="6"><MudNumericField T="decimal?" Value="_rate.Amount" ValueChanged="@(v => { _rate.Amount = v; _rate.Relational = 1; })" Label="@(L.T("Rate amount ({0})", _rateCode))" Min="0" HideSpinButtons="true"
                                                  Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
-                <MudItem xs="6"><MudNumericField T="decimal?" Value="_rate.Relational" ValueChanged="@(v => { _rate.Relational = v; _rate.Amount = 1; })" Label="@($"相关汇率金额（{_base}）")" Min="0" HideSpinButtons="true"
+                <MudItem xs="6"><MudNumericField T="decimal?" Value="_rate.Relational" ValueChanged="@(v => { _rate.Relational = v; _rate.Amount = 1; })" Label="@(L.T("Related rate amount ({0})", _base))" Min="0" HideSpinButtons="true"
                                                  Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" /></MudItem>
                 @if (_rate.Amount is > 0 && _rate.Relational is > 0)
                 {
                     var x = _rate.Relational.Value / _rate.Amount.Value;
                     <MudItem xs="12">
                         <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
-                            折合：1 @_rateCode = @RateText(x) @_base；1 @_base = @RateText(1 / x) @_rateCode
+                            @L.T("Equivalent: 1 {0} = {1} {2}; 1 {3} = {4} {5}", _rateCode, RateText(x), _base, _base, RateText(1 / x), _rateCode)
                         </MudText>
                     </MudItem>
                     @if (Odd(x) is { } warn)
@@ -70,30 +70,30 @@
             @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
         </DialogContent>
         <DialogActions>
-            <MudButton OnClick="@(() => _rateDlg = false)">取消</MudButton>
+            <MudButton OnClick="@(() => _rateDlg = false)">@L.T("Cancel")</MudButton>
             @{ var odd = _rate.Amount is > 0 && _rate.Relational is > 0 && Odd(_rate.Relational.Value / _rate.Amount.Value) != null; }
             <MudButton Variant="Variant.Filled" Color="@(odd ? Color.Warning : Color.Primary)" DropShadow="false" OnClick="@(() => SaveRate(_rateCode!))"
-                       Disabled="@(_rate.Amount is not > 0 || _rate.Relational is not > 0 || _rate.Date == null)">@(odd ? "仍然保存" : "保存")</MudButton>
+                       Disabled="@(_rate.Amount is not > 0 || _rate.Relational is not > 0 || _rate.Date == null)">@(odd ? L.T("Save anyway") : L.T("Save"))</MudButton>
         </DialogActions>
     </MudDialog>
 }
 else
 {
-    <PageTitle>外币重估</PageTitle>
+    <PageTitle>@L.T("Currency revaluation")</PageTitle>
     var exAll = Finance.ExchAdjList(Book.Me, _end!.Value);
-    var pending = exAll.Where(r => r.Status == "待重估").ToList();
+    var pending = exAll.Where(r => r.Status == L.T("To revalue")).ToList();
     <ActionBar>
-        <DateField Label="截止日期" @bind-Value="_end" Required="true" />
+        <DateField Label="@L.T("Cut-off date")" @bind-Value="_end" Required="true" />
         <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility" Disabled="@(pending.Count == 0)"
-                   OnClick="@(() => _preview = Finance.ExchAdjPostingPreview(Book.Me, _end!.Value))">预览过账</MudButton>
+                   OnClick="@(() => _preview = Finance.ExchAdjPostingPreview(Book.Me, _end!.Value))">@L.T("Preview posting")</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.PlayArrow"
-                   Disabled="@(pending.Count == 0)" OnClick="@(() => PostAdjust(pending))">运行外币重估</MudButton>
+                   Disabled="@(pending.Count == 0)" OnClick="@(() => PostAdjust(pending))">@L.T("Run foreign currency revaluation")</MudButton>
     </ActionBar>
     <div class="ll-count-head">
-        <StatusSwitch @bind-Value="_exStatus" Options="@(["待重估", "已过账"])" Statuses="@exAll.Select(r => r.Status)" />
+        <StatusSwitch @bind-Value="_exStatus" Options="@([L.T("To revalue"), L.T("Posted")])" Statuses="@exAll.Select(r => r.Status)" />
     </div>
     <DataTable T="Fin.ExchAdjListRow" Items="@exAll.Where(r => _exStatus == "" || r.Status == _exStatus).ToList()" Columns="ExCols" PageKey="exch-adj"
-               Empty="@(_exStatus == "待重估" ? "截止这天没有要重估的外币余额" : "还没有外币重估")" />
+               Empty="@(_exStatus == L.T("To revalue") ? L.T("No foreign-currency balances to revalue as of this date") : L.T("No foreign currency revaluations yet"))" />
 }
 
 @code {
@@ -105,18 +105,18 @@ else
     async Task PostAdjust(IReadOnlyList<Fin.ExchAdjListRow> changed)
     {
         if (_end is not { } end) return;
-        var ok = await Dialogs.ShowMessageBoxAsync("运行外币重估",
-            $"按截止日期 {end:yyyy-MM-dd} 重估 {changed.Count} 组外币余额，本次过账合计 {changed.Sum(l => l.Amount):N2}。在 {end:yyyy-MM-dd} 过账，{end.AddDays(1):yyyy-MM-dd} 自动冲回。",
-            yesText: "过账", cancelText: "取消");
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Run foreign currency revaluation"),
+            L.T("Revalue {1} groups of foreign currency balances as of {0:yyyy-MM-dd}; this posting totals {2:N2}. Posted on {3:yyyy-MM-dd}, automatically reversed on {4:yyyy-MM-dd}.", end, changed.Count, changed.Sum(l => l.Amount), end, end.AddDays(1)),
+            yesText: L.T("Posting"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         try
         {
             var regs = Finance.AdjustExchRates(Book.Me, new ExchAdjReq(end));
-            Snackbar.Add($"已过账外币重估 {string.Join("、", regs.Select(r => r.DocNo).Distinct())}", Severity.Success);
+            Snackbar.Add(L.T("Foreign currency revaluation {0} posted", string.Join(L.T(" / "), regs.Select(r => r.DocNo).Distinct())), Severity.Success);
         }
         catch (Exception ex) when (ex is ArgumentException or DomainException)
         {
-            Snackbar.Add($"没有过账：{ex.Message}", Severity.Error);
+            Snackbar.Add(L.T("Not posted: {0}", ex.Message), Severity.Error);
         }
     }
 
@@ -134,15 +134,15 @@ else
         {
             var r = await Rates.PullIntoBookAsync(Book.Me, s.Code, date);
             if (r.Saved.Count > 0)
-                Snackbar.Add($"已从 {s.Name} 取到 {date:yyyy-MM-dd} 的汇率：{string.Join("、", r.Saved)}", Severity.Success);
+                Snackbar.Add(L.T("Got the rates of {1:yyyy-MM-dd} from {0}: {2}", s.Name, date, string.Join(L.T(" / "), r.Saved)), Severity.Success);
             if (r.KeptManual.Count > 0)
-                Snackbar.Add($"这些币种那天有手工汇率，照用手工的：{string.Join("、", r.KeptManual)}", Severity.Info);
+                Snackbar.Add(L.T("These currencies have manual rates for that day; the manual ones are kept: {0}", string.Join(L.T(" / "), r.KeptManual)), Severity.Info);
             if (r.Missing.Count > 0)
-                Snackbar.Add($"{s.Name} 没有这些币种：{string.Join("、", r.Missing)}，没更新", Severity.Warning);
+                Snackbar.Add(L.T("{0} does not have these currencies: {1}; not updated", s.Name, string.Join(L.T(" / "), r.Missing)), Severity.Warning);
         }
         catch (Exception ex) when (ex is RateFetchException or ArgumentException or DomainException)
         {
-            Snackbar.Add($"没拉到汇率：{ex.Message}", Severity.Error);
+            Snackbar.Add(L.T("No rates fetched: {0}", ex.Message), Severity.Error);
         }
         finally { _pulling = false; }
     }
@@ -166,10 +166,10 @@ else
         if (_refRate is not > 0) return null;
         var ratio = rate / _refRate.Value;
         if (ratio is > 0.5m and < 2m) return null;
-        var refText = $"参照 1 {_rateCode} = {RateText(_refRate.Value)} {_base}";
+        var refText = L.T("Reference 1 {0} = {1} {2}", _rateCode, RateText(_refRate.Value), _base);
         return rate * _refRate.Value is > 0.5m and < 2m
-            ? $"像是填反了：{refText}，你填的是 1 {_rateCode} = {RateText(rate)} {_base}。检查汇率金额（{_rateCode}）和相关汇率金额（{_base}）是不是放反了。"
-            : $"和{refText}差得很多（你填的是 1 {_rateCode} = {RateText(rate)} {_base}），请核对。";
+            ? L.T("This looks reversed: {0}; you entered 1 {1} = {2} {3}. Check whether the rate amount ({4}) and the related rate amount ({5}) are swapped.", refText, _rateCode, RateText(rate), _base, _rateCode, _base)
+            : L.T("Differs a lot from {0} (you entered 1 {1} = {2} {3}); please check.", refText, _rateCode, RateText(rate), _base);
     }
 
     bool _newDlg, _rateDlg, _rangeDlg;
@@ -192,7 +192,7 @@ else
         if (_rate.Date is not { } d || _rate.Amount is not { } amt || _rate.Relational is not { } rel) return;
         try { Finance.PutRates(Book.Me, code, [ExchRateReq.Pair(d, amt, rel)]); }
         catch (Exception ex) when (ex is ArgumentException or ValidationDomainException) { _err = ex.Message; return; }
-        Snackbar.Add($"已录入手工汇率 {code} {d:yyyy-MM-dd}", Severity.Success);
+        Snackbar.Add(L.T("Manual rate {0} {1:yyyy-MM-dd} entered", code, d), Severity.Success);
         _rateDlg = false;
     }
 
@@ -202,23 +202,23 @@ else
     RenderFragment RateCell(Fin.RateBoardRow r) => __builder =>
     {
         if (r.Amount is { } a && r.Relational is { } rel) { <span>@a.ToString("0.##########") @r.Code = @rel.ToString("0.##########") @_base</span> }
-        else { <span class="ll-neg">没有汇率</span> }
+        else { <span class="ll-neg">@L.T("No rate")</span> }
     };
 
     RenderFragment EnterCell(Fin.RateBoardRow r) => __builder =>
     {
-        <span @onclick:stopPropagation="true"><MudButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => OpenRate(r))">录入汇率</MudButton></span>
+        <span @onclick:stopPropagation="true"><MudButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => OpenRate(r))">@L.T("Enter rate")</MudButton></span>
     };
 
     List<DataCol<Fin.RateBoardRow>>? _boardCols;
     List<DataCol<Fin.RateBoardRow>> BoardCols => _boardCols ??=
     [
-        DataCol<Fin.RateBoardRow>.Text("code", "币种", r => r.Code, MinWidth: 60),
-        DataCol<Fin.RateBoardRow>.Text("name", "名称", r => r.Description, MinWidth: 140),
-        DataCol<Fin.RateBoardRow>.Text("rate", "中间价", r => r.Rate == null ? "没有汇率" : RateText(r.Rate.Value), Cell: RateCell, MinWidth: 160),
-        DataCol<Fin.RateBoardRow>.Date("start", "生效日期", r => r.StartingDate),
-        DataCol<Fin.RateBoardRow>.Text("updated", "更新时间", r => r.UpdatedAt, MinWidth: 120),
-        DataCol<Fin.RateBoardRow>.Text("source", "来源", r => r.Source, MinWidth: 70),
+        DataCol<Fin.RateBoardRow>.Text("code", L.T("Currency"), r => r.Code, MinWidth: 60),
+        DataCol<Fin.RateBoardRow>.Text("name", L.T("Name"), r => r.Description, MinWidth: 140),
+        DataCol<Fin.RateBoardRow>.Text("rate", L.T("Mid rate"), r => r.Rate == null ? L.T("No rate") : RateText(r.Rate.Value), Cell: RateCell, MinWidth: 160),
+        DataCol<Fin.RateBoardRow>.Date("start", L.T("Effective date"), r => r.StartingDate),
+        DataCol<Fin.RateBoardRow>.Text("updated", L.T("Updated at"), r => r.UpdatedAt, MinWidth: 120),
+        DataCol<Fin.RateBoardRow>.Text("source", L.T("Source"), r => r.Source, MinWidth: 70),
         DataCol<Fin.RateBoardRow>.Text("enter", "", r => "", Cell: EnterCell, MinWidth: 80, Sortable: false, Filterable: false),
     ];
 
@@ -231,31 +231,31 @@ else
 
     static RenderFragment ExStatusTag(Fin.ExchAdjListRow r) => __builder =>
     {
-        <span class="ll-count-tag @(r.Status == "待重估" ? "open" : "")">@r.Status</span>
+        <span class="ll-count-tag @(r.Status == L.T("To revalue") ? "open" : "")">@r.Status</span>
     };
 
     List<DataCol<Fin.ExchAdjListRow>> ExCols => _exCols ??=
     [
-        DataCol<Fin.ExchAdjListRow>.Text("doc", "单据", r => r.Doc, MinWidth: 120, Href: r => r.RegisterNo == 0 ? null : $"/gl/entries?register={r.RegisterNo}"),
-        DataCol<Fin.ExchAdjListRow>.Date("date", "过账日期", r => r.Date),
-        DataCol<Fin.ExchAdjListRow>.Text("status", "状态", r => r.Status, Cell: ExStatusTag, MinWidth: 70),
-        DataCol<Fin.ExchAdjListRow>.Text("kind", "类型", r => r.Kind, MinWidth: 70),
-        DataCol<Fin.ExchAdjListRow>.Text("group", "过账组 / 银行", r => r.Group, MinWidth: 100,
-            Href: r => r.Kind == "银行账户" ? $"/bank/accounts/{Uri.EscapeDataString(r.Group)}" : null),
-        DataCol<Fin.ExchAdjListRow>.Text("currency", "币种", r => r.Currency, MinWidth: 46),
-        DataCol<Fin.ExchAdjListRow>.Text("valuedIn", "重估币种", r => r.ValuedIn, MinWidth: 60, Default: false),
-        DataCol<Fin.ExchAdjListRow>.Text("acc", "科目", r => r.Account, MinWidth: 150),
-        DataCol<Fin.ExchAdjListRow>.Text("offset", "对方科目", r => r.OffsetAccount, MinWidth: 150),
-        DataCol<Fin.ExchAdjListRow>.Number("fcy", "外币余额", r => r.Fcy, Format: "N2"),
-        DataCol<Fin.ExchAdjListRow>.Money("booked", "原记本位币", r => r.BookedLcy, Sum: false),
-        DataCol<Fin.ExchAdjListRow>.Number("rate", "重估汇率", r => r.Rate, Format: "0.######"),
-        DataCol<Fin.ExchAdjListRow>.Money("newLcy", "重估后本位币", r => r.BookedLcy + r.Valuation, Sum: false),
-        DataCol<Fin.ExchAdjListRow>.Money("valuation", "重估差额", r => r.Valuation, Sum: false),
-        DataCol<Fin.ExchAdjListRow>.Money("posted", "此前已重估", r => r.Posted, Sum: false, Default: false),
-        DataCol<Fin.ExchAdjListRow>.Money("amount", "本次过账", r => r.Amount),
-        DataCol<Fin.ExchAdjListRow>.Date("reversal", "冲回日期", r => r.ReversalDate),
-        DataCol<Fin.ExchAdjListRow>.Int("lines", "笔数", r => r.Lines, Default: false),
-        DataCol<Fin.ExchAdjListRow>.Int("revReg", "冲回过账记录", r => r.ReversalRegisterNo, BlankZero: true, Default: false,
+        DataCol<Fin.ExchAdjListRow>.Text("doc", L.T("Document"), r => r.Doc, MinWidth: 120, Href: r => r.RegisterNo == 0 ? null : $"/gl/entries?register={r.RegisterNo}"),
+        DataCol<Fin.ExchAdjListRow>.Date("date", L.T("Posting date"), r => r.Date),
+        DataCol<Fin.ExchAdjListRow>.Text("status", L.T("Status"), r => r.Status, Cell: ExStatusTag, MinWidth: 70),
+        DataCol<Fin.ExchAdjListRow>.Text("kind", L.T("Type"), r => r.Kind, MinWidth: 70),
+        DataCol<Fin.ExchAdjListRow>.Text("group", L.T("Posting group / bank"), r => r.Group, MinWidth: 100,
+            Href: r => L.Norm(r.Kind) == "Bank account" ? $"/bank/accounts/{Uri.EscapeDataString(r.Group)}" : null),
+        DataCol<Fin.ExchAdjListRow>.Text("currency", L.T("Currency"), r => r.Currency, MinWidth: 46),
+        DataCol<Fin.ExchAdjListRow>.Text("valuedIn", L.T("Revalued currency"), r => r.ValuedIn, MinWidth: 60, Default: false),
+        DataCol<Fin.ExchAdjListRow>.Text("acc", L.T("Account"), r => r.Account, MinWidth: 150),
+        DataCol<Fin.ExchAdjListRow>.Text("offset", L.T("Offset account"), r => r.OffsetAccount, MinWidth: 150),
+        DataCol<Fin.ExchAdjListRow>.Number("fcy", L.T("Foreign currency balances"), r => r.Fcy, Format: "N2"),
+        DataCol<Fin.ExchAdjListRow>.Money("booked", L.T("Originally recorded in local currency"), r => r.BookedLcy, Sum: false),
+        DataCol<Fin.ExchAdjListRow>.Number("rate", L.T("Revaluation rate"), r => r.Rate, Format: "0.######"),
+        DataCol<Fin.ExchAdjListRow>.Money("newLcy", L.T("Local currency after revaluation"), r => r.BookedLcy + r.Valuation, Sum: false),
+        DataCol<Fin.ExchAdjListRow>.Money("valuation", L.T("Revaluation difference"), r => r.Valuation, Sum: false),
+        DataCol<Fin.ExchAdjListRow>.Money("posted", L.T("Revalued before"), r => r.Posted, Sum: false, Default: false),
+        DataCol<Fin.ExchAdjListRow>.Money("amount", L.T("Posted this time"), r => r.Amount),
+        DataCol<Fin.ExchAdjListRow>.Date("reversal", L.T("Reverse-back date"), r => r.ReversalDate),
+        DataCol<Fin.ExchAdjListRow>.Int("lines", L.T("Number of entries"), r => r.Lines, Default: false),
+        DataCol<Fin.ExchAdjListRow>.Int("revReg", L.T("Reversal postings"), r => r.ReversalRegisterNo, BlankZero: true, Default: false,
             Href: r => r.ReversalRegisterNo == 0 ? null : $"/gl/entries?register={r.ReversalRegisterNo}"),
     ];
     List<DataCol<Fin.ExchAdjListRow>>? _exCols;

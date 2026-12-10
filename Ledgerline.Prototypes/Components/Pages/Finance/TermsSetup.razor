@@ -6,11 +6,11 @@
 
 @if (new Uri(Nav.Uri).AbsolutePath.EndsWith("bank-groups"))
 {
-    <PageTitle>银行账户过账组</PageTitle>
+    <PageTitle>@L.T("Bank account posting group")</PageTitle>
     <ActionBar />
     <MudPaper Elevation="1" Style="max-width:800px">
         <MudSimpleTable Dense="true" Hover="true">
-            <thead><tr><th>代码</th><th>总账科目</th><th>银行账户</th></tr></thead>
+            <thead><tr><th>@L.T("Code")</th><th>@L.T("G/L account")</th><th>@L.T("Bank account")</th></tr></thead>
             <tbody>
                 @foreach (var g in _v.BankGroups)
                 {
@@ -23,60 +23,60 @@
 }
 else
 {
-    <PageTitle>付款条件和催收条件</PageTitle>
+    <PageTitle>@L.T("Payment terms and collection terms")</PageTitle>
     <ActionBar />
-    <MudText Typo="Typo.subtitle1" Class="mb-1">付款条件</MudText>
+    <MudText Typo="Typo.subtitle1" Class="mb-1">@L.T("Payment terms")</MudText>
     <MudPaper Elevation="1" Style="max-width:900px">
         <MudSimpleTable Dense="true" Hover="true">
-            <thead><tr><th>代码</th><th>说明</th><th>到期日计算公式</th><th>折扣日期计算公式</th><th style="text-align:right">折扣 %</th><th>用的往来方</th></tr></thead>
+            <thead><tr><th>@L.T("Code")</th><th>@L.T("Description")</th><th>@L.T("Due date formula")</th><th>@L.T("Discount date formula")</th><th style="text-align:right">@L.T("Discount %")</th><th>@L.T("Partners using it")</th></tr></thead>
             <tbody>
                 @foreach (var (t, users) in _v.PaymentTerms)
                 {
                     <tr><td>@t.Code</td><td>@t.Description</td><td>@t.DueDateCalc</td><td>@t.DiscountDateCalc</td><td style="text-align:right">@(t.DiscountPct == 0 ? "" : t.DiscountPct.ToString("0.##"))</td>
                         <td>@users</td></tr>
                 }
-                @if (_v.PaymentTerms.Count == 0) { <tr><td colspan="6" class="mud-text-secondary">没有付款条件</td></tr> }
+                @if (_v.PaymentTerms.Count == 0) { <tr><td colspan="6" class="mud-text-secondary">@L.T("No payment terms")</td></tr> }
             </tbody>
         </MudSimpleTable>
     </MudPaper>
 
-    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">付款容差（总账设置）</MudText>
-    <MudText Typo="Typo.body2">付款容差 %：@_v.TolerancePct.ToString("0.##") · 最大付款容差金额：@Ui.Amt(_v.MaxTolerance)（本位币）</MudText>
+    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">@L.T("Payment tolerance (G/L setup)")</MudText>
+    <MudText Typo="Typo.body2">@L.T("Payment tolerance %: {0} · Maximum payment tolerance amount: {1} (local currency)", _v.TolerancePct.ToString("0.##"), Ui.Amt(_v.MaxTolerance))</MudText>
 
-    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">催款条件</MudText>
+    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">@L.T("Reminder terms")</MudText>
     @foreach (var t in _v.ReminderTerms)
     {
         <MudPaper Elevation="1" Class="mb-2" Style="max-width:900px">
-            <div class="pa-2"><b>@t.Code</b> @t.Description　最多 @(t.MaxReminders == 0 ? "不限" : t.MaxReminders.ToString()) 次</div>
+            <div class="pa-2"><b>@t.Code</b> @L.T("{0}  at most {1} times", t.Description, t.MaxReminders == 0 ? L.T("Unlimited") : t.MaxReminders.ToString())</div>
             <MudSimpleTable Dense="true">
-                <thead><tr><th>级别</th><th>宽限期</th><th>到期日计算公式</th><th style="text-align:right">附加费（本位币）</th></tr></thead>
+                <thead><tr><th>@L.T("Level")</th><th>@L.T("Grace period")</th><th>@L.T("Due date formula")</th><th style="text-align:right">@L.T("Additional fee (local currency)")</th></tr></thead>
                 <tbody>
                     @foreach (var l in t.Levels) { <tr><td>@l.No</td><td>@l.GracePeriod</td><td>@l.DueDateCalc</td><td style="text-align:right">@Ui.Amt(l.AdditionalFee)</td></tr> }
                 </tbody>
             </MudSimpleTable>
         </MudPaper>
     }
-    @if (_v.ReminderTerms.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">没有催款条件。</MudText> }
+    @if (_v.ReminderTerms.Count == 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary">@L.T("No reminder terms.")</MudText> }
 
-    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">财务费用条件</MudText>
+    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">@L.T("Finance charge terms")</MudText>
     <MudPaper Elevation="1" Style="max-width:900px">
         <MudSimpleTable Dense="true" Hover="true">
-            <thead><tr><th>代码</th><th>说明</th><th style="text-align:right">利率 %</th><th style="text-align:right">利息期间（天）</th><th>宽限期</th><th style="text-align:right">附加费</th><th style="text-align:right">最小金额</th><th>到期日计算公式</th></tr></thead>
+            <thead><tr><th>@L.T("Code")</th><th>@L.T("Description")</th><th style="text-align:right">@L.T("Interest rate %")</th><th style="text-align:right">@L.T("Interest period (days)")</th><th>@L.T("Grace period")</th><th style="text-align:right">@L.T("Additional fee")</th><th style="text-align:right">@L.T("Minimum amount")</th><th>@L.T("Due date formula")</th></tr></thead>
             <tbody>
                 @foreach (var t in _v.FinChargeTerms)
                 {
                     <tr><td>@t.Code</td><td>@t.Description</td><td style="text-align:right">@t.InterestRatePct.ToString("0.##")</td><td style="text-align:right">@t.InterestPeriodDays</td>
                         <td>@t.GracePeriod</td><td style="text-align:right">@Ui.Amt(t.AdditionalFee)</td><td style="text-align:right">@Ui.Amt(t.MinimumAmount)</td><td>@t.DueDateCalc</td></tr>
                 }
-                @if (_v.FinChargeTerms.Count == 0) { <tr><td colspan="8" class="mud-text-secondary">没有财务费用条件</td></tr> }
+                @if (_v.FinChargeTerms.Count == 0) { <tr><td colspan="8" class="mud-text-secondary">@L.T("No finance charge terms")</td></tr> }
             </tbody>
         </MudSimpleTable>
     </MudPaper>
 
-    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">客户 / 供应商过账组的收付款科目</MudText>
+    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">@L.T("Receipt / payment accounts of the customer / vendor posting group")</MudText>
     <MudPaper Elevation="1" Style="max-width:1100px">
         <MudSimpleTable Dense="true" Hover="true">
-            <thead><tr><th></th><th>代码</th><th>应收 / 应付</th><th>付款折扣借 / 贷</th><th>付款容差借 / 贷</th><th>利息</th><th>附加费</th></tr></thead>
+            <thead><tr><th></th><th>@L.T("Code")</th><th>@L.T("Receivable / payable")</th><th>@L.T("Payment discount debit / credit")</th><th>@L.T("Payment tolerance debit / credit")</th><th>@L.T("Interest")</th><th>@L.T("Additional fee")</th></tr></thead>
             <tbody>
                 @foreach (var g in _v.PartyGroups)
                 {
@@ -116,6 +116,6 @@ else
             m.PaymentTolerancePct, m.MaxPaymentTolerance,
             m.ReminderTerms,
             m.FinChargeTerms,
-            m.CustomerGroups.Select(g => Row("客户", g)).Concat(m.VendorGroups.Select(g => Row("供应商", g))).ToList());
+            m.CustomerGroups.Select(g => Row(L.T("Customer"), g)).Concat(m.VendorGroups.Select(g => Row(L.T("Vendor"), g))).ToList());
     }
 }

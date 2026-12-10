@@ -9,46 +9,46 @@
 @if (Load() is { } card)
 {
     var cur = card.Currency;
-    <PageTitle>@cur.Code 汇率</PageTitle>
+    <PageTitle>@L.T("{0} rate", cur.Code)</PageTitle>
     <ActionBar Title="@($"{cur.Code} {cur.Description}")">
-        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.CloudDownload" OnClick="@(() => _pullDlg = true)">拉取汇率</MudButton>
-        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Settings" OnClick="@(() => _setDlg = true)">币种设置</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenNew">录入手工汇率</MudButton>
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.CloudDownload" OnClick="@(() => _pullDlg = true)">@L.T("Fetch rates")</MudButton>
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Settings" OnClick="@(() => _setDlg = true)">@L.T("Currency setup")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenNew">@L.T("Enter manual rate")</MudButton>
     </ActionBar>
     <MudText Typo="Typo.caption" Class="d-block mb-2">
-汇率金额 @cur.Code = 相关汇率金额 @_base，两个数原样存，哪个方向都行（如 1 USD = 7.12 CNY、4081 KHR = 1 USD）。手工有值就用手工的。
+@L.T("Rate amount {0} = related rate amount {1}; the two numbers are stored as typed, either direction works (such as 1 USD = 7.12 CNY, 4081 KHR = 1 USD). A manual value is used if there is one.", cur.Code, _base)
     </MudText>
     <DataTable T="Fin.ExchRateView" Items="cur.Rates" Columns="Cols" PageKey="currency-rate-days" Paging="false" Search="false"
-               OnRowClick="OpenEdit" Empty="还没有汇率。点「拉取汇率」，或点「录入手工汇率」。" />
+               OnRowClick="OpenEdit" Empty="@L.T("No rates yet. Click \"Fetch rates\" or \"Enter manual rate\".")" />
 
     <CurrencyDialog @bind-Visible="_setDlg" Code="@cur.Code" OnSaved="@(_ => StateHasChanged())" />
     <RatePullDialog @bind-Visible="_pullDlg" Currency="@cur.Code" OnDone="StateHasChanged" />
 
     <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_editing == null ? "录入手工汇率" : $"{cur.Code} {_editing.StartingDate}")</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_editing == null ? L.T("Enter manual rate") : $"{cur.Code} {_editing.StartingDate}")</MudText></TitleContent>
         <DialogContent>
             <MudGrid Spacing="2">
                 @if (_editing == null)
                 {
-                    <MudItem xs="12"><DateField Label="生效日期" @bind-Value="_f.Date" Required="true" /></MudItem>
+                    <MudItem xs="12"><DateField Label="@L.T("Effective date")" @bind-Value="_f.Date" Required="true" /></MudItem>
                 }
                 else
                 {
                     <MudItem xs="12">
-                        <Field Label="自动下载值" Value="@(_editing.AutoAmount is { } aa && _editing.AutoRelational is { } ar ? $"{PairText(aa, cur.Code, ar)}（{_editing.Provider}）" : "没有")" />
+                        <Field Label="@L.T("Automatically downloaded value")" Value="@(_editing.AutoAmount is { } aa && _editing.AutoRelational is { } ar ? L.T("{0} ({1})", PairText(aa, cur.Code, ar), _editing.Provider) : L.T("Nothing"))" />
                     </MudItem>
                 }
                 @* 填哪边，另一边自动变 1：永远是「1 外币 = ? 本位币」或「? 外币 = 1 本位币」，一眼看出方向。 *@
-                <MudItem xs="6"><MudNumericField T="decimal?" Value="_f.Amount" ValueChanged="@(v => { _f.Amount = v; _f.Relational = 1; })" Label="@($"汇率金额（{cur.Code}）")" Min="0" HideSpinButtons="true"
+                <MudItem xs="6"><MudNumericField T="decimal?" Value="_f.Amount" ValueChanged="@(v => { _f.Amount = v; _f.Relational = 1; })" Label="@(L.T("Rate amount ({0})", cur.Code))" Min="0" HideSpinButtons="true"
                                                  Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
-                <MudItem xs="6"><MudNumericField T="decimal?" Value="_f.Relational" ValueChanged="@(v => { _f.Relational = v; _f.Amount = 1; })" Label="@($"相关汇率金额（{_base}）")" Min="0" HideSpinButtons="true"
+                <MudItem xs="6"><MudNumericField T="decimal?" Value="_f.Relational" ValueChanged="@(v => { _f.Relational = v; _f.Amount = 1; })" Label="@(L.T("Related rate amount ({0})", _base))" Min="0" HideSpinButtons="true"
                                                  Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" /></MudItem>
                 @if (_f.Amount is > 0 && _f.Relational is > 0)
                 {
                     var rate = _f.Relational.Value / _f.Amount.Value;
                     <MudItem xs="12">
                         <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
-                            折合：1 @cur.Code = @RateText(rate) @_base；1 @_base = @RateText(1 / rate) @cur.Code
+                            @L.T("Equivalent: 1 {0} = {1} {2}; 1 {3} = {4} {5}", cur.Code, RateText(rate), _base, _base, RateText(1 / rate), cur.Code)
                         </MudText>
                     </MudItem>
                     @if (Odd(cur, rate) is { } warn)
@@ -62,27 +62,27 @@
         <DialogActions>
             @if (_editing != null)
             {
-                <MudButton Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" OnClick="@(() => Delete(cur.Code))">删除这天</MudButton>
+                <MudButton Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" OnClick="@(() => Delete(cur.Code))">@L.T("Delete this day")</MudButton>
             }
             @if (_editing is { Hand: not null, Auto: not null })
             {
-                <MudButton OnClick="@(() => Clear(cur.Code))">清掉手工值，用自动下载的</MudButton>
+                <MudButton OnClick="@(() => Clear(cur.Code))">@L.T("Clear the manual value and use the downloaded one")</MudButton>
             }
             <MudSpacer />
-            <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
+            <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
             <MudButton Variant="Variant.Filled" Color="@(_f.Amount is > 0 && _f.Relational is > 0 && Odd(cur, _f.Relational.Value / _f.Amount.Value) != null ? Color.Warning : Color.Primary)"
                        DropShadow="false" OnClick="@(() => Save(cur.Code))"
                        Disabled="@(_f.Amount is not > 0 || _f.Relational is not > 0 || _f.Date == null)">
-                @(_f.Amount is > 0 && _f.Relational is > 0 && Odd(cur, _f.Relational.Value / _f.Amount.Value) != null ? "仍然保存" : "保存")
+                @(_f.Amount is > 0 && _f.Relational is > 0 && Odd(cur, _f.Relational.Value / _f.Amount.Value) != null ? L.T("Save anyway") : L.T("Save"))
             </MudButton>
         </DialogActions>
     </MudDialog>
 }
 else
 {
-    <PageTitle>币种汇率</PageTitle>
-    <ActionBar Title="币种汇率" />
-    <MudAlert Severity="Severity.Warning" Dense="true">找不到币种 @Code。<MudLink Href="/gl/currencies">回币种汇率</MudLink></MudAlert>
+    <PageTitle>@L.T("Currency exchange rates")</PageTitle>
+    <ActionBar Title="@L.T("Currency exchange rates")" />
+    <MudAlert Severity="Severity.Warning" Dense="true">@L.T("Currency {0} not found.", Code)<MudLink Href="/gl/currencies">@L.T("Back to currency rates")</MudLink></MudAlert>
 }
 
 @code {
@@ -113,10 +113,10 @@ else
         var ratio = rate / refRate.Value;
         if (ratio is > 0.5m and < 2m) return null;
         var flipped = rate * refRate.Value;
-        var refText = $"参照 1 {cur.Code} = {RateText(refRate.Value)} {_base}";
+        var refText = L.T("Reference 1 {0} = {1} {2}", cur.Code, RateText(refRate.Value), _base);
         return flipped is > 0.5m and < 2m
-            ? $"像是填反了：{refText}，你填的是 1 {cur.Code} = {RateText(rate)} {_base}。检查汇率金额（{cur.Code}）和相关汇率金额（{_base}）是不是放反了。"
-            : $"和{refText}差得很多（你填的是 1 {cur.Code} = {RateText(rate)} {_base}），请核对。";
+            ? L.T("This looks reversed: {0}; you entered 1 {1} = {2} {3}. Check whether the rate amount ({4}) and the related rate amount ({5}) are swapped.", refText, cur.Code, RateText(rate), _base, cur.Code, _base)
+            : L.T("Differs a lot from {0} (you entered 1 {1} = {2} {3}); please check.", refText, cur.Code, RateText(rate), _base);
     }
 
     Fin.CurrencyCardData? Load()
@@ -151,7 +151,7 @@ else
         if (_editing is { Hand: null } e && e.AutoAmount == amt && e.AutoRelational == rel) { _dlg = false; return; }
         try { Finance.PutRates(Book.Me, code, [ExchRateReq.Pair(d, amt, rel)]); }
         catch (Exception ex) when (ex is ArgumentException or ValidationDomainException) { _err = ex.Message; return; }
-        Snackbar.Add($"已保存 {code} {d:yyyy-MM-dd} 的手工汇率 {PairText(amt, code, rel)}", Severity.Success);
+        Snackbar.Add(L.T("Manual rate {2} saved for {0} {1:yyyy-MM-dd}", code, d, PairText(amt, code, rel)), Severity.Success);
         _dlg = false;
     }
 
@@ -160,7 +160,7 @@ else
         _err = null;
         try { Finance.ClearManualRate(Book.Me, code, _editing!.Date); }
         catch (Exception ex) when (ex is ArgumentException or ValidationDomainException) { _err = ex.Message; return; }
-        Snackbar.Add($"已清掉 {code} {_editing.StartingDate} 的手工值，改用自动下载的", Severity.Success);
+        Snackbar.Add(L.T("Manual value of {0} {1} cleared; the automatically downloaded rate is used", code, _editing.StartingDate), Severity.Success);
         _dlg = false;
     }
 
@@ -169,12 +169,12 @@ else
     {
         _err = null;
         var d = _editing!.Date;
-        var ok = await Dialogs.ShowMessageBoxAsync("删除汇率", $"删除 {code} {d:yyyy-MM-dd} 的汇率？删了以后，这天起用之前最近一天的汇率；已过账的分录不受影响。",
-            yesText: "删除", cancelText: "取消");
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete rate"), L.T("Delete the rate of {0} {1:yyyy-MM-dd}? Afterwards, from this day the nearest earlier rate is used; posted entries are not affected.", code, d),
+            yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         try { Finance.DeleteRate(Book.Me, code, d); }
         catch (Exception ex) when (ex is ArgumentException or ValidationDomainException) { _err = ex.Message; return; }
-        Snackbar.Add($"已删除 {code} {d:yyyy-MM-dd} 的汇率", Severity.Success);
+        Snackbar.Add(L.T("Rate of {0} {1:yyyy-MM-dd} deleted", code, d), Severity.Success);
         _dlg = false;
     }
 
@@ -194,13 +194,13 @@ else
     List<DataCol<Fin.ExchRateView>>? _cols;
     List<DataCol<Fin.ExchRateView>> Cols => _cols ??=
     [
-        DataCol<Fin.ExchRateView>.Date("date", "生效日期", r => r.Date),
-        DataCol<Fin.ExchRateView>.Number("amount", $"汇率金额（{Code}）", r => r.Amount, Format: "0.##########", MinWidth: 110),
-        DataCol<Fin.ExchRateView>.Number("relational", $"相关汇率金额（{_base}）", r => r.Relational, Format: "0.##########", MinWidth: 130),
-        DataCol<Fin.ExchRateView>.Text("auto", "自动下载值", r => Two(r.AutoAmount, r.AutoRelational), MinWidth: 120),
-        DataCol<Fin.ExchRateView>.Text("hand", "手工", r => Two(r.HandAmount, r.HandRelational), MinWidth: 120),
-        DataCol<Fin.ExchRateView>.Number("rate", $"折合（1 {Code} = ? {_base}）", r => r.Rate, Format: "0.##########", Cell: UsedCell, MinWidth: 130),
-        DataCol<Fin.ExchRateView>.Text("source", "来源", r => r.Source, MinWidth: 120),
-        DataCol<Fin.ExchRateView>.Text("updated", "更新时间", r => r.UpdatedAt, MinWidth: 120),
+        DataCol<Fin.ExchRateView>.Date("date", L.T("Effective date"), r => r.Date),
+        DataCol<Fin.ExchRateView>.Number("amount", L.T("Rate amount ({0})", Code), r => r.Amount, Format: "0.##########", MinWidth: 110),
+        DataCol<Fin.ExchRateView>.Number("relational", L.T("Related rate amount ({0})", _base), r => r.Relational, Format: "0.##########", MinWidth: 130),
+        DataCol<Fin.ExchRateView>.Text("auto", L.T("Automatically downloaded value"), r => Two(r.AutoAmount, r.AutoRelational), MinWidth: 120),
+        DataCol<Fin.ExchRateView>.Text("hand", L.T("Manual"), r => Two(r.HandAmount, r.HandRelational), MinWidth: 120),
+        DataCol<Fin.ExchRateView>.Number("rate", L.T("Equivalent (1 {0} = ? {1})", Code, _base), r => r.Rate, Format: "0.##########", Cell: UsedCell, MinWidth: 130),
+        DataCol<Fin.ExchRateView>.Text("source", L.T("Source"), r => r.Source, MinWidth: 120),
+        DataCol<Fin.ExchRateView>.Text("updated", L.T("Updated at"), r => r.UpdatedAt, MinWidth: 120),
     ];
 }

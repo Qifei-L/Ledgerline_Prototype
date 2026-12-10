@@ -7,7 +7,7 @@
 <PreviewPanel Preview="_preview" OnClose="@(() => _preview = null)" />
 @if (Bank == null)
 {
-    <PageTitle>银行对账</PageTitle>
+    <PageTitle>@L.T("Bank reconciliation")</PageTitle>
     <ActionBar />
     var recs = LoadList();
     <DataTable T="BankRec" Items="recs" Columns="Cols" PageKey="bank-recs" RowHref="@(r => Href(r))" Paging="false" />
@@ -22,29 +22,29 @@ else if (Load(Bank, No) is { } v)
     var openEntries = v.OpenEntries;
     string A(decimal x) => x.ToString("N" + v.Decimals);
     <PageTitle>@b.Code @rec.StatementNo</PageTitle>
-    <CardPage Title="@($"{(pay ? "付款对账" : rec.Posted ? "银行账户对账单" : "银行账户对账")} {b.Code} {rec.StatementNo}")"
+    <CardPage Title="@($"{(pay ? L.T("Payment reconciliation") : rec.Posted ? L.T("Bank account statements") : L.T("Bank account reconciliation"))} {b.Code} {rec.StatementNo}")"
               En="@(pay ? "Payment Reconciliation" : rec.Posted ? "Bank Account Statement" : "Bank Acc. Reconciliation")">
         <ChildContent>
-            <FastTab Title="常规">
-                <Field Label="银行账户" Importance="Importance.Promoted" Summary="@b.Code"><MudLink Href="@($"/bank/accounts/{b.Id}")" Typo="Typo.inherit">@b.Code @b.Name</MudLink></Field>
-                <Field Label="对账单号" Value="@rec.StatementNo" Importance="Importance.Promoted" />
-                <Field Label="对账单日期" Value="@Ui.D(rec.StatementDate)" />
-                <Field Label="币种" Value="@(b.Currency == "" ? v.CompanyCurrency : b.Currency)" />
-                <Field Label="上次对账单余额" Value="@A(rec.BalanceLastStatement)" Numeric="true" />
-                <Field Label="对账单期末余额" Value="@A(rec.EndingBalance)" Numeric="true" Importance="Importance.Promoted" />
-                <Field Label="状态" Value="@(rec.Posted ? "已过账" : "未过账")" Importance="Importance.Promoted" />
+            <FastTab Title="@L.T("Common")">
+                <Field Label="@L.T("Bank account")" Importance="Importance.Promoted" Summary="@b.Code"><MudLink Href="@($"/bank/accounts/{b.Id}")" Typo="Typo.inherit">@b.Code @b.Name</MudLink></Field>
+                <Field Label="@L.T("Statement no.")" Value="@rec.StatementNo" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Statement date")" Value="@Ui.D(rec.StatementDate)" />
+                <Field Label="@L.T("Currency")" Value="@(b.Currency == "" ? v.CompanyCurrency : b.Currency)" />
+                <Field Label="@L.T("Previous statement balance")" Value="@A(rec.BalanceLastStatement)" Numeric="true" />
+                <Field Label="@L.T("Statement ending balance")" Value="@A(rec.EndingBalance)" Numeric="true" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Status")" Value="@(rec.Posted ? L.T("Posted") : L.T("Not posted"))" Importance="Importance.Promoted" />
             </FastTab>
             @if (errors.Count > 0)
             {
-                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">过账会被拒绝：@foreach (var e in errors) { <div>@e</div> }</MudAlert>
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@L.T("Posting would be rejected:")@foreach (var e in errors) { <div>@e</div> }</MudAlert>
             }
-            <FastTab Title="@($"对账单行（{rec.Lines.Count}）")" Wide="true" Tip="@(pay ? "每行匹配到客户 / 供应商的未结清分录（或总账科目、已过账的银行分录）；过账时每行过一张付款并核销。" : "每行匹配到一条或几条未对账的银行分类账分录；差额为 0 才算匹配。")">
+            <FastTab Title="@(L.T("Statement lines ({0})", rec.Lines.Count))" Wide="true" Tip="@(pay ? L.T("Each line is matched to an open entry of a customer / vendor (or a G/L account, or a posted bank entry); on posting, each line makes a payment and applies it.") : L.T("Each line is matched to one or more unreconciled bank ledger entries; it counts as matched only when the difference is 0."))">
                 <MudSimpleTable Dense="true" Hover="true">
                     <thead>
-                        <tr><th>行号</th><th>交易日期</th><th style="text-align:right">对账单金额</th>
-                            @if (pay) { <th>核销到</th> } else { <th>匹配的银行分录</th> }
-                            <th style="text-align:right">差额</th><th>说明</th><th>参考号</th><th>相关方</th>
-                            @if (pay) { <th>账户</th><th>置信度</th><th>匹配规则</th> }</tr>
+                        <tr><th>@L.T("Line no.")</th><th>@L.T("Transaction date")</th><th style="text-align:right">@L.T("Statement amount")</th>
+                            @if (pay) { <th>@L.T("Apply to")</th> } else { <th>@L.T("Matched bank entries")</th> }
+                            <th style="text-align:right">@L.T("Difference")</th><th>@L.T("Description")</th><th>@L.T("Reference no.")</th><th>@L.T("Related party")</th>
+                            @if (pay) { <th>@L.T("Account (bank)")</th><th>@L.T("Confidence")</th><th>@L.T("Matching rule")</th> }</tr>
                     </thead>
                     <tbody>
                         @foreach (var lv in v.Lines)
@@ -70,49 +70,49 @@ else if (Load(Bank, No) is { } v)
                                 }
                             </tr>
                         }
-                        <tr style="font-weight:600"><td colspan="2">合计</td><td style="text-align:right;white-space:nowrap">@A(total)</td><td colspan="@(pay ? 8 : 5)"></td></tr>
+                        <tr style="font-weight:600"><td colspan="2">@L.T("Total")</td><td style="text-align:right;white-space:nowrap">@A(total)</td><td colspan="@(pay ? 8 : 5)"></td></tr>
                     </tbody>
                 </MudSimpleTable>
                 @if (!rec.Posted)
                 {
                     <MudButton Class="mt-2" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility"
-                               OnClick="@(() => _preview = Finance.RecPostingPreview(Book.Me, rec.Bank, rec.StatementNo, $"过账对账单 {rec.Bank} {rec.StatementNo}"))">预览过账</MudButton>
+                               OnClick="@(() => _preview = Finance.RecPostingPreview(Book.Me, rec.Bank, rec.StatementNo, L.T("Post bank statement {0} {1}", rec.Bank, rec.StatementNo)))">@L.T("Preview posting")</MudButton>
                 }
             </FastTab>
             @if (!rec.Posted && !pay)
             {
-                <FastTab Title="@($"未对账的银行分录（{openEntries.Count}）")" Wide="true" Tip="还没匹配到任何对账单行的银行分录：可以手动匹配。">
+                <FastTab Title="@(L.T("Unreconciled bank entries ({0})", openEntries.Count))" Wide="true" Tip="@L.T("No bank entries have been matched to statement lines yet: you can match by hand.")">
                     <MudSimpleTable Dense="true" Hover="true">
-                        <thead><tr><th>#</th><th>日期</th><th>单据号</th><th>描述</th><th style="text-align:right">金额</th></tr></thead>
+                        <thead><tr><th>#</th><th>@L.T("Date")</th><th>@L.T("Document no.")</th><th>@L.T("Descriptive text")</th><th style="text-align:right">@L.T("Amount")</th></tr></thead>
                         <tbody>
                             @foreach (var (e, href) in openEntries)
                             {
                                 <tr><td>@e.No</td><td>@Ui.D(e.Date)</td><td>@Ui.Link(href, e.DocNo)</td><td class="ll-cut" title="@e.Description">@e.Description</td><td style="text-align:right;white-space:nowrap">@A(e.Amount)</td></tr>
                             }
-                            @if (openEntries.Count == 0) { <tr><td colspan="5" class="mud-text-secondary">没有</td></tr> }
+                            @if (openEntries.Count == 0) { <tr><td colspan="5" class="mud-text-secondary">@L.T("Nothing")</td></tr> }
                         </tbody>
                     </MudSimpleTable>
                 </FastTab>
             }
         </ChildContent>
         <FactBoxes>
-            <CardFactBox Title="余额核对" Tip="期末余额 = 上次对账单余额 + 对账单行合计">
-                <FactRow Label="上次对账单余额" Value="@A(rec.BalanceLastStatement)" />
-                <FactRow Label="对账单行合计" Value="@A(total)" />
-                <FactRow Label="计算的期末余额" Value="@A(rec.BalanceLastStatement + total)" Strong="true" />
-                <FactRow Label="对账单期末余额" Value="@A(rec.EndingBalance)" />
-                <FactRow Label="差额" Value="@A(rec.EndingBalance - rec.BalanceLastStatement - total)" />
+            <CardFactBox Title="@L.T("Balance check")" Tip="@L.T("Ending balance = last statement balance + total of statement lines")">
+                <FactRow Label="@L.T("Previous statement balance")" Value="@A(rec.BalanceLastStatement)" />
+                <FactRow Label="@L.T("Statement lines total")" Value="@A(total)" />
+                <FactRow Label="@L.T("Calculated ending balance")" Value="@A(rec.BalanceLastStatement + total)" Strong="true" />
+                <FactRow Label="@L.T("Statement ending balance")" Value="@A(rec.EndingBalance)" />
+                <FactRow Label="@L.T("Difference")" Value="@A(rec.EndingBalance - rec.BalanceLastStatement - total)" />
             </CardFactBox>
-            <CardFactBox Title="匹配">
-                <FactRow Label="已匹配行" Value="@($"{v.Lines.Count(x => x.Diff == 0)} / {rec.Lines.Count}")" />
-                <FactRow Label="账面余额（截至对账单日期）" Value="@A(v.BookBalance)" />
+            <CardFactBox Title="@L.T("Match")">
+                <FactRow Label="@L.T("Matched lines")" Value="@($"{v.Lines.Count(x => x.Diff == 0)} / {rec.Lines.Count}")" />
+                <FactRow Label="@L.T("Book balance (as of statement date)")" Value="@A(v.BookBalance)" />
             </CardFactBox>
         </FactBoxes>
     </CardPage>
 }
 else
 {
-    <MudText>没有这张对账单。</MudText>
+    <MudText>@L.T("This statement does not exist.")</MudText>
 }
 
 @code {
@@ -161,21 +161,21 @@ else
 
     static string AccountText(Ledgerline.Application.Ledger.BankRecCardData card, BankRecLine l) => l.AccountType switch
     {
-        "customer" => $"客户 {l.AccountNo}", "vendor" => $"供应商 {l.AccountNo}", "gl" => card.GlAccounts.GetValueOrDefault(l.AccountNo) ?? l.AccountNo,
-        "bank-entry" => $"已过账的银行分录 #{l.AccountNo}", _ => ""
+        "customer" => L.T("Customer {0}", l.AccountNo), "vendor" => L.T("Vendor {0}", l.AccountNo), "gl" => card.GlAccounts.GetValueOrDefault(l.AccountNo) ?? l.AccountNo,
+        "bank-entry" => L.T("Posted bank entry #{0}", l.AccountNo), _ => ""
     };
 
     List<DataCol<BankRec>> Cols => _cols ??=
     [
-        DataCol<BankRec>.Text("bank", "银行账户", r => _x[r].BankCode, MinWidth: 100, Href: r => Href(r)),
-        DataCol<BankRec>.Text("no", "对账单号", r => r.StatementNo, MinWidth: 90, Href: r => Href(r)),
-        DataCol<BankRec>.Text("type", "类型", r => r.Type == BankRecType.BankRec ? "银行账户对账" : "付款对账", MinWidth: 110),
-        DataCol<BankRec>.Date("date", "对账单日期", r => r.StatementDate),
-        DataCol<BankRec>.Number("last", "上次对账单余额", r => r.BalanceLastStatement, Format: "N2"),
-        DataCol<BankRec>.Number("end", "对账单期末余额", r => r.EndingBalance, Format: "N2"),
-        DataCol<BankRec>.Int("lines", "行数", r => r.Lines.Count),
-        DataCol<BankRec>.Int("unmatched", "未匹配", r => _x[r].Unmatched, BlankZero: true),
-        DataCol<BankRec>.Text("status", "状态", r => r.Posted ? "已过账" : "未过账", MinWidth: 60),
+        DataCol<BankRec>.Text("bank", L.T("Bank account"), r => _x[r].BankCode, MinWidth: 100, Href: r => Href(r)),
+        DataCol<BankRec>.Text("no", L.T("Statement no."), r => r.StatementNo, MinWidth: 90, Href: r => Href(r)),
+        DataCol<BankRec>.Text("type", L.T("Type"), r => r.Type == BankRecType.BankRec ? L.T("Bank account reconciliation") : L.T("Payment reconciliation"), MinWidth: 110),
+        DataCol<BankRec>.Date("date", L.T("Statement date"), r => r.StatementDate),
+        DataCol<BankRec>.Number("last", L.T("Previous statement balance"), r => r.BalanceLastStatement, Format: "N2"),
+        DataCol<BankRec>.Number("end", L.T("Statement ending balance"), r => r.EndingBalance, Format: "N2"),
+        DataCol<BankRec>.Int("lines", L.T("Line count"), r => r.Lines.Count),
+        DataCol<BankRec>.Int("unmatched", L.T("Unmatched"), r => _x[r].Unmatched, BlankZero: true),
+        DataCol<BankRec>.Text("status", L.T("Status"), r => r.Posted ? L.T("Posted") : L.T("Not posted"), MinWidth: 60),
     ];
     List<DataCol<BankRec>>? _cols;
 }

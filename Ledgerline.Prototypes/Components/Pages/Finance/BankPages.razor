@@ -9,18 +9,18 @@
 @if (!entries)
 {
     var accs = LoadAccounts();
-    <PageTitle>银行账户</PageTitle>
+    <PageTitle>@L.T("Bank account")</PageTitle>
     <ActionBar />
     <ListViews Page="bank-accounts" Presets="AccPresets" Current="AccDict()" OnUse="@(d => _cur = ViewDict.Str(d, "currency"))" />
     <DataTable T="BankAccount" Items="accs.Where(b => _cur == null || b.Currency == _cur).ToList()" Columns="AccCols" PageKey="bank-accounts" RowHref="@(b => $"/bank/accounts/{b.Id}")" Paging="false"
                Toolbar="AccBar" />
     <MudText Typo="Typo.caption" Class="d-block mt-1">
-        核对：@string.Join("，", _check.Select(c => $"{c.Account} 总账余额 {Ui.Amt(c.GlBalance)}，银行分录（本位币）合计 {Ui.Amt(c.BankLcy)}"))。
+        @L.T("Check: {0}.", string.Join(L.T(", "), _check.Select(c => L.T("{0} G/L balance {1}, bank entries (local currency) total {2}", c.Account, Ui.Amt(c.GlBalance), Ui.Amt(c.BankLcy)))))
     </MudText>
 }
 else
 {
-    <PageTitle>银行账户分类账分录</PageTitle>
+    <PageTitle>@L.T("Bank account ledger entries")</PageTitle>
     <ActionBar />
     <ListViews Page="bank-entries" Presets="EntryPresets" Current="EntryDict()" OnUse="UseEntryView" />
     var rows = LoadEntries();
@@ -70,7 +70,7 @@ else
         {
             // A bank entry posted with a customer / vendor payment: the contact from that ledger entry, and what the payment was applied to.
             var cv = d.CvOf[e.No];
-            var party = cv.Count > 0 ? string.Join("；", cv.Select(x => ContactName(x.ContactId)).Distinct()) : ContactName(e.ContactId);
+            var party = cv.Count > 0 ? string.Join(L.T("; "), cv.Select(x => ContactName(x.ContactId)).Distinct()) : ContactName(e.ContactId);
             var partyHref = cv.Count > 0 && cv.Select(x => (x.Side, x.ContactId)).Distinct().Count() == 1 ? $"{Ui.PartyPath(cv[0].Side)}/{cv[0].ContactId}" : null;
             return new EntryExtra(d.BankOf[e.No], Ui.DocHref(refs, e.DocNo, e.DocId), party, partyHref,
                 cv.Select(x => AppliedUi.Of(d.Applied[(x.Side, x.No)], x, refs, decimals)).ToList());
@@ -80,7 +80,7 @@ else
     }
 
     // ---- 银行账户: views and 筛选 ----
-    static readonly (string, Dictionary<string, string>)[] AccPresets = [("全部", new())];
+    static readonly (string, Dictionary<string, string>)[] AccPresets = [(L.T("All"), new())];
 
     Dictionary<string, string> AccDict()
     {
@@ -92,9 +92,9 @@ else
     RenderFragment AccBar => __builder =>
     {
         var active = new List<(string, Action)>();
-        if (_cur != null) active.Add(($"币种 {_cur}", () => _cur = null));
+        if (_cur != null) active.Add((L.T("Currency {0}", _cur), () => _cur = null));
         <FilterButton Active="active" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="_cur" Label="币种" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_cur" Label="@L.T("Currency")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var c in _currencies) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
             </MudSelect>
         </FilterButton>
@@ -103,9 +103,9 @@ else
     // ---- 银行分录: views and 筛选 ----
     static readonly (string, Dictionary<string, string>)[] EntryPresets =
     [
-        ("全部", new()),
-        ("未对账", new() { ["open"] = "1" }),
-        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        (L.T("All"), new()),
+        (L.T("Not reconciled"), new() { ["open"] = "1" }),
+        (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
     ];
 
     Dictionary<string, string> EntryDict()
@@ -130,64 +130,64 @@ else
     List<(string, Action)> EntryActive()
     {
         var l = new List<(string, Action)>();
-        if (Bank != null) l.Add(($"银行账户 {Bank}", () => Bank = null));
-        if (_openOnly) l.Add(("只看未对账", () => _openOnly = false));
-        if (_from != null || _to != null) l.Add(($"期间 {ViewDict.RangeText(_from, _to)}", () => { _from = null; _to = null; }));
-        if (DocNo != null) l.Add(($"单据 {DocNo}{(DocDate == null ? "" : $"（{DocDate:yyyy-MM-dd}）")}", () => { DocNo = null; DocDate = null; }));
+        if (Bank != null) l.Add((L.T("Bank account {0}", Bank), () => Bank = null));
+        if (_openOnly) l.Add((L.T("Unreconciled only"), () => _openOnly = false));
+        if (_from != null || _to != null) l.Add((L.T("Period {0}", ViewDict.RangeText(_from, _to)), () => { _from = null; _to = null; }));
+        if (DocNo != null) l.Add((L.T("Document {0}{1}", DocNo, (DocDate == null ? "" : L.T("({0:yyyy-MM-dd})", DocDate))), () => { DocNo = null; DocDate = null; }));
         return l;
     }
 
     RenderFragment EntryBar => __builder =>
     {
         <FilterButton Active="EntryActive()" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="Bank" Label="银行账户" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="Bank" Label="@L.T("Bank account")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var bc in _bankCodes) { <MudSelectItem T="string" Value="bc">@bc</MudSelectItem> }
             </MudSelect>
-            <MudTextField @bind-Value="DocNo" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <MudTextField @bind-Value="DocNo" Label="@L.T("Document no.")" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
             <DateRangeFilter @bind-From="_from" @bind-To="_to" />
-            <MudCheckBox T="bool" @bind-Value="_openOnly" Label="只看未对账" Dense="true" Color="Color.Primary" />
+            <MudCheckBox T="bool" @bind-Value="_openOnly" Label="@L.T("Unreconciled only")" Dense="true" Color="Color.Primary" />
         </FilterButton>
     };
 
     List<DataCol<BankAccount>> AccCols => _acc ??=
     [
-        DataCol<BankAccount>.Text("code", "编号", b => b.Code, MinWidth: 100, Href: b => $"/bank/accounts/{b.Id}"),
-        DataCol<BankAccount>.Text("name", "名称", b => b.Name, MinWidth: 160),
-        DataCol<BankAccount>.Text("no", "银行账号", b => b.BankAccountNo, MinWidth: 120),
-        DataCol<BankAccount>.Text("currency", "币种", b => b.Currency, MinWidth: 50),
-        DataCol<BankAccount>.Text("group", "过账组", b => b.PostingGroup, MinWidth: 80),
-        DataCol<BankAccount>.Text("account", "总账科目", b => _ax[b].Account, MinWidth: 160),
-        DataCol<BankAccount>.Number("balance", "余额", b => _ax[b].Balance, Format: "N2", Href: b => $"/bank/entries?bank={Uri.EscapeDataString(b.Code)}"),
-        DataCol<BankAccount>.Money("balanceLcy", "余额（本位币）", b => _ax[b].BalanceLcy),
-        DataCol<BankAccount>.Text("lastStmt", "上次对账单号", b => b.LastStatementNo, MinWidth: 90),
-        DataCol<BankAccount>.Number("lastBal", "上次对账单余额", b => b.BalanceLastStatement, Format: "N2"),
+        DataCol<BankAccount>.Text("code", L.T("No."), b => b.Code, MinWidth: 100, Href: b => $"/bank/accounts/{b.Id}"),
+        DataCol<BankAccount>.Text("name", L.T("Name"), b => b.Name, MinWidth: 160),
+        DataCol<BankAccount>.Text("no", L.T("Bank account no."), b => b.BankAccountNo, MinWidth: 120),
+        DataCol<BankAccount>.Text("currency", L.T("Currency"), b => b.Currency, MinWidth: 50),
+        DataCol<BankAccount>.Text("group", L.T("Posting group"), b => b.PostingGroup, MinWidth: 80),
+        DataCol<BankAccount>.Text("account", L.T("G/L account"), b => _ax[b].Account, MinWidth: 160),
+        DataCol<BankAccount>.Number("balance", L.T("Balance"), b => _ax[b].Balance, Format: "N2", Href: b => $"/bank/entries?bank={Uri.EscapeDataString(b.Code)}"),
+        DataCol<BankAccount>.Money("balanceLcy", L.T("Balance (local currency)"), b => _ax[b].BalanceLcy),
+        DataCol<BankAccount>.Text("lastStmt", L.T("Last statement no."), b => b.LastStatementNo, MinWidth: 90),
+        DataCol<BankAccount>.Number("lastBal", L.T("Previous statement balance"), b => b.BalanceLastStatement, Format: "N2"),
     ];
     List<DataCol<BankAccount>>? _acc;
 
-    string AppliedText(BankEntry e) => string.Join("；", _ex[e].Applied.Select(AppliedUi.Text).Where(t => t != ""));
+    string AppliedText(BankEntry e) => string.Join(L.T("; "), _ex[e].Applied.Select(AppliedUi.Text).Where(t => t != ""));
 
-    static string Status(BankEntry e) => e.Reversed ? "已冲销" : e.StatementStatus switch
+    static string Status(BankEntry e) => e.Reversed ? L.T("Reversed") : e.StatementStatus switch
     {
-        BankStmtStatus.Closed => "已对账", BankStmtStatus.Applied => "已匹配", _ => e.Open ? "未对账" : "无需对账"
+        BankStmtStatus.Closed => L.T("Reconciled"), BankStmtStatus.Applied => L.T("Matched"), _ => e.Open ? L.T("Not reconciled") : L.T("No reconciliation needed")
     };
 
     List<DataCol<BankEntry>> EntryCols => _ent ??=
     [
-        DataCol<BankEntry>.Int("no", "分录号", e => e.No, Id: true),
-        DataCol<BankEntry>.Text("bank", "银行账户", e => _ex[e].BankCode, MinWidth: 90, Href: e => e.BankAccountId != 0 ? $"/bank/accounts/{e.BankAccountId}" : $"/bank/accounts/{Uri.EscapeDataString(e.Bank)}"),
-        DataCol<BankEntry>.Date("date", "过账日期", e => e.Date),
-        DataCol<BankEntry>.Text("docType", "凭证类型", e => e.DocType, MinWidth: 60),
-        DataCol<BankEntry>.Text("docNo", "单据号", e => e.DocNo, MinWidth: 100, Href: e => _ex[e].DocHref),
-        DataCol<BankEntry>.Text("desc", "描述", e => e.Description, MinWidth: 180, MaxWidth: 320),
-        DataCol<BankEntry>.Text("currency", "币种", e => e.Currency, MinWidth: 46),
-        DataCol<BankEntry>.Number("amount", "金额", e => e.Amount, Format: "N2", Sum: true, SumCurrency: e => e.Currency),
-        DataCol<BankEntry>.Money("lcy", "金额（本位币）", e => e.AmountLcy),
-        DataCol<BankEntry>.Text("status", "对账单状态", e => Status(e), MinWidth: 70),
-        DataCol<BankEntry>.Text("stmt", "对账单号", e => e.StatementNo, MinWidth: 80, Href: e => e.StatementNo == "" ? null : $"/bank/reconciliations/{Uri.EscapeDataString(e.Bank)}/{Uri.EscapeDataString(e.StatementNo)}"),
-        DataCol<BankEntry>.Int("stmtLine", "对账单行号", e => e.StatementLineNo, BlankZero: true, Default: false, Id: true),
-        DataCol<BankEntry>.Text("contact", "往来方", e => _ex[e].Party, MinWidth: 120, Href: e => _ex[e].PartyHref),
-        DataCol<BankEntry>.Text("applied", "核销到", e => AppliedText(e), MinWidth: 180, MaxWidth: 360, Cell: e => AppliedUi.Cell(_ex[e].Applied)),
-        DataCol<BankEntry>.Int("txn", "交易号", e => e.TransactionNo, Default: false, Id: true),
+        DataCol<BankEntry>.Int("no", L.T("Entry no."), e => e.No, Id: true),
+        DataCol<BankEntry>.Text("bank", L.T("Bank account"), e => _ex[e].BankCode, MinWidth: 90, Href: e => e.BankAccountId != 0 ? $"/bank/accounts/{e.BankAccountId}" : $"/bank/accounts/{Uri.EscapeDataString(e.Bank)}"),
+        DataCol<BankEntry>.Date("date", L.T("Posting date"), e => e.Date),
+        DataCol<BankEntry>.Text("docType", L.T("Voucher type"), e => e.DocType, MinWidth: 60),
+        DataCol<BankEntry>.Text("docNo", L.T("Document no."), e => e.DocNo, MinWidth: 100, Href: e => _ex[e].DocHref),
+        DataCol<BankEntry>.Text("desc", L.T("Descriptive text"), e => e.Description, MinWidth: 180, MaxWidth: 320),
+        DataCol<BankEntry>.Text("currency", L.T("Currency"), e => e.Currency, MinWidth: 46),
+        DataCol<BankEntry>.Number("amount", L.T("Amount"), e => e.Amount, Format: "N2", Sum: true, SumCurrency: e => e.Currency),
+        DataCol<BankEntry>.Money("lcy", L.T("Amount (local currency)"), e => e.AmountLcy),
+        DataCol<BankEntry>.Text("status", L.T("Statement status"), e => Status(e), MinWidth: 70),
+        DataCol<BankEntry>.Text("stmt", L.T("Statement no."), e => e.StatementNo, MinWidth: 80, Href: e => e.StatementNo == "" ? null : $"/bank/reconciliations/{Uri.EscapeDataString(e.Bank)}/{Uri.EscapeDataString(e.StatementNo)}"),
+        DataCol<BankEntry>.Int("stmtLine", L.T("Statement line no."), e => e.StatementLineNo, BlankZero: true, Default: false, Id: true),
+        DataCol<BankEntry>.Text("contact", L.T("Customer/vendor"), e => _ex[e].Party, MinWidth: 120, Href: e => _ex[e].PartyHref),
+        DataCol<BankEntry>.Text("applied", L.T("Apply to"), e => AppliedText(e), MinWidth: 180, MaxWidth: 360, Cell: e => AppliedUi.Cell(_ex[e].Applied)),
+        DataCol<BankEntry>.Int("txn", L.T("Transaction no."), e => e.TransactionNo, Default: false, Id: true),
     ];
     List<DataCol<BankEntry>>? _ent;
 }
