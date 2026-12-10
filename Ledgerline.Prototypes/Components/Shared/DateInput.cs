@@ -6,6 +6,8 @@ namespace Ledgerline.Prototypes.Components.Shared;
 public static class DateInput
 {
     public static readonly CultureInfo Zh = CultureInfo.GetCultureInfo("zh-CN");
+    /// <summary>Culture of the calendar popup (month and weekday names): follows the interface language.</summary>
+    public static CultureInfo Picker => Ledgerline.Domain.Common.L.IsChinese ? Zh : CultureInfo.GetCultureInfo("en-US");
 
     public static string Hint => L.T("Enter 2026-01-31, 20260131, 0131 (this year), 31 (this month) or t (today)");
 
