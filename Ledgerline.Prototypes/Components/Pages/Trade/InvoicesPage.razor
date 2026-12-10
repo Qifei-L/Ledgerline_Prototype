@@ -45,7 +45,7 @@ else
     var qtyCols = open && _lines.Any(l => l.Type != "Account");
     var baseCol = open && _lines.Any(IsFull);
     // One deferral column (as BC's "Deferral Code"): shown only when the book has deferral templates or some line already picked a deferral.
-    var deferCol = open && (_deferrals?.Templates.Count > 0 || _lines.Any(l => l.Deferral != null));
+    var deferCol = open && PageMap.Shown("/gl/deferrals") && (_deferrals?.Templates.Count > 0 || _lines.Any(l => l.Deferral != null));
     <PageTitle>@title</PageTitle>
     <CardPage Title="@title" En="@(IsSales ? "Sales Invoice" : "Purchase Invoice")">
         <Actions>
@@ -88,8 +88,12 @@ else
             <CorrectionBanner DraftNo="@_no" />
             @if (open)
             {
+                @* Purchase invoice: the header keeps what is typed from the vendor's invoice (vendor, dates, the vendor's invoice no., currency and rates, parallel-currency rates);
+                   everything else is defaulted from the vendor card and sits in "More", which shows what is filled in while collapsed. Sales keeps the full header. *@
                 <FastTab Title="@L.T("General")" Wide="true">
                     <div class="ll-form-grid ll-rows">
+                        @if (IsSales)
+                        {
                         <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Class="ll-req" Clearable="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var p in Parties(ctx)) { <MudSelectItem T="string" Value="p.Name">@p.Name</MudSelectItem> }
@@ -130,9 +134,60 @@ else
                         </MudSelect>
                         <ParallelRateFields Date="_date" DocumentDate="_docDate" Values="_parRates" Totals="_totals?.Parallel"
                                             ValuesChanged="@(v => { _parRates = v; _auto?.EditedNow(); })" />
+                        }
+                        else
+                        {
+                        <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Class="ll-req" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var p in Parties(ctx)) { <MudSelectItem T="string" Value="p.Name">@p.Name</MudSelectItem> }
+                        </MudSelect>
+                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="@L.T("Posting date")" Required="true" Width="100%" />
+                        <DateField Value="_due" ValueChanged="@(d => { _due = d; _auto?.EditedNow(); })" Label="@L.T("Due date")" Width="100%" />
+                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="@L.T("Vendor invoice no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudSelect T="string" Value="_currency" ValueChanged="@(v => { _currency = v; _auto?.EditedNow(); })" Label="@L.T("Currency")" Placeholder="@L.T("Local currency")" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var c in ctx.Currencies) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
+                        </MudSelect>
+                        <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
+                        <ParallelRateFields Date="_date" DocumentDate="_docDate" Values="_parRates" Totals="_totals?.Parallel"
+                                            ValuesChanged="@(v => { _parRates = v; _auto?.EditedNow(); })" />
+                        }
                     </div>
                     @if (DueHint(doc) is { } hint) { <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@hint</MudText> }
                 </FastTab>
+                @if (!IsSales)
+                {
+                    <FastTab Title="@L.T("More")" Wide="true" Expanded="false" Summary="@MoreSummary(ctx)">
+                        <div class="ll-form-grid ll-rows">
+                        <MudSelect T="string" Value="_terms" ValueChanged="@(v => { _terms = v; _auto?.EditedNow(); })" Label="@L.T("Payment terms")" Clearable="true"
+                                   Disabled="@(doc?.PostsAsBill == true)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var t in ctx.PaymentTerms ?? []) { <MudSelectItem T="string" Value="t.Code">@t.Code @t.Description</MudSelectItem> }
+                        </MudSelect>
+                        <MudSelect T="string" Value="_location" ValueChanged="@(v => { _location = v; ShipFromLocation(); _auto?.EditedNow(); })" Label="@L.T("Warehouse")" Clearable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var l in ctx.Locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
+                        </MudSelect>
+                        @* Customer / vendor posting group: the default is the one on the card and it can only be changed to an alternative group of that group (as BC); a change only applies to this document; lists code, description and receivable / payable account. *@
+                        <MudSelect T="string" Value="_partyGroup" ValueChanged="@(v => { _partyGroup = v; _auto?.EditedNow(); })" Label="@(IsSales ? L.T("Cust. posting group") : L.T("Vend. posting group"))"
+                                   ToStringFunc="@(code => GroupText(ctx, code))" Disabled="@(_contact == null)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var g in GroupChoices(ctx)) { <MudSelectItem T="string" Value="@g.Code">@GroupText(ctx, g.Code)</MudSelectItem> }
+                        </MudSelect>
+                        @* General business posting group: the default is the one on the party card and a change only applies to this document (which account income and cost are recorded to). Not used by an invoice with only account lines. *@
+                        <MudSelect T="string" Value="_genBus" ValueChanged="@(v => { _genBus = v; _auto?.EditedNow(); })" Label="@L.T("Gen. bus. posting group")"
+                                   ToStringFunc="@(code => BusText(ctx, code))" Disabled="@(_contact == null || doc?.PostsAsBill == true)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var g in ctx.GenBusGroups ?? []) { <MudSelectItem T="string" Value="@g.Code">@BusText(ctx, g.Code)</MudSelectItem> }
+                        </MudSelect>
+                        <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
+                        <DateField Value="_vatDate" ValueChanged="@(d => { _vatDate = d; _auto?.EditedNow(); })" Label="@L.T("VAT date")" Width="100%" Disabled="@(doc?.PostsAsBill == true)" />
+                        <PersonPicker Value="@_person" ValueChanged="@(v => { _person = v; _auto?.EditedNow(); })" Label="@(IsSales ? L.T("Salesperson") : L.T("Purchaser"))" />
+                        @* Department and project are merged into one "dimension" box, the same control as the dimension column of the invoice lines. *@
+                        <DimsPicker Label="@L.T("Dimension")" Dept="@_dept" Project="@_project" ValueChanged="@(v => { _dept = v.Dept; _project = v.Project; _auto?.EditedNow(); })" />
+                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var r in ctx.ReasonCodes ?? []) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
+                        </MudSelect>
+                        </div>
+                    </FastTab>
+                }
                 @* Shipping and invoicing: payment method, shipping method, carrier, waybill number (only recorded on the document, not affecting posting), and the two cards ship-to address and invoice address *@
                 <FastTab Title="@L.T("Shipping and invoicing")" Wide="true" Expanded="@(_payMethod != null || _shipMethod != null || _agent != null || !string.IsNullOrEmpty(_trackNo) || _shipTo != null || _billTo != null)">
                     <div class="ll-form-grid ll-rows">
@@ -190,7 +245,7 @@ else
 
     <div class="ll-count-head">
         <div class="ll-form-sec" style="margin:0">@L.T("Invoice lines ({0})", open ? Lines().Count() : doc!.Lines.Count)</div>
-        @if (open && _contact != null)
+        @if (open && _contact != null && PageMap.OrdersShown)
         {
             <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="OpenSource">@(IsSales ? L.T("Bring in from shipment") : L.T("Bring in from receipt"))</MudButton>
         }
@@ -385,6 +440,21 @@ else
     }
 
     /// "Done" in the deferral dialog: the template, start date and number of periods are written back to this line.
+    /// What is filled in inside the collapsed "More" section of a purchase invoice, so it can be seen without opening it:
+    /// payment terms, warehouse, dates that differ from the posting date, purchaser, dimension and reason code.
+    string MoreSummary(TradeDocPageData ctx)
+    {
+        var parts = new List<string>();
+        if (_terms != null) parts.Add(_terms);
+        if (_location != null) parts.Add(_location);
+        if (_docDate != null && _docDate != _date) parts.Add(L.T("Document date {0}", _docDate.Value.ToString("yyyy-MM-dd")));
+        if (_vatDate != null && _vatDate != _date) parts.Add(L.T("VAT date {0}", _vatDate.Value.ToString("yyyy-MM-dd")));
+        if (_person != null) parts.Add(_person);
+        foreach (var d in new[] { _dept, _project }) if (!string.IsNullOrEmpty(d)) parts.Add(d);
+        if (_reason != null) parts.Add(_reason);
+        return string.Join(" · ", parts);
+    }
+
     void ApplyDeferral(DeferralDialog.Result r)
     {
         if (_deferralLine is not { } line) return;

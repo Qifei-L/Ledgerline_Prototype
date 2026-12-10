@@ -22,7 +22,7 @@
                     var half = PageMap.HalfDoneNote(p);
                     <MudCheckBox T="bool" Value="PageMap.IsShown(p)" ValueChanged="@(on => Set([p], on))" Disabled="@(dropped != null)"
                                  Color="Color.Primary" Dense="true" title="@p.What"
-                                 Label="@(dropped != null ? L.T("{0} (will not be built: {1})", p.Name, dropped) : half != null ? L.T("{0} (half done: {1})", p.Name, half) : PageMap.IsDevOnly(p) ? L.T("{0} (done)", p.Name) : p.Name)" />
+                                 Label="@(dropped != null ? L.T("{0} (will not be built: {1})", p.Name, dropped) : half != null ? L.T("{0} (half done: {1})", p.Name, half) : PageMap.IsFirstVersionHidden(p) ? L.T("{0} (hidden in the first version)", p.Name) : PageMap.IsDevOnly(p) ? L.T("{0} (done)", p.Name) : p.Name)" />
                 }
             </div>
         </section>

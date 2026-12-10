@@ -6,7 +6,11 @@
     <TitleContent>
         <div class="ll-ft-head" title="@Tip">
             <MudText Typo="Typo.subtitle1" Class="ll-ft-title">@Title</MudText>
-            @if (!_open && _promoted.Count > 0)
+            @if (!_open && !string.IsNullOrEmpty(Summary))
+            {
+                <span class="ll-ft-promo"><span>@Summary</span></span>
+            }
+            else if (!_open && _promoted.Count > 0)
             {
                 <span class="ll-ft-promo">
                     @foreach (var f in _promoted.Where(f => !string.IsNullOrEmpty(f.SummaryText)))
@@ -37,6 +41,8 @@
     /// <summary>Body is free content (a table of lines, entries) instead of a two-column field grid.</summary>
     [Parameter] public bool Wide { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
+    /// <summary>Shown on the right of the header while collapsed, instead of the promoted fields: what is filled in inside (for a section of fields that are not Field components).</summary>
+    [Parameter] public string? Summary { get; set; }
 
     bool _open;
     bool _more;

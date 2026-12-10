@@ -91,7 +91,7 @@
                 <div class="ll-fb-note">@L.T("At month-end foreign currency revaluation, the revaluation difference of the foreign-currency partner balances under this receivables / payables account goes here and is reversed the next day.")</div>
             }
             @* Default deferral template (BC: Default Deferral Template): shown only when there are deferral templates. It is filled in when this account is picked on a document line; the accountant may change or clear it. *@
-            @if (_deferrals.Count > 0 && !_cf.Kind.IsControl())
+            @if (_deferrals.Count > 0 && PageMap.Shown("/gl/deferrals") && !_cf.Kind.IsControl())
             {
                 <div class="ll-loc-sec">@L.T("Deferral")</div>
                 <MudSelect T="string" @bind-Value="_cf.Deferral" Label="@L.T("Default deferral template")" Clearable="true" Placeholder="@L.T("No deferral")" Variant="Variant.Outlined" Margin="Margin.Dense">

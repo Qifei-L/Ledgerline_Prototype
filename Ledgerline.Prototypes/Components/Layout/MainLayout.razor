@@ -37,9 +37,8 @@ else
             <span class="ll-brand-mark">L</span>
             <span class="ll-brand-text">Ledgerline</span>
         </a>
-        <TopNav Current="cur">
-        @* Company = book: only the companies this user may open; the choice is the user's own, other users keep theirs. *@
-        <div class="ll-company-sel mr-2">
+        @* Company = book, next to the brand (which company you are in comes first): only the companies this user may open; the choice is the user's own, other users keep theirs. *@
+        <div class="ll-company-sel">
             <MudSelect T="int" Value="@Book.Me.BookId" ValueChanged="SwitchCompany" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined"
                        Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Business" IconSize="Size.Small" aria-label="@L.T("Company")">
                 @foreach (var b in Book.Books())
@@ -48,10 +47,8 @@ else
                 }
             </MudSelect>
         </div>
-        </TopNav>
-        @* The language switch sits in the bar on a wide window; below 1440px it moves into the user menu (CSS decides which one shows), so the bar always fits. *@
-        <span class="ll-lang-bar"><LangSwitch /></span>
-        @* Current user: my settings, the console (organization administrators), language on a narrow window, and sign-out (sign-out is an ordinary form submit; the server clears the cookie). *@
+        <TopNav Current="cur" />
+        @* Current user: my settings, the console (organization administrators), the language, and sign-out (sign-out is an ordinary form submit; the server clears the cookie). *@
         @* The menu's own button opens it (with MudBlazor 9 a plain ActivatorContent span no longer reacts to a click). *@
         <MudMenu Label="@_user" StartIcon="@Icons.Material.Outlined.AccountCircle" EndIcon="@Icons.Material.Filled.KeyboardArrowDown"
                  Variant="Variant.Text" Size="Size.Small" Color="Color.Inherit" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"

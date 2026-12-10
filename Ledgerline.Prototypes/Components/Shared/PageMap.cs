@@ -62,7 +62,20 @@ public static class PageMap
     {
     };
     public static string? HalfDoneNote(PageInfo p) => HalfDone.TryGetValue(p.Path, out var key) ? L.T(key) : null;
-    static bool IsOptional(PageInfo p) => IsTodo(p) || IsDevOnly(p) || HalfDone.ContainsKey(p.Path);
+    /// Built pages kept out of the first version (for bookkeeping accountants): orders and receiving, manufacturing and planning, warehouse work other than
+    /// transfers and counts, deferrals, approvals. Like placeholders they only show when ticked in developer mode, marked "hidden in the first version".
+    static readonly HashSet<string> FirstVersionHidden =
+    [
+        "/trade/orders?side=sales", "/trade/orders?side=purchase", "/trade/return-orders?side=sales", "/trade/return-orders?side=purchase",
+        "/gl/received-not-invoiced", "/items/receipts", "/items/shipments", "/items/assembly", "/items/planning", "/items/revaluation",
+        "/gl/deferral-templates", "/gl/deferrals", "/settings/approvals", "/settings/approval-delegates",
+    ];
+    public static bool IsFirstVersionHidden(PageInfo p) => FirstVersionHidden.Contains(p.Path);
+    /// Orders are in use (sales or purchase order page shown): invoices then offer to bring in shipment / receipt lines.
+    public static bool OrdersShown => All.Any(p => p.Path.StartsWith("/trade/orders"));
+    /// A page is in the menu: features tied to a hidden page (deferral fields, the item's bill of materials) hide with it.
+    public static bool Shown(string path) => All.Any(p => p.Path == path);
+    static bool IsOptional(PageInfo p) => IsTodo(p) || IsDevOnly(p) || HalfDone.ContainsKey(p.Path) || IsFirstVersionHidden(p);
 
     /// Pages listed on the Developer mode page: placeholders and the finished pages kept out of the menu.
     public static IEnumerable<PageInfo> Optional => Everything.Where(IsOptional);

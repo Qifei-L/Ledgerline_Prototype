@@ -20,19 +20,18 @@
 .ll-acc-legend b { color: var(--ll-ink); font-weight: 600; }
 .ll-acc-sub { color: var(--ll-gray-600); font-size: var(--ll-fs-xs); }
 
-/* Top bar at 1280px: company picker, search, language and user menu all fit. The picker follows the window width; the user name is cut with an ellipsis;
-   below 1440px the tabs are tighter and the language switch moves from the bar into the user menu. */
-.ll-company-sel { width: clamp(150px, 15vw, 236px); flex: 0 1 auto; }
-.ll-user-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ll-lang-bar { display: inline-flex; }
-.ll-lang-menu { display: none; padding: 4px 8px; }
+/* Top bar: brand and company picker on the left, then the module tabs; on the right only search and the user menu (language is in the user menu).
+   The picker follows the window width; the user name is cut with an ellipsis; below 1440px the tabs are tighter. */
+.ll-company-sel { width: clamp(150px, 14vw, 220px); flex: 0 1 auto; margin-right: 12px; padding-right: 12px; border-right: 1px solid var(--ll-border); }
+.ll-user-menu .mud-button-label { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.ll-lang-menu { display: block; padding: 4px 8px; }
 @media (max-width: 1439.95px) {
-    .ll-lang-bar { display: none; }
-    .ll-lang-menu { display: block; }
     .ll-tab { padding: 0 8px; }
     .ll-brand { margin-right: 12px; }
     /* The search is a small box showing only its icon; focused, its input opens to the left over the bar. */
-    .ll-qsearch { width: 96px; flex: none; }
+    .ll-qsearch { width: 44px; flex: none; }
+    .ll-company-sel { width: 150px; }
+    .ll-user-menu .mud-button-label { max-width: 96px; }
     .ll-qsearch-in:not(:focus)::placeholder { color: transparent; }
     .ll-qsearch-in:focus { position: absolute; right: 0; width: 260px; z-index: 1400; }
 }

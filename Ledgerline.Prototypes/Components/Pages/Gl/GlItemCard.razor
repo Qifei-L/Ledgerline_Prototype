@@ -120,7 +120,7 @@
                 </div>
             </FastTab>
 
-            @if (stock)
+            @if (stock && (PageMap.Shown("/items/assembly") || PageMap.Shown("/items/planning")))
             {
                 var plan = v.Plan;
                 <FastTab Title="@L.T("Bill of materials and replenishment")">

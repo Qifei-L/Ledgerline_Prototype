@@ -584,7 +584,7 @@ else
             @* Account lines can be deferred: the button only appears when there are deferral templates; click it to pick a template, change the start date and number of periods, and see the schedule of each period. *@
             <div class="d-flex align-center gap-1">
                 <div style="flex:1;min-width:0"><AccountPicker Value="@line.Account" ValueChanged="@(a => PickAccount(line, a))" Label="" Variant="Variant.Text" /></div>
-                @if (line.Account != null && (line.Deferral != null || _deferrals?.Templates.Count > 0))
+                @if (line.Account != null && PageMap.Shown("/gl/deferrals") && (line.Deferral != null || _deferrals?.Templates.Count > 0))
                 {
                     <MudButton Variant="Variant.Text" Size="Size.Small" Color="@(line.Deferral != null ? Color.Primary : Color.Default)"
                                StartIcon="@Icons.Material.Outlined.EventRepeat" OnClick="@(() => OpenDeferral(line))" Style="white-space:nowrap">@(line.Deferral != null ? L.T("Deferred") : L.T("Deferral"))</MudButton>
