@@ -8,40 +8,40 @@
 @if (Load() is { } v)
 {
     var count = v.Count;
-    <PageTitle>盘点表 @count.No</PageTitle>
+    <PageTitle>@L.T("Count sheet {0}", count.No)</PageTitle>
     <div class="ll-rep-bar">
         <div class="ll-rep-bar-left">
-            <MudLink Href="@($"/items/counts/{count.No}")">← 返回 @count.No</MudLink>
-            <MudCheckBox T="bool" @bind-Value="_showBook" Label="显示账面数量" Color="Color.Primary" Dense="true" />
+            <MudLink Href="@($"/items/counts/{count.No}")">@L.T("← Back to {0}", count.No)</MudLink>
+            <MudCheckBox T="bool" @bind-Value="_showBook" Label="@L.T("Show book quantity")" Color="Color.Primary" Dense="true" />
         </div>
         <div class="ll-rep-bar-right">
             <button type="button" class="ll-rep-btn primary" @onclick="Print">
-                <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+                <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> @L.T("Print / PDF")
             </button>
         </div>
     </div>
 
     <section class="ll-rep-sheet">
         <header class="ll-rep-header">
-            <h1 class="ll-rep-title">实物盘点表</h1>
+            <h1 class="ll-rep-title">@L.T("Physical inventory count sheet")</h1>
             <div class="ll-rep-company">@v.Company</div>
         </header>
         <div class="ll-rep-meta">
-            <span>盘点单：<b>@count.No</b></span>
-            <span>仓库：<b>@v.Location</b></span>
-            <span>盘点日期：<b>@count.Date.ToString("yyyy-MM-dd")</b></span>
+            <span>@L.T("Count document:")<b>@count.No</b></span>
+            <span>@L.T("Warehouse:")<b>@v.Location</b></span>
+            <span>@L.T("Count date:")<b>@count.Date.ToString("yyyy-MM-dd")</b></span>
         </div>
         @{ var lots = count.Lines.Any(l => l.LotNo != null); var serials = count.Lines.Any(l => l.SerialNo != null); }
         <table class="ll-rep-table ll-count-sheet">
             <thead>
                 <tr>
-                    <th>行</th><th>商品编号</th><th>商品名称</th>
-                    @if (lots) { <th>批号</th> }
-                    @if (serials) { <th>序列号</th> }
-                    <th>单位</th>
-                    @if (_showBook) { <th class="r">账面数量</th> }
-                    <th class="r" style="width:120px">实盘数量</th>
-                    <th style="width:160px">备注</th>
+                    <th>@L.T("Lines")</th><th>@L.T("Item no.")</th><th>@L.T("Item name")</th>
+                    @if (lots) { <th>@L.T("Lot no.")</th> }
+                    @if (serials) { <th>@L.T("Serial no.")</th> }
+                    <th>@L.T("Unit")</th>
+                    @if (_showBook) { <th class="r">@L.T("Book quantity")</th> }
+                    <th class="r" style="width:120px">@L.T("Counted quantity")</th>
+                    <th style="width:160px">@L.T("Notes")</th>
                 </tr>
             </thead>
             <tbody>
@@ -63,19 +63,19 @@
             </tbody>
         </table>
         <div class="ll-count-sign">
-            <span>盘点人：________________</span>
-            <span>复核人：________________</span>
-            <span>日期：________________</span>
+            <span>@L.T("Counted by: ________________")</span>
+            <span>@L.T("Checked by: ________________")</span>
+            <span>@L.T("Date: ________________")</span>
         </div>
         <footer class="ll-rep-footer">
-            <span>@v.Company · @v.Location · 共 @count.Lines.Count 行</span>
-            <span>打印时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm")</span>
+            <span>@L.T("{0} · {1} · {2} lines in total", v.Company, v.Location, count.Lines.Count)</span>
+            <span>@L.T("Printed at: {0}", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))</span>
         </footer>
     </section>
 }
 else
 {
-    <MudAlert Severity="Severity.Warning">找不到盘点单 @No</MudAlert>
+    <MudAlert Severity="Severity.Warning">@L.T("Count document {0} not found", No)</MudAlert>
 }
 
 @code {
@@ -90,7 +90,7 @@ else
 
     async Task Print()
     {
-        Output.Printed(Book.Me, $"盘点表 {No}");
+        Output.Printed(Book.Me, L.T("Count sheet {0}", No));
         await JS.InvokeVoidAsync("window.print");
     }
 }

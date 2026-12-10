@@ -3,31 +3,31 @@
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject ISnackbar Snackbar
 
-<PageTitle>商品附加费</PageTitle>
+<PageTitle>@L.T("Item charges")</PageTitle>
 <ActionBar>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建附加费</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">@L.T("New charge")</MudButton>
 </ActionBar>
 @{ _view = Load(); }
 <DataTable T="ItemCharge" Items="_view.Rows" Columns="Cols" PageKey="item-charges" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_edit == null ? "新建商品附加费" : $"编辑商品附加费 {_edit.No}")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_edit == null ? L.T("New item charge") : L.T("Edit item charge {0}", _edit.No))</MudText></TitleContent>
     <DialogContent>
-        <MudTextField T="string" @bind-Value="_no" Label="编号" Required="true" Disabled="@(_edit != null)" Variant="Variant.Outlined" Margin="Margin.Dense" />
-        <MudTextField T="string" @bind-Value="_desc" Label="描述" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
-        <MudSelect T="string" @bind-Value="_genProd" Label="产品科目组" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+        <MudTextField T="string" @bind-Value="_no" Label="@L.T("No.")" Required="true" Disabled="@(_edit != null)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        <MudTextField T="string" @bind-Value="_desc" Label="@L.T("Descriptive text")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+        <MudSelect T="string" @bind-Value="_genProd" Label="@L.T("Product account group")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
             @foreach (var g in _view.GenProd) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
         </MudSelect>
-        <MudSelect T="string" @bind-SelectedValues="_taxes" MultiSelection="true" Label="税种" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+        <MudSelect T="string" @bind-SelectedValues="_taxes" MultiSelection="true" Label="@L.T("Tax type")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
             @foreach (var t in _view.TaxCodes) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
         </MudSelect>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
-        @if (_edit != null) { <MudButton Color="Color.Error" OnClick="Delete">删除</MudButton> }
+        @if (_edit != null) { <MudButton Color="Color.Error" OnClick="Delete">@L.T("Deleted")</MudButton> }
         <MudSpacer />
-        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_no)">保存</MudButton>
+        <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_no)">@L.T("Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -56,18 +56,18 @@
 
     List<DataCol<ItemCharge>> Cols => _cols ??=
     [
-        DataCol<ItemCharge>.Text("no", "编号", c => c.No, MinWidth: 90),
-        DataCol<ItemCharge>.Text("desc", "描述", c => c.Description, MinWidth: 120),
-        DataCol<ItemCharge>.Text("genProd", "产品科目组", c => c.GenProd, Href: c => "/setup/general"),
-        DataCol<ItemCharge>.Text("tax", "税种", c => _view.X[c].TaxLabels, Href: c => "/setup/vat"),
-        DataCol<ItemCharge>.Money("posted", "已分配到商品的金额", c => _view.X[c].Posted, Href:c => $"/gl/values?charge={Uri.EscapeDataString(c.No)}"),
+        DataCol<ItemCharge>.Text("no", L.T("No."), c => c.No, MinWidth: 90),
+        DataCol<ItemCharge>.Text("desc", L.T("Descriptive text"), c => c.Description, MinWidth: 120),
+        DataCol<ItemCharge>.Text("genProd", L.T("Product account group"), c => c.GenProd, Href: c => "/setup/general"),
+        DataCol<ItemCharge>.Text("tax", L.T("Tax type"), c => _view.X[c].TaxLabels, Href: c => "/setup/vat"),
+        DataCol<ItemCharge>.Money("posted", L.T("Amount allocated to items"), c => _view.X[c].Posted, Href:c => $"/gl/values?charge={Uri.EscapeDataString(c.No)}"),
         DataCol<ItemCharge>.Text("edit", "", c => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
     List<DataCol<ItemCharge>>? _cols;
 
     RenderFragment EditCell(ItemCharge c) => __builder =>
     {
-        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(c))" />
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="@L.T("Edit")" OnClick="@(() => Open(c))" />
     };
 
     void Open(ItemCharge? c)
@@ -83,11 +83,11 @@
     {
         _err = null;
         var no = _no.Trim();
-        if (_edit == null && Inventory.ItemChargeList(Book.Me).Charges.Any(c => c.No.Equals(no, StringComparison.OrdinalIgnoreCase))) { _err = $"商品附加费 {no.ToUpperInvariant()} 已有"; return; }
+        if (_edit == null && Inventory.ItemChargeList(Book.Me).Charges.Any(c => c.No.Equals(no, StringComparison.OrdinalIgnoreCase))) { _err = L.T("Item charge {0} already exists", no.ToUpperInvariant()); return; }
         try { Inventory.PutItemCharge(Book.Me, no, new ItemChargeReq(_desc.Trim(), _genProd, _taxes.ToList())); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已保存商品附加费 {no.ToUpperInvariant()}", Severity.Success);
+        Snackbar.Add(L.T("Item charge {0} saved", no.ToUpperInvariant()), Severity.Success);
     }
 
     void Delete()
@@ -96,6 +96,6 @@
         try { Inventory.DeleteItemCharge(Book.Me, _edit!.Id); }
         catch (ArgumentException ex) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已删除商品附加费 {_edit.No}", Severity.Success);
+        Snackbar.Add(L.T("Item charge {0} deleted", _edit.No), Severity.Success);
     }
 }

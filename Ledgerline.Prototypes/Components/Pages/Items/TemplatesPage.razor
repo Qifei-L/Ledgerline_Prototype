@@ -3,48 +3,48 @@
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject ISnackbar Snackbar
 
-<PageTitle>商品模板</PageTitle>
+<PageTitle>@L.T("Item template")</PageTitle>
 <ActionBar>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建模板</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">@L.T("Create template")</MudButton>
 </ActionBar>
 @{ _view = Load(); }
 <DataTable T="ItemTemplate" Items="_view.Rows" Columns="Cols" PageKey="item-templates" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_edit == null ? "新建商品模板" : $"编辑商品模板 {_edit.Code}")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_edit == null ? L.T("New item template") : L.T("Edit item template {0}", _edit.Code))</MudText></TitleContent>
     <DialogContent>
         <div class="ll-form-grid two">
-            <MudTextField T="string" @bind-Value="_code" Label="模板代码" Required="true" Disabled="@(_edit != null)" Variant="Variant.Outlined" Margin="Margin.Dense" />
-            <MudSelect T="string" @bind-Value="_category" Label="商品类别" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudTextField T="string" @bind-Value="_code" Label="@L.T("Template code")" Required="true" Disabled="@(_edit != null)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudSelect T="string" @bind-Value="_category" Label="@L.T("Item categories")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var (c, depth) in _view.Categories)
                 {
                     <MudSelectItem T="string" Value="c.Code" Style="@($"padding-left:{16 + depth * 16}px")">@c.Code</MudSelectItem>
                 }
             </MudSelect>
-            <MudSelect T="CostingMethod" @bind-Value="_costing" Label="计价方法" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="CostingMethod" @bind-Value="_costing" Label="@L.T("Costing method")" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var c in Costings) { <MudSelectItem T="CostingMethod" Value="c">@c.Text()</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="_genProd" Label="产品科目组" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_genProd" Label="@L.T("Product account group")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var g in _view.GenProd) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="_invGroup" Label="存货科目组" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_invGroup" Label="@L.T("Inventory account group")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var g in _view.InvGroups) { <MudSelectItem T="string" Value="g.Code">@g.Code</MudSelectItem> }
             </MudSelect>
             <div></div>
-            <MudSelect T="string" @bind-SelectedValues="_salesTaxes" MultiSelection="true" Label="默认销售税种" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-SelectedValues="_salesTaxes" MultiSelection="true" Label="@L.T("Default sales tax type")" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var t in _view.TaxCodes) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="string" @bind-SelectedValues="_purchaseTaxes" MultiSelection="true" Label="默认采购税种" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-SelectedValues="_purchaseTaxes" MultiSelection="true" Label="@L.T("Default purchase tax type")" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var t in _view.TaxCodes) { <MudSelectItem T="string" Value="t">@t</MudSelectItem> }
             </MudSelect>
         </div>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
-        @if (_edit != null) { <MudButton Color="Color.Error" OnClick="Delete">删除</MudButton> }
+        @if (_edit != null) { <MudButton Color="Color.Error" OnClick="Delete">@L.T("Deleted")</MudButton> }
         <MudSpacer />
-        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_code)">保存</MudButton>
+        <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_code)">@L.T("Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -78,20 +78,20 @@
 
     List<DataCol<ItemTemplate>> Cols => _cols ??=
     [
-        DataCol<ItemTemplate>.Text("code", "模板", t => t.Code),
-        DataCol<ItemTemplate>.Text("category", "商品类别", t => t.Category),
-        DataCol<ItemTemplate>.Text("costing", "计价方法", t => t.Costing.Text()),
-        DataCol<ItemTemplate>.Text("genProd", "产品科目组", t => t.GenProd),
-        DataCol<ItemTemplate>.Text("invGroup", "存货科目组", t => t.InvGroup),
-        DataCol<ItemTemplate>.Text("salesTax", "销售税种", t => _view.X[t].SalesLabels, Href: t => "/setup/vat"),
-        DataCol<ItemTemplate>.Text("purchTax", "采购税种", t => _view.X[t].PurchaseLabels, Href: t => "/setup/vat"),
+        DataCol<ItemTemplate>.Text("code", L.T("Template"), t => t.Code),
+        DataCol<ItemTemplate>.Text("category", L.T("Item categories"), t => t.Category),
+        DataCol<ItemTemplate>.Text("costing", L.T("Costing method"), t => t.Costing.Text()),
+        DataCol<ItemTemplate>.Text("genProd", L.T("Product account group"), t => t.GenProd),
+        DataCol<ItemTemplate>.Text("invGroup", L.T("Inventory account group"), t => t.InvGroup),
+        DataCol<ItemTemplate>.Text("salesTax", L.T("Sales tax"), t => _view.X[t].SalesLabels, Href: t => "/setup/vat"),
+        DataCol<ItemTemplate>.Text("purchTax", L.T("Purchase tax"), t => _view.X[t].PurchaseLabels, Href: t => "/setup/vat"),
         DataCol<ItemTemplate>.Text("edit", "", t => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
     List<DataCol<ItemTemplate>>? _cols;
 
     RenderFragment EditCell(ItemTemplate t) => __builder =>
     {
-        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(t))" />
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="@L.T("Edit")" OnClick="@(() => Open(t))" />
     };
 
     void Open(ItemTemplate? t)
@@ -111,14 +111,14 @@
     {
         _err = null;
         var code = _code.Trim();
-        if (_edit == null && Inventory.TemplatePage(Book.Me).Templates.Any(t => t.Code == code)) { _err = $"商品模板 {code} 已有"; return; }
+        if (_edit == null && Inventory.TemplatePage(Book.Me).Templates.Any(t => t.Code == code)) { _err = L.T("Item template {0} already exists", code); return; }
         var r = new TemplateReq(code, Category: _category ?? (_edit?.Category != null ? "" : null), CostingMethod: _costing,
             GenProdPostingGroup: _genProd, InventoryPostingGroup: _invGroup,
             SalesTaxes: _salesTaxes.ToList(), PurchaseTaxes: _purchaseTaxes.ToList());
         try { Inventory.PutTemplate(Book.Me, r); }
         catch (ArgumentException ex) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已保存商品模板 {code}", Severity.Success);
+        Snackbar.Add(L.T("Item template {0} saved", code), Severity.Success);
     }
 
     void Delete()
@@ -127,6 +127,6 @@
         try { Inventory.DeleteTemplate(Book.Me, _edit!.Id); }
         catch (ArgumentException ex) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已删除商品模板 {_edit.Code}", Severity.Success);
+        Snackbar.Add(L.T("Item template {0} deleted", _edit.Code), Severity.Success);
     }
 }

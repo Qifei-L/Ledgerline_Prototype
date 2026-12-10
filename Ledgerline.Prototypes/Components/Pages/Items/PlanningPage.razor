@@ -3,70 +3,70 @@
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject ISnackbar Snackbar
 
-<PageTitle>补货计划</PageTitle>
+<PageTitle>@L.T("Replenishment plan")</PageTitle>
 @{ _view = Load(); var Suggestions = _view.Suggestions; }
 <ActionBar>
-    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">设置商品补货参数</MudButton>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.ShoppingCart" OnClick="OpenCarry" Disabled="@(Suggestions.Count == 0)">生成采购订单</MudButton>
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">@L.T("Set item replenishment parameters")</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.ShoppingCart" OnClick="OpenCarry" Disabled="@(Suggestions.Count == 0)">@L.T("Create purchase orders")</MudButton>
 </ActionBar>
 
 <MudTabs Elevation="0" PanelClass="pt-3" @bind-ActivePanelIndex="_tab">
-    <MudTabPanel Text="@($"补货建议（{Suggestions.Count}）")">
-        <DataTable T="PlanningSuggestion" Items="Suggestions" Columns="SugCols" PageKey="planning-suggestions" Empty="现在没有要补货的商品" />
+    <MudTabPanel Text="@(L.T("Replenishment suggestions ({0})", Suggestions.Count))">
+        <DataTable T="PlanningSuggestion" Items="Suggestions" Columns="SugCols" PageKey="planning-suggestions" Empty="@L.T("No items need replenishing right now")" />
     </MudTabPanel>
-    <MudTabPanel Text="@($"补货参数（{_view.Plannings.Count}）")">
-        <DataTable T="ItemPlanning" Items="_view.Plannings" Columns="ParamCols" PageKey="planning-params" Empty="还没有商品设置补货参数" />
+    <MudTabPanel Text="@(L.T("Replenishment parameters ({0})", _view.Plannings.Count))">
+        <DataTable T="ItemPlanning" Items="_view.Plannings" Columns="ParamCols" PageKey="planning-params" Empty="@L.T("No items have replenishment parameters yet")" />
     </MudTabPanel>
 </MudTabs>
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">商品补货参数</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Item replenishment parameters")</MudText></TitleContent>
     <DialogContent>
         <div class="ll-form-grid two">
             <ItemPicker @bind-Value="_item" Required="true" Disabled="@_editing" Where="@(i => i.Type == ItemType.Inventory)" />
-            <MudSelect T="string" @bind-Value="_policy" Label="再订货策略" Variant="Variant.Outlined" Margin="Margin.Dense">
-                <MudSelectItem T="string" Value="@("fixed")">固定再订货数量</MudSelectItem>
-                <MudSelectItem T="string" Value="@("max")">补到最大库存</MudSelectItem>
+            <MudSelect T="string" @bind-Value="_policy" Label="@L.T("Reordering policy")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="string" Value="@("fixed")">@L.T("Fixed reorder quantity")</MudSelectItem>
+                <MudSelectItem T="string" Value="@("max")">@L.T("Replenish to maximum inventory")</MudSelectItem>
             </MudSelect>
-            <MudNumericField T="decimal" @bind-Value="_point" Label="再订货点" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
+            <MudNumericField T="decimal" @bind-Value="_point" Label="@L.T("Reorder point")" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
             @if (_policy == "fixed")
             {
-                <MudNumericField T="decimal" @bind-Value="_qty" Label="再订货数量" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
+                <MudNumericField T="decimal" @bind-Value="_qty" Label="@L.T("Reorder quantity")" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
             }
             else
             {
-                <MudNumericField T="decimal" @bind-Value="_max" Label="最大库存" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
+                <MudNumericField T="decimal" @bind-Value="_max" Label="@L.T("Maximum inventory")" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
             }
-            <MudSelect T="string" @bind-Value="_vendor" Label="供应商" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_vendor" Label="@L.T("Vendor")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var c in _view.Vendors) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
             </MudSelect>
-            <MudNumericField T="int" @bind-Value="_lead" Label="提前期（天）" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
-            <MudNumericField T="decimal" @bind-Value="_safety" Label="安全库存" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
+            <MudNumericField T="int" @bind-Value="_lead" Label="@L.T("Lead time (days)")" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
+            <MudNumericField T="decimal" @bind-Value="_safety" Label="@L.T("Safety stock")" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
         </div>
-        <MudText Typo="Typo.caption" Class="mt-2" Style="color:var(--ll-gray-600)">预计可用 = 现有库存 + 采购在途 − 销售待发。预计可用不高于再订货点时提出建议：固定数量按再订货数量的整数倍订到再订货点以上，最大库存则补到最大库存。</MudText>
+        <MudText Typo="Typo.caption" Class="mt-2" Style="color:var(--ll-gray-600)">@L.T("Projected available = stock on hand + purchases in transit − sales awaiting shipment. A suggestion is made when the projected available is not above the reorder point: a fixed quantity orders multiples of the reorder quantity up to above the reorder point, a maximum inventory replenishes up to the maximum.")</MudText>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
-        @if (_editing) { <MudButton Color="Color.Error" OnClick="Delete">删除</MudButton> }
+        @if (_editing) { <MudButton Color="Color.Error" OnClick="Delete">@L.T("Deleted")</MudButton> }
         <MudSpacer />
-        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@(_item == null)">保存</MudButton>
+        <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@(_item == null)">@L.T("Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
 <MudDialog @bind-Visible="_carryDlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">生成采购订单</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Create purchase orders")</MudText></TitleContent>
     <DialogContent>
-        <MudText Class="mb-2">按全部 @Suggestions.Count 条建议，每个供应商一张采购订单。</MudText>
-        <DateField @bind-Value="_carryDate" Label="订单日期" Required="true" Width="100%" />
-        <MudSelect T="string" @bind-Value="_carryLoc" Label="收货仓库" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+        <MudText Class="mb-2">@L.T("One purchase order per vendor from all {0} suggestions.", Suggestions.Count)</MudText>
+        <DateField @bind-Value="_carryDate" Label="@L.T("Order date")" Required="true" Width="100%" />
+        <MudSelect T="string" @bind-Value="_carryLoc" Label="@L.T("Receiving warehouse")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
             @foreach (var l in _view.Locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
         </MudSelect>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => _carryDlg = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Carry" Disabled="@(_carryDate == null)">生成</MudButton>
+        <MudButton OnClick="@(() => _carryDlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Carry" Disabled="@(_carryDate == null)">@L.T("Create")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -111,34 +111,34 @@
 
     List<DataCol<PlanningSuggestion>> SugCols => _sugCols ??=
     [
-        DataCol<PlanningSuggestion>.Text("item", "商品", s => ItemText(s.ItemId), Href: s => $"/gl/items/{s.ItemId}", MinWidth: 160, MaxWidth: 320),
-        DataCol<PlanningSuggestion>.Text("vendor", "供应商", s => s.VendorId == 0 ? "（没填，不能下单）" : VendorText(s.VendorId), MinWidth: 120),
-        DataCol<PlanningSuggestion>.Number("onHand", "现有库存", s => s.OnHand, Format: "0.###"),
-        DataCol<PlanningSuggestion>.Number("onPo", "采购在途", s => s.OnPurchaseOrder, Format: "0.###", BlankZero: true),
-        DataCol<PlanningSuggestion>.Number("onSo", "销售待发", s => s.OnSalesOrder, Format: "0.###", BlankZero: true),
-        DataCol<PlanningSuggestion>.Number("avail", "预计可用", s => s.ProjectedAvailable, Format: "0.###"),
-        DataCol<PlanningSuggestion>.Number("point", "再订货点", s => s.ReorderPoint, Format: "0.###"),
-        DataCol<PlanningSuggestion>.Number("qty", "建议采购", s => s.SuggestedQty, Format: "0.###"),
+        DataCol<PlanningSuggestion>.Text("item", L.T("Item"), s => ItemText(s.ItemId), Href: s => $"/gl/items/{s.ItemId}", MinWidth: 160, MaxWidth: 320),
+        DataCol<PlanningSuggestion>.Text("vendor", L.T("Vendor"), s => s.VendorId == 0 ? L.T("(not filled in; cannot be ordered)") : VendorText(s.VendorId), MinWidth: 120),
+        DataCol<PlanningSuggestion>.Number("onHand", L.T("Stock on hand"), s => s.OnHand, Format: "0.###"),
+        DataCol<PlanningSuggestion>.Number("onPo", L.T("Purchases in transit"), s => s.OnPurchaseOrder, Format: "0.###", BlankZero: true),
+        DataCol<PlanningSuggestion>.Number("onSo", L.T("Sales awaiting shipment"), s => s.OnSalesOrder, Format: "0.###", BlankZero: true),
+        DataCol<PlanningSuggestion>.Number("avail", L.T("Projected available"), s => s.ProjectedAvailable, Format: "0.###"),
+        DataCol<PlanningSuggestion>.Number("point", L.T("Reorder point"), s => s.ReorderPoint, Format: "0.###"),
+        DataCol<PlanningSuggestion>.Number("qty", L.T("Suggested purchase"), s => s.SuggestedQty, Format: "0.###"),
     ];
     List<DataCol<PlanningSuggestion>>? _sugCols;
 
     List<DataCol<ItemPlanning>> ParamCols => _paramCols ??=
     [
-        DataCol<ItemPlanning>.Text("item", "商品", p => ItemText(p.ItemId), Href: p => $"/gl/items/{p.ItemId}", MinWidth: 160, MaxWidth: 320),
-        DataCol<ItemPlanning>.Text("policy", "再订货策略", p => p.Policy == ReorderPolicy.MaximumQty ? "补到最大库存" : "固定再订货数量"),
-        DataCol<ItemPlanning>.Number("point", "再订货点", p => p.ReorderPoint, Format: "0.###"),
-        DataCol<ItemPlanning>.Number("qty", "再订货数量", p => p.ReorderQty, Format: "0.###", BlankZero: true),
-        DataCol<ItemPlanning>.Number("max", "最大库存", p => p.MaxInventory, Format: "0.###", BlankZero: true),
-        DataCol<ItemPlanning>.Text("vendor", "供应商", p => VendorText(p.VendorId)),
-        DataCol<ItemPlanning>.Int("lead", "提前期（天）", p => p.LeadTimeDays, BlankZero: true, Default: false),
-        DataCol<ItemPlanning>.Number("safety", "安全库存", p => p.SafetyStock, Format: "0.###", BlankZero: true, Default: false),
+        DataCol<ItemPlanning>.Text("item", L.T("Item"), p => ItemText(p.ItemId), Href: p => $"/gl/items/{p.ItemId}", MinWidth: 160, MaxWidth: 320),
+        DataCol<ItemPlanning>.Text("policy", L.T("Reordering policy"), p => p.Policy == ReorderPolicy.MaximumQty ? L.T("Replenish to maximum inventory") : L.T("Fixed reorder quantity")),
+        DataCol<ItemPlanning>.Number("point", L.T("Reorder point"), p => p.ReorderPoint, Format: "0.###"),
+        DataCol<ItemPlanning>.Number("qty", L.T("Reorder quantity"), p => p.ReorderQty, Format: "0.###", BlankZero: true),
+        DataCol<ItemPlanning>.Number("max", L.T("Maximum inventory"), p => p.MaxInventory, Format: "0.###", BlankZero: true),
+        DataCol<ItemPlanning>.Text("vendor", L.T("Vendor"), p => VendorText(p.VendorId)),
+        DataCol<ItemPlanning>.Int("lead", L.T("Lead time (days)"), p => p.LeadTimeDays, BlankZero: true, Default: false),
+        DataCol<ItemPlanning>.Number("safety", L.T("Safety stock"), p => p.SafetyStock, Format: "0.###", BlankZero: true, Default: false),
         DataCol<ItemPlanning>.Text("edit", "", p => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
     List<DataCol<ItemPlanning>>? _paramCols;
 
     RenderFragment EditCell(ItemPlanning p) => __builder =>
     {
-        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(p))" />
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="@L.T("Edit")" OnClick="@(() => Open(p))" />
     };
 
     void Open(ItemPlanning? p)
@@ -159,7 +159,7 @@
         try { Inventory.PutPlanning(Book.Me, r); }
         catch (Exception ex) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已保存 {_item.No} {_item.Name} 的补货参数", Severity.Success);
+        Snackbar.Add(L.T("Replenishment parameters of {0} {1} saved", _item.No, _item.Name), Severity.Success);
     }
 
     void OpenCarry()
@@ -180,7 +180,7 @@
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _carryDlg = false;
-        Snackbar.Add($"已生成采购订单：{string.Join("、", orders)}", Severity.Success);
+        Snackbar.Add(L.T("Purchase orders created: {0}", string.Join(L.T(" / "), orders)), Severity.Success);
     }
 
     void Delete()
@@ -189,6 +189,6 @@
         try { Inventory.DeletePlanning(Book.Me, _item!.Name); }
         catch (ArgumentException ex) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已删除 {_item.No} {_item.Name} 的补货参数", Severity.Success);
+        Snackbar.Add(L.T("Replenishment parameters of {0} {1} deleted", _item.No, _item.Name), Severity.Success);
     }
 }

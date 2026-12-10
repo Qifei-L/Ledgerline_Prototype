@@ -21,20 +21,20 @@
 {
     <PageTitle>@KindName</PageTitle>
     <ActionBar>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{Base}/new")">新建@(KindName)</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="@($"{Base}/new")">@L.T("New {0}", KindName)</MudButton>
     </ActionBar>
     <ListViews Page="@($"inv-docs-{Kind}")" Presets="ListPresets" Current="ListDict()" OnUse="UseListView" />
     <DataTable T="InvDocView" Items="@ListRows()" Columns="ListCols" PageKey="@($"inv-docs-{Kind}")"
-               RowHref="@(d => $"{Base}/{d.No}")" Empty="@($"还没有{KindName}")" Toolbar="ListBar" />
+               RowHref="@(d => $"{Base}/{d.No}")" Empty="@(L.T("No {0} yet", KindName))" Toolbar="ListBar" />
 }
 else if (Find() is var doc && doc == null && No != "new")
 {
-    <MudAlert Severity="Severity.Warning">找不到@(KindName) @No</MudAlert>
+    <MudAlert Severity="Severity.Warning">@L.T("{0} {1} not found", KindName, No)</MudAlert>
 }
 else
 {
     var open = doc == null || doc.Status == InvDocStatus.Open.StatusText();
-    var title = doc == null ? $"新建{KindName}" : $"{KindName} {doc.No}";
+    var title = doc == null ? L.T("New {0}", KindName) : $"{KindName} {doc.No}";
     var posted = open ? null : PostedAmounts(doc!.PostedDocument);
     // 过账后每个商品实际入/出账的单位成本（同一商品多行按总数量摊）。
     Func<int, decimal> postedUnit = itemId =>
@@ -51,10 +51,10 @@ else
                 <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
                 @if (doc != null)
                 {
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">删除</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">@L.T("Deleted")</MudButton>
                 }
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
-                           Disabled="@(!Lines().Any())">过账</MudButton>
+                           Disabled="@(!Lines().Any())">@L.T("Posting")</MudButton>
             }
         </Actions>
         <ChildContent>
@@ -62,44 +62,44 @@ else
             <CorrectionBanner DraftNo="@_no" />
             @if (open)
             {
-                <FastTab Title="常规" Wide="true">
+                <FastTab Title="@L.T("Common")" Wide="true">
                     <div class="ll-form-grid">
-                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="过账日期" Required="true" Width="100%" />
-                        <MudSelect T="string" Value="_location" ValueChanged="@(v => { _location = v; _auto?.EditedNow(); })" Label="仓库" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="@L.T("Posting date")" Required="true" Width="100%" />
+                        <MudSelect T="string" Value="_location" ValueChanged="@(v => { _location = v; _auto?.EditedNow(); })" Label="@L.T("Warehouse")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var l in ctx.Locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
                         </MudSelect>
-                        <MudSelect T="string" Value="_genBus" ValueChanged="@(v => { _genBus = v; _auto?.EditedNow(); })" Label="业务类型" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                   HelperText="决定对方记到哪个存货调整科目；不选按默认的存货调整科目" HelperTextOnFocus="true">
+                        <MudSelect T="string" Value="_genBus" ValueChanged="@(v => { _genBus = v; _auto?.EditedNow(); })" Label="@L.T("Business type")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   HelperText="@L.T("Decides which inventory adjustment account takes the other side; blank uses the default inventory adjustment account")" HelperTextOnFocus="true">
                             @foreach (var g in ctx.GenBus) { <MudSelectItem T="string" Value="g.Code">@g.Code @g.Text</MudSelectItem> }
                         </MudSelect>
-                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var r in ctx.Reasons) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Text</MudSelectItem> }
                         </MudSelect>
-                        <MudTextField T="string" Value="_memo" ValueChanged="@(v => { _memo = v; _auto?.EditedNow(); })" Label="备注" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudTextField T="string" Value="_memo" ValueChanged="@(v => { _memo = v; _auto?.EditedNow(); })" Label="@L.T("Notes")" Variant="Variant.Outlined" Margin="Margin.Dense" />
                     </div>
                 </FastTab>
-                <FastTab Title="更多" Expanded="@(_docDate != null)">
+                <FastTab Title="@L.T("More")" Expanded="@(_docDate != null)">
                     <div class="ll-form-grid">
-                        <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="单据日期" Width="100%" />
-                        <DimPicker Dimension="DEPT" Label="部门" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
-                        <DimPicker Dimension="PROJECT" Label="项目" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
+                        <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
+                        <DimPicker Dimension="DEPT" Label="@L.T("Department")" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
+                        <DimPicker Dimension="PROJECT" Label="@L.T("Project")" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
                     </div>
-                    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">单据日期不填 = 过账日期；行上没选部门、项目的，用这里的。</MudText>
+                    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@L.T("Blank document date = posting date; lines with no department or project use the ones here.")</MudText>
                 </FastTab>
             }
             else
             {
-                <FastTab Title="常规">
-                    <Field Label="过账日期" Value="@doc!.Date" Importance="Importance.Promoted" />
-                    <Field Label="仓库" Value="@doc.Location" Importance="Importance.Promoted" />
-                    <Field Label="业务类型" Value="@doc.GenBusPostingGroup" />
-                    <Field Label="原因代码" Value="@doc.ReasonCode" />
-                    <Field Label="单据日期" Value="@(doc.DocumentDate ?? doc.Date)" />
-                    <Field Label="备注" Value="@doc.Memo" />
-                    <Field Label="部门" Value="@doc.Dept" />
-                    <Field Label="项目" Value="@doc.Project" />
-                    <Field Label="状态" Value="@doc.Status" />
-                    <Field Label="过账单据" Summary="@doc.PostedDocument">
+                <FastTab Title="@L.T("Common")">
+                    <Field Label="@L.T("Posting date")" Value="@doc!.Date" Importance="Importance.Promoted" />
+                    <Field Label="@L.T("Warehouse")" Value="@doc.Location" Importance="Importance.Promoted" />
+                    <Field Label="@L.T("Business type")" Value="@doc.GenBusPostingGroup" />
+                    <Field Label="@L.T("Reason code")" Value="@doc.ReasonCode" />
+                    <Field Label="@L.T("Document date")" Value="@(doc.DocumentDate ?? doc.Date)" />
+                    <Field Label="@L.T("Notes")" Value="@doc.Memo" />
+                    <Field Label="@L.T("Department")" Value="@doc.Dept" />
+                    <Field Label="@L.T("Project")" Value="@doc.Project" />
+                    <Field Label="@L.T("Status")" Value="@doc.Status" />
+                    <Field Label="@L.T("Posting documents")" Summary="@doc.PostedDocument">
                         <MudLink Href="@($"/gl/doc/{doc.PostedDocument}")" Typo="Typo.inherit">@doc.PostedDocument</MudLink>
                     </Field>
                 </FastTab>
@@ -108,10 +108,10 @@ else
     </CardPage>
 
     <div class="ll-count-head">
-        <div class="ll-form-sec" style="margin:0">@(IsReceipt ? "收货行" : "发货行")（@(open ? Lines().Count() : doc!.Lines.Count)）</div>
+        <div class="ll-form-sec" style="margin:0">@L.T("{0} ({1})", IsReceipt ? L.T("Receipt lines") : L.T("Issue lines"), open ? Lines().Count() : doc!.Lines.Count)</div>
         <span class="ll-count-sum">
-            合计数量 <b>@((open ? Lines().Sum(l => l.Qty) : doc!.Lines.Sum(l => l.Qty)).ToString("0.###"))</b>
-            　金额@(open ? "（估算）" : "") <b>@((open ? Lines().Sum(Amount) : posted!.Values.Sum()).ToString("N2"))</b>
+            @L.T("Total quantity") <b>@((open ? Lines().Sum(l => l.Qty) : doc!.Lines.Sum(l => l.Qty)).ToString("0.###"))</b>
+            @L.T(" Amount {0}", open ? L.T("(estimated)") : "") <b>@((open ? Lines().Sum(Amount) : posted!.Values.Sum()).ToString("N2"))</b>
         </span>
     </div>
     <div @onfocusout="@(() => _auto?.Flush())">
@@ -120,25 +120,25 @@ else
             <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="LineEdit" Title="行" Editable="false" HeaderStyle="width:36px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Lines")" Editable="false" HeaderStyle="width:36px">
                         <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="商品" HeaderStyle="min-width:280px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Item")" HeaderStyle="min-width:280px">
                         <EditTemplate Context="c">
                             <ItemPicker Value="c.Item.Item" ValueChanged="@(i => Pick(c.Item, i))" Label="" Where="@(i => i.Type == ItemType.Inventory)" />
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="批号 / 序列号" HeaderStyle="width:150px;min-width:150px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Lot no. / serial no.")" HeaderStyle="width:150px;min-width:150px">
                         <EditTemplate Context="c">
                             @{ var t = c.Item.Item?.Tracking ?? TrackingCode.None; }
                             @if (t != TrackingCode.None)
                             {
                                 <MudTextField T="string" Value="c.Item.Track" ValueChanged="@(v => { c.Item.Track = v ?? ""; _auto?.Edited(); })" Immediate="true"
-                                              Placeholder="@(t == TrackingCode.Serial ? "序列号" : "批号")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                              Placeholder="@(t == TrackingCode.Serial ? L.T("Serial no.") : L.T("Lot no."))" Variant="Variant.Outlined" Margin="Margin.Dense" />
                             }
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="到期日" Hidden="@(!IsReceipt)" HeaderStyle="width:160px;min-width:160px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Due date")" Hidden="@(!IsReceipt)" HeaderStyle="width:160px;min-width:160px">
                         <EditTemplate Context="c">
                             @if ((c.Item.Item?.Tracking ?? TrackingCode.None) == TrackingCode.LotExpiry)
                             {
@@ -146,16 +146,16 @@ else
                             }
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="现有库存" Editable="false" HeaderStyle="width:110px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Stock on hand")" Editable="false" HeaderStyle="width:110px">
                         <CellTemplate Context="c">@(c.Item.Item == null ? "" : $"{Stock(c.Item.Item.Id, _location).OnHand:0.###} {c.Item.Item.Unit}")</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="数量" HeaderStyle="width:120px;min-width:120px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Quantity")" HeaderStyle="width:120px;min-width:120px">
                         <EditTemplate Context="c">
                             <MudNumericField T="decimal?" Value="@(c.Item.Qty == 0 ? null : c.Item.Qty)" ValueChanged="@(v => { c.Item.Qty = v ?? 0; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="单位成本" HeaderStyle="width:130px;min-width:130px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Unit cost")" HeaderStyle="width:130px;min-width:130px">
                         <EditTemplate Context="c">
                             @{ var cost = c.Item.Item == null ? 0m : Stock(c.Item.Item.Id, _location).Cost; }
                             @if (IsReceipt)
@@ -169,41 +169,41 @@ else
                             }
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="金额（估算）" Editable="false" HeaderStyle="width:130px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Amount (estimated)")" Editable="false" HeaderStyle="width:130px">
                         <CellTemplate Context="c">@(Amount(c.Item) is var a && a != 0 ? a.ToString("N2") : "")</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="部门" HeaderStyle="width:130px;min-width:130px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Department")" HeaderStyle="width:130px;min-width:130px">
                         <EditTemplate Context="c">
                             <DimPicker Dimension="DEPT" Value="@c.Item.Dept" ValueChanged="@(v => { c.Item.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" />
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="项目" HeaderStyle="width:130px;min-width:130px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Project")" HeaderStyle="width:130px;min-width:130px">
                         <EditTemplate Context="c">
                             <DimPicker Dimension="PROJECT" Value="@c.Item.Project" ValueChanged="@(v => { c.Item.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" />
                         </EditTemplate>
                     </TemplateColumn>
                     <TemplateColumn T="LineEdit" Title="" Editable="false" HeaderStyle="width:40px">
-                        <CellTemplate Context="c"><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(c.Item))" /></CellTemplate>
+                        <CellTemplate Context="c"><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="@L.T("Remove this line")" OnClick="@(() => RemoveLine(c.Item))" /></CellTemplate>
                     </TemplateColumn>
                 </Columns>
             </MudDataGrid>
-            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine" Class="mt-1">加一行</MudButton>
+            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine" Class="mt-1">@L.T("Add a line")</MudButton>
         }
         else
         {
             <MudDataGrid T="InvDocLineView" Items="@doc!.Lines" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="InvDocLineView" Title="行" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="InvDocLineView" Title="商品"><CellTemplate Context="c"><MudLink Href="@($"/gl/items/{c.Item.ItemId}")">@ctx.ItemText(c.Item.ItemId)</MudLink></CellTemplate></TemplateColumn>
-                    <TemplateColumn T="InvDocLineView" Title="批号 / 序列号"><CellTemplate Context="c">@(c.Item.Lot ?? c.Item.Serial)</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="InvDocLineView" Title="到期日" Hidden="@(!IsReceipt)"><CellTemplate Context="c">@c.Item.Expiry</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="InvDocLineView" Title="现有库存"><CellTemplate Context="c">@Stock(c.Item.ItemId, doc.Location).OnHand.ToString("0.###")</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="InvDocLineView" Title="数量"><CellTemplate Context="c">@c.Item.Qty.ToString("0.###")</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="InvDocLineView" Title="单位成本"><CellTemplate Context="c">@postedUnit(c.Item.ItemId).ToString("N4")</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="InvDocLineView" Title="金额"><CellTemplate Context="c">@Money.Round(postedUnit(c.Item.ItemId) * c.Item.Qty).ToString("N2")</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="InvDocLineView" Title="部门"><CellTemplate Context="c">@c.Item.Dept</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="InvDocLineView" Title="项目"><CellTemplate Context="c">@c.Item.Project</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="InvDocLineView" Title="@L.T("Lines")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="InvDocLineView" Title="@L.T("Item")"><CellTemplate Context="c"><MudLink Href="@($"/gl/items/{c.Item.ItemId}")">@ctx.ItemText(c.Item.ItemId)</MudLink></CellTemplate></TemplateColumn>
+                    <TemplateColumn T="InvDocLineView" Title="@L.T("Lot no. / serial no.")"><CellTemplate Context="c">@(c.Item.Lot ?? c.Item.Serial)</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="InvDocLineView" Title="@L.T("Due date")" Hidden="@(!IsReceipt)"><CellTemplate Context="c">@c.Item.Expiry</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="InvDocLineView" Title="@L.T("Stock on hand")"><CellTemplate Context="c">@Stock(c.Item.ItemId, doc.Location).OnHand.ToString("0.###")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="InvDocLineView" Title="@L.T("Quantity")"><CellTemplate Context="c">@c.Item.Qty.ToString("0.###")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="InvDocLineView" Title="@L.T("Unit cost")"><CellTemplate Context="c">@postedUnit(c.Item.ItemId).ToString("N4")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="InvDocLineView" Title="@L.T("Amount")"><CellTemplate Context="c">@Money.Round(postedUnit(c.Item.ItemId) * c.Item.Qty).ToString("N2")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="InvDocLineView" Title="@L.T("Department")"><CellTemplate Context="c">@c.Item.Dept</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="InvDocLineView" Title="@L.T("Project")"><CellTemplate Context="c">@c.Item.Project</CellTemplate></TemplateColumn>
                 </Columns>
             </MudDataGrid>
         }
@@ -211,21 +211,21 @@ else
     @if (open)
     {
         <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
-            @(IsReceipt ? "单位成本不填，按商品当前单位成本入库。" : "发货按库存成本出库。")边填边自动存成草稿，过账后才动库存和总账。
+            @L.T("{0} is saved as a draft automatically while you type; stock and the ledger only move after posting.", IsReceipt ? L.T("If the unit cost is blank, the item's current unit cost is used for the receipt.") : L.T("Issues are taken out at stock cost."))
         </MudText>
     }
 
     <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账@(KindName)</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post the {0}", KindName)</MudText></TitleContent>
         <DialogContent>
-            <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 在 @_location @(IsReceipt ? "收货" : "发货")：</MudText>
-            <MudText>@Lines().Count() 行，合计数量 @Lines().Sum(l => l.Qty).ToString("0.###")，约 <b>@Lines().Sum(Amount).ToString("N2")</b></MudText>
-            <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">金额按当前单位成本估算，实际以过账后的成本为准。</MudText>
+            <MudText Class="mb-2">@L.T("By {0} in {1} {2}:", _date?.ToString("yyyy-MM-dd"), _location, IsReceipt ? L.T("Goods receipt") : L.T("Shipping"))</MudText>
+            <MudText>@L.T("{0} lines, total quantity {1}, about", Lines().Count(), Lines().Sum(l => l.Qty).ToString("0.###")) <b>@Lines().Sum(Amount).ToString("N2")</b></MudText>
+            <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@L.T("The amount is estimated at the current unit cost; the actual is the cost after posting.")</MudText>
             <CorrectionBanner DraftNo="@_no" Chain="true" />
         </DialogContent>
         <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">过账</MudButton>
+            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Posting")</MudButton>
         </DialogActions>
     </MudDialog>
 }
@@ -324,13 +324,13 @@ else
     string? _fLoc;
     DateTime? _fFrom, _fTo;
 
-    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("open", "未过账"), ("posted", "已过账")];
+    static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("open", L.T("Not posted")), ("posted", L.T("Posted"))];
 
     static readonly (string, Dictionary<string, string>)[] ListPresets =
     [
-        ("全部", new()),
-        ("未过账", new() { ["status"] = "open" }),
-        ("已过账", new() { ["status"] = "posted" }),
+        (L.T("All"), new()),
+        (L.T("Not posted"), new() { ["status"] = "open" }),
+        (L.T("Posted"), new() { ["status"] = "posted" }),
     ];
 
     List<InvDocView> ListRows() => Inventory.InvDocs(Book.Me, Kind.ToString())
@@ -358,39 +358,39 @@ else
     List<(string, Action)> ListActive()
     {
         var l = new List<(string, Action)>();
-        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
-        if (_fLoc != null) l.Add(($"仓库 {_fLoc}", () => _fLoc = null));
-        if (_fFrom != null || _fTo != null) l.Add(($"过账日期 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
+        if (_filter != "all") l.Add((L.T("Status {0}", Filters.First(f => f.Key == _filter).Label), () => _filter = "all"));
+        if (_fLoc != null) l.Add((L.T("Warehouse {0}", _fLoc), () => _fLoc = null));
+        if (_fFrom != null || _fTo != null) l.Add((L.T("Posting date {0}", ViewDict.RangeText(_fFrom, _fTo)), () => { _fFrom = null; _fTo = null; }));
         return l;
     }
 
     RenderFragment ListBar => __builder =>
     {
         <FilterButton Active="ListActive()" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="string" @bind-Value="_filter" Label="@L.T("Status")" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
                 @foreach (var (key, label) in Filters) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="_fLoc" Label="仓库" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_fLoc" Label="@L.T("Warehouse")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var l in Load().Locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
             </MudSelect>
-            <DateRangeFilter Label="过账日期" @bind-From="_fFrom" @bind-To="_fTo" />
+            <DateRangeFilter Label="@L.T("Posting date")" @bind-From="_fFrom" @bind-To="_fTo" />
         </FilterButton>
     };
 
     List<DataCol<InvDocView>> ListCols => _listCols ??=
     [
-        DataCol<InvDocView>.Text("no", "编号", d => d.No, MinWidth: 90, Href: d => $"{Base}/{d.No}"),
-        DataCol<InvDocView>.Text("date", "过账日期", d => d.Date, MinWidth: 96),
-        DataCol<InvDocView>.Text("loc", "仓库", d => d.Location),
-        DataCol<InvDocView>.Text("status", "状态", d => d.Status, MinWidth: 70, Cell: StatusCell),
-        DataCol<InvDocView>.Text("bus", "业务类型", d => d.GenBusPostingGroup ?? ""),
-        DataCol<InvDocView>.Text("reason", "原因代码", d => d.ReasonCode ?? ""),
-        DataCol<InvDocView>.Text("memo", "备注", d => d.Memo, MaxWidth: 240),
-        DataCol<InvDocView>.Int("lines", "行数", d => d.Lines.Count),
-        DataCol<InvDocView>.Number("qty", "合计数量", d => d.Lines.Sum(l => l.Qty), Format: "0.###"),
-        DataCol<InvDocView>.Text("doc", "过账单据", d => d.PostedDocument ?? "", Href: d => d.PostedDocument == null ? null : $"/gl/doc/{d.PostedDocument}"),
-        DataCol<InvDocView>.Text("corrects", "更正自", d => Links.GetValueOrDefault(d.No) ?? "", MinWidth: 90,
+        DataCol<InvDocView>.Text("no", L.T("No."), d => d.No, MinWidth: 90, Href: d => $"{Base}/{d.No}"),
+        DataCol<InvDocView>.Text("date", L.T("Posting date"), d => d.Date, MinWidth: 96),
+        DataCol<InvDocView>.Text("loc", L.T("Warehouse"), d => d.Location),
+        DataCol<InvDocView>.Text("status", L.T("Status"), d => d.Status, MinWidth: 70, Cell: StatusCell),
+        DataCol<InvDocView>.Text("bus", L.T("Business type"), d => d.GenBusPostingGroup ?? ""),
+        DataCol<InvDocView>.Text("reason", L.T("Reason code"), d => d.ReasonCode ?? ""),
+        DataCol<InvDocView>.Text("memo", L.T("Notes"), d => d.Memo, MaxWidth: 240),
+        DataCol<InvDocView>.Int("lines", L.T("Line count"), d => d.Lines.Count),
+        DataCol<InvDocView>.Number("qty", L.T("Total quantity"), d => d.Lines.Sum(l => l.Qty), Format: "0.###"),
+        DataCol<InvDocView>.Text("doc", L.T("Posting documents"), d => d.PostedDocument ?? "", Href: d => d.PostedDocument == null ? null : $"/gl/doc/{d.PostedDocument}"),
+        DataCol<InvDocView>.Text("corrects", L.T("Correction of"), d => Links.GetValueOrDefault(d.No) ?? "", MinWidth: 90,
             Href: d => Links.TryGetValue(d.No, out var o) ? PostedDocActions.PostedHref(o) : null),
     ];
     List<DataCol<InvDocView>>? _listCols;
@@ -451,7 +451,7 @@ else
     /// Returns null when saved, else the reason.
     string? SaveDraft()
     {
-        if (_date == null || _location == null) return "要填过账日期和仓库";
+        if (_date == null || _location == null) return L.T("Posting date and warehouse are required");
         InvDocView d;
         try { d = Inventory.SaveInvDoc(Book.Me, _no, Req()); }
         catch (Exception ex) { return ex.Message; }
@@ -470,10 +470,10 @@ else
         foreach (var (l, n) in Lines().Select((l, n) => (l, n + 1)))
         {
             var t = l.Item!.Tracking;
-            if (l.Qty <= 0) { _err = $"第 {n} 行数量要大于 0"; return; }
-            if (t != TrackingCode.None && l.Track.Trim() == "") { _err = $"第 {n} 行 {l.Item.Name} 要填{(t == TrackingCode.Serial ? "序列号" : "批号")}"; return; }
-            if (t == TrackingCode.Serial && l.Qty != 1) { _err = $"第 {n} 行 {l.Item.Name} 按序列号管理，每行数量只能是 1"; return; }
-            if (IsReceipt && t == TrackingCode.LotExpiry && l.Expiry == null) { _err = $"第 {n} 行 {l.Item.Name} 要填到期日"; return; }
+            if (l.Qty <= 0) { _err = L.T("Line {0}: quantity has to be greater than 0", n); return; }
+            if (t != TrackingCode.None && l.Track.Trim() == "") { _err = L.T("Line {0} {1} needs {2}", n, l.Item.Name, (t == TrackingCode.Serial ? L.T("Serial no.") : L.T("Lot no."))); return; }
+            if (t == TrackingCode.Serial && l.Qty != 1) { _err = L.T("Line {0}: {1} is tracked by serial no., so the quantity per line can only be 1", n, l.Item.Name); return; }
+            if (IsReceipt && t == TrackingCode.LotExpiry && l.Expiry == null) { _err = L.T("Line {0}: {1} needs an expiry date", n, l.Item.Name); return; }
         }
         _confirm = true;
     }
@@ -488,19 +488,19 @@ else
         try { var d = Inventory.PostInvDoc(Book.Me, no); _posted = d.PostedDocument; }
         catch (Exception ex) { _err = ex.Message; return; }
         _auto?.Reset();
-        Snackbar.Add($"{no} 已过账，单据 {_posted}", Severity.Success);
+        Snackbar.Add(L.T("{0} posted, document {1}", no, _posted), Severity.Success);
     }
 
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync($"删除{KindName}", $"删除 {no}？", yesText: "删除", cancelText: "取消");
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete {0}", KindName), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Inventory.DeleteInvDoc(Book.Me, no); }
         catch (Exception ex) { _err = ex.Message; return; }
         _auto?.Reset();
-        Snackbar.Add($"已删除 {no}", Severity.Success);
+        Snackbar.Add(L.T("Deleted {0}", no), Severity.Success);
         Nav.NavigateTo(Base);
     }
 }

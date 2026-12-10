@@ -4,46 +4,46 @@
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
 
-<PageTitle>价格表</PageTitle>
+<PageTitle>@L.T("Price lists")</PageTitle>
 <ActionBar>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建价格</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">@L.T("New price")</MudButton>
 </ActionBar>
 <ListViews Page="item-prices" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{ _view = Load(); }
-<DataTable T="PriceLine" Items="Rows()" Columns="Cols" PageKey="item-prices" Empty="@(_view.Rows.Count == 0 ? "还没有价格行" : "没有符合筛选的价格行")" Toolbar="Bar" />
+<DataTable T="PriceLine" Items="Rows()" Columns="Cols" PageKey="item-prices" Empty="@(_view.Rows.Count == 0 ? L.T("No price lines yet") : L.T("No price lines match the filter"))" Toolbar="Bar" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_edit == null ? "新建价格" : "编辑价格")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_edit == null ? L.T("New price") : L.T("Edit price"))</MudText></TitleContent>
     <DialogContent>
         <div class="ll-form-grid two">
-            <MudSelect T="string" Value="_side" ValueChanged="@((string v) => { _side = v; _contact = null; })" Label="方向" Variant="Variant.Outlined" Margin="Margin.Dense">
-                <MudSelectItem T="string" Value="@("sales")">销售价</MudSelectItem>
-                <MudSelectItem T="string" Value="@("purchase")">采购价</MudSelectItem>
+            <MudSelect T="string" Value="_side" ValueChanged="@((string v) => { _side = v; _contact = null; })" Label="@L.T("Direction")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="string" Value="@("sales")">@L.T("Sales price")</MudSelectItem>
+                <MudSelectItem T="string" Value="@("purchase")">@L.T("Purchase price")</MudSelectItem>
             </MudSelect>
             <ItemPicker @bind-Value="_item" Required="true" />
-            <MudSelect T="string" @bind-Value="_contact" Label="@(_side == "sales" ? "客户（空 = 全部客户）" : "供应商（空 = 全部供应商）")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_contact" Label="@(_side == "sales" ? L.T("Customer (blank = all customers)") : L.T("Vendor (blank = all vendors)"))" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var c in _side == "sales" ? _view.Customers : _view.Vendors)
                 {
                     <MudSelectItem T="string" Value="c">@c</MudSelectItem>
                 }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="_currency" Label="币种" Variant="Variant.Outlined" Margin="Margin.Dense">
-                <MudSelectItem T="string" Value="@("")">本币</MudSelectItem>
+            <MudSelect T="string" @bind-Value="_currency" Label="@L.T("Currency")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="string" Value="@("")">@L.T("Local curr.")</MudSelectItem>
                 @foreach (var c in _view.Currencies) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
             </MudSelect>
-            <MudNumericField T="decimal" @bind-Value="_minQty" Label="最小数量" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
-            <MudNumericField T="decimal" @bind-Value="_price" Label="单价" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
-            <DateField @bind-Value="_start" Label="开始日期" Width="100%" />
-            <DateField @bind-Value="_end" Label="结束日期" Width="100%" />
+            <MudNumericField T="decimal" @bind-Value="_minQty" Label="@L.T("Minimum quantity")" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
+            <MudNumericField T="decimal" @bind-Value="_price" Label="@L.T("Unit price")" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" />
+            <DateField @bind-Value="_start" Label="@L.T("From date")" Width="100%" />
+            <DateField @bind-Value="_end" Label="@L.T("End date")" Width="100%" />
         </div>
-        <MudText Typo="Typo.caption" Class="mt-2" Style="color:var(--ll-gray-600)">下单时取能用的价格里最低的一个：同一商品、同一币种，客户/供应商对得上或为全部，数量达到最小数量，日期在起止之间。</MudText>
+        <MudText Typo="Typo.caption" Class="mt-2" Style="color:var(--ll-gray-600)">@L.T("When ordering, the lowest price that applies is used: same item and currency, the customer / vendor matches or is \"all\", quantity reaches the minimum quantity, and the date is within the start and end.")</MudText>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
-        @if (_edit != null) { <MudButton Color="Color.Error" OnClick="@(() => Delete(_edit))">删除</MudButton> }
+        @if (_edit != null) { <MudButton Color="Color.Error" OnClick="@(() => Delete(_edit))">@L.T("Deleted")</MudButton> }
         <MudSpacer />
-        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@(_item == null)">保存</MudButton>
+        <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@(_item == null)">@L.T("Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -53,7 +53,7 @@
     [SupplyParameterFromQuery(Name = "new")] public bool New { get; set; }
 
     const string AllParties = "all";
-    static readonly (string Key, string Label)[] Sides = [("", "全部"), ("sales", "销售价"), ("purchase", "采购价")];
+    static readonly (string Key, string Label)[] Sides = [("", L.T("All")), ("sales", L.T("Sales price")), ("purchase", L.T("Purchase price"))];
     string _fSide = "";
     Item? _fItem;
     string? _fContact;
@@ -61,9 +61,9 @@
     // ---- views and 筛选 ----
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
-        ("全部", new()),
-        ("销售价", new() { ["side"] = "sales" }),
-        ("采购价", new() { ["side"] = "purchase" }),
+        (L.T("All"), new()),
+        (L.T("Sales price"), new() { ["side"] = "sales" }),
+        (L.T("Purchase price"), new() { ["side"] = "purchase" }),
     ];
 
     Dictionary<string, string> ToDict()
@@ -85,22 +85,22 @@
     List<(string, Action)> Active()
     {
         var l = new List<(string, Action)>();
-        if (_fSide != "") l.Add(($"方向 {Sides.First(s => s.Key == _fSide).Label}", () => _fSide = ""));
-        if (_fItem != null) l.Add(($"商品 {_fItem.Name}", () => _fItem = null));
-        if (_fContact != null) l.Add((_fContact == AllParties ? "只看适用全部的" : $"客户/供应商 {_fContact}", () => _fContact = null));
+        if (_fSide != "") l.Add((L.T("Direction {0}", Sides.First(s => s.Key == _fSide).Label), () => _fSide = ""));
+        if (_fItem != null) l.Add((L.T("Item {0}", _fItem.Name), () => _fItem = null));
+        if (_fContact != null) l.Add((_fContact == AllParties ? L.T("Only those that apply to all") : L.T("Customer / vendor {0}", _fContact), () => _fContact = null));
         return l;
     }
 
     RenderFragment Bar => __builder =>
     {
         <FilterButton Active="Active()" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="_fSide" Label="方向" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="string" @bind-Value="_fSide" Label="@L.T("Direction")" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(k => Sides.FirstOrDefault(s => s.Key == k).Label ?? "")">
                 @foreach (var (key, label) in Sides) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
             </MudSelect>
-            <ItemPicker Value="_fItem" ValueChanged="@((Item? i) => _fItem = i)" Label="商品" />
-            <MudSelect T="string" @bind-Value="_fContact" Label="客户/供应商" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="ll-filter-wide">
-                <MudSelectItem T="string" Value="@AllParties">只看适用全部的</MudSelectItem>
+            <ItemPicker Value="_fItem" ValueChanged="@((Item? i) => _fItem = i)" Label="@L.T("Item")" />
+            <MudSelect T="string" @bind-Value="_fContact" Label="@L.T("Customer or vendor")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="ll-filter-wide">
+                <MudSelectItem T="string" Value="@AllParties">@L.T("Only those that apply to all")</MudSelectItem>
                 @foreach (var c in _view.Priced)
                 {
                     <MudSelectItem T="string" Value="c">@c</MudSelectItem>
@@ -157,14 +157,14 @@
 
     List<DataCol<PriceLine>> Cols => _cols ??=
     [
-        DataCol<PriceLine>.Text("side", "方向", p => p.Side == OrderSide.Sales ? "销售价" : "采购价", MinWidth: 70),
-        DataCol<PriceLine>.Text("item", "商品", p => _view.X[p].ItemText, Href: p => $"/gl/items/{p.ItemId}", MinWidth: 160, MaxWidth: 320),
-        DataCol<PriceLine>.Text("contact", "客户/供应商", p => p.ContactId == 0 ? "全部" : _view.X[p].Contact ?? "", MinWidth: 120),
-        DataCol<PriceLine>.Text("currency", "币种", p => p.Currency == "" ? "本币" : p.Currency, MinWidth: 60),
-        DataCol<PriceLine>.Number("minQty", "最小数量", p => p.MinQty, Format: "0.###", BlankZero: true),
-        DataCol<PriceLine>.Money("price", "单价", p => p.UnitPrice, Sum: false),
-        DataCol<PriceLine>.Text("start", "开始日期", p => p.StartDate == null ? "" : p.StartDate.Value.ToString("yyyy-MM-dd"), MinWidth: 96),
-        DataCol<PriceLine>.Text("end", "结束日期", p => p.EndDate == null ? "" : p.EndDate.Value.ToString("yyyy-MM-dd"), MinWidth: 96),
+        DataCol<PriceLine>.Text("side", L.T("Direction"), p => p.Side == OrderSide.Sales ? L.T("Sales price") : L.T("Purchase price"), MinWidth: 70),
+        DataCol<PriceLine>.Text("item", L.T("Item"), p => _view.X[p].ItemText, Href: p => $"/gl/items/{p.ItemId}", MinWidth: 160, MaxWidth: 320),
+        DataCol<PriceLine>.Text("contact", L.T("Customer or vendor"), p => p.ContactId == 0 ? L.T("All") : _view.X[p].Contact ?? "", MinWidth: 120),
+        DataCol<PriceLine>.Text("currency", L.T("Currency"), p => p.Currency == "" ? L.T("Local curr.") : p.Currency, MinWidth: 60),
+        DataCol<PriceLine>.Number("minQty", L.T("Minimum quantity"), p => p.MinQty, Format: "0.###", BlankZero: true),
+        DataCol<PriceLine>.Money("price", L.T("Unit price"), p => p.UnitPrice, Sum: false),
+        DataCol<PriceLine>.Text("start", L.T("From date"), p => p.StartDate == null ? "" : p.StartDate.Value.ToString("yyyy-MM-dd"), MinWidth: 96),
+        DataCol<PriceLine>.Text("end", L.T("End date"), p => p.EndDate == null ? "" : p.EndDate.Value.ToString("yyyy-MM-dd"), MinWidth: 96),
         DataCol<PriceLine>.Text("act", "", p => "", Cell: ActCell, MinWidth: 72, Sortable: false, Filterable: false),
     ];
     List<DataCol<PriceLine>>? _cols;
@@ -172,8 +172,8 @@
 
     RenderFragment ActCell(PriceLine p) => __builder =>
     {
-        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(p))" />
-        <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" title="删除" OnClick="@(() => Delete(p))" />
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="@L.T("Edit")" OnClick="@(() => Open(p))" />
+        <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" title="@L.T("Deleted")" OnClick="@(() => Delete(p))" />
     };
 
     void Open(PriceLine? p)
@@ -193,16 +193,16 @@
         try { if (_edit == null) Trade.AddPrice(Book.Me, r); else Trade.SetPrice(Book.Me, _edit.Id, r); }
         catch (ArgumentException ex) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"{(_edit == null ? "已新建" : "已保存")}价格：{_item.No} {_item.Name} {_price:N2}", Severity.Success);
+        Snackbar.Add(L.T("{0} price: {1} {2} {3:N2}", (_edit == null ? L.T("Newly created") : L.T("Saved")), _item.No, _item.Name, _price), Severity.Success);
     }
 
     async Task Delete(PriceLine p)
     {
-        var ok = await Dialogs.ShowMessageBoxAsync("删除价格", $"删除 {_view.X[p].ItemText} 的这行{(p.Side == OrderSide.Sales ? "销售价" : "采购价")} {p.UnitPrice:N2}？",
-            yesText: "删除", cancelText: "取消");
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete price"), L.T("Delete this line of {0} {1} {2:N2}?", _view.X[p].ItemText, (p.Side == OrderSide.Sales ? L.T("Sales price") : L.T("Purchase price")), p.UnitPrice),
+            yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         Trade.DeletePrice(Book.Me, p.Id);
         _dlg = false;
-        Snackbar.Add("已删除价格行", Severity.Success);
+        Snackbar.Add(L.T("Price line deleted"), Severity.Success);
     }
 }

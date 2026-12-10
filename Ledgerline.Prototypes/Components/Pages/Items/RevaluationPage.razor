@@ -5,14 +5,14 @@
 @* 存货重估 list, like the other draft lists: one row per 存货重估 (未过账 / 已过账) with its posted revaluation documents;
    a revaluation document posted some other way (not from a 存货重估, e.g. through the API) also gets a row, as 已过账.
    新建重估 opens the revaluation journal (several items at once, BC style). *@
-<PageTitle>存货重估</PageTitle>
+<PageTitle>@L.T("Inventory revaluation")</PageTitle>
 <ActionBar>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/items/revaluation/new">新建重估</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/items/revaluation/new">@L.T("New revaluation")</MudButton>
 </ActionBar>
 <ListViews Page="revaluation" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{ (_rows, _items) = (Rows(), Items()); }
 <DataTable T="RevalRow" Items="@(_rows.Where(r => (_filter == "all" || r.Open == (_filter == "open")) && (_fItem == null || r.ItemIds.Contains(_fItem.Value)) && (_fFrom == null || r.Date >= _fFrom) && (_fTo == null || r.Date <= _fTo)).ToList())" Columns="Cols" PageKey="revaluation"
-           RowHref="RowHref" Empty="还没有存货重估。点右上角「新建重估」开始。" Toolbar="Bar" />
+           RowHref="RowHref" Empty="@L.T("No inventory revaluations yet. Click \"New revaluation\" at the top right to start.")" Toolbar="Bar" />
 
 @code {
     // ---- views and 筛选 ----
@@ -20,15 +20,15 @@
     int? _fItem;
     DateTime? _fFrom, _fTo;
 
-    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("open", "未过账"), ("posted", "已过账")];
+    static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("open", L.T("Not posted")), ("posted", L.T("Posted"))];
 
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
-        ("全部", new()),
-        ("未过账", new() { ["status"] = "open" }),
-        ("已过账", new() { ["status"] = "posted" }),
-        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
-        ("本年", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
+        (L.T("All"), new()),
+        (L.T("Not posted"), new() { ["status"] = "open" }),
+        (L.T("Posted"), new() { ["status"] = "posted" }),
+        (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        (L.T("This year"), new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
     ];
 
     Dictionary<string, string> ToDict()
@@ -50,20 +50,20 @@
     List<(string, Action)> Active()
     {
         var l = new List<(string, Action)>();
-        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
-        if (_fItem is { } i) l.Add(($"商品 {_items.FirstOrDefault(x => x.Id == i)?.Name}", () => _fItem = null));
-        if (_fFrom != null || _fTo != null) l.Add(($"期间 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
+        if (_filter != "all") l.Add((L.T("Status {0}", Filters.First(f => f.Key == _filter).Label), () => _filter = "all"));
+        if (_fItem is { } i) l.Add((L.T("Item {0}", _items.FirstOrDefault(x => x.Id == i)?.Name), () => _fItem = null));
+        if (_fFrom != null || _fTo != null) l.Add((L.T("Period {0}", ViewDict.RangeText(_fFrom, _fTo)), () => { _fFrom = null; _fTo = null; }));
         return l;
     }
 
     RenderFragment Bar => __builder =>
     {
         <FilterButton Active="Active()" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="string" @bind-Value="_filter" Label="@L.T("Status")" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
                 @foreach (var (key, label) in Filters) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="int?" @bind-Value="_fItem" Label="商品" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="int?" @bind-Value="_fItem" Label="@L.T("Item")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(id => id is { } x ? _items.FirstOrDefault(i => i.Id == x)?.Name ?? "" : "")">
                 @foreach (var it in _items) { <MudSelectItem T="int?" Value="it.Id">@it.No @it.Name</MudSelectItem> }
             </MudSelect>
@@ -91,16 +91,16 @@
 
     List<DataCol<RevalRow>> Cols => _cols ??=
     [
-        DataCol<RevalRow>.Text("no", "编号", r => r.No ?? "", MinWidth: 90, Href: r => r.No == null ? null : $"/items/revaluation/{r.No}"),
-        DataCol<RevalRow>.Text("date", "过账日期", r => r.Date.ToString("yyyy-MM-dd"), MinWidth: 96),
-        DataCol<RevalRow>.Text("status", "状态", r => r.Status, MinWidth: 70, Cell: StatusCell),
-        DataCol<RevalRow>.Text("loc", "仓库", r => r.Location),
-        DataCol<RevalRow>.Text("reason", "原因代码", r => r.Reason),
-        DataCol<RevalRow>.Text("items", "商品", r => r.Items, MinWidth: 160, MaxWidth: 360, Href: r => r.ItemIds.Count == 1 ? $"/gl/items/{r.ItemIds[0]}" : null),
-        DataCol<RevalRow>.Int("lines", "行数", r => r.Lines),
-        DataCol<RevalRow>.Money("amount", "重估金额", r => r.Amount ?? 0m, BlankZero: true),
-        DataCol<RevalRow>.Text("variance", "差异科目", r => r.Variance, MinWidth: 140),
-        DataCol<RevalRow>.Text("doc", "过账单据", r => string.Join("、", r.PostedDocuments), MaxWidth: 240,
+        DataCol<RevalRow>.Text("no", L.T("No."), r => r.No ?? "", MinWidth: 90, Href: r => r.No == null ? null : $"/items/revaluation/{r.No}"),
+        DataCol<RevalRow>.Text("date", L.T("Posting date"), r => r.Date.ToString("yyyy-MM-dd"), MinWidth: 96),
+        DataCol<RevalRow>.Text("status", L.T("Status"), r => r.Status, MinWidth: 70, Cell: StatusCell),
+        DataCol<RevalRow>.Text("loc", L.T("Warehouse"), r => r.Location),
+        DataCol<RevalRow>.Text("reason", L.T("Reason code"), r => r.Reason),
+        DataCol<RevalRow>.Text("items", L.T("Item"), r => r.Items, MinWidth: 160, MaxWidth: 360, Href: r => r.ItemIds.Count == 1 ? $"/gl/items/{r.ItemIds[0]}" : null),
+        DataCol<RevalRow>.Int("lines", L.T("Line count"), r => r.Lines),
+        DataCol<RevalRow>.Money("amount", L.T("Revaluation amount"), r => r.Amount ?? 0m, BlankZero: true),
+        DataCol<RevalRow>.Text("variance", L.T("Variance account"), r => r.Variance, MinWidth: 140),
+        DataCol<RevalRow>.Text("doc", L.T("Posting documents"), r => string.Join(L.T(" / "), r.PostedDocuments), MaxWidth: 240,
             Href: r => r.PostedDocuments.Count == 1 ? $"/gl/doc/{r.PostedDocuments[0]}" : null),
     ];
     List<DataCol<RevalRow>>? _cols;

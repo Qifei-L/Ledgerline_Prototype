@@ -3,9 +3,9 @@
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 @inject ISnackbar Snackbar
 
-<PageTitle>商品类别</PageTitle>
+<PageTitle>@L.T("Item categories")</PageTitle>
 <ActionBar>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建类别</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">@L.T("New category")</MudButton>
 </ActionBar>
 @{
     var s = _search?.Trim();
@@ -29,14 +29,14 @@
     }
 }
 <DataTable T="CatRow" Items="rows" Columns="Cols" PageKey="categories" Search="false" Sortable="false" Paging="false" Totals="false"
-           Empty="没有匹配的类别" Toolbar="@Bar(kids)" />
+           Empty="@L.T("No matching categories")" Toolbar="@Bar(kids)" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_editId == null ? "新建商品类别" : "编辑商品类别")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_editId == null ? L.T("New item category") : L.T("Edit item category"))</MudText></TitleContent>
     <DialogContent>
-        <MudTextField T="string" @bind-Value="_code" Label="代码" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" />
-        <MudTextField T="string" @bind-Value="_desc" Label="说明" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
-        <MudSelect T="string" @bind-Value="_parent" Label="上级类别" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+        <MudTextField T="string" @bind-Value="_code" Label="@L.T("Code")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" />
+        <MudTextField T="string" @bind-Value="_desc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
+        <MudSelect T="string" @bind-Value="_parent" Label="@L.T("Parent category")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
             @foreach (var (c, depth) in _view.Tree.Where(x => x.Cat.Id != _editId))
             {
                 <MudSelectItem T="string" Value="c.Code" Style="@($"padding-left:{16 + depth * 16}px")">@c.Code</MudSelectItem>
@@ -45,10 +45,10 @@
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
-        @if (_editId != null) { <MudButton Color="Color.Error" OnClick="Delete">删除</MudButton> }
+        @if (_editId != null) { <MudButton Color="Color.Error" OnClick="Delete">@L.T("Deleted")</MudButton> }
         <MudSpacer />
-        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_code)">保存</MudButton>
+        <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_code)">@L.T("Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -91,15 +91,15 @@
     RenderFragment Bar(HashSet<string> kids) => __builder =>
     {
         var none = _view.NoCategory;
-        <MudTextField @bind-Value="_search" Placeholder="搜索类别代码或说明" Immediate="true" DebounceInterval="150" Clearable="true"
+        <MudTextField @bind-Value="_search" Placeholder="@L.T("Search category code or description")" Immediate="true" DebounceInterval="150" Clearable="true"
                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Margin="Margin.Dense" Variant="Variant.Outlined" Class="ll-dt-search" />
-        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => { foreach (var k in kids) _open.Add(k); })">全部展开</MudButton>
-        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _open.Clear())">全部折叠</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => { foreach (var k in kids) _open.Add(k); })">@L.T("Expand all")</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _open.Clear())">@L.T("Collapse all")</MudButton>
         <span class="ll-dt-cnt">
-            共 @_view.Categories 个类别，@_view.Items.ToString("N0") 个商品@(none > 0 ? "，其中 " : "")
+            @L.T("{0} categories, {1} items{2}", _view.Categories, _view.Items.ToString("N0"), none > 0 ? L.T(", of which ") : "")
             @if (none > 0)
             {
-                <a class="ll-dt-link" href="@($"/gl/items?category={Uri.EscapeDataString(ItemFilter.NoCategory)}")">@none.ToString("N0") 个没有类别</a>
+                <a class="ll-dt-link" href="@($"/gl/items?category={Uri.EscapeDataString(ItemFilter.NoCategory)}")">@L.T("{0} without a category", none.ToString("N0"))</a>
             }
         </span>
     };
@@ -114,18 +114,18 @@
 
     List<DataCol<CatRow>> Cols => _cols ??=
     [
-        DataCol<CatRow>.Text("code", "代码", c => c.Code, Cell: TreeCell, MinWidth: 160),
-        DataCol<CatRow>.Text("desc", "说明", c => c.Description, MinWidth: 160),
-        DataCol<CatRow>.Text("parent", "上级类别", c => c.Parent, Default: false),
-        DataCol<CatRow>.Int("direct", "商品数（本级）", c => c.Direct, Format: "N0"),
-        DataCol<CatRow>.Int("total", "商品数（含下级）", c => c.Total, Format: "N0"),
+        DataCol<CatRow>.Text("code", L.T("Code"), c => c.Code, Cell: TreeCell, MinWidth: 160),
+        DataCol<CatRow>.Text("desc", L.T("Description"), c => c.Description, MinWidth: 160),
+        DataCol<CatRow>.Text("parent", L.T("Parent category"), c => c.Parent, Default: false),
+        DataCol<CatRow>.Int("direct", L.T("Items (this level)"), c => c.Direct, Format: "N0"),
+        DataCol<CatRow>.Int("total", L.T("Items (with sub-levels)"), c => c.Total, Format: "N0"),
         DataCol<CatRow>.Text("edit", "", c => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
     List<DataCol<CatRow>>? _cols;
 
     RenderFragment EditCell(CatRow c) => __builder =>
     {
-        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(c.Id))" />
+        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="@L.T("Edit")" OnClick="@(() => Open(c.Id))" />
     };
 
     void Open(int? id)
@@ -147,7 +147,7 @@
         catch (ArgumentException ex) { _err = ex.Message; return; }
         if (_parent != null) _open.Add(_parent);
         _dlg = false;
-        Snackbar.Add($"已保存商品类别 {r.Code}", Severity.Success);
+        Snackbar.Add(L.T("Item category {0} saved", r.Code), Severity.Success);
     }
 
     void Delete()
@@ -156,7 +156,7 @@
         try { Inventory.DeleteCategory(Book.Me, _editId!.Value); }
         catch (ArgumentException ex) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已删除商品类别 {_code}", Severity.Success);
+        Snackbar.Add(L.T("Item category {0} deleted", _code), Severity.Success);
     }
 
     void Toggle(string code) { if (!_open.Remove(code)) _open.Add(code); }

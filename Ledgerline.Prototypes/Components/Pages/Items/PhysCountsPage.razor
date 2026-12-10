@@ -11,64 +11,64 @@
 
 @if (No == null)
 {
-    <PageTitle>实物盘点</PageTitle>
+    <PageTitle>@L.T("Physical count")</PageTitle>
     <ActionBar>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenNew">新建盘点</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenNew">@L.T("New count")</MudButton>
     </ActionBar>
     <ListViews Page="phys-counts" Presets="ListPresets" Current="ListDict()" OnUse="UseListView" />
     <DataTable T="CountRow" Items="@ListRows()" Columns="ListCols" PageKey="phys-counts"
-               RowHref="@(c => $"/items/counts/{c.No}")" Empty="还没有盘点单" Toolbar="ListBar" />
+               RowHref="@(c => $"/items/counts/{c.No}")" Empty="@L.T("No count documents yet")" Toolbar="ListBar" />
 }
 else if ((_cur = LoadCount()) is { } count)
 {
     var open = count.Open;
     var (lossN, loss, gainN, gain) = Totals(count);
-    <PageTitle>盘点 @count.No</PageTitle>
-    <CardPage Title="@($"盘点 {count.No}")" En="Phys. Inventory">
+    <PageTitle>@L.T("Count {0}", count.No)</PageTitle>
+    <CardPage Title="@(L.T("Count {0}", count.No))" En="Phys. Inventory">
         <Actions>
             <DocAttachments Kind="@Ledgerline.Application.Files.DocFileKinds.PhysCount" No="@count.No" />
             @if (open)
             {
                 <AutoSave @ref="_auto" Save="SaveCounted" AfterSave="StateHasChanged" />
             }
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Print" Href="@($"/items/counts/{count.No}/print")">打印盘点表</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Print" Href="@($"/items/counts/{count.No}/print")">@L.T("Print count sheet")</MudButton>
             @if (open)
             {
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="@(() => Delete(count))">删除</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => _confirm = true)">过账</MudButton>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="@(() => Delete(count))">@L.T("Deleted")</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => _confirm = true)">@L.T("Posting")</MudButton>
             }
         </Actions>
         <ChildContent>
-            <FastTab Title="常规">
-                <Field Label="盘点日期" Value="@count.Date.ToString("yyyy-MM-dd")" Importance="Importance.Promoted" />
-                <Field Label="仓库" Value="@count.Location" Importance="Importance.Promoted" />
-                <Field Label="状态" Value="@(open ? "未过账" : "已过账")" />
+            <FastTab Title="@L.T("Common")">
+                <Field Label="@L.T("Count date")" Value="@count.Date.ToString("yyyy-MM-dd")" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Warehouse")" Value="@count.Location" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Status")" Value="@(open ? L.T("Not posted") : L.T("Posted"))" />
                 @if (!open)
                 {
-                    <Field Label="对方科目" Value="@(count.OffsetAccount ?? "按存货调整科目")" />
-                    <Field Label="原因代码" Value="@count.ReasonCode" />
-                    <Field Label="部门" Value="@count.Dept" />
-                    <Field Label="项目" Value="@count.Project" />
+                    <Field Label="@L.T("Offset account")" Value="@(count.OffsetAccount ?? L.T("By inventory adjustment account"))" />
+                    <Field Label="@L.T("Reason code")" Value="@count.ReasonCode" />
+                    <Field Label="@L.T("Department")" Value="@count.Dept" />
+                    <Field Label="@L.T("Project")" Value="@count.Project" />
                 }
-                <Field Label="调整单据" Summary="@count.PostedDocNo">
+                <Field Label="@L.T("Adjustment document")" Summary="@count.PostedDocNo">
                     @if (count.PostedDocNo != "") { <MudLink Href="@($"/gl/doc/{count.PostedDocNo}")" Typo="Typo.inherit">@count.PostedDocNo</MudLink> }
-                    else if (!open) { <span>没有差异，未生成单据</span> }
+                    else if (!open) { <span>@L.T("No differences; no document created")</span> }
                 </Field>
             </FastTab>
             @if (open)
             {
-                <FastTab Title="对方科目和其他" Wide="true" Expanded="@(count.OffsetAccount != null || count.ReasonCode != null || count.Dept != null || count.Project != null)">
+                <FastTab Title="@L.T("Balancing account and others")" Wide="true" Expanded="@(count.OffsetAccount != null || count.ReasonCode != null || count.Dept != null || count.Project != null)">
                     <div class="ll-form-grid">
-                        <AccountPicker Value="@count.OffsetAccount" ValueChanged="@(v => SaveHeader(count, h => h with { OffsetAccount = v }))" Label="对方科目" />
-                        <MudSelect T="string" Value="@count.ReasonCode" ValueChanged="@(v => SaveHeader(count, h => h with { ReasonCode = v }))" Label="原因代码" Clearable="true"
+                        <AccountPicker Value="@count.OffsetAccount" ValueChanged="@(v => SaveHeader(count, h => h with { OffsetAccount = v }))" Label="@L.T("Offset account")" />
+                        <MudSelect T="string" Value="@count.ReasonCode" ValueChanged="@(v => SaveHeader(count, h => h with { ReasonCode = v }))" Label="@L.T("Reason code")" Clearable="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var r in _reasons) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Text</MudSelectItem> }
                         </MudSelect>
-                        <DimPicker Dimension="DEPT" Label="部门" Value="@count.Dept" ValueChanged="@(v => SaveHeader(count, h => h with { Dept = v }))" />
-                        <DimPicker Dimension="PROJECT" Label="项目" Value="@count.Project" ValueChanged="@(v => SaveHeader(count, h => h with { Project = v }))" />
+                        <DimPicker Dimension="DEPT" Label="@L.T("Department")" Value="@count.Dept" ValueChanged="@(v => SaveHeader(count, h => h with { Dept = v }))" />
+                        <DimPicker Dimension="PROJECT" Label="@L.T("Project")" Value="@count.Project" ValueChanged="@(v => SaveHeader(count, h => h with { Project = v }))" />
                     </div>
                     <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
-                        对方科目不选，按一般过账设置的存货调整科目。盘盈行可以填单位成本（入库按它），不填按商品当前单位成本；盘亏行按库存成本出库。
+                        @L.T("If no balancing account is chosen, the inventory adjustment account of the general posting setup is used. Positive-difference lines can have a unit cost (used for the receipt); without it the item's current unit cost is used; negative-difference lines are issued at stock cost.")
                     </MudText>
                 </FastTab>
             }
@@ -76,65 +76,65 @@ else if ((_cur = LoadCount()) is { } count)
     </CardPage>
 
     <div class="ll-count-head">
-        <div class="ll-form-sec" style="margin:0">盘点行（@count.Lines.Count）</div>
+        <div class="ll-form-sec" style="margin:0">@L.T("Count lines ({0})", count.Lines.Count)</div>
         <span class="ll-count-sum">
-            盘亏 @lossN 行 <b class="ll-neg">@loss.ToString("N2")</b>　盘盈 @gainN 行 <b class="ll-pos">@gain.ToString("N2")</b>
+            @L.T("Shortage {0} lines", lossN) <b class="ll-neg">@loss.ToString("N2")</b>@L.T(" Overage {0} lines", gainN) <b class="ll-pos">@gain.ToString("N2")</b>
         </span>
         <MudSpacer />
-        <MudSwitch T="bool" @bind-Value="_onlyDiff" Label="只看有差异的行" Color="Color.Primary" Dense="true" />
+        <MudSwitch T="bool" @bind-Value="_onlyDiff" Label="@L.T("Only lines with differences")" Color="Color.Primary" Dense="true" />
     </div>
     @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@_err</MudAlert> }
     <div @onfocusout="@(() => _auto?.Flush())">
         <DataTable T="LineRow" Items="@(count.Lines.Where(l => !_onlyDiff || Counted(l) != l.QtyCalculated).ToList())" Columns="LineCols(open)"
-                   PageKey="phys-count-lines" Paging="false" Class="ll-count-table" Empty="@(_onlyDiff ? "没有差异的行" : "这张盘点单没有行")" />
+                   PageKey="phys-count-lines" Paging="false" Class="ll-count-table" Empty="@(_onlyDiff ? L.T("Lines with no difference") : L.T("This count document has no lines"))" />
     </div>
 
     <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账 @count.No</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post {0}", count.No)</MudText></TitleContent>
         <DialogContent>
             @if (lossN + gainN == 0)
             {
-                <MudText>实盘数和账面数全部一致，过账后不生成调整单据，盘点单标记为已过账。</MudText>
+                <MudText>@L.T("The counted and book quantities all agree; after posting no adjustment document is created and the count document is marked posted.")</MudText>
             }
             else
             {
-                <MudText Class="mb-2">将按 @count.Date.ToString("yyyy-MM-dd") 生成一张库存调整单：</MudText>
-                <MudText>盘亏 @lossN 行，约 <b class="ll-neg">@loss.ToString("N2")</b></MudText>
-                <MudText>盘盈 @gainN 行，约 <b class="ll-pos">@gain.ToString("N2")</b></MudText>
-                <MudText Typo="Typo.caption" Style="color:var(--ll-muted)">金额按当前单位成本估算，实际以过账后的成本为准。</MudText>
+                <MudText Class="mb-2">@L.T("One stock adjustment document will be created by {0}:", count.Date.ToString("yyyy-MM-dd"))</MudText>
+                <MudText>@L.T("Shortage {0} lines, about", lossN) <b class="ll-neg">@loss.ToString("N2")</b></MudText>
+                <MudText>@L.T("Overage {0} lines, about", gainN) <b class="ll-pos">@gain.ToString("N2")</b></MudText>
+                <MudText Typo="Typo.caption" Style="color:var(--ll-muted)">@L.T("The amount is estimated at the current unit cost; the actual is the cost after posting.")</MudText>
             }
         </DialogContent>
         <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Post(count))">过账</MudButton>
+            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Post(count))">@L.T("Posting")</MudButton>
         </DialogActions>
     </MudDialog>
 }
 else
 {
-    <MudAlert Severity="Severity.Warning">找不到盘点单 @No</MudAlert>
+    <MudAlert Severity="Severity.Warning">@L.T("Count document {0} not found", No)</MudAlert>
 }
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">新建盘点</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("New count")</MudText></TitleContent>
     <DialogContent>
-        <DateField @bind-Value="_date" Label="盘点日期" Required="true" Width="100%" />
-        <MudSelect T="string" @bind-Value="_location" Label="仓库" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+        <DateField @bind-Value="_date" Label="@L.T("Count date")" Required="true" Width="100%" />
+        <MudSelect T="string" @bind-Value="_location" Label="@L.T("Warehouse")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
             @foreach (var l in _look.Locations) { <MudSelectItem T="string" Value="l.Name">@l.Name</MudSelectItem> }
         </MudSelect>
-        <MudSelect T="string" @bind-Value="_category" Label="只盘这个类别（空 = 全部库存商品）" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+        <MudSelect T="string" @bind-Value="_category" Label="@L.T("Count only this category (blank = all stock items)")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
             @foreach (var (cat, depth) in _look.Categories)
             {
                 <MudSelectItem T="string" Value="cat" Style="@($"padding-left:{16 + depth * 16}px")">@cat</MudSelectItem>
             }
         </MudSelect>
-        <MudCheckBox T="bool" @bind-Value="_includeZero" Label="账面为 0 的商品也列出" Color="Color.Primary" Dense="true" Class="mt-2" />
-        <MudText Typo="Typo.caption" Style="color:var(--ll-muted)">按盘点日期算出每个商品（批号/序列号）的账面数量，实盘数量先等于账面数量，再按实际盘到的改。</MudText>
+        <MudCheckBox T="bool" @bind-Value="_includeZero" Label="@L.T("List items with a book quantity of 0 too")" Color="Color.Primary" Dense="true" Class="mt-2" />
+        <MudText Typo="Typo.caption" Style="color:var(--ll-muted)">@L.T("Works out each item's (lot / serial number's) book quantity as of the count date; the counted quantity starts equal to the book quantity, then change it to what was actually counted.")</MudText>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Create" Disabled="@(_date == null || _location == null)">生成盘点单</MudButton>
+        <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Create" Disabled="@(_date == null || _location == null)">@L.T("Create count document")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -150,7 +150,7 @@ else
     readonly Dictionary<int, ElementReference> _inputs = new();
     string? _shown;
 
-    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("open", "未过账"), ("posted", "已过账")];
+    static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("open", L.T("Not posted")), ("posted", L.T("Posted"))];
 
     /// 仓库、类别树、默认仓库：下拉框和筛选面板用，进页面时取好。
     record Look(List<(int Id, string Name)> Locations, List<(string Code, int Depth)> Categories, string? DefaultLocation);
@@ -210,9 +210,9 @@ else
 
     static readonly (string, Dictionary<string, string>)[] ListPresets =
     [
-        ("全部", new()),
-        ("未过账", new() { ["status"] = "open" }),
-        ("已过账", new() { ["status"] = "posted" }),
+        (L.T("All"), new()),
+        (L.T("Not posted"), new() { ["status"] = "open" }),
+        (L.T("Posted"), new() { ["status"] = "posted" }),
     ];
 
     Dictionary<string, string> ListDict()
@@ -234,43 +234,43 @@ else
     List<(string, Action)> ListActive()
     {
         var l = new List<(string, Action)>();
-        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
-        if (_fLoc is { } loc) l.Add(($"仓库 {LocName(loc)}", () => _fLoc = null));
-        if (_fFrom != null || _fTo != null) l.Add(($"盘点日期 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
+        if (_filter != "all") l.Add((L.T("Status {0}", Filters.First(f => f.Key == _filter).Label), () => _filter = "all"));
+        if (_fLoc is { } loc) l.Add((L.T("Warehouse {0}", LocName(loc)), () => _fLoc = null));
+        if (_fFrom != null || _fTo != null) l.Add((L.T("Count date {0}", ViewDict.RangeText(_fFrom, _fTo)), () => { _fFrom = null; _fTo = null; }));
         return l;
     }
 
     RenderFragment ListBar => __builder =>
     {
         <FilterButton Active="ListActive()" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="string" @bind-Value="_filter" Label="@L.T("Status")" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
                 @foreach (var (key, label) in Filters) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="int?" @bind-Value="_fLoc" Label="仓库" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="int?" @bind-Value="_fLoc" Label="@L.T("Warehouse")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(id => id is { } x ? LocName(x) : "")">
                 @foreach (var l in _look.Locations) { <MudSelectItem T="int?" Value="l.Id">@l.Name</MudSelectItem> }
             </MudSelect>
-            <DateRangeFilter Label="盘点日期" @bind-From="_fFrom" @bind-To="_fTo" />
+            <DateRangeFilter Label="@L.T("Count date")" @bind-From="_fFrom" @bind-To="_fTo" />
         </FilterButton>
     };
 
     List<DataCol<CountRow>> ListCols => _listCols ??=
     [
-        DataCol<CountRow>.Text("no", "编号", c => c.No, MinWidth: 90, Href: c => $"/items/counts/{c.No}"),
-        DataCol<CountRow>.Text("date", "盘点日期", c => c.Date.ToString("yyyy-MM-dd"), MinWidth: 96),
-        DataCol<CountRow>.Text("loc", "仓库", c => c.Location),
-        DataCol<CountRow>.Text("status", "状态", c => c.Open ? "未过账" : "已过账", MinWidth: 70, Cell: StatusCell),
-        DataCol<CountRow>.Int("lines", "行数", c => c.Lines),
-        DataCol<CountRow>.Int("diffs", "有差异的行", c => c.Diffs, BlankZero: true),
-        DataCol<CountRow>.Money("diffAmt", "差异金额", c => c.DiffAmt, BlankZero: true),
-        DataCol<CountRow>.Text("doc", "调整单据", c => c.PostedDocNo, Href: c => c.PostedDocNo == "" ? null : $"/gl/doc/{c.PostedDocNo}"),
+        DataCol<CountRow>.Text("no", L.T("No."), c => c.No, MinWidth: 90, Href: c => $"/items/counts/{c.No}"),
+        DataCol<CountRow>.Text("date", L.T("Count date"), c => c.Date.ToString("yyyy-MM-dd"), MinWidth: 96),
+        DataCol<CountRow>.Text("loc", L.T("Warehouse"), c => c.Location),
+        DataCol<CountRow>.Text("status", L.T("Status"), c => c.Open ? L.T("Not posted") : L.T("Posted"), MinWidth: 70, Cell: StatusCell),
+        DataCol<CountRow>.Int("lines", L.T("Line count"), c => c.Lines),
+        DataCol<CountRow>.Int("diffs", L.T("Lines with differences"), c => c.Diffs, BlankZero: true),
+        DataCol<CountRow>.Money("diffAmt", L.T("Difference amount"), c => c.DiffAmt, BlankZero: true),
+        DataCol<CountRow>.Text("doc", L.T("Adjustment document"), c => c.PostedDocNo, Href: c => c.PostedDocNo == "" ? null : $"/gl/doc/{c.PostedDocNo}"),
     ];
     List<DataCol<CountRow>>? _listCols;
 
     RenderFragment StatusCell(CountRow c) => __builder =>
     {
-        <span class="ll-count-tag @(c.Open ? "open" : "")">@(c.Open ? "未过账" : "已过账")</span>
+        <span class="ll-count-tag @(c.Open ? "open" : "")">@(c.Open ? L.T("Not posted") : L.T("Posted"))</span>
     };
 
     // ---------- 盘点单 ----------
@@ -302,16 +302,16 @@ else
 
     List<DataCol<LineRow>> MakeLineCols(bool open) =>
     [
-        DataCol<LineRow>.Int("line", "行", l => l.LineNo, MinWidth: 44, Id: true),
-        DataCol<LineRow>.Text("item", "商品", l => l.ItemText, Href: l => $"/gl/items/{l.ItemId}", MinWidth: 160, MaxWidth: 320),
-        DataCol<LineRow>.Text("lot", "批号", l => l.LotNo, Default: _cur?.AnyLot == true),
-        DataCol<LineRow>.Text("serial", "序列号", l => l.SerialNo, Default: _cur?.AnySerial == true),
-        DataCol<LineRow>.Text("unit", "单位", l => l.Unit, MinWidth: 44),
-        DataCol<LineRow>.Number("calc", "账面数量", l => l.QtyCalculated, Format: "0.###"),
-        DataCol<LineRow>.Number("counted", "实盘数量", l => Counted(l), Format: "0.###", Cell: open ? CountCell : null, MinWidth: 110),
-        DataCol<LineRow>.Number("diff", "差异", l => Counted(l) - l.QtyCalculated, Format: "0.###", BlankZero: true, Cell: DiffCell),
-        DataCol<LineRow>.Number("cost", "单位成本", l => CostOf(l), Format: "N2", Cell: open ? CostCell : null, MinWidth: open ? 120 : 72),
-        DataCol<LineRow>.Money("amount", "差异金额", l => LineAmount(l), BlankZero: true, Cell: AmountCell),
+        DataCol<LineRow>.Int("line", L.T("Lines"), l => l.LineNo, MinWidth: 44, Id: true),
+        DataCol<LineRow>.Text("item", L.T("Item"), l => l.ItemText, Href: l => $"/gl/items/{l.ItemId}", MinWidth: 160, MaxWidth: 320),
+        DataCol<LineRow>.Text("lot", L.T("Lot no."), l => l.LotNo, Default: _cur?.AnyLot == true),
+        DataCol<LineRow>.Text("serial", L.T("Serial no."), l => l.SerialNo, Default: _cur?.AnySerial == true),
+        DataCol<LineRow>.Text("unit", L.T("Unit"), l => l.Unit, MinWidth: 44),
+        DataCol<LineRow>.Number("calc", L.T("Book quantity"), l => l.QtyCalculated, Format: "0.###"),
+        DataCol<LineRow>.Number("counted", L.T("Counted quantity"), l => Counted(l), Format: "0.###", Cell: open ? CountCell : null, MinWidth: 110),
+        DataCol<LineRow>.Number("diff", L.T("Variance"), l => Counted(l) - l.QtyCalculated, Format: "0.###", BlankZero: true, Cell: DiffCell),
+        DataCol<LineRow>.Number("cost", L.T("Unit cost"), l => CostOf(l), Format: "N2", Cell: open ? CostCell : null, MinWidth: open ? 120 : 72),
+        DataCol<LineRow>.Money("amount", L.T("Difference amount"), l => LineAmount(l), BlankZero: true, Cell: AmountCell),
     ];
     List<DataCol<LineRow>>? _openCols, _postedCols;
 
@@ -424,14 +424,14 @@ else
                 var d = Inventory.PhysCountPage(Book.Me);
                 var cats = d.CategoryTree.Select(x => x.Cat.Code).Where(code => d.CategoryPaths.GetValueOrDefault(code)?.Contains(_category) == true).ToHashSet();
                 items = d.Items.Values.Where(i => i.Type == ItemType.Inventory && i.Category != null && cats.Contains(i.Category)).Select(i => i.Name).ToList();
-                if (items.Count == 0) throw new ArgumentException($"类别 {_category} 下没有库存商品");
+                if (items.Count == 0) throw new ArgumentException(L.T("No stock items under category {0}", _category));
             }
             var pc = Inventory.NewPhysCount(Book.Me, new PhysCountReq(_date!.Value, _location!, items, _includeZero));
             c = (pc.No, pc.Lines.Count);
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已生成盘点单 {c.No}，共 {c.Lines} 行", Severity.Success);
+        Snackbar.Add(L.T("Count document {0} created, {1} lines", c.No, c.Lines), Severity.Success);
         Nav.NavigateTo($"/items/counts/{c.No}");
     }
 
@@ -472,19 +472,19 @@ else
         _counted.Clear();
         _costs.Clear();
         _auto?.Reset();
-        Snackbar.Add(postedDocNo == "" ? $"{c.No} 已过账，没有差异" : $"{c.No} 已过账，调整单据 {postedDocNo}", Severity.Success);
+        Snackbar.Add(postedDocNo == "" ? L.T("{0} posted, no differences", c.No) : L.T("{0} posted, adjustment document {1}", c.No, postedDocNo), Severity.Success);
     }
 
     async Task Delete(CountView c)
     {
-        var ok = await Dialogs.ShowMessageBoxAsync("删除盘点单", $"删除 {c.No}（{c.Lines.Count} 行）？录入的实盘数也一起删除。", yesText: "删除", cancelText: "取消");
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete count document"), L.T("Delete {0} ({1} lines)? The counted quantities entered are deleted too.", c.No, c.Lines.Count), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Inventory.DeletePhysCount(Book.Me, c.No); }
         catch (Exception ex) { _err = ex.Message; return; }
         _counted.Clear();
         _auto?.Reset();
-        Snackbar.Add($"已删除 {c.No}", Severity.Success);
+        Snackbar.Add(L.T("Deleted {0}", c.No), Severity.Success);
         Nav.NavigateTo("/items/counts");
     }
 }

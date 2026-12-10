@@ -18,13 +18,13 @@
 }
 @if (Find() is var doc && doc == null && No != "new")
 {
-    <PageTitle>存货重估</PageTitle>
-    <MudAlert Severity="Severity.Warning">找不到存货重估 @No</MudAlert>
+    <PageTitle>@L.T("Inventory revaluation")</PageTitle>
+    <MudAlert Severity="Severity.Warning">@L.T("Inventory revaluation {0} not found", No)</MudAlert>
 }
 else
 {
     var open = doc == null || doc.Status == RevalDraftStatus.Open.StatusText();
-    var title = doc == null ? "新建重估" : $"存货重估 {doc.No}";
+    var title = doc == null ? L.T("New revaluation") : L.T("Inventory revaluation {0}", doc.No);
     <PageTitle>@title</PageTitle>
     <CardPage Title="@title" En="Revaluation Journal">
         <Actions>
@@ -34,59 +34,59 @@ else
                 <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
                 @if (doc != null)
                 {
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">删除</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">@L.T("Deleted")</MudButton>
                 }
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Calculate" OnClick="@(() => _calc = true)">计算库存价值</MudButton>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Calculate" OnClick="@(() => _calc = true)">@L.T("Calculate inventory value")</MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
-                           Disabled="@(!ToPost().Any() || _date == null)">过账</MudButton>
+                           Disabled="@(!ToPost().Any() || _date == null)">@L.T("Posting")</MudButton>
             }
         </Actions>
         <ChildContent>
             @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
             @if (open)
             {
-                <FastTab Title="常规" Wide="true">
+                <FastTab Title="@L.T("Common")" Wide="true">
                     <div class="ll-form-grid">
-                        <DateField Value="_date" ValueChanged="@((DateTime? d) => { _date = d; RefreshAll(); _auto?.EditedNow(); })" Label="过账日期" Required="true" Width="100%" />
-                        <MudSelect T="string" Value="_location" ValueChanged="@((string? v) => { _location = v; RefreshAll(); _auto?.EditedNow(); })" Label="仓库（空 = 全部）" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <DateField Value="_date" ValueChanged="@((DateTime? d) => { _date = d; RefreshAll(); _auto?.EditedNow(); })" Label="@L.T("Posting date")" Required="true" Width="100%" />
+                        <MudSelect T="string" Value="_location" ValueChanged="@((string? v) => { _location = v; RefreshAll(); _auto?.EditedNow(); })" Label="@L.T("Warehouse (blank = all)")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var l in k.Locations) { <MudSelectItem T="string" Value="l.Name">@l.Name</MudSelectItem> }
                         </MudSelect>
-                        <MudSelect T="string" Value="_reason" ValueChanged="@((string? v) => { _reason = v; _auto?.EditedNow(); })" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelect T="string" Value="_reason" ValueChanged="@((string? v) => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var r in k.ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
                         </MudSelect>
-                        <MudSelect T="string" Value="_variance" ValueChanged="@((string? v) => { _variance = v; RefreshAll(); _auto?.EditedNow(); })" Label="重估差异科目" Clearable="true"
-                                   HelperText="@(_variance == null ? "不选就用各商品过账设置里的科目" : null)" HelperTextOnFocus="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelect T="string" Value="_variance" ValueChanged="@((string? v) => { _variance = v; RefreshAll(); _auto?.EditedNow(); })" Label="@L.T("Revaluation variance account")" Clearable="true"
+                                   HelperText="@(_variance == null ? L.T("If not chosen, the accounts in each item's posting setup are used") : null)" HelperTextOnFocus="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var a in k.Accounts) { <MudSelectItem T="string" Value="a.Code">@a.Label</MudSelectItem> }
                         </MudSelect>
-                        <MudTextField T="string" Value="_note" ValueChanged="@(v => { _note = v; _auto?.EditedNow(); })" Label="重估说明" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                      HelperText="写到每张重估单据上" HelperTextOnFocus="true" />
-                        <MudCheckBox T="bool" Value="_updateStd" ValueChanged="@(v => { _updateStd = v; RefreshAll(); _auto?.EditedNow(); })" Label="同时更新标准成本"
+                        <MudTextField T="string" Value="_note" ValueChanged="@(v => { _note = v; _auto?.EditedNow(); })" Label="@L.T("Revaluation reason")" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      HelperText="@L.T("Write to each revaluation document")" HelperTextOnFocus="true" />
+                        <MudCheckBox T="bool" Value="_updateStd" ValueChanged="@(v => { _updateStd = v; RefreshAll(); _auto?.EditedNow(); })" Label="@L.T("Also update standard cost")"
                                      Color="Color.Primary" Dense="true" />
                     </div>
                 </FastTab>
-                <FastTab Title="更多" Expanded="false">
+                <FastTab Title="@L.T("More")" Expanded="false">
                     <div class="ll-form-grid">
-                        <DimPicker Dimension="DEPT" Label="部门" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
-                        <DimPicker Dimension="PROJECT" Label="项目" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
+                        <DimPicker Dimension="DEPT" Label="@L.T("Department")" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
+                        <DimPicker Dimension="PROJECT" Label="@L.T("Project")" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
                     </div>
                 </FastTab>
             }
             else
             {
-                <FastTab Title="常规">
-                    <Field Label="过账日期" Value="@doc!.Date" Importance="Importance.Promoted" />
-                    <Field Label="仓库" Value="@(doc.Location ?? "全部")" Importance="Importance.Promoted" />
-                    <Field Label="原因代码" Value="@doc.ReasonCode" />
-                    <Field Label="重估差异科目" Value="@(doc.VarianceAccount == null ? "按各商品过账设置" : AccLabel(doc.VarianceAccount))" />
-                    <Field Label="重估说明" Value="@doc.Reason" />
-                    <Field Label="同时更新标准成本" Value="@(doc.UpdateStandardCost ? "是" : "否")" />
-                    <Field Label="部门" Value="@doc.Dept" />
-                    <Field Label="项目" Value="@doc.Project" />
-                    <Field Label="状态" Value="@doc.Status" />
-                    <Field Label="过账单据" Summary="@string.Join("、", doc.PostedDocuments)">
+                <FastTab Title="@L.T("Common")">
+                    <Field Label="@L.T("Posting date")" Value="@doc!.Date" Importance="Importance.Promoted" />
+                    <Field Label="@L.T("Warehouse")" Value="@(doc.Location ?? L.T("All"))" Importance="Importance.Promoted" />
+                    <Field Label="@L.T("Reason code")" Value="@doc.ReasonCode" />
+                    <Field Label="@L.T("Revaluation variance account")" Value="@(doc.VarianceAccount == null ? L.T("By each item's posting setup") : AccLabel(doc.VarianceAccount))" />
+                    <Field Label="@L.T("Revaluation reason")" Value="@doc.Reason" />
+                    <Field Label="@L.T("Also update standard cost")" Value="@(doc.UpdateStandardCost ? L.T("Yes") : L.T("No"))" />
+                    <Field Label="@L.T("Department")" Value="@doc.Dept" />
+                    <Field Label="@L.T("Project")" Value="@doc.Project" />
+                    <Field Label="@L.T("Status")" Value="@doc.Status" />
+                    <Field Label="@L.T("Posting documents")" Summary="@string.Join(L.T(" / "), doc.PostedDocuments)">
                         @foreach (var (d, i) in doc.PostedDocuments.Select((d, i) => (d, i)))
                         {
-                            @if (i > 0) { <span>、</span> }
+                            @if (i > 0) { <span>@L.T(" / ")</span> }
                             <MudLink Href="@($"/gl/doc/{d}")" Typo="Typo.inherit">@d</MudLink>
                         }
                     </Field>
@@ -98,37 +98,37 @@ else
     @if (open)
     {
         <div class="ll-count-head">
-            <div class="ll-form-sec" style="margin:0">重估行（@_lines.Count(l => l.Item != null)）</div>
+            <div class="ll-form-sec" style="margin:0">@L.T("Revaluation lines ({0})", _lines.Count(l => l.Item != null))</div>
             <span class="ll-count-sum">
-                减少 @Totals().OutN 行 <b class="ll-neg">@Totals().Out.ToString("N2")</b>　增加 @Totals().InN 行 <b class="ll-pos">@Totals().In.ToString("N2")</b>
+                @L.T("Decrease {0} lines", Totals().OutN) <b class="ll-neg">@Totals().Out.ToString("N2")</b>@L.T(" Increase {0} lines", Totals().InN) <b class="ll-pos">@Totals().In.ToString("N2")</b>
             </span>
         </div>
         <div @onfocusout="@(() => _auto?.Flush())">
             <MudDataGrid T="Line" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="Line" Title="行" Editable="false" HeaderStyle="width:36px">
+                    <TemplateColumn T="Line" Title="@L.T("Lines")" Editable="false" HeaderStyle="width:36px">
                         <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="Line" Title="商品" HeaderStyle="min-width:280px">
+                    <TemplateColumn T="Line" Title="@L.T("Item")" HeaderStyle="min-width:280px">
                         <EditTemplate Context="c">
                             <ItemPicker Value="c.Item.Item" ValueChanged="@(i => Pick(c.Item, i))" Label=""
                                         Where="@(i => i.Type == ItemType.Inventory && _lines.All(o => o == c.Item || o.Item?.Id != i.Id))" />
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="Line" Title="现有库存" Editable="false" HeaderStyle="width:110px">
+                    <TemplateColumn T="Line" Title="@L.T("Stock on hand")" Editable="false" HeaderStyle="width:110px">
                         <CellTemplate Context="c">
                             @if (c.Item.Preview is { } p) { @($"{p.QtyOnHand:#,0.###} {c.Item.Item?.Unit}") }
                             else if (c.Item.Item != null && c.Item.Error != null) { <MudText Typo="Typo.body2" Color="Color.Error">@c.Item.Error</MudText> }
                         </CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="Line" Title="原单位成本" Editable="false" HeaderStyle="width:120px">
+                    <TemplateColumn T="Line" Title="@L.T("Original unit cost")" Editable="false" HeaderStyle="width:120px">
                         <CellTemplate Context="c">@c.Item.Preview?.OldUnitCost.ToString("N4")</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="Line" Title="原价值" Editable="false" HeaderStyle="width:130px">
+                    <TemplateColumn T="Line" Title="@L.T("Original value")" Editable="false" HeaderStyle="width:130px">
                         <CellTemplate Context="c">@c.Item.Preview?.OldValue.ToString("N2")</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="Line" Title="新单位成本" HeaderStyle="width:130px;min-width:130px">
+                    <TemplateColumn T="Line" Title="@L.T("New unit cost")" HeaderStyle="width:130px;min-width:130px">
                         <EditTemplate Context="c">
                             @if (c.Item.Preview != null)
                             {
@@ -137,10 +137,10 @@ else
                             }
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="Line" Title="新价值" Editable="false" HeaderStyle="width:130px">
+                    <TemplateColumn T="Line" Title="@L.T("New value amount")" Editable="false" HeaderStyle="width:130px">
                         <CellTemplate Context="c">@c.Item.Preview?.NewValue.ToString("N2")</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="Line" Title="重估金额" Editable="false" HeaderStyle="width:130px">
+                    <TemplateColumn T="Line" Title="@L.T("Revaluation amount")" Editable="false" HeaderStyle="width:130px">
                         <CellTemplate Context="c">
                             @if (c.Item.Preview is { RevalAmount: not 0 } p)
                             {
@@ -148,49 +148,49 @@ else
                             }
                         </CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="Line" Title="差异科目" Editable="false" HeaderStyle="width:170px">
+                    <TemplateColumn T="Line" Title="@L.T("Variance account")" Editable="false" HeaderStyle="width:170px">
                         <CellTemplate Context="c">@(c.Item.Preview is { } p ? AccLabel(p.VarianceAccountCode) : "")</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="Line" Title="只重估分录" HeaderStyle="width:120px;min-width:120px">
+                    <TemplateColumn T="Line" Title="@L.T("Revalue entry only")" HeaderStyle="width:120px;min-width:120px">
                         <EditTemplate Context="c">
                             @if (c.Item.Item != null)
                             {
-                                <MudNumericField T="int?" Value="c.Item.IleNo" Min="1" HideSpinButtons="true" Placeholder="全部" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                                 HelperText="空 = 重估全部库存" HelperTextOnFocus="true"
+                                <MudNumericField T="int?" Value="c.Item.IleNo" Min="1" HideSpinButtons="true" Placeholder="@L.T("All")" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                 HelperText="@L.T("Blank = revalue all stock")" HelperTextOnFocus="true"
                                                  ValueChanged="@(v => { c.Item.IleNo = v is > 0 ? v : null; Refresh(c.Item); _auto?.EditedNow(); })" />
                             }
                         </EditTemplate>
                     </TemplateColumn>
                     <TemplateColumn T="Line" Title="" Editable="false" HeaderStyle="width:40px">
-                        <CellTemplate Context="c"><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(c.Item))" /></CellTemplate>
+                        <CellTemplate Context="c"><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="@L.T("Remove this line")" OnClick="@(() => RemoveLine(c.Item))" /></CellTemplate>
                     </TemplateColumn>
                 </Columns>
             </MudDataGrid>
-            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine" Class="mt-1">加一行</MudButton>
+            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine" Class="mt-1">@L.T("Add a line")</MudButton>
         </div>
         <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="mt-2">
-            点「计算库存价值」把在库商品都列出来，或一行行加商品；新单位成本先等于现在的单位成本，改了就算出重估金额。边填边自动存成草稿；没有差额的行不过账，每个商品生成一张重估单据。
+            @L.T("Click \"Calculate inventory value\" to list all items in stock, or add items line by line; the new unit cost starts equal to the current unit cost, and changing it works out the revaluation amount. Saved as a draft automatically while you type; lines with no difference are not posted; each item creates one revaluation document.")
         </MudText>
     }
     else
     {
         <div class="ll-count-head">
-            <div class="ll-form-sec" style="margin:0">重估行（@doc!.Lines.Count）</div>
+            <div class="ll-form-sec" style="margin:0">@L.T("Revaluation lines ({0})", doc!.Lines.Count)</div>
         </div>
         <MudDataGrid T="RevalDraftLineView" Items="@doc.Lines" Dense="true" Elevation="0" Outlined="true" Hover="true"
                      SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
             <Columns>
-                <TemplateColumn T="RevalDraftLineView" Title="行" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
-                <TemplateColumn T="RevalDraftLineView" Title="商品"><CellTemplate Context="c"><MudLink Href="@($"/gl/items/{c.Item.ItemId}")">@c.Item.Item</MudLink></CellTemplate></TemplateColumn>
-                <TemplateColumn T="RevalDraftLineView" Title="新单位成本"><CellTemplate Context="c">@c.Item.NewUnitCost.ToString("N4")</CellTemplate></TemplateColumn>
-                <TemplateColumn T="RevalDraftLineView" Title="只重估分录"><CellTemplate Context="c">@(c.Item.ApplyToIleNo is int ile ? $"#{ile}" : "全部")</CellTemplate></TemplateColumn>
-                <TemplateColumn T="RevalDraftLineView" Title="重估单据">
+                <TemplateColumn T="RevalDraftLineView" Title="@L.T("Lines")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                <TemplateColumn T="RevalDraftLineView" Title="@L.T("Item")"><CellTemplate Context="c"><MudLink Href="@($"/gl/items/{c.Item.ItemId}")">@c.Item.Item</MudLink></CellTemplate></TemplateColumn>
+                <TemplateColumn T="RevalDraftLineView" Title="@L.T("New unit cost")"><CellTemplate Context="c">@c.Item.NewUnitCost.ToString("N4")</CellTemplate></TemplateColumn>
+                <TemplateColumn T="RevalDraftLineView" Title="@L.T("Revalue entry only")"><CellTemplate Context="c">@(c.Item.ApplyToIleNo is int ile ? $"#{ile}" : L.T("All"))</CellTemplate></TemplateColumn>
+                <TemplateColumn T="RevalDraftLineView" Title="@L.T("Revaluation documents")">
                     <CellTemplate Context="c">
                         @if (c.Item.PostedDocument != null) { <MudLink Href="@($"/gl/doc/{c.Item.PostedDocument}")">@c.Item.PostedDocument</MudLink> }
-                        else { @("没有差额，未过账") }
+                        else { @(L.T("No difference; not posted")) }
                     </CellTemplate>
                 </TemplateColumn>
-                <TemplateColumn T="RevalDraftLineView" Title="重估金额">
+                <TemplateColumn T="RevalDraftLineView" Title="@L.T("Revaluation amount")">
                     <CellTemplate Context="c">
                         @if (c.Item.Amount is decimal a && a != 0) { <MudText Typo="Typo.body2" Color="@(a < 0 ? Color.Error : Color.Success)">@a.ToString("N2")</MudText> }
                     </CellTemplate>
@@ -200,10 +200,10 @@ else
     }
 
     <MudDialog @bind-Visible="_calc" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">计算库存价值</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Calculate inventory value")</MudText></TitleContent>
         <DialogContent>
-            <MudText Typo="Typo.body2" Class="mb-2">把 @_date?.ToString("yyyy-MM-dd") 在库的商品都加成行，新单位成本先等于现在的单位成本。已在行里的商品不重复加。</MudText>
-            <MudSelect T="string" @bind-Value="_category" Label="商品类别（空 = 全部）" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudText Typo="Typo.body2" Class="mb-2">@L.T("Add every item in stock in {0} as a line; the new unit cost starts equal to the current unit cost. Items already in the lines are not added twice.", _date?.ToString("yyyy-MM-dd"))</MudText>
+            <MudSelect T="string" @bind-Value="_category" Label="@L.T("Item category (blank = all)")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var c in k.Categories)
                 {
                     <MudSelectItem T="string" Value="c">@c</MudSelectItem>
@@ -211,23 +211,23 @@ else
             </MudSelect>
         </DialogContent>
         <DialogActions>
-            <MudButton OnClick="@(() => _calc = false)">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Calculate">计算</MudButton>
+            <MudButton OnClick="@(() => _calc = false)">@L.T("Cancel")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Calculate">@L.T("Calculate")</MudButton>
         </DialogActions>
     </MudDialog>
 
     <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账存货重估</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post inventory revaluation")</MudText></TitleContent>
         <DialogContent>
-            <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 在 @(_location ?? "全部仓库") 过账：</MudText>
-            <MudText>减少 @Totals().OutN 行，<b class="ll-neg">@Totals().Out.ToString("N2")</b></MudText>
-            <MudText>增加 @Totals().InN 行，<b class="ll-pos">@Totals().In.ToString("N2")</b></MudText>
+            <MudText Class="mb-2">@L.T("By {0} in {1}:", _date?.ToString("yyyy-MM-dd"), _location ?? L.T("All warehouses"))</MudText>
+            <MudText>@L.T("Decrease {0} lines,", Totals().OutN)<b class="ll-neg">@Totals().Out.ToString("N2")</b></MudText>
+            <MudText>@L.T("Increase {0} lines,", Totals().InN)<b class="ll-pos">@Totals().In.ToString("N2")</b></MudText>
             @{ var none = _lines.Count(l => l.Item != null) - ToPost().Count(); }
-            @if (none > 0) { <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">没有差额的 @none 行不过账。</MudText> }
+            @if (none > 0) { <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@L.T("{0} lines with no difference are not posted.", none)</MudText> }
         </DialogContent>
         <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">过账</MudButton>
+            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Posting")</MudButton>
         </DialogActions>
     </MudDialog>
 }
@@ -308,7 +308,7 @@ else
     {
         l.Error = null;
         if (l.Item == null) { l.Preview = null; return; }
-        if (_date == null) { l.Preview = null; l.Error = "先填过账日期"; return; }
+        if (_date == null) { l.Preview = null; l.Error = L.T("Fill in the posting date first"); return; }
         try { l.Preview = Inventory.PreviewRevaluation(Book.Me, Req(l)); }
         catch (Exception ex) { l.Preview = null; l.Error = ex.Message; }
     }
@@ -337,7 +337,7 @@ else
     {
         _calc = false;
         _err = null;
-        if (_date == null) { _err = "先填过账日期"; return; }
+        if (_date == null) { _err = L.T("Fill in the posting date first"); return; }
         _lines.RemoveAll(l => l.Item == null);
         var n = 0;
         var items = Inventory.RevaluationForm(Book.Me).InventoryItems.Where(i => _category == null || i.Category == _category).ToList();
@@ -349,7 +349,7 @@ else
             if (l.Preview is { QtyOnHand: > 0 }) { _lines.Add(l); n++; }
         }
         if (_lines.Count == 0) _lines.Add(new());
-        Snackbar.Add(n == 0 ? "没有可加的在库商品" : $"已加 {n} 个在库商品", n == 0 ? Severity.Info : Severity.Success);
+        Snackbar.Add(n == 0 ? L.T("No items in stock to add") : L.T("{0} items in stock added", n), n == 0 ? Severity.Info : Severity.Success);
         if (n > 0) _auto?.EditedNow();
     }
 
@@ -391,7 +391,7 @@ else
     /// Returns null when saved, else the reason.
     string? SaveDraft()
     {
-        if (_date == null) return "要填过账日期";
+        if (_date == null) return L.T("Posting date is required");
         RevalDraftView d;
         try { d = Inventory.SaveRevalDraft(Book.Me, _no, DraftReq()); }
         catch (Exception ex) { return ex.Message; }
@@ -419,7 +419,7 @@ else
     {
         _err = null;
         foreach (var (l, n) in _lines.Select((l, n) => (l, n + 1)))
-            if (l.Item != null && l.Error != null) { _err = $"第 {n} 行 {l.Item.Name}：{l.Error}"; return; }
+            if (l.Item != null && l.Error != null) { _err = L.T("Line {0} {1}: {2}", n, l.Item.Name, l.Error); return; }
         _confirm = true;
     }
 
@@ -435,19 +435,19 @@ else
         try { done = Inventory.PostRevalDraft(Book.Me, no); }
         catch (Exception ex) { _err = ex.Message; return; }
         _auto?.Reset();
-        Snackbar.Add($"已过账 {done.PostedDocuments.Count} 张重估单据：{string.Join("、", done.PostedDocuments)}", Severity.Success);
+        Snackbar.Add(L.T("{0} revaluation documents posted: {1}", done.PostedDocuments.Count, string.Join(L.T(" / "), done.PostedDocuments)), Severity.Success);
     }
 
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync("删除存货重估", $"删除 {no}？", yesText: "删除", cancelText: "取消");
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete inventory revaluation"), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Inventory.DeleteRevalDraft(Book.Me, no); }
         catch (Exception ex) { _err = ex.Message; return; }
         _auto?.Reset();
-        Snackbar.Add($"已删除 {no}", Severity.Success);
+        Snackbar.Add(L.T("Deleted {0}", no), Severity.Success);
         Nav.NavigateTo("/items/revaluation");
     }
 }

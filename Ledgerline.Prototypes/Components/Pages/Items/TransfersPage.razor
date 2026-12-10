@@ -17,30 +17,30 @@
 }
 @if (!ctx.MultiLocation)
 {
-    <PageTitle>调拨单</PageTitle>
-    <MudAlert Severity="Severity.Info">调拨要先在存货功能开关里打开“多仓库”。</MudAlert>
+    <PageTitle>@L.T("Transfer order")</PageTitle>
+    <MudAlert Severity="Severity.Info">@L.T("To transfer, turn on \"Multiple warehouses\" in the inventory feature switches first.")</MudAlert>
 }
 else if (No == null)
 {
-    <PageTitle>调拨单</PageTitle>
+    <PageTitle>@L.T("Transfer order")</PageTitle>
     <ActionBar>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/items/transfers/new">新建调拨单</MudButton>
-        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Tune" OnClick="@(() => OpenSettings(ctx))">调拨设置</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/items/transfers/new">@L.T("New stock transfer")</MudButton>
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Tune" OnClick="@(() => OpenSettings(ctx))">@L.T("Transfer setup")</MudButton>
         <span class="ll-xfer-mode">@ctx.ModeText</span>
     </ActionBar>
     <ListViews Page="transfers" Presets="ListPresets" Current="ListDict()" OnUse="UseListView" />
     <DataTable T="TransferView" Items="@ListRows()" Columns="ListCols" PageKey="transfers"
-               RowHref="@(t => $"/items/transfers/{t.No}")" Empty="还没有调拨单" Toolbar="ListBar" />
+               RowHref="@(t => $"/items/transfers/{t.No}")" Empty="@L.T("No stock transfers yet")" Toolbar="ListBar" />
 }
 else if (Find() is var doc && doc == null && No != "new")
 {
-    <MudAlert Severity="Severity.Warning">找不到调拨单 @No</MudAlert>
+    <MudAlert Severity="Severity.Warning">@L.T("Stock transfer {0} not found", No)</MudAlert>
 }
 else
 {
     var status = doc?.Status ?? TransferStatus.Open.StatusText();
     var open = status == TransferStatus.Open.StatusText();
-    var title = doc == null ? "新建调拨单" : $"调拨单 {doc.No}";
+    var title = doc == null ? L.T("New stock transfer") : L.T("Transfer order {0}", doc.No);
     <PageTitle>@title</PageTitle>
     <CardPage Title="@title" En="Transfer Order">
         <Actions>
@@ -50,14 +50,14 @@ else
                 <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
                 @if (doc != null)
                 {
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">删除</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">@L.T("Deleted")</MudButton>
                 }
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => AskPost(ctx))"
-                           Disabled="@(!Lines().Any())">@(ctx.TwoSteps ? "发货" : "过账")</MudButton>
+                           Disabled="@(!Lines().Any())">@(ctx.TwoSteps ? L.T("Shipping") : L.T("Posting"))</MudButton>
             }
             else if (status == TransferStatus.Shipped.StatusText())
             {
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskReceive">收货</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskReceive">@L.T("Goods receipt")</MudButton>
             }
         </Actions>
         <ChildContent>
@@ -65,51 +65,51 @@ else
             <CorrectionBanner DraftNo="@_no" />
             @if (open)
             {
-                <FastTab Title="常规" Wide="true">
+                <FastTab Title="@L.T("Common")" Wide="true">
                     <div class="ll-form-grid">
-                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="发货日期" Required="true" Width="100%" />
-                        <MudSelect T="string" Value="_from" ValueChanged="@(v => { _from = v; _auto?.EditedNow(); })" Label="调出仓库" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="@L.T("Shipment date")" Required="true" Width="100%" />
+                        <MudSelect T="string" Value="_from" ValueChanged="@(v => { _from = v; _auto?.EditedNow(); })" Label="@L.T("From warehouse")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var l in ctx.Picks) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
                         </MudSelect>
-                        <MudSelect T="string" Value="_to" ValueChanged="@(v => { _to = v; _auto?.EditedNow(); })" Label="调入仓库" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelect T="string" Value="_to" ValueChanged="@(v => { _to = v; _auto?.EditedNow(); })" Label="@L.T("To warehouse")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var l in ctx.Picks) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
                         </MudSelect>
-                        <MudTextField T="string" Value="_memo" ValueChanged="@(v => { _memo = v; _auto?.EditedNow(); })" Label="备注" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudTextField T="string" Value="_memo" ValueChanged="@(v => { _memo = v; _auto?.EditedNow(); })" Label="@L.T("Notes")" Variant="Variant.Outlined" Margin="Margin.Dense" />
                     </div>
                     <div class="ll-xfer-mode mt-2">@ctx.ModeText</div>
                 </FastTab>
-                <FastTab Title="更多" Expanded="@(_docDate != null)">
+                <FastTab Title="@L.T("More")" Expanded="@(_docDate != null)">
                     <div class="ll-form-grid">
-                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var r in Reasons()) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Text</MudSelectItem> }
                         </MudSelect>
-                        <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="单据日期" Width="100%" />
-                        <DimPicker Dimension="DEPT" Label="部门" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
-                        <DimPicker Dimension="PROJECT" Label="项目" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
+                        <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
+                        <DimPicker Dimension="DEPT" Label="@L.T("Department")" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
+                        <DimPicker Dimension="PROJECT" Label="@L.T("Project")" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
                     </div>
-                    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">行上没选部门、项目的，用这里的。</MudText>
+                    <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@L.T("Lines with no department or project use the ones here.")</MudText>
                 </FastTab>
             }
             else
             {
-                <FastTab Title="常规">
-                    <Field Label="发货日期" Value="@doc!.ShipmentDate" Importance="Importance.Promoted" />
-                    <Field Label="调出仓库" Value="@doc.From" Importance="Importance.Promoted" />
-                    <Field Label="调入仓库" Value="@doc.To" Importance="Importance.Promoted" />
-                    @if (doc.InTransit != null) { <Field Label="在途仓库" Value="@doc.InTransit" /> }
-                    <Field Label="收货日期" Value="@doc.ReceiptDate" />
-                    <Field Label="备注" Value="@doc.Memo" />
-                    <Field Label="原因代码" Value="@doc.ReasonCode" />
-                    <Field Label="单据日期" Value="@(doc.DocumentDate ?? "过账日期")" />
-                    <Field Label="部门" Value="@doc.Dept" />
-                    <Field Label="项目" Value="@doc.Project" />
-                    <Field Label="状态" Value="@doc.Status" />
-                    <Field Label="@(doc.InTransit == null ? "过账单据" : "发货单据")" Summary="@doc.ShipDocument">
+                <FastTab Title="@L.T("Common")">
+                    <Field Label="@L.T("Shipment date")" Value="@doc!.ShipmentDate" Importance="Importance.Promoted" />
+                    <Field Label="@L.T("From warehouse")" Value="@doc.From" Importance="Importance.Promoted" />
+                    <Field Label="@L.T("To warehouse")" Value="@doc.To" Importance="Importance.Promoted" />
+                    @if (doc.InTransit != null) { <Field Label="@L.T("In-transit warehouse")" Value="@doc.InTransit" /> }
+                    <Field Label="@L.T("Receipt date")" Value="@doc.ReceiptDate" />
+                    <Field Label="@L.T("Notes")" Value="@doc.Memo" />
+                    <Field Label="@L.T("Reason code")" Value="@doc.ReasonCode" />
+                    <Field Label="@L.T("Document date")" Value="@(doc.DocumentDate ?? L.T("Posting date"))" />
+                    <Field Label="@L.T("Department")" Value="@doc.Dept" />
+                    <Field Label="@L.T("Project")" Value="@doc.Project" />
+                    <Field Label="@L.T("Status")" Value="@doc.Status" />
+                    <Field Label="@(doc.InTransit == null ? L.T("Posting documents") : L.T("Shipment document"))" Summary="@doc.ShipDocument">
                         <MudLink Href="@($"/gl/doc/{doc.ShipDocument}")" Typo="Typo.inherit">@doc.ShipDocument</MudLink>
                     </Field>
                     @if (doc.InTransit != null && doc.ReceiveDocument != null)
                     {
-                        <Field Label="收货单据" Summary="@doc.ReceiveDocument">
+                        <Field Label="@L.T("Receiving document")" Summary="@doc.ReceiveDocument">
                             <MudLink Href="@($"/gl/doc/{doc.ReceiveDocument}")" Typo="Typo.inherit">@doc.ReceiveDocument</MudLink>
                         </Field>
                     }
@@ -119,8 +119,8 @@ else
     </CardPage>
 
     <div class="ll-count-head">
-        <div class="ll-form-sec" style="margin:0">调拨行（@(open ? Lines().Count() : doc!.Lines.Count)）</div>
-        <span class="ll-count-sum">合计数量 <b>@((open ? Lines().Sum(l => l.Qty) : doc!.Lines.Sum(l => l.Qty)).ToString("0.###"))</b></span>
+        <div class="ll-form-sec" style="margin:0">@L.T("Transfer lines ({0})", open ? Lines().Count() : doc!.Lines.Count)</div>
+        <span class="ll-count-sum">@L.T("Total quantity") <b>@((open ? Lines().Sum(l => l.Qty) : doc!.Lines.Sum(l => l.Qty)).ToString("0.###"))</b></span>
     </div>
     <div @onfocusout="@(() => _auto?.Flush())">
         @if (open)
@@ -128,111 +128,111 @@ else
             <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="LineEdit" Title="行" Editable="false" HeaderStyle="width:36px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Lines")" Editable="false" HeaderStyle="width:36px">
                         <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="商品" HeaderStyle="min-width:280px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Item")" HeaderStyle="min-width:280px">
                         <EditTemplate Context="c">
                             <ItemPicker Value="c.Item.Item" ValueChanged="@(i => Pick(c.Item, i))" Label="" Where="@(i => i.Type == ItemType.Inventory)" />
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="批号 / 序列号" HeaderStyle="width:160px;min-width:160px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Lot no. / serial no.")" HeaderStyle="width:160px;min-width:160px">
                         <EditTemplate Context="c">
                             @{ var t = c.Item.Item?.Tracking ?? TrackingCode.None; }
                             @if (t != TrackingCode.None)
                             {
                                 <MudTextField T="string" Value="c.Item.Track" ValueChanged="@(v => { c.Item.Track = v ?? ""; _auto?.Edited(); })" Immediate="true"
-                                              Placeholder="@(t == TrackingCode.Serial ? "序列号" : "批号")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                              Placeholder="@(t == TrackingCode.Serial ? L.T("Serial no.") : L.T("Lot no."))" Variant="Variant.Outlined" Margin="Margin.Dense" />
                             }
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="调出仓库现有" Editable="false" HeaderStyle="width:140px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Transfer-from warehouse on hand")" Editable="false" HeaderStyle="width:140px">
                         <CellTemplate Context="c">@(c.Item.Item == null ? "" : $"{OnHand(c.Item.Item.Id, _from):0.###} {c.Item.Item.Unit}")</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="数量" HeaderStyle="width:120px;min-width:120px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Quantity")" HeaderStyle="width:120px;min-width:120px">
                         <EditTemplate Context="c">
                             <MudNumericField T="decimal?" Value="@(c.Item.Qty == 0 ? null : c.Item.Qty)" ValueChanged="@(v => { c.Item.Qty = v ?? 0; _auto?.Edited(); })" Min="0" HideSpinButtons="true" Immediate="true"
                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="部门" HeaderStyle="width:130px;min-width:130px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Department")" HeaderStyle="width:130px;min-width:130px">
                         <EditTemplate Context="c">
                             <DimPicker Dimension="DEPT" Value="@c.Item.Dept" ValueChanged="@(v => { c.Item.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" />
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="项目" HeaderStyle="width:130px;min-width:130px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Project")" HeaderStyle="width:130px;min-width:130px">
                         <EditTemplate Context="c">
                             <DimPicker Dimension="PROJECT" Value="@c.Item.Project" ValueChanged="@(v => { c.Item.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" />
                         </EditTemplate>
                     </TemplateColumn>
                     <TemplateColumn T="LineEdit" Title="" Editable="false" HeaderStyle="width:40px">
-                        <CellTemplate Context="c"><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(c.Item))" /></CellTemplate>
+                        <CellTemplate Context="c"><MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="@L.T("Remove this line")" OnClick="@(() => RemoveLine(c.Item))" /></CellTemplate>
                     </TemplateColumn>
                 </Columns>
             </MudDataGrid>
-            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine" Class="mt-1">加一行</MudButton>
+            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine" Class="mt-1">@L.T("Add a line")</MudButton>
         }
         else
         {
             <MudDataGrid T="TransferLineView" Items="@doc!.Lines" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="TransferLineView" Title="行" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="TransferLineView" Title="商品"><CellTemplate Context="c"><MudLink Href="@($"/gl/items/{c.Item.ItemId}")">@ctx.ItemText(c.Item.ItemId)</MudLink></CellTemplate></TemplateColumn>
-                    <TemplateColumn T="TransferLineView" Title="批号 / 序列号"><CellTemplate Context="c">@(c.Item.Lot ?? c.Item.Serial)</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="TransferLineView" Title="调出仓库现有"><CellTemplate Context="c">@OnHand(c.Item.ItemId, doc.From).ToString("0.###")</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="TransferLineView" Title="数量"><CellTemplate Context="c">@c.Item.Qty.ToString("0.###")</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="TransferLineView" Title="部门"><CellTemplate Context="c">@c.Item.Dept</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="TransferLineView" Title="项目"><CellTemplate Context="c">@c.Item.Project</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="TransferLineView" Title="@L.T("Lines")" HeaderStyle="width:36px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="TransferLineView" Title="@L.T("Item")"><CellTemplate Context="c"><MudLink Href="@($"/gl/items/{c.Item.ItemId}")">@ctx.ItemText(c.Item.ItemId)</MudLink></CellTemplate></TemplateColumn>
+                    <TemplateColumn T="TransferLineView" Title="@L.T("Lot no. / serial no.")"><CellTemplate Context="c">@(c.Item.Lot ?? c.Item.Serial)</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="TransferLineView" Title="@L.T("Transfer-from warehouse on hand")"><CellTemplate Context="c">@OnHand(c.Item.ItemId, doc.From).ToString("0.###")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="TransferLineView" Title="@L.T("Quantity")"><CellTemplate Context="c">@c.Item.Qty.ToString("0.###")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="TransferLineView" Title="@L.T("Department")"><CellTemplate Context="c">@c.Item.Dept</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="TransferLineView" Title="@L.T("Project")"><CellTemplate Context="c">@c.Item.Project</CellTemplate></TemplateColumn>
                 </Columns>
             </MudDataGrid>
         }
     </div>
 
     <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(ctx.TwoSteps ? "发货" : "过账调拨单")</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(ctx.TwoSteps ? L.T("Shipping") : L.T("Post stock transfer"))</MudText></TitleContent>
         <DialogContent>
-            <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd")，从 @_from 调到 @(ctx.TwoSteps ? $"在途仓库 {ctx.Transit}" : _to)：</MudText>
-            <MudText>@Lines().Count() 行，合计数量 @Lines().Sum(l => l.Qty).ToString("0.###")</MudText>
-            @if (ctx.TwoSteps) { <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">到货后在这张调拨单上点“收货”，货才进 @_to。</MudText> }
+            <MudText Class="mb-2">@L.T("By {0}, transfer from {1} to {2}:", _date?.ToString("yyyy-MM-dd"), _from, ctx.TwoSteps ? L.T("In-transit warehouse {0}", ctx.Transit) : _to)</MudText>
+            <MudText>@L.T("{0} lines, total quantity {1}", Lines().Count(), Lines().Sum(l => l.Qty).ToString("0.###"))</MudText>
+            @if (ctx.TwoSteps) { <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@L.T("After the goods arrive, click \"Receive\" on this transfer so they enter {0}.", _to)</MudText> }
             <CorrectionBanner DraftNo="@_no" Chain="true" />
         </DialogContent>
         <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Post(ctx.TwoSteps))">@(ctx.TwoSteps ? "发货" : "过账")</MudButton>
+            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Post(ctx.TwoSteps))">@(ctx.TwoSteps ? L.T("Shipping") : L.T("Posting"))</MudButton>
         </DialogActions>
     </MudDialog>
 
     <MudDialog @bind-Visible="_receive" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">收货</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Goods receipt")</MudText></TitleContent>
         <DialogContent>
-            <DateField @bind-Value="_receiptDate" Label="收货日期" Required="true" Width="100%" />
-            <MudText Class="mt-2">从在途仓库 @doc?.InTransit 收进 @doc?.To。</MudText>
+            <DateField @bind-Value="_receiptDate" Label="@L.T("Receipt date")" Required="true" Width="100%" />
+            <MudText Class="mt-2">@L.T("Receive from in-transit warehouse {0} into {1}.", doc?.InTransit, doc?.To)</MudText>
             @if (_dlgErr != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_dlgErr</MudAlert> }
         </DialogContent>
         <DialogActions>
-            <MudButton OnClick="@(() => _receive = false)">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Receive" Disabled="@(_receiptDate == null)">收货</MudButton>
+            <MudButton OnClick="@(() => _receive = false)">@L.T("Cancel")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Receive" Disabled="@(_receiptDate == null)">@L.T("Goods receipt")</MudButton>
         </DialogActions>
     </MudDialog>
 }
 
 <MudDialog @bind-Visible="_settings" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">调拨设置</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Transfer setup")</MudText></TitleContent>
     <DialogContent>
         <MudRadioGroup T="int" @bind-Value="_steps">
-            <MudRadio T="int" Value="1" Color="Color.Primary">一步：过账时直接从调出仓库到调入仓库</MudRadio>
-            <MudRadio T="int" Value="2" Color="Color.Primary">两步：先发货到在途仓库，到货后再收货</MudRadio>
+            <MudRadio T="int" Value="1" Color="Color.Primary">@L.T("One step: on posting, goods go straight from the transfer-from to the transfer-to warehouse")</MudRadio>
+            <MudRadio T="int" Value="2" Color="Color.Primary">@L.T("Two steps: ship first to the in-transit warehouse, then receive on arrival")</MudRadio>
         </MudRadioGroup>
-        <MudSelect T="string" @bind-Value="_transit" Label="在途仓库" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"
-                   HelperText="两步调拨时货在路上记在这个仓库，它不能当调出或调入仓库">
+        <MudSelect T="string" @bind-Value="_transit" Label="@L.T("In-transit warehouse")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"
+                   HelperText="@L.T("In a two-step transfer, goods on the road are recorded in this warehouse; it cannot be a transfer-from or transfer-to warehouse")">
             @foreach (var l in ctx.Locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
         </MudSelect>
         @if (_dlgErr != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_dlgErr</MudAlert> }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => _settings = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveSettings">保存</MudButton>
+        <MudButton OnClick="@(() => _settings = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveSettings">@L.T("Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -244,7 +244,7 @@ else
         public bool TwoSteps => Steps == 2;
         /// Locations a transfer can go from or to: every one but the 在途仓库.
         public List<string> Picks => Locations.Where(l => l != Transit).ToList();
-        public string ModeText => TwoSteps ? $"两步调拨：先发货到在途仓库 {Transit}，到货后再收货" : "一步调拨：过账时直接从调出仓库到调入仓库";
+        public string ModeText => TwoSteps ? L.T("Two-step transfer: ship first to in-transit warehouse {0}, then receive on arrival", Transit) : L.T("One-step transfer: on posting, goods move straight from the transfer-from to the transfer-to warehouse");
         public string ItemText(int id) => Items.GetValueOrDefault(id, $"#{id}");
     }
 
@@ -321,14 +321,14 @@ else
     string? _fFrom, _fTo;
     DateTime? _fStart, _fEnd;
 
-    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("open", "未过账"), ("shipped", "已发货"), ("received", "已收货")];
+    static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("open", L.T("Not posted")), ("shipped", L.T("Shipped")), ("received", L.T("Received"))];
 
     static readonly (string, Dictionary<string, string>)[] ListPresets =
     [
-        ("全部", new()),
-        ("未过账", new() { ["status"] = "open" }),
-        ("在途", new() { ["status"] = "shipped" }),
-        ("已收货", new() { ["status"] = "received" }),
+        (L.T("All"), new()),
+        (L.T("Not posted"), new() { ["status"] = "open" }),
+        (L.T("In transit"), new() { ["status"] = "shipped" }),
+        (L.T("Received"), new() { ["status"] = "received" }),
     ];
 
     static string? StatusOf(string key) => key switch
@@ -364,10 +364,10 @@ else
     List<(string, Action)> ListActive()
     {
         var l = new List<(string, Action)>();
-        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
-        if (_fFrom != null) l.Add(($"调出 {_fFrom}", () => _fFrom = null));
-        if (_fTo != null) l.Add(($"调入 {_fTo}", () => _fTo = null));
-        if (_fStart != null || _fEnd != null) l.Add(($"发货日期 {ViewDict.RangeText(_fStart, _fEnd)}", () => { _fStart = null; _fEnd = null; }));
+        if (_filter != "all") l.Add((L.T("Status {0}", Filters.First(f => f.Key == _filter).Label), () => _filter = "all"));
+        if (_fFrom != null) l.Add((L.T("Transfer-out {0}", _fFrom), () => _fFrom = null));
+        if (_fTo != null) l.Add((L.T("Transfer-in {0}", _fTo), () => _fTo = null));
+        if (_fStart != null || _fEnd != null) l.Add((L.T("Shipment date {0}", ViewDict.RangeText(_fStart, _fEnd)), () => { _fStart = null; _fEnd = null; }));
         return l;
     }
 
@@ -375,35 +375,35 @@ else
     {
         var locations = Load().Locations;
         <FilterButton Active="ListActive()" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="string" @bind-Value="_filter" Label="@L.T("Status")" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
                 @foreach (var (key, label) in Filters) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="_fFrom" Label="调出仓库" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_fFrom" Label="@L.T("From warehouse")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var l in locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="_fTo" Label="调入仓库" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_fTo" Label="@L.T("To warehouse")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var l in locations) { <MudSelectItem T="string" Value="l">@l</MudSelectItem> }
             </MudSelect>
-            <DateRangeFilter Label="发货日期" @bind-From="_fStart" @bind-To="_fEnd" />
+            <DateRangeFilter Label="@L.T("Shipment date")" @bind-From="_fStart" @bind-To="_fEnd" />
         </FilterButton>
     };
 
     List<DataCol<TransferView>> ListCols => _listCols ??=
     [
-        DataCol<TransferView>.Text("no", "编号", t => t.No, MinWidth: 90, Href: t => $"/items/transfers/{t.No}"),
-        DataCol<TransferView>.Text("date", "发货日期", t => t.ShipmentDate, MinWidth: 96),
-        DataCol<TransferView>.Text("from", "调出仓库", t => t.From),
-        DataCol<TransferView>.Text("to", "调入仓库", t => t.To),
-        DataCol<TransferView>.Text("status", "状态", t => t.Status, MinWidth: 70, Cell: StatusCell),
-        DataCol<TransferView>.Text("received", "收货日期", t => t.ReceiptDate ?? "", MinWidth: 96),
-        DataCol<TransferView>.Text("memo", "备注", t => t.Memo, MaxWidth: 240),
-        DataCol<TransferView>.Int("lines", "行数", t => t.Lines.Count),
-        DataCol<TransferView>.Number("qty", "合计数量", t => t.Lines.Sum(l => l.Qty), Format: "0.###"),
-        DataCol<TransferView>.Text("ship", "发货单据", t => t.ShipDocument ?? "", Href: t => t.ShipDocument == null ? null : $"/gl/doc/{t.ShipDocument}"),
-        DataCol<TransferView>.Text("recv", "收货单据", t => t.InTransit == null ? "" : t.ReceiveDocument ?? "",
+        DataCol<TransferView>.Text("no", L.T("No."), t => t.No, MinWidth: 90, Href: t => $"/items/transfers/{t.No}"),
+        DataCol<TransferView>.Text("date", L.T("Shipment date"), t => t.ShipmentDate, MinWidth: 96),
+        DataCol<TransferView>.Text("from", L.T("From warehouse"), t => t.From),
+        DataCol<TransferView>.Text("to", L.T("To warehouse"), t => t.To),
+        DataCol<TransferView>.Text("status", L.T("Status"), t => t.Status, MinWidth: 70, Cell: StatusCell),
+        DataCol<TransferView>.Text("received", L.T("Receipt date"), t => t.ReceiptDate ?? "", MinWidth: 96),
+        DataCol<TransferView>.Text("memo", L.T("Notes"), t => t.Memo, MaxWidth: 240),
+        DataCol<TransferView>.Int("lines", L.T("Line count"), t => t.Lines.Count),
+        DataCol<TransferView>.Number("qty", L.T("Total quantity"), t => t.Lines.Sum(l => l.Qty), Format: "0.###"),
+        DataCol<TransferView>.Text("ship", L.T("Shipment document"), t => t.ShipDocument ?? "", Href: t => t.ShipDocument == null ? null : $"/gl/doc/{t.ShipDocument}"),
+        DataCol<TransferView>.Text("recv", L.T("Receiving document"), t => t.InTransit == null ? "" : t.ReceiveDocument ?? "",
             Href: t => t.InTransit == null || t.ReceiveDocument == null ? null : $"/gl/doc/{t.ReceiveDocument}"),
-        DataCol<TransferView>.Text("corrects", "更正自", t => Links.GetValueOrDefault(t.No) ?? "", MinWidth: 90,
+        DataCol<TransferView>.Text("corrects", L.T("Correction of"), t => Links.GetValueOrDefault(t.No) ?? "", MinWidth: 90,
             Href: t => Links.TryGetValue(t.No, out var o) ? PostedDocActions.PostedHref(o) : null),
     ];
     List<DataCol<TransferView>>? _listCols;
@@ -430,7 +430,7 @@ else
         try { Inventory.SetInventorySettings(Book.Me, new InventorySettingsReq(TransferSteps: _steps, InTransitLocation: _transit ?? "")); }
         catch (Exception ex) { _dlgErr = ex.Message; return; }
         _settings = false;
-        Snackbar.Add("调拨设置已保存", Severity.Success);
+        Snackbar.Add(L.T("Transfer setup saved"), Severity.Success);
     }
 
     // ---------- card ----------
@@ -480,7 +480,7 @@ else
     /// Returns null when saved, else the reason.
     string? SaveDraft()
     {
-        if (_date == null || _from == null || _to == null) return "要填发货日期、调出仓库和调入仓库";
+        if (_date == null || _from == null || _to == null) return L.T("Shipment date, transfer-from warehouse and transfer-to warehouse are required");
         TransferView t;
         try { t = Inventory.SaveTransfer(Book.Me, _no, Req()); }
         catch (Exception ex) { return ex.Message; }
@@ -496,13 +496,13 @@ else
     void AskPost(Ctx ctx)
     {
         _err = null;
-        if (ctx.TwoSteps && ctx.Transit == null) { _err = "两步调拨要先在调拨设置里选在途仓库"; return; }
+        if (ctx.TwoSteps && ctx.Transit == null) { _err = L.T("For two-step transfers, choose the in-transit warehouse in the transfer setup first"); return; }
         foreach (var (l, n) in Lines().Select((l, n) => (l, n + 1)))
         {
             var t = l.Item!.Tracking;
-            if (l.Qty <= 0) { _err = $"第 {n} 行数量要大于 0"; return; }
-            if (t != TrackingCode.None && l.Track.Trim() == "") { _err = $"第 {n} 行 {l.Item.Name} 要填{(t == TrackingCode.Serial ? "序列号" : "批号")}"; return; }
-            if (t == TrackingCode.Serial && l.Qty != 1) { _err = $"第 {n} 行 {l.Item.Name} 按序列号管理，每行数量只能是 1"; return; }
+            if (l.Qty <= 0) { _err = L.T("Line {0}: quantity has to be greater than 0", n); return; }
+            if (t != TrackingCode.None && l.Track.Trim() == "") { _err = L.T("Line {0} {1} needs {2}", n, l.Item.Name, (t == TrackingCode.Serial ? L.T("Serial no.") : L.T("Lot no."))); return; }
+            if (t == TrackingCode.Serial && l.Qty != 1) { _err = L.T("Line {0}: {1} is tracked by serial no., so the quantity per line can only be 1", n, l.Item.Name); return; }
         }
         _confirm = true;
     }
@@ -517,7 +517,7 @@ else
         try { var t = twoSteps ? Inventory.ShipTransfer(Book.Me, no) : Inventory.PostTransfer(Book.Me, no); _posted = t.ShipDocument; }
         catch (Exception ex) { _err = ex.Message; return; }
         _auto?.Reset();
-        Snackbar.Add(twoSteps ? $"{no} 已发货，单据 {_posted}" : $"{no} 已过账，单据 {_posted}", Severity.Success);
+        Snackbar.Add(twoSteps ? L.T("{0} shipped, document {1}", no, _posted) : L.T("{0} posted, document {1}", no, _posted), Severity.Success);
     }
 
     void AskReceive()
@@ -533,19 +533,19 @@ else
         try { t = Inventory.ReceiveTransfer(Book.Me, _no!, _receiptDate!.Value); }
         catch (Exception ex) { _dlgErr = ex.Message; return; }
         _receive = false;
-        Snackbar.Add($"{t.No} 已收货，单据 {t.ReceiveDocument}", Severity.Success);
+        Snackbar.Add(L.T("{0} received, document {1}", t.No, t.ReceiveDocument), Severity.Success);
     }
 
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync("删除调拨单", $"删除 {no}？", yesText: "删除", cancelText: "取消");
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete stock transfer"), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Inventory.DeleteTransfer(Book.Me, no); }
         catch (Exception ex) { _err = ex.Message; return; }
         _auto?.Reset();
-        Snackbar.Add($"已删除 {no}", Severity.Success);
+        Snackbar.Add(L.T("Deleted {0}", no), Severity.Success);
         Nav.NavigateTo("/items/transfers");
     }
 }
