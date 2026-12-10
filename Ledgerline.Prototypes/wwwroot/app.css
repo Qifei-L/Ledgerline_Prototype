@@ -1672,6 +1672,10 @@ h1:focus { outline: none; }
 .ll-user-chip { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--ll-text); font-size: var(--ll-fs-sm); white-space: nowrap; }
 .ll-logout button { width: 100%; text-align: left; background: none; border: 0; padding: 6px 16px; font: inherit; font-size: var(--ll-fs-sm); color: var(--ll-text); cursor: pointer; }
 .ll-logout button:hover { background: var(--ll-surface-subtle); }
+.ll-lang { display: inline-flex; margin: 0 8px; border: 1px solid var(--ll-border); border-radius: 6px; overflow: hidden; }
+.ll-lang button { background: none; border: 0; padding: 3px 8px; font: inherit; font-size: var(--ll-fs-sm); color: var(--ll-muted); cursor: pointer; }
+.ll-lang button.on { background: var(--ll-surface-subtle); color: var(--ll-text); }
+.ll-login-lang { display: flex; justify-content: flex-end; margin-bottom: 8px; }
 
 /* 输入框统一小一号：MudBlazor 的 Dense 最小也有 39px 高、15px 字；这里把所有带边框的 Dense 输入框压到约 30px 高、13px 字
    （和顶栏的公司选择一样高）。只改这一处，页面上照常写 Variant.Outlined + Margin.Dense。 */

@@ -20,6 +20,7 @@ else if (_gate == Gate.NoBook)
 {
     <div class="ll-login">
         <div class="ll-login-card">
+            <div class="ll-login-lang"><LangSwitch /></div>
             <div class="ll-login-brand"><span class="ll-brand-mark">L</span><span class="ll-brand-text">Ledgerline</span></div>
             <MudText Class="mb-4">@_user，你还没有可以打开的公司，请联系管理员把你加到公司里。</MudText>
             <form method="post" action="/ui/logout"><AntiforgeryToken /><MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined">退出登录</MudButton></form>
@@ -48,6 +49,7 @@ else
             </MudSelect>
         </div>
         </TopNav>
+        <LangSwitch />
         @* 当前用户：我的设置、退出登录（退出是普通表单提交，由服务器清掉 cookie）。 *@
         <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Class="ml-2" Dense="true">
             <ActivatorContent>

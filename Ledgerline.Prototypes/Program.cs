@@ -10,8 +10,8 @@ builder.Services.AddMudServices();
 builder.Services.AddScoped<Ledgerline.Prototypes.Components.Shared.DocNavPopup>();
 // 页面读写账套的唯一入口（经统一入口：权限、锁、保存、审计）。
 builder.Services.AddScoped<Ledgerline.Prototypes.Components.Shared.UiBook>();
-// Chinese text for MudBlazor's own chrome (data grid, pagers).
-builder.Services.AddTransient<MudBlazor.MudLocalizer, Ledgerline.Prototypes.Components.Shared.ZhMudLocalizer>();
+// Text for MudBlazor's own chrome (data grid, pagers) follows the chosen language.
+builder.Services.AddTransient<MudBlazor.MudLocalizer, Ledgerline.Prototypes.Components.Shared.MudLocalizerL>();
 
 // Layered Ledgerline ERP core (Domain + Application + Infrastructure)
 builder.Services.AddLedgerlineCore();
@@ -36,10 +36,12 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Encoder = Sys
 var app = builder.Build();
 if (!app.Environment.IsDevelopment()) app.UseExceptionHandler("/Error", createScopeForErrors: true);
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+UiLang.Add(app);   // request localization first: every later step (API messages, pages) runs in the chosen language
 app.UseLedgerlinePlatform();
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapLedgerlineApi();
 UiAuth.Map(app);
+UiLang.Map(app);
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.Run();

@@ -1,0 +1,61 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Reflection;
+using System.Text.Json;
+
+namespace Ledgerline.Domain.Common;
+
+/// <summary>
+/// User-visible text. English is the source text in code; Chinese comes from the embedded resource
+/// <c>Resources/zh.json</c> (flat object, key = the exact English source string, value = Chinese).
+/// The language is the current UI culture: "zh" gives Chinese, anything else gives English.
+/// A text with no Chinese entry comes back as its English source.
+/// <code>
+/// L.T("Posting date is required")
+/// L.T("Line {0}: amount must be greater than 0", n)   // composite format, formatted like an interpolated string
+/// </code>
+/// Never store the result of L.T as a name or a code: use it at the point of display, or for text that is
+/// stored as a document description written in the language of the user who posts.
+/// </summary>
+public static class L
+{
+    static readonly Lazy<IReadOnlyDictionary<string, string>> Zh = new(LoadZh);
+
+    /// <summary>English source strings asked for in Chinese mode that have no Chinese entry (diagnostics for the comparison harness).</summary>
+    public static readonly ConcurrentDictionary<string, byte> Missing = new();
+
+    /// <summary>True when the current UI culture is Chinese.</summary>
+    public static bool IsChinese => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+
+    /// <summary>"zh" or "en": the language of the current UI culture.</summary>
+    public static string Language => IsChinese ? "zh" : "en";
+
+    /// <summary>Runs <paramref name="f"/> with the UI culture set to <paramref name="lang"/> ("zh" or "en") and restores it afterwards.</summary>
+    public static T In<T>(string lang, Func<T> f)
+    {
+        var old = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(lang == "zh" ? "zh" : "en");
+        try { return f(); }
+        finally { CultureInfo.CurrentUICulture = old; }
+    }
+
+    /// <summary>Translates an English source string into the current language.</summary>
+    public static string T(string en)
+    {
+        if (!IsChinese) return en;
+        if (Zh.Value.TryGetValue(en, out var zh)) return zh;
+        Missing.TryAdd(en, 0);
+        return en;
+    }
+
+    /// <summary>Translates an English composite format and fills in the arguments (current culture, like an interpolated string).</summary>
+    public static string T(string en, params object?[] args) => string.Format(T(en), args);
+
+    static IReadOnlyDictionary<string, string> LoadZh()
+    {
+        var asm = typeof(L).Assembly;
+        using var s = asm.GetManifestResourceStream("Ledgerline.Domain.Resources.zh.json");
+        if (s == null) return new Dictionary<string, string>();
+        return JsonSerializer.Deserialize<Dictionary<string, string>>(s) ?? new Dictionary<string, string>();
+    }
+}

@@ -7,4 +7,8 @@
     <RootNamespace>Ledgerline.Domain</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Resources/zh.json" />
+  </ItemGroup>
+
 </Project>
