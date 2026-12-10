@@ -1,4 +1,5 @@
 @page "/settings/roles"
+@using Ledgerline.Prototypes.Components.Access
 @inject UiBook Book
 @inject AccessControlService Access
 @inject IDialogService Dialogs
@@ -8,13 +9,32 @@
 <ActionBar>
     @if (_canManage)
     {
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">@L.T("New")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="OpenNew">@L.T("New role")</MudButton>
     }
 </ActionBar>
-<DataTable T="RoleDefinition" Items="_roles" Columns="Cols" PageKey="roles" Style="max-width:1000px" />
 
-@* A role = a set of permissions; the same role means the same in every company, a user's role is set per company (Users page). *@
-<MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+@* A grid of modules (rows) by roles (columns). Each cell is one of four levels: No access, View only, Enter, Post. A level is a set of the existing permission strings of the module
+   (see AccessLevels); changing a cell saves the role at once through AccessControlService.UpdateRole. A role means the same in every company; a person's role in a company is set in the console. *@
+<div class="ll-acc wide">
+    @if (!_canManage)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">@L.T("You can see the roles but not change them.")</MudAlert>
+    }
+    @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_err</MudAlert> }
+    <DataTable T="AccessModule" Items="AccessLevels.Modules" Columns="GridCols" Search="false" ColumnChooser="false" Paging="false" Totals="false" Filterable="false" Sortable="false" />
+    <div class="ll-acc-legend">
+        <span><b>@AccessLevels.Name(AccessLevel.View)</b> · @L.T("see the data")</span>
+        <span><b>@AccessLevels.Name(AccessLevel.Enter)</b> · @L.T("create and change records")</span>
+        <span><b>@AccessLevels.Name(AccessLevel.Post)</b> · @L.T("everything of the module, including posting")</span>
+    </div>
+    <div class="ll-acc-note">@L.T("Point at a module name to see what each level allows. A role has the same meaning in every company; who holds which role is set in the console.")</div>
+
+    <div class="ll-form-sec">@L.T("Roles")</div>
+    <DataTable T="RoleDefinition" Items="_roles" Columns="RoleCols" PageKey="roles" Search="false" ColumnChooser="false" Paging="false" />
+</div>
+
+@* A new role (it starts with no access; the grid sets its levels), or a new name for a custom role. *@
+<MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
     <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_role == null ? L.T("New role") : L.T("Role {0}", _role.Name))</MudText></TitleContent>
     <DialogContent>
         <div class="ll-form-grid two">
@@ -22,48 +42,21 @@
             {
                 <MudTextField @bind-Value="_code" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="@L.T("English letters; cannot be changed once created")" />
             }
-            <MudTextField @bind-Value="_name" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="@(!_canManage)" />
-            <MudTextField @bind-Value="_desc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="@(!_canManage)" />
+            <MudTextField @bind-Value="_name" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudTextField @bind-Value="_desc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" />
         </div>
-        <div class="ll-form-sec">@L.T("Permission")</div>
-        @if (_locked) { <MudText Typo="Typo.caption" Class="d-block mb-2">@L.T("The book owner has all permissions, which cannot be reduced.")</MudText> }
-        <table class="ll-mini-table ll-perm-grid">
-            <tbody>
-                @foreach (var g in Permissions.Catalog.GroupBy(p => p.Module))
-                {
-                    <tr>
-                        <td class="ll-perm-mod">
-                            <MudCheckBox T="bool?" Value="@ModuleState(g)" ValueChanged="@(v => SetModule(g, v == true))" TriState="true" Dense="true" Size="Size.Small"
-                                         Disabled="@(!_canManage || _locked)" Label="@g.Key" Color="Color.Primary" />
-                        </td>
-                        <td>
-                            <div class="ll-perm-items">
-                                @foreach (var p in g)
-                                {
-                                    <MudCheckBox T="bool" Value="@_perms.Contains(p.Code)" ValueChanged="@(v => Set(p.Code, v))" Dense="true" Size="Size.Small"
-                                                 Disabled="@(!_canManage || _locked)" Label="@p.Label" title="@p.Description" Color="Color.Primary" />
-                                }
-                            </div>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
+        @if (_dlgErr != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_dlgErr</MudAlert> }
     </DialogContent>
     <DialogActions>
-        @if (_canManage && _role is { IsSystem: false })
-        {
-            <MudButton Color="Color.Error" OnClick="Delete" Class="mr-auto">@L.T("Deleted")</MudButton>
-        }
-        <MudButton OnClick="@(() => _dlg = false)">@(_canManage ? L.T("Cancel") : L.T("Close"))</MudButton>
-        @if (_canManage) { <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">@L.T("Save")</MudButton> }
+        <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveRole">@L.T("Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     List<RoleDefinition> _roles = [];
     bool _canManage;
+    string? _err, _dlgErr;
 
     protected override void OnInitialized() => Load();
 
@@ -72,80 +65,117 @@
         var me = Book.Me;
         _canManage = Access.HasPermission(me.UserId, me.BookId, Permissions.RolesManage);
         _roles = Access.ListRoles().OrderBy(r => r.Id).ToList();
+        _gridCols = null; _roleCols = null;
     }
 
-    List<DataCol<RoleDefinition>> Cols => _cols ??=
-    [
-        DataCol<RoleDefinition>.Text("name", L.T("Name"), r => r.Name, MinWidth: 120),
-        DataCol<RoleDefinition>.Text("code", L.T("Code"), r => r.Code, MinWidth: 80),
-        DataCol<RoleDefinition>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 260),
-        DataCol<RoleDefinition>.Int("count", L.T("Permissions"), r => r.Permissions.Count),
-        DataCol<RoleDefinition>.Text("kind", L.T("Category"), r => r.IsSystem ? L.T("Built-in") : L.T("Custom"), MinWidth: 50),
-        DataCol<RoleDefinition>.Text("edit", "", r => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
-    ];
-    List<DataCol<RoleDefinition>>? _cols;
+    /// The book owner's permissions cannot be reduced (AccessControlService.UpdateRole refuses), so its column is locked.
+    static bool Locked(RoleDefinition r) => r.Code.Equals("owner", StringComparison.OrdinalIgnoreCase);
 
-    RenderFragment EditCell(RoleDefinition r) => __builder =>
+    // ---------- The grid ----------
+
+    List<DataCol<AccessModule>> GridCols
     {
-        <MudIconButton Icon="@(_canManage ? Icons.Material.Outlined.Edit : Icons.Material.Outlined.Visibility)" Size="Size.Small" title="@(_canManage ? L.T("Edit") : L.T("Open it"))" OnClick="@(() => Open(r))" />
+        get
+        {
+            if (_gridCols != null) return _gridCols;
+            var cols = new List<DataCol<AccessModule>> { DataCol<AccessModule>.Text("module", L.T("Module"), m => m.Label, Cell: ModuleCell, MinWidth: 160, MaxWidth: 260) };
+            foreach (var r in _roles)
+            {
+                var role = r;
+                cols.Add(DataCol<AccessModule>.Text("role" + role.Id, Locked(role) ? L.T("{0} (fixed)", role.Name) : role.Name, m => LevelName(m, role), Cell: m => LevelCell(m, role), MinWidth: 140, Sortable: false, Filterable: false));
+            }
+            return _gridCols = cols;
+        }
+    }
+    List<DataCol<AccessModule>>? _gridCols;
+
+    static string LevelName(AccessModule m, RoleDefinition r) => m.LevelOf(r.Permissions) is { } l ? AccessLevels.Name(l) : L.T("Custom");
+
+    RenderFragment ModuleCell(AccessModule m) => __builder =>
+    {
+        <MudTooltip Text="@Meaning(m)" Placement="Placement.Right"><span>@m.Label</span></MudTooltip>
     };
 
-    bool _dlg, _locked;
+    static string Meaning(AccessModule m) =>
+        string.Join("  |  ", m.Levels.Where(l => l != AccessLevel.None).Select(l => AccessLevels.Name(l) + ": " + m.Meaning(l)));
+
+    RenderFragment LevelCell(AccessModule m, RoleDefinition r) => __builder =>
+    {
+        var level = m.LevelOf(r.Permissions);
+        <div class="ll-acc-cell">
+            <MudSelect T="AccessLevel?" Value="@level" ValueChanged="@(v => SetLevel(m, r, v))" Disabled="@(!_canManage || Locked(r))"
+                       Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Placeholder="@L.T("Custom")" aria-label="@($"{m.Label} · {r.Name}")">
+                @foreach (var l in m.Levels)
+                {
+                    <MudSelectItem T="AccessLevel?" Value="@((AccessLevel?)l)">@AccessLevels.Name(l)</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+    };
+
+    /// AccessControlService.UpdateRole with the role's permission strings, the module's part replaced by the chosen level's.
+    void SetLevel(AccessModule m, RoleDefinition r, AccessLevel? level)
+    {
+        if (level is not { } l) return;
+        _err = null;
+        try { Access.UpdateRole(Book.Me.UserId, Book.Me.BookId, r.Id, new UpdateRoleReq(null, null, m.With(r.Permissions, l).ToList())); }
+        catch (Exception ex) when (ex is ArgumentException or DomainException) { _err = ex.Message; }
+        Load();
+    }
+
+    // ---------- The roles ----------
+
+    List<DataCol<RoleDefinition>> RoleCols => _roleCols ??=
+    [
+        DataCol<RoleDefinition>.Text("name", L.T("Name"), r => r.Name, MinWidth: 160),
+        DataCol<RoleDefinition>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 320, MaxWidth: 520),
+        DataCol<RoleDefinition>.Text("kind", L.T("Category"), r => r.IsSystem ? L.T("Built-in") : L.T("Custom"), MinWidth: 80),
+        DataCol<RoleDefinition>.Text("act", "", r => "", Cell: RoleActions, MinWidth: 40, Sortable: false, Filterable: false),
+    ];
+    List<DataCol<RoleDefinition>>? _roleCols;
+
+    RenderFragment RoleActions(RoleDefinition r) => __builder =>
+    {
+        @if (_canManage && !r.IsSystem)
+        {
+            <MudMenu Icon="@Icons.Material.Outlined.MoreVert" Size="Size.Small" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" aria-label="@L.T("Actions")">
+                <MudMenuItem OnClick="@(() => OpenEdit(r))">@L.T("Rename")</MudMenuItem>
+                <MudMenuItem OnClick="@(() => Delete(r))">@L.T("Delete role")</MudMenuItem>
+            </MudMenu>
+        }
+    };
+
+    bool _dlg;
     RoleDefinition? _role;
     string _code = "", _name = "", _desc = "";
-    HashSet<string> _perms = new(StringComparer.OrdinalIgnoreCase);
-    string? _err;
 
-    void Open(RoleDefinition? r)
-    {
-        _err = null; _role = r; _code = "";
-        _name = r?.Name ?? ""; _desc = r?.Description ?? "";
-        _perms = new(r?.Permissions ?? [], StringComparer.OrdinalIgnoreCase);
-        _locked = r?.Code.Equals("owner", StringComparison.OrdinalIgnoreCase) == true;
-        _dlg = true;
-    }
+    void OpenNew() { _dlgErr = null; _role = null; _code = ""; _name = ""; _desc = ""; _dlg = true; }
+    void OpenEdit(RoleDefinition r) { _dlgErr = null; _role = r; _name = r.Name; _desc = r.Description; _dlg = true; }
 
-    bool? ModuleState(IGrouping<string, PermissionDef> g)
+    /// AccessControlService.CreateRole (no permissions yet), or UpdateRole (name and description only).
+    void SaveRole()
     {
-        var n = g.Count(p => _perms.Contains(p.Code));
-        return n == 0 ? false : n == g.Count() ? true : null;
-    }
-
-    void SetModule(IGrouping<string, PermissionDef> g, bool on)
-    {
-        foreach (var p in g) Set(p.Code, on);
-    }
-
-    void Set(string code, bool on)
-    {
-        if (on) _perms.Add(code); else _perms.Remove(code);
-    }
-
-    void Save()
-    {
-        _err = null;
+        _dlgErr = null;
         var me = Book.Me;
         try
         {
-            if (_role == null)
-                Access.CreateRole(me.UserId, me.BookId, new CreateRoleReq(_code, _name, _desc, _perms.ToList()));
-            else
-                Access.UpdateRole(me.UserId, me.BookId, _role.Id, new UpdateRoleReq(_name, _desc, _locked ? null : _perms.ToList()));
+            if (_role == null) Access.CreateRole(me.UserId, me.BookId, new CreateRoleReq(_code, _name, _desc, []));
+            else Access.UpdateRole(me.UserId, me.BookId, _role.Id, new UpdateRoleReq(_name, _desc, null));
         }
-        catch (Exception ex) when (ex is ArgumentException or DomainException) { _err = ex.Message; return; }
+        catch (Exception ex) when (ex is ArgumentException or DomainException) { _dlgErr = ex.Message; return; }
         _dlg = false;
         Snackbar.Add(L.T("Role {0} saved", _name), Severity.Success);
         Load();
     }
 
-    async Task Delete()
+    /// AccessControlService.DeleteRole (refused while the role is in use).
+    async Task Delete(RoleDefinition r)
     {
-        if (_role == null) return;
-        if (await Dialogs.ShowMessageBoxAsync(L.T("Delete role"), L.T("Delete role \"{0}\"? A role that is still in use cannot be deleted.", _role.Name), yesText: L.T("Deleted"), cancelText: L.T("Cancel")) != true) return;
-        try { Access.DeleteRole(Book.Me.UserId, Book.Me.BookId, _role.Id); }
-        catch (Exception ex) when (ex is ArgumentException or DomainException) { _err = ex.Message; return; }
-        _dlg = false;
-        Snackbar.Add(L.T("Role {0} deleted", _role.Name), Severity.Success);
+        if (await Dialogs.ShowMessageBoxAsync(L.T("Delete role"), L.T("Delete role \"{0}\"? A role that is still in use cannot be deleted.", r.Name), yesText: L.T("Deleted"), cancelText: L.T("Cancel")) != true) return;
+        _err = null;
+        try { Access.DeleteRole(Book.Me.UserId, Book.Me.BookId, r.Id); }
+        catch (Exception ex) when (ex is ArgumentException or DomainException) { _err = ex.Message; Load(); return; }
+        Snackbar.Add(L.T("Role {0} deleted", r.Name), Severity.Success);
         Load();
     }
 }

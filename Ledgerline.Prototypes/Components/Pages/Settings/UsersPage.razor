@@ -1,193 +1,83 @@
 @page "/settings/users"
+@using Ledgerline.Prototypes.Components.Access
 @inject UiBook Book
 @inject AccessControlService Access
-@inject ISnackbar Snackbar
 
 <PageTitle>@L.T("Users")</PageTitle>
 <ActionBar>
-    @if (_canManage)
+    @if (Book.IsOrgAdmin)
     {
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">@L.T("New")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Href="/console?tab=access" StartIcon="@Icons.Material.Outlined.ManageAccounts">@L.T("Manage in the console")</MudButton>
     }
 </ActionBar>
-@if (_denied != null)
-{
-    <MudAlert Severity="Severity.Info" Dense="true">@_denied</MudAlert>
-}
-else
-{
-    <DataTable T="Row" Items="_rows" Columns="Cols" PageKey="users" />
-}
 
-@* One user: account fields, and the role in each of the organization's companies (none = can't open it). Saved through
-   AccessControlService, which checks the organization administrator standing and writes the security log. *@
-<MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? L.T("New user") : L.T("User {0}", _row.U.Username))</MudText></TitleContent>
-    <DialogContent>
-        <div class="ll-form-grid two">
-            @if (_row == null)
-            {
-                <MudTextField @bind-Value="_f.Username" Label="@L.T("Username")" Variant="Variant.Outlined" Margin="Margin.Dense" />
-            }
-            <MudTextField @bind-Value="_f.Name" Label="@L.T("Full name")" Variant="Variant.Outlined" Margin="Margin.Dense" />
-            <MudTextField @bind-Value="_f.Email" Label="@L.T("Email address")" Variant="Variant.Outlined" Margin="Margin.Dense" />
-            <MudTextField @bind-Value="_f.Password" Label="@(_row == null ? L.T("Initial password") : L.T("Reset password (leave blank to keep)"))" InputType="InputType.Password"
-                          Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="@L.T("At least 8 characters")" />
-        </div>
-        <div class="d-flex gap-6 mt-2">
-            @if (_row != null) { <MudSwitch T="bool" @bind-Value="_f.Active" Label="@L.T("Enabled")" Color="Color.Primary" /> }
-            @if (_iAmSuper) { <MudSwitch T="bool" @bind-Value="_f.Super" Label="@L.T("Super administrator (can open all companies)")" Color="Color.Primary" /> }
-        </div>
-        <div class="ll-form-sec">@L.T("Roles in each company")</div>
-        <table class="ll-mini-table">
-            <thead><tr><th>@L.T("Company")</th><th>@L.T("Role")</th></tr></thead>
-            <tbody>
-                @foreach (var b in _books)
-                {
-                    <tr>
-                        <td>@b.Name</td>
-                        <td style="width:220px">
-                            <MudSelect T="string" Value="@_f.Roles.GetValueOrDefault(b.Id, "")" ValueChanged="@(v => _f.Roles[b.Id] = v)" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined">
-                                <MudSelectItem T="string" Value="@("")">@L.T("Cannot open")</MudSelectItem>
-                                @foreach (var r in _roles) { <MudSelectItem T="string" Value="r.Code">@r.Name</MudSelectItem> }
-                            </MudSelect>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-        @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">@L.T("Save")</MudButton>
-    </DialogActions>
-</MudDialog>
+@* Who can use the current company and with which role: read-only. Only organization administrators add people and change roles, and they do it in the console. *@
+<div class="ll-acc wide">
+    @if (_denied != null)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">@_denied</MudAlert>
+    }
+    else
+    {
+        <div class="ll-acc-note mb-2">@L.T("People who can use {0}. Click a row to see what the role allows in each module.", _bookName)</div>
+        <DataTable T="Member" Items="_rows" Columns="Cols" PageKey="users" Paging="false" ColumnChooser="false">
+            <Detail Context="m">
+                <div class="ll-acc" style="max-width:560px; margin:8px 0">
+                    <DataTable T="ModuleLevel" Items="m.Levels" Columns="LevelCols" Search="false" ColumnChooser="false" Paging="false" Totals="false" ShowToolbar="false" Filterable="false" Sortable="false" />
+                </div>
+            </Detail>
+        </DataTable>
+        @if (!Book.IsOrgAdmin)
+        {
+            <div class="ll-acc-note">@L.T("Only organization administrators add people and change roles.")</div>
+        }
+    }
+</div>
 
 @code {
-    /// One row: the account, and its role code and name in each book.
-    record Row(UserView U, Dictionary<int, (string Code, string Name)> Roles, string Here, string Others);
-    sealed record BookItem(int Id, string Code, string Name);
+    sealed record ModuleLevel(string Module, string Level);
+    /// One person who can use the company: the account, the role in this company, and the access it gives in each module.
+    sealed record Member(BookMemberView M, string Role, string Summary, List<ModuleLevel> Levels);
 
-    List<Row> _rows = [];
-    List<BookItem> _books = [];
-    List<RoleDefinition> _roles = [];
+    List<Member> _rows = [];
     string? _denied;
-    bool _canManage, _iAmSuper;
+    string _bookName = "";
 
-    protected override void OnInitialized() => Load();
-
-    void Load()
+    protected override void OnInitialized()
     {
         var me = Book.Me;
-        // Managing users uses the organization administrator's identity: the organization's members and the organization's companies
-        _canManage = Book.IsOrgAdmin;
-        _iAmSuper = Access.FindUser(me.UserId)?.IsSuperAdmin == true;
-        _roles = Access.ListRoles().OrderBy(r => r.Id).ToList();
+        _bookName = Book.Books().FirstOrDefault(b => b.BookId == me.BookId)?.BookName ?? "";
+        var roles = Access.ListRoles().ToDictionary(r => r.Code, StringComparer.OrdinalIgnoreCase);
         try
         {
-            var users = Access.ListOrgUsers(me.UserId, Book.Org);
-            _books = Access.OrgBooks(me.UserId, Book.Org).Select(b => new BookItem(b.Id, b.Code, b.Name)).ToList();
-            _rows = users.Select(x =>
+            // AccessControlService.ListBookMembers: organization administrators of the company's organization, and people with the "view users" permission
+            _rows = Access.ListBookMembers(me.UserId, me.BookId).Select(m =>
             {
-                var u = x.User;
-                var r = x.Roles.ToDictionary(b => b.BookId, b => (Code: b.RoleCode, Name: b.RoleName));
-                var here = u.IsSuperAdmin ? L.T("Super administrator") : r.TryGetValue(me.BookId, out var h) ? h.Name : "";
-                var others = string.Join(L.T("; "), _books.Where(b => b.Id != me.BookId && r.ContainsKey(b.Id)).Select(b => $"{b.Code} {r[b.Id].Name}"));
-                return new Row(u, r, here, others);
+                // a super administrator holds every permission whatever the role says
+                var perms = m.IsSuperAdmin ? Permissions.AllCodes : roles.TryGetValue(m.RoleCode, out var r) ? r.Permissions : [];
+                var set = new HashSet<string>(perms, StringComparer.OrdinalIgnoreCase);
+                var levels = AccessLevels.Modules.Select(x => new ModuleLevel(x.Label, AccessLevels.Name(x.Covered(set)))).ToList();
+                return new Member(m, m.IsSuperAdmin ? L.T("Super administrator") : m.RoleName, AccessLevels.Summary(set), levels);
             }).ToList();
         }
-        catch (ForbiddenDomainException) { _denied = L.T("Only organization administrators can manage users."); }
+        catch (ForbiddenDomainException) { _denied = L.T("You do not have permission to see who can use this company."); }
     }
 
-    List<DataCol<Row>> Cols => _cols ??=
+    List<DataCol<Member>> Cols => _cols ??=
     [
-        DataCol<Row>.Text("user", L.T("Username"), r => r.U.Username, MinWidth: 100),
-        DataCol<Row>.Text("name", L.T("Full name"), r => r.U.DisplayName, MinWidth: 140),
-        DataCol<Row>.Text("email", L.T("Email address"), r => r.U.Email, MinWidth: 160),
-        DataCol<Row>.Text("here", L.T("Roles in this company"), r => r.Here, MinWidth: 110),
-        DataCol<Row>.Text("others", L.T("Other companies"), r => r.Others, MinWidth: 160),
-        DataCol<Row>.Text("status", L.T("Status"), r => r.U.IsActive ? L.T("Enabled") : L.T("Inactive"), MinWidth: 50),
-        DataCol<Row>.Text("last", L.T("Last sign-in"), r => r.U.LastLoginAtUtc == null ? "" : r.U.LastLoginAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), MinWidth: 120),
-        DataCol<Row>.Text("edit", "", r => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
+        DataCol<Member>.Text("name", L.T("Full name"), r => r.M.DisplayName, MinWidth: 160),
+        DataCol<Member>.Text("user", L.T("Username"), r => r.M.Username, MinWidth: 100),
+        DataCol<Member>.Text("email", L.T("Email address"), r => r.M.Email, MinWidth: 180),
+        DataCol<Member>.Text("role", L.T("Role"), r => r.Role, MinWidth: 140),
+        DataCol<Member>.Text("access", L.T("Access"), r => r.Summary, MinWidth: 260),
+        DataCol<Member>.Text("status", L.T("Status"), r => r.M.IsActive ? L.T("Enabled") : L.T("Inactive"), MinWidth: 70),
     ];
-    List<DataCol<Row>>? _cols;
+    List<DataCol<Member>>? _cols;
 
-    RenderFragment EditCell(Row r) => __builder =>
-    {
-        @if (_canManage) { <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="@L.T("Edit")" OnClick="@(() => Open(r))" /> }
-    };
-
-    class Form
-    {
-        public string Username { get; set; } = "";
-        public string Name { get; set; } = "";
-        public string Email { get; set; } = "";
-        public string Password { get; set; } = "";
-        public bool Active { get; set; } = true;
-        public bool Super { get; set; }
-        public Dictionary<int, string> Roles { get; set; } = new();
-    }
-
-    bool _dlg;
-    Row? _row;
-    Form _f = new();
-    string? _err;
-
-    void Open(Row? r)
-    {
-        _err = null; _row = r;
-        _f = r == null
-            ? new Form { Roles = new() { [Book.Me.BookId] = "viewer" } }
-            : new Form { Name = r.U.DisplayName, Email = r.U.Email, Active = r.U.IsActive, Super = r.U.IsSuperAdmin, Roles = r.Roles.ToDictionary(x => x.Key, x => x.Value.Code) };
-        _dlg = true;
-    }
-
-    void Save()
-    {
-        _err = null;
-        var me = Book.Me;
-        var id = 0;
-        try
-        {
-            if (_row == null)
-            {
-                id = Access.CreateUser(me.UserId, Book.Org, new CreateUserReq(_f.Username, _f.Email, _f.Password,
-                    string.IsNullOrWhiteSpace(_f.Name) ? null : _f.Name, IsSuperAdmin: _iAmSuper && _f.Super)).Id;
-            }
-            else
-            {
-                id = _row.U.Id;
-                Access.UpdateUser(me.UserId, Book.Org, id, new UpdateUserReq(_f.Name, _f.Email, _f.Active, _iAmSuper ? _f.Super : null));
-                if (_f.Password != "") Access.AdminResetPassword(me.UserId, Book.Org, id, _f.Password);
-            }
-            // roles: only the companies whose choice changed
-            var old = _row?.Roles ?? new();
-            foreach (var b in _books)
-            {
-                var was = old.TryGetValue(b.Id, out var o) ? o.Code : "";
-                var now = _f.Roles.GetValueOrDefault(b.Id, "");
-                if (now == was) continue;
-                if (now == "") Access.RemoveBookMember(me.UserId, b.Id, id);
-                else Access.AssignBookMember(me.UserId, b.Id, id, new AssignMemberReq(now));
-            }
-        }
-        catch (Exception ex) when (ex is ArgumentException or DomainException)
-        {
-            _err = ex.Message;
-            Load();
-            // the account was made but a role failed: the dialog goes on as that user's edit, not a second "new"
-            if (_row == null && id > 0 && _rows.FirstOrDefault(x => x.U.Id == id) is { } made)
-            {
-                _row = made;
-                _f.Password = "";
-                _f.Roles = made.Roles.ToDictionary(x => x.Key, x => x.Value.Code).Concat(_f.Roles.Where(x => !made.Roles.ContainsKey(x.Key)))
-                    .ToDictionary(x => x.Key, x => x.Value);
-            }
-            return;
-        }
-        _dlg = false;
-        Snackbar.Add(_row == null ? L.T("User {0} created", _f.Username) : L.T("Saved {0}", _row.U.Username), Severity.Success);
-        Load();
-    }
+    List<DataCol<ModuleLevel>> LevelCols => _levelCols ??=
+    [
+        DataCol<ModuleLevel>.Text("module", L.T("Module"), r => r.Module, MinWidth: 200),
+        DataCol<ModuleLevel>.Text("level", L.T("Access"), r => r.Level, MinWidth: 140),
+    ];
+    List<DataCol<ModuleLevel>>? _levelCols;
 }

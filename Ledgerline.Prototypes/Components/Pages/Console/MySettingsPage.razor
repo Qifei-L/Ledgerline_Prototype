@@ -112,7 +112,7 @@
         @if (_rawToken == null)
         {
             <MudButton OnClick="@(() => _tokenDlg = false)">@L.T("Cancel")</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="CreateToken">@L.T("Create")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="CreateToken">@L.T("Create token")</MudButton>
         }
         else
         {
@@ -226,7 +226,7 @@
         DataCol<PersonalApiToken>.Text("name", L.T("Name"), t => t.Name, MinWidth: 140),
         DataCol<PersonalApiToken>.Text("prefix", L.T("Starts with"), t => t.Prefix, MinWidth: 110),
         DataCol<PersonalApiToken>.Text("scope", L.T("Scope"), t => string.Join(", ", t.Scopes), MinWidth: 90),
-        DataCol<PersonalApiToken>.Date("created", L.T("Created"), t => t.CreatedAtUtc.ToLocalTime(), MinWidth: 90),
+        DataCol<PersonalApiToken>.Date("created", L.T("Created on"), t => t.CreatedAtUtc.ToLocalTime(), MinWidth: 90),
         DataCol<PersonalApiToken>.Date("expires", L.T("Expires"), t => t.ExpiresAtUtc == null ? null : t.ExpiresAtUtc.Value.ToLocalTime(), MinWidth: 90),
         DataCol<PersonalApiToken>.Date("used", L.T("Last used"), t => t.LastUsedAtUtc == null ? null : t.LastUsedAtUtc.Value.ToLocalTime(), MinWidth: 90),
         DataCol<PersonalApiToken>.Text("status", L.T("Status"), t => TokenStatus(t), MinWidth: 80),
