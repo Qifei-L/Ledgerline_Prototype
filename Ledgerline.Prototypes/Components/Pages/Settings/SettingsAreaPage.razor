@@ -6,7 +6,7 @@
 }
 @if (area == null)
 {
-    <MudAlert Severity="Severity.Warning">找不到设置区 @Key</MudAlert>
+    <MudAlert Severity="Severity.Warning">@L.T("Setup area {0} not found", Key)</MudAlert>
 }
 else
 {
@@ -30,7 +30,7 @@ else
                     <a href="@p.Path" class="ll-setup-item @(todo ? "todo" : "")">
                         <MudIcon Icon="@p.Icon" Class="ll-setup-icon" />
                         <span class="ll-setup-text">
-                            <span class="ll-setup-name">@p.Name @if (todo) { <span class="ll-setup-tag">未做</span> }</span>
+                            <span class="ll-setup-name">@p.Name @if (todo) { <span class="ll-setup-tag">@L.T("Not built")</span> }</span>
                             <span class="ll-setup-what">@p.What</span>
                         </span>
                     </a>

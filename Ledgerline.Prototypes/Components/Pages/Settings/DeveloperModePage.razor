@@ -4,9 +4,9 @@
 
 @* 开发者模式：逐项勾选要显示的占位页面（菜单、搜索、设置区里标“未做”）；没勾的都藏起来。
    离开这页时整页刷新一次，菜单跟着变。 *@
-<PageTitle>开发者模式</PageTitle>
+<PageTitle>@L.T("Developer mode")</PageTitle>
 <div class="ll-dev">
-    <div class="ll-dev-note">勾上的页面会出现在菜单、搜索和设置里，没勾的都藏起来。没做的标“未做”，做好的标“已完成”，只做了一部分的标“做了一半”，定了不做的标“不做”、不能勾。勾好后离开这页就生效。</div>
+    <div class="ll-dev-note">@L.T("Ticked pages appear in the menu, search and settings; unticked ones are hidden. Pages not built are marked \"Not built\", finished ones \"Done\", partly built ones \"Half done\", and pages decided against \"Will not be built\", which cannot be ticked. After ticking, it takes effect when you leave this page.")</div>
     @foreach (var g in PageMap.Optional.GroupBy(p => p.Module))
     {
         var all = g.All(PageMap.IsShown);
@@ -14,7 +14,7 @@
         <section class="ll-dev-group">
             <MudCheckBox T="bool?" Value="@(all ? true : some ? null : false)" TriState="true"
                          ValueChanged="@(_ => Set(g, !all))" Color="Color.Primary"
-                         Label="@($"{(PageMap.IsTopModule(g.Key) ? g.Key : "设置 · " + g.Key)}（{g.Count()}）")" Class="ll-dev-head" />
+                         Label="@(L.T("{0} ({1})", (PageMap.IsTopModule(g.Key) ? g.Key : L.T("Setup · {0}", g.Key)), g.Count()))" Class="ll-dev-head" />
             <div class="ll-dev-items">
                 @foreach (var p in g)
                 {
@@ -22,7 +22,7 @@
                     var half = PageMap.HalfDoneNote(p);
                     <MudCheckBox T="bool" Value="PageMap.IsShown(p)" ValueChanged="@(on => Set([p], on))" Disabled="@(dropped != null)"
                                  Color="Color.Primary" Dense="true" title="@p.What"
-                                 Label="@(dropped != null ? $"{p.Name}（不做：{dropped}）" : half != null ? $"{p.Name}（做了一半：{half}）" : PageMap.IsDevOnly(p) ? p.Name + "（已完成）" : p.Name)" />
+                                 Label="@(dropped != null ? L.T("{0} (will not be built: {1})", p.Name, dropped) : half != null ? L.T("{0} (half done: {1})", p.Name, half) : PageMap.IsDevOnly(p) ? L.T("{0} (done)", p.Name) : p.Name)" />
                 }
             </div>
         </section>

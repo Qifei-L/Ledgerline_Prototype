@@ -3,11 +3,11 @@
 @inject AccessControlService Access
 @inject ISnackbar Snackbar
 
-<PageTitle>用户</PageTitle>
+<PageTitle>@L.T("Users")</PageTitle>
 <ActionBar>
     @if (_canManage)
     {
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">@L.T("New")</MudButton>
     }
 </ActionBar>
 @if (_denied != null)
@@ -22,25 +22,25 @@ else
 @* One user: account fields, and the role in each of the organization's companies (none = can't open it). Saved through
    AccessControlService, which checks the organization administrator standing and writes the security log. *@
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? "新建用户" : $"用户 {_row.U.Username}")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_row == null ? L.T("New user") : L.T("User {0}", _row.U.Username))</MudText></TitleContent>
     <DialogContent>
         <div class="ll-form-grid two">
             @if (_row == null)
             {
-                <MudTextField @bind-Value="_f.Username" Label="用户名" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudTextField @bind-Value="_f.Username" Label="@L.T("Username")" Variant="Variant.Outlined" Margin="Margin.Dense" />
             }
-            <MudTextField @bind-Value="_f.Name" Label="姓名" Variant="Variant.Outlined" Margin="Margin.Dense" />
-            <MudTextField @bind-Value="_f.Email" Label="邮箱" Variant="Variant.Outlined" Margin="Margin.Dense" />
-            <MudTextField @bind-Value="_f.Password" Label="@(_row == null ? "初始密码" : "重设密码（不改就空着）")" InputType="InputType.Password"
-                          Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="至少 8 位" />
+            <MudTextField @bind-Value="_f.Name" Label="@L.T("Full name")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudTextField @bind-Value="_f.Email" Label="@L.T("Email address")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudTextField @bind-Value="_f.Password" Label="@(_row == null ? L.T("Initial password") : L.T("Reset password (leave blank to keep)"))" InputType="InputType.Password"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="@L.T("At least 8 characters")" />
         </div>
         <div class="d-flex gap-6 mt-2">
-            @if (_row != null) { <MudSwitch T="bool" @bind-Value="_f.Active" Label="启用" Color="Color.Primary" /> }
-            @if (_iAmSuper) { <MudSwitch T="bool" @bind-Value="_f.Super" Label="超级管理员（能打开所有公司）" Color="Color.Primary" /> }
+            @if (_row != null) { <MudSwitch T="bool" @bind-Value="_f.Active" Label="@L.T("Enabled")" Color="Color.Primary" /> }
+            @if (_iAmSuper) { <MudSwitch T="bool" @bind-Value="_f.Super" Label="@L.T("Super administrator (can open all companies)")" Color="Color.Primary" /> }
         </div>
-        <div class="ll-form-sec">在各公司的角色</div>
+        <div class="ll-form-sec">@L.T("Roles in each company")</div>
         <table class="ll-mini-table">
-            <thead><tr><th>公司</th><th>角色</th></tr></thead>
+            <thead><tr><th>@L.T("Company")</th><th>@L.T("Role")</th></tr></thead>
             <tbody>
                 @foreach (var b in _books)
                 {
@@ -48,7 +48,7 @@ else
                         <td>@b.Name</td>
                         <td style="width:220px">
                             <MudSelect T="string" Value="@_f.Roles.GetValueOrDefault(b.Id, "")" ValueChanged="@(v => _f.Roles[b.Id] = v)" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined">
-                                <MudSelectItem T="string" Value="@("")">不能打开</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("")">@L.T("Cannot open")</MudSelectItem>
                                 @foreach (var r in _roles) { <MudSelectItem T="string" Value="r.Code">@r.Name</MudSelectItem> }
                             </MudSelect>
                         </td>
@@ -59,8 +59,8 @@ else
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">保存</MudButton>
+        <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">@L.T("Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -92,30 +92,30 @@ else
             {
                 var u = x.User;
                 var r = x.Roles.ToDictionary(b => b.BookId, b => (Code: b.RoleCode, Name: b.RoleName));
-                var here = u.IsSuperAdmin ? "超级管理员" : r.TryGetValue(me.BookId, out var h) ? h.Name : "";
-                var others = string.Join("；", _books.Where(b => b.Id != me.BookId && r.ContainsKey(b.Id)).Select(b => $"{b.Code} {r[b.Id].Name}"));
+                var here = u.IsSuperAdmin ? L.T("Super administrator") : r.TryGetValue(me.BookId, out var h) ? h.Name : "";
+                var others = string.Join(L.T("; "), _books.Where(b => b.Id != me.BookId && r.ContainsKey(b.Id)).Select(b => $"{b.Code} {r[b.Id].Name}"));
                 return new Row(u, r, here, others);
             }).ToList();
         }
-        catch (ForbiddenDomainException) { _denied = "只有组织管理员可以管理用户。"; }
+        catch (ForbiddenDomainException) { _denied = L.T("Only organization administrators can manage users."); }
     }
 
     List<DataCol<Row>> Cols => _cols ??=
     [
-        DataCol<Row>.Text("user", "用户名", r => r.U.Username, MinWidth: 100),
-        DataCol<Row>.Text("name", "姓名", r => r.U.DisplayName, MinWidth: 140),
-        DataCol<Row>.Text("email", "邮箱", r => r.U.Email, MinWidth: 160),
-        DataCol<Row>.Text("here", "本公司角色", r => r.Here, MinWidth: 110),
-        DataCol<Row>.Text("others", "其他公司", r => r.Others, MinWidth: 160),
-        DataCol<Row>.Text("status", "状态", r => r.U.IsActive ? "启用" : "停用", MinWidth: 50),
-        DataCol<Row>.Text("last", "最后登录", r => r.U.LastLoginAtUtc == null ? "" : r.U.LastLoginAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), MinWidth: 120),
+        DataCol<Row>.Text("user", L.T("Username"), r => r.U.Username, MinWidth: 100),
+        DataCol<Row>.Text("name", L.T("Full name"), r => r.U.DisplayName, MinWidth: 140),
+        DataCol<Row>.Text("email", L.T("Email address"), r => r.U.Email, MinWidth: 160),
+        DataCol<Row>.Text("here", L.T("Roles in this company"), r => r.Here, MinWidth: 110),
+        DataCol<Row>.Text("others", L.T("Other companies"), r => r.Others, MinWidth: 160),
+        DataCol<Row>.Text("status", L.T("Status"), r => r.U.IsActive ? L.T("Enabled") : L.T("Inactive"), MinWidth: 50),
+        DataCol<Row>.Text("last", L.T("Last sign-in"), r => r.U.LastLoginAtUtc == null ? "" : r.U.LastLoginAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), MinWidth: 120),
         DataCol<Row>.Text("edit", "", r => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
     List<DataCol<Row>>? _cols;
 
     RenderFragment EditCell(Row r) => __builder =>
     {
-        @if (_canManage) { <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="编辑" OnClick="@(() => Open(r))" /> }
+        @if (_canManage) { <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" title="@L.T("Edit")" OnClick="@(() => Open(r))" /> }
     };
 
     class Form
@@ -187,7 +187,7 @@ else
             return;
         }
         _dlg = false;
-        Snackbar.Add(_row == null ? $"已新建用户 {_f.Username}" : $"已保存 {_row.U.Username}", Severity.Success);
+        Snackbar.Add(_row == null ? L.T("User {0} created", _f.Username) : L.T("Saved {0}", _row.U.Username), Severity.Success);
         Load();
     }
 }

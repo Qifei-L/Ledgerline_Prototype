@@ -4,29 +4,29 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 
-<PageTitle>角色与权限</PageTitle>
+<PageTitle>@L.T("Roles and permissions")</PageTitle>
 <ActionBar>
     @if (_canManage)
     {
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">新建</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => Open(null))">@L.T("New")</MudButton>
     }
 </ActionBar>
 <DataTable T="RoleDefinition" Items="_roles" Columns="Cols" PageKey="roles" Style="max-width:1000px" />
 
 @* A role = a set of permissions; the same role means the same in every company, a user's role is set per company (用户 page). *@
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_role == null ? "新建角色" : $"角色 {_role.Name}")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(_role == null ? L.T("New role") : L.T("Role {0}", _role.Name))</MudText></TitleContent>
     <DialogContent>
         <div class="ll-form-grid two">
             @if (_role == null)
             {
-                <MudTextField @bind-Value="_code" Label="代码" Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="英文字母，建好后不能改" />
+                <MudTextField @bind-Value="_code" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="@L.T("English letters; cannot be changed once created")" />
             }
-            <MudTextField @bind-Value="_name" Label="名称" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="@(!_canManage)" />
-            <MudTextField @bind-Value="_desc" Label="说明" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="@(!_canManage)" />
+            <MudTextField @bind-Value="_name" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="@(!_canManage)" />
+            <MudTextField @bind-Value="_desc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="@(!_canManage)" />
         </div>
-        <div class="ll-form-sec">权限</div>
-        @if (_locked) { <MudText Typo="Typo.caption" Class="d-block mb-2">账套所有者拥有全部权限，不能减少。</MudText> }
+        <div class="ll-form-sec">@L.T("Permission")</div>
+        @if (_locked) { <MudText Typo="Typo.caption" Class="d-block mb-2">@L.T("The book owner has all permissions, which cannot be reduced.")</MudText> }
         <table class="ll-mini-table ll-perm-grid">
             <tbody>
                 @foreach (var g in Permissions.Catalog.GroupBy(p => p.Module))
@@ -54,10 +54,10 @@
     <DialogActions>
         @if (_canManage && _role is { IsSystem: false })
         {
-            <MudButton Color="Color.Error" OnClick="Delete" Class="mr-auto">删除</MudButton>
+            <MudButton Color="Color.Error" OnClick="Delete" Class="mr-auto">@L.T("Deleted")</MudButton>
         }
-        <MudButton OnClick="@(() => _dlg = false)">@(_canManage ? "取消" : "关闭")</MudButton>
-        @if (_canManage) { <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">保存</MudButton> }
+        <MudButton OnClick="@(() => _dlg = false)">@(_canManage ? L.T("Cancel") : L.T("Close"))</MudButton>
+        @if (_canManage) { <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save">@L.T("Save")</MudButton> }
     </DialogActions>
 </MudDialog>
 
@@ -76,18 +76,18 @@
 
     List<DataCol<RoleDefinition>> Cols => _cols ??=
     [
-        DataCol<RoleDefinition>.Text("name", "名称", r => r.Name, MinWidth: 120),
-        DataCol<RoleDefinition>.Text("code", "代码", r => r.Code, MinWidth: 80),
-        DataCol<RoleDefinition>.Text("desc", "说明", r => r.Description, MinWidth: 260),
-        DataCol<RoleDefinition>.Int("count", "权限数", r => r.Permissions.Count),
-        DataCol<RoleDefinition>.Text("kind", "类别", r => r.IsSystem ? "内置" : "自定义", MinWidth: 50),
+        DataCol<RoleDefinition>.Text("name", L.T("Name"), r => r.Name, MinWidth: 120),
+        DataCol<RoleDefinition>.Text("code", L.T("Code"), r => r.Code, MinWidth: 80),
+        DataCol<RoleDefinition>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 260),
+        DataCol<RoleDefinition>.Int("count", L.T("Permissions"), r => r.Permissions.Count),
+        DataCol<RoleDefinition>.Text("kind", L.T("Category"), r => r.IsSystem ? L.T("Built-in") : L.T("Custom"), MinWidth: 50),
         DataCol<RoleDefinition>.Text("edit", "", r => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),
     ];
     List<DataCol<RoleDefinition>>? _cols;
 
     RenderFragment EditCell(RoleDefinition r) => __builder =>
     {
-        <MudIconButton Icon="@(_canManage ? Icons.Material.Outlined.Edit : Icons.Material.Outlined.Visibility)" Size="Size.Small" title="@(_canManage ? "编辑" : "查看")" OnClick="@(() => Open(r))" />
+        <MudIconButton Icon="@(_canManage ? Icons.Material.Outlined.Edit : Icons.Material.Outlined.Visibility)" Size="Size.Small" title="@(_canManage ? "编辑" : L.T("Open it"))" OnClick="@(() => Open(r))" />
     };
 
     bool _dlg, _locked;
@@ -134,18 +134,18 @@
         }
         catch (Exception ex) when (ex is ArgumentException or DomainException) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已保存角色 {_name}", Severity.Success);
+        Snackbar.Add(L.T("Role {0} saved", _name), Severity.Success);
         Load();
     }
 
     async Task Delete()
     {
         if (_role == null) return;
-        if (await Dialogs.ShowMessageBoxAsync("删除角色", $"删除角色“{_role.Name}”？还有人在用的角色删不掉。", yesText: "删除", cancelText: "取消") != true) return;
+        if (await Dialogs.ShowMessageBoxAsync(L.T("Delete role"), L.T("Delete role \"{0}\"? A role that is still in use cannot be deleted.", _role.Name), yesText: L.T("Deleted"), cancelText: L.T("Cancel")) != true) return;
         try { Access.DeleteRole(Book.Me.UserId, Book.Me.BookId, _role.Id); }
         catch (Exception ex) when (ex is ArgumentException or DomainException) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已删除角色 {_role.Name}", Severity.Success);
+        Snackbar.Add(L.T("Role {0} deleted", _role.Name), Severity.Success);
         Load();
     }
 }
