@@ -600,6 +600,7 @@ else
     string? _draftSide;
     /// The draft being edited: from the address, or set when a new one is first saved.
     string? _no;
+    int? _version;
     AutoSave? _auto;
     NoteTotalsView? _totals;
     PostedNoteView? _posted;
@@ -610,6 +611,7 @@ else
         if (_shown == key) return;
         _shown = key; _err = null; _listCols = null; _links = null; _ctx = null; _draftSide = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         Load();
     }
@@ -620,6 +622,7 @@ else
         _totals = null; _posted = null;
         if (Find() is { } d)
         {
+            _version = d.Version;
             _draftSide = d.Side;
             _date = DateTime.Parse(d.Date);
             _contact = d.Contact; _location = d.Location; _currency = d.Currency; _ext = d.ExternalDocumentNo; _appliesTo = d.AppliesToDocNo;
@@ -884,7 +887,7 @@ else
                 OrigLine: l.OrigLine >= 0 ? l.OrigLine : null, OrigIleNo: l.OrigIleNo != 0 ? l.OrigIleNo : null, Dept: dept, Project: project,
                 LineDiscountPct: l.Disc == 0 ? null : l.Disc);
         }).ToList(),
-        false, _dept, _project, _vatDate, _comment, Debit ? _due : null, _docDate, string.IsNullOrEmpty(_currency) ? null : _rate, _incl, _person, _shipTo, _billTo, _parRates);
+        false, _dept, _project, _vatDate, _comment, Debit ? _due : null, _docDate, string.IsNullOrEmpty(_currency) ? null : _rate, _incl, _person, _shipTo, _billTo, _parRates, _version);
 
     /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address); default prices,
     /// default taxes and units come back onto the page. Returns null when saved, else the reason.
@@ -908,6 +911,7 @@ else
                 l.TaxFromItem = l.Taxes.Count > 0;
             }
         }
+        _version = d.Version;
         if (_no == null)
         {
             _no = d.No;

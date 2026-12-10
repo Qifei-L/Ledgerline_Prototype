@@ -12,6 +12,8 @@ public enum ApplicationDocStatus { Open, Posted, Unapplied }
 /// the entries it is applied to, and after posting the application it produced.
 public class ApplicationDoc
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public CvSide Side { get; set; }
@@ -48,7 +50,7 @@ public partial class BcMaster
 public record ApplicationDocLineReq(int EntryNo, decimal? Amount = null);
 /// Save a 核销单 draft. Side: customer / vendor (fixed once the draft exists).
 public record ApplicationDocReq(string Side, DateTime Date, int? ContactId = null, int? EntryNo = null, string? Memo = null,
-    List<ApplicationDocLineReq>? Lines = null);
+    List<ApplicationDocLineReq>? Lines = null, int? Version = null);
 public record ApplicationDocUnapplyReq(DateTime? Date = null);
 
 public static class ApplicationDocOps
@@ -103,6 +105,7 @@ public static class ApplicationDocOps
         else
         {
             d = OpenDoc(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             if (d.Side != side) throw new ArgumentException($"{d.No} 是{d.Side.Text()}核销单");
             before = DraftLog.Snap(m, d);
         }
@@ -112,7 +115,7 @@ public static class ApplicationDocOps
         d.EntryNo = r.EntryNo ?? 0;
         d.Lines = lines;
         if (before == null) DraftLog.Created(m, Table, d.No);
-        else DraftLog.Changed(m, Table, d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, Table, d.No, before, d); }
         return d;
     }
 

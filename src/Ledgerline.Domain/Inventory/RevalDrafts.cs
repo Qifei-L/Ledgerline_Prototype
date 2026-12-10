@@ -12,6 +12,8 @@ public enum RevalDraftStatus { Open, Posted }
 /// 存货重估: header for the whole batch, one line per item.
 public class RevalDraft
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public DateTime Date { get; set; }
@@ -48,7 +50,7 @@ public partial class BcMaster
 
 public record RevalDraftLineReq(string Item, decimal NewUnitCost, int? ApplyToIleNo = null);
 public record RevalDraftReq(DateTime Date, string? Location = null, string? ReasonCode = null, string? VarianceAccount = null,
-    List<RevalDraftLineReq>? Lines = null, string? Reason = null, string? Dept = null, string? Project = null, bool UpdateStandardCost = false);
+    List<RevalDraftLineReq>? Lines = null, string? Reason = null, string? Dept = null, string? Project = null, bool UpdateStandardCost = false, int? Version = null);
 
 public static class RevalDraftOps
 {
@@ -90,6 +92,7 @@ public static class RevalDraftOps
         else
         {
             d = OpenDraft(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             before = DraftLog.Snap(m, d);
         }
         d.Date = r.Date.Date;
@@ -102,7 +105,7 @@ public static class RevalDraftOps
         d.UpdateStandardCost = r.UpdateStandardCost;
         d.Lines = lines;
         if (before == null) DraftLog.Created(m, Table, d.No);
-        else DraftLog.Changed(m, Table, d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, Table, d.No, before, d); }
         return d;
     }
 

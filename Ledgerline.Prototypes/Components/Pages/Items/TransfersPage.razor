@@ -280,6 +280,7 @@ else
     /// The transfer being edited: from the address, or set when a new one is first saved (the address is then
     /// replaced without a page navigation, so this page keeps No = "new").
     string? _no;
+    int? _version;
     AutoSave? _auto;
 
     protected override void OnParametersSet()
@@ -288,9 +289,11 @@ else
         if (_shown == key) return;
         _shown = key; _err = null; _links = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         if (Find() is { } t)
         {
+            _version = t.Version;
             _date = DateTime.Parse(t.ShipmentDate); _from = t.From; _to = t.To; _memo = t.Memo;
             _reason = t.ReasonCode; _dept = t.Dept; _project = t.Project;
             _docDate = t.DocumentDate == null ? null : DateTime.Parse(t.DocumentDate);
@@ -468,7 +471,7 @@ else
             var track = l.Track.Trim();
             return new TransferLineReq(l.Item?.Name ?? "", l.Qty, t.UsesLot() && track != "" ? track : null, t == TrackingCode.Serial && track != "" ? track : null,
                 l.Dept, l.Project);
-        }).ToList(), _reason, _dept, _project, _docDate);
+        }).ToList(), _reason, _dept, _project, _docDate, _version);
 
     /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address).
     /// Returns null when saved, else the reason.
@@ -478,6 +481,7 @@ else
         TransferView t;
         try { t = Inventory.SaveTransfer(Book.Me, _no, Req()); }
         catch (Exception ex) { return ex.Message; }
+        _version = t.Version;
         if (_no == null)
         {
             _no = t.No;

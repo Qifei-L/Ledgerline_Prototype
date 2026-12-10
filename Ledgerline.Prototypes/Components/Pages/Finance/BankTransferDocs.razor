@@ -175,6 +175,7 @@ else
     PostingPreview? _preview;
     string? _shown;
     string? _no;
+    int? _version;
     AutoSave? _auto;
 
     protected override void OnParametersSet()
@@ -183,9 +184,11 @@ else
         if (_shown == key) return;
         _shown = key; _err = null; _links = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         if (Find() is { } d)
         {
+            _version = d.Version;
             _date = DateTime.Parse(d.Date); _from = d.FromBank; _to = d.ToBank; _amount = d.Amount == 0 ? null : d.Amount; _amountIn = d.AmountIn;
             _reason = d.ReasonCode; _desc = d.Description; _dept = d.Dept; _project = d.Project;
             _docDate = d.DocumentDate == null ? null : DateTime.Parse(d.DocumentDate);
@@ -277,7 +280,7 @@ else
     bool Typed() => _from != null || _to != null || _amount != null || _amountIn != null || !string.IsNullOrWhiteSpace(_desc)
         || !string.IsNullOrWhiteSpace(_dept) || !string.IsNullOrWhiteSpace(_project) || _reason != null;
 
-    TransferDocReq Req() => new(_date ?? DateTime.Today, _from, _to, _amount, _amountIn, _desc, _reason, _dept, _project, _docDate);
+    TransferDocReq Req() => new(_date ?? DateTime.Today, _from, _to, _amount, _amountIn, _desc, _reason, _dept, _project, _docDate, _version);
 
     string? SaveDraft()
     {
@@ -285,6 +288,7 @@ else
         TransferDocView d;
         try { d = Bank.SaveTransferDoc(Book.Me, _no, Req()); }
         catch (Exception ex) { return ex.Message; }
+        _version = d.Version;
         if (_no == null)
         {
             _no = d.No;

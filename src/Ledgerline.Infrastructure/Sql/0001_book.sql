@@ -628,7 +628,8 @@ create table if not exists exch_adj_register (
 
 create table if not exists application_doc (
     id integer primary key, pos integer not null, no text, side text, contact_id integer, date date, memo text,
-    entry_no integer, status text, application_no integer, unapplied_date date, corrects_doc_no text
+    entry_no integer, status text, application_no integer, unapplied_date date, corrects_doc_no text,
+    version integer not null default 1
 );
 create table if not exists application_doc_line (
     doc_id integer not null references application_doc (id) on delete cascade, pos integer not null,
@@ -640,7 +641,8 @@ create table if not exists payment_doc (
     id integer primary key, pos integer not null, no text, direction text, date date, document_date date,
     bank_account_id integer, currency text, currency_rate numeric, description text, ext_doc_no text, reason_code text,
     status text, posted_doc_no text, corrects_doc_no text, contact_id integer, amount numeric, dept text, project text,
-    posted_entry_no integer
+    posted_entry_no integer,
+    version integer not null default 1
 );
 create table if not exists payment_line (
     doc_id integer not null references payment_doc (id) on delete cascade, pos integer not null,
@@ -658,12 +660,14 @@ create table if not exists payment_line_apply (
 create table if not exists bank_transfer_doc (
     id integer primary key, pos integer not null, no text, date date, document_date date, from_bank_account_id integer,
     to_bank_account_id integer, amount numeric, amount_in numeric, description text, reason_code text, dept text,
-    project text, status text, posted_doc_no text, corrects_doc_no text
+    project text, status text, posted_doc_no text, corrects_doc_no text,
+    version integer not null default 1
 );
 
 create table if not exists voucher_doc (
     id integer primary key, pos integer not null, no text, date date, document_date date, reason_code text, memo text,
-    status text, posted_doc_no text, corrects_doc_no text, vat_date date, dept text, project text
+    status text, posted_doc_no text, corrects_doc_no text, vat_date date, dept text, project text,
+    version integer not null default 1
 );
 create table if not exists voucher_line (
     doc_id integer not null references voucher_doc (id) on delete cascade, pos integer not null,
@@ -680,7 +684,8 @@ create table if not exists voucher_alloc (
 
 create table if not exists inv_doc (
     id integer primary key, pos integer not null, no text, kind text, date date, document_date date, location_id integer,
-    gen_bus text, reason_code text, memo text, dept text, project text, status text, posted_doc_no text, corrects_doc_no text
+    gen_bus text, reason_code text, memo text, dept text, project text, status text, posted_doc_no text, corrects_doc_no text,
+    version integer not null default 1
 );
 create table if not exists inv_doc_line (
     doc_id integer not null references inv_doc (id) on delete cascade, pos integer not null,
@@ -692,7 +697,8 @@ create table if not exists inv_doc_line (
 create table if not exists warehouse_transfer (
     id integer primary key, pos integer not null, no text, date date, receipt_date date, document_date date,
     from_location_id integer, to_location_id integer, in_transit_location_id integer, memo text, reason_code text,
-    dept text, project text, status text, ship_doc_no text, receive_doc_no text, corrects_doc_no text
+    dept text, project text, status text, ship_doc_no text, receive_doc_no text, corrects_doc_no text,
+    version integer not null default 1
 );
 create table if not exists warehouse_transfer_line (
     transfer_id integer not null references warehouse_transfer (id) on delete cascade, pos integer not null,
@@ -703,7 +709,8 @@ create table if not exists warehouse_transfer_line (
 create table if not exists reval_draft (
     id integer primary key, pos integer not null, no text, date date, location_id integer, reason_code text,
     variance_account text, reason text, dept text, project text, update_standard_cost boolean, status text,
-    posted_doc_nos text[]
+    posted_doc_nos text[],
+    version integer not null default 1
 );
 create table if not exists reval_draft_line (
     draft_id integer not null references reval_draft (id) on delete cascade, pos integer not null,
@@ -713,7 +720,8 @@ create table if not exists reval_draft_line (
 
 create table if not exists phys_count (
     id integer primary key, pos integer not null, no text, date date, location_id integer, status text,
-    posted_doc_no text, reason_code text, dept text, project text, offset_account_id integer
+    posted_doc_no text, reason_code text, dept text, project text, offset_account_id integer,
+    version integer not null default 1
 );
 create table if not exists phys_count_line (
     count_id integer not null references phys_count (id) on delete cascade, pos integer not null,
@@ -742,7 +750,8 @@ create table if not exists invoice_draft (
     id integer primary key, pos integer not null, no text, side text, contact_id integer, date date, document_date date,
     due_date date, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to text, bill_to text,
     location_id integer, currency text, ext_doc_no text, comment text, reason_code text, vat_date date, payment_terms text,
-    dept text, project text, status text, posted_doc_no text, corrects_doc_no text, parallel_rates jsonb
+    dept text, project text, status text, posted_doc_no text, corrects_doc_no text, parallel_rates jsonb,
+    version integer not null default 1
 );
 create table if not exists invoice_draft_line (
     draft_id integer not null references invoice_draft (id) on delete cascade, pos integer not null,
@@ -763,7 +772,8 @@ create table if not exists note_draft (
     id integer primary key, pos integer not null, no text, kind text, contact_id integer, date date, document_date date,
     location_id integer, currency text, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to text,
     bill_to text, ext_doc_no text, applies_to_doc_no text, reason_code text, exact_cost_reversing boolean, dept text,
-    project text, vat_date date, comment text, due_date date, status text, posted_doc_no text, corrects_doc_no text, parallel_rates jsonb
+    project text, vat_date date, comment text, due_date date, status text, posted_doc_no text, corrects_doc_no text, parallel_rates jsonb,
+    version integer not null default 1
 );
 create table if not exists note_draft_line (
     draft_id integer not null references note_draft (id) on delete cascade, pos integer not null,
@@ -778,7 +788,8 @@ create table if not exists return_order (
     id integer primary key, pos integer not null, no text, side text, contact_id integer, date date, document_date date,
     location_id integer, currency text, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to text,
     bill_to text, ext_doc_no text, orig_invoice_no text, reason_code text, exact_cost_reversing boolean, dept text,
-    project text, vat_date date, comment text, status text, posted_docs text[]
+    project text, vat_date date, comment text, status text, posted_docs text[],
+    version integer not null default 1
 );
 create table if not exists return_order_line (
     order_id integer not null references return_order (id) on delete cascade, pos integer not null,
@@ -798,7 +809,8 @@ create table if not exists trade_order (
     id integer primary key, pos integer not null, no text, side text, contact_id integer, date date, document_date date,
     location_id integer, currency text, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to text,
     bill_to text, ext_doc_no text, prepayment_pct numeric, comment text, reason_code text, payment_terms text,
-    due_date date, vat_date date, dept text, project text, status text, posted_docs text[]
+    due_date date, vat_date date, dept text, project text, status text, posted_docs text[],
+    version integer not null default 1
 );
 create index if not exists trade_order_no_ix on trade_order (no);
 create table if not exists order_line (

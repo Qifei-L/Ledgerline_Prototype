@@ -278,6 +278,7 @@ else
     ReversalPlan? _correctPlan;
     string? _shown;
     string? _no;
+    int? _version;
     AutoSave? _auto;
     PostingPreview? _preview, _postPreview;
 
@@ -287,11 +288,13 @@ else
         if (_shown == key) return;
         _shown = key; _err = null; _preview = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         _known = new();
         _correctOf = _no == null ? null : Posted.CorrectionOf(Book.Me, _no);
         if (Find() is { } d)
         {
+            _version = d.Version;
             _side = SideOf(d.Side);
             _contact = d.ContactId; _entry = d.Entry?.No; _date = DateTime.Parse(d.Date); _memo = d.Memo;
             _lines = d.Lines.Select(l => new LineEdit { EntryNo = l.EntryNo, On = true, Amount = l.Amount }).ToList();
@@ -409,7 +412,7 @@ else
     }
 
     ApplicationDocReq Req() => new(Key(_side), _date ?? DateTime.Today, _contact, _entry, _memo,
-        _lines.Where(l => l.On).Select(l => new ApplicationDocLineReq(l.EntryNo, l.Amount)).ToList());
+        _lines.Where(l => l.On).Select(l => new ApplicationDocLineReq(l.EntryNo, l.Amount)).ToList(), _version);
 
     /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address).
     /// Returns null when saved, else the reason.
@@ -419,6 +422,7 @@ else
         ApplicationDocView d;
         try { d = Finance.SaveApplicationDoc(Book.Me, _no, Req()); }
         catch (Exception ex) { return ex.Message; }
+        _version = d.Version;
         if (_no == null)
         {
             _no = d.No;

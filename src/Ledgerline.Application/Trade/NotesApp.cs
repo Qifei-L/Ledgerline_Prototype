@@ -411,7 +411,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
 
     static string? DefaultLoc(GlBook gl) => gl.M.DefaultLocationForNew != 0 ? gl.M.LocName(gl.M.DefaultLocationForNew) : null;
 
-    static DraftNoteView DraftOf(GlBook gl, NoteDraft n) => new(n.Id, n.No, n.Kind.ToString(), n.Kind.Text(), n.Kind.IsSales() ? "sales" : "purchase",
+    static DraftNoteView DraftOf(GlBook gl, NoteDraft n) => new DraftNoteView(n.Id, n.No, n.Kind.ToString(), n.Kind.Text(), n.Kind.IsSales() ? "sales" : "purchase",
         n.Status.ToString(), n.Status.Text(), true, n.ContactId.Value, gl.M.ContactById(n.ContactId.Value)?.Name, D(n.Date),
         n.LocationId.IsNone ? null : gl.M.LocName(n.LocationId.Value), n.Currency == "" ? null : n.Currency, n.ExtDocNo == "" ? null : n.ExtDocNo,
         n.AppliesToDocNo == "" ? null : n.AppliesToDocNo, n.ReasonCode == "" ? null : n.ReasonCode, n.ExactCostReversing,
@@ -421,7 +421,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
             l.Amount, Taxes(gl, l.TaxIds), l.LotNo, l.SerialNo, D(l.Expiry), l.UnitOfMeasure, l.VariantCode, l.AssignToDocs.ToList(), l.AssignMethod == ChargeAssignMethod.None ? null : l.AssignMethod,
             l.OrigLine < 0 ? null : l.OrigLine + 1, l.OrigIleNo == 0 ? null : l.OrigIleNo, l.Dept, l.Project, l.LineDiscountPct)).ToList(),
         n.Dept, n.Project, D(n.VatDate), n.Comment == "" ? null : n.Comment, D(n.DueDate), D(n.DocumentDate), n.CurrencyRate, n.PricesIncludeTax, n.Salesperson, n.ShipTo, n.BillTo,
-        n.ParallelRates?.ToDictionary(kv => kv.Key, kv => kv.Value));
+        n.ParallelRates?.ToDictionary(kv => kv.Key, kv => kv.Value)) with { Version = n.Version };
 
     static PostedNoteView PostedOf(GlBook gl, GlDoc d)
     {
@@ -447,7 +447,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
                 v.Base, v.Amount, v.NonDeductible, gl.M.AccLabel(v.AccountId))).ToList());
     }
 
-    static ReturnOrderView ReturnOrderOf(GlBook gl, ReturnOrder o) => new(o.Id, o.No, o.Side == ReturnOrderSide.SalesReturn ? "sales" : "purchase",
+    static ReturnOrderView ReturnOrderOf(GlBook gl, ReturnOrder o) => new ReturnOrderView(o.Id, o.No, o.Side == ReturnOrderSide.SalesReturn ? "sales" : "purchase",
         o.Side.Text(), o.ContactId.Value, gl.M.ContactById(o.ContactId.Value)?.Name, D(o.Date), gl.M.LocName(o.LocationId.Value),
         o.Currency == "" ? null : o.Currency, o.ExtDocNo == "" ? null : o.ExtDocNo, o.OrigInvoiceNo == "" ? null : o.OrigInvoiceNo,
         o.ReasonCode == "" ? null : o.ReasonCode, o.ExactCostReversing, o.Status.ToString(), o.Status.Text(), o.PostedDocs.ToList(),
@@ -457,7 +457,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
             l.ReceiptsOrShipments.Select(rf => new ReturnFulfillmentView(rf.DocNo, rf.LineNo, rf.IleNo, rf.Qty, rf.QtyCredited, rf.QtyUndone, rf.OpenToCredit)).ToList(),
             l.OrigLine < 0 ? null : l.OrigLine + 1, l.LineDiscountPct
         )).ToList(),
-        o.Dept, o.Project, D(o.VatDate), o.Comment == "" ? null : o.Comment, o.Editable, D(o.DocumentDate), o.CurrencyRate, o.PricesIncludeTax, o.Salesperson, o.ShipTo, o.BillTo);
+        o.Dept, o.Project, D(o.VatDate), o.Comment == "" ? null : o.Comment, o.Editable, D(o.DocumentDate), o.CurrencyRate, o.PricesIncludeTax, o.Salesperson, o.ShipTo, o.BillTo) with { Version = o.Version };
 
     static ReturnDocView ReturnDoc(GlBook gl, GlDoc d) =>
         new(d.No, d.Kind.ToString(), d.Kind.Text(), D(d.Date), d.RegisterNo, gl.Entries.OfDoc(d.Id).Count);

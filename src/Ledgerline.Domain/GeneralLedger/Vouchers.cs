@@ -9,6 +9,8 @@ public enum VoucherStatus { Open, Posted }
 /// 凭证单: date, 摘要, optional 原因代码, and lines the accountant enters (科目, 说明, 借方 or 贷方, 部门, 项目).
 public class VoucherDoc
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public DateTime Date { get; set; }
@@ -71,7 +73,7 @@ public partial class BcMaster
 public record VoucherLineReq(string Account, decimal Debit, decimal Credit, string? Description = null, string? Dept = null, string? Project = null,
     string? Bank = null, string? TaxType = null, List<string>? Taxes = null, decimal? VatBaseAmount = null, List<AllocReq>? Allocations = null);
 public record VoucherReq(DateTime Date, string? Memo = null, string? ReasonCode = null, List<VoucherLineReq>? Lines = null,
-    DateTime? VatDate = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null);
+    DateTime? VatDate = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null, int? Version = null);
 
 public static class VoucherOps
 {
@@ -102,6 +104,7 @@ public static class VoucherOps
         else
         {
             d = OpenVoucher(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             before = DraftLog.Snap(m, d);
         }
         d.Date = r.Date.Date;
@@ -113,7 +116,7 @@ public static class VoucherOps
         d.Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim();
         d.Lines = lines;
         if (before == null) DraftLog.Created(m, Table, d.No);
-        else DraftLog.Changed(m, Table, d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, Table, d.No, before, d); }
         return d;
     }
 

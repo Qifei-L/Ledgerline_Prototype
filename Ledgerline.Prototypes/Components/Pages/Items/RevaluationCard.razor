@@ -252,6 +252,7 @@ else
     /// The draft being edited: from the address, or set when a new one is first saved (the address is then
     /// replaced without a page navigation, so this page keeps No = "new").
     string? _no;
+    int? _version;
     AutoSave? _auto;
 
     class Line
@@ -290,9 +291,11 @@ else
         if (_shown == key) return;
         _shown = key; _err = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         if (Find() is { } d)
         {
+            _version = d.Version;
             _date = DateTime.Parse(d.Date); _location = d.Location; _reason = d.ReasonCode; _variance = d.VarianceAccount;
             _note = d.Reason; _dept = d.Dept; _project = d.Project; _updateStd = d.UpdateStandardCost;
             var items = Inventory.RevaluationForm(Book.Me).InventoryItems;
@@ -392,7 +395,7 @@ else
 
     RevalDraftReq DraftReq() => new(_date ?? DateTime.Today, _location, _reason, _variance,
         _lines.Where(l => l.Item != null).Select(l => new RevalDraftLineReq(l.Item!.Name, l.Typing ?? l.NewCost, l.IleNo)).ToList(),
-        _note, _dept, _project, _updateStd);
+        _note, _dept, _project, _updateStd, _version);
 
     /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address).
     /// Returns null when saved, else the reason.
@@ -402,6 +405,7 @@ else
         RevalDraftView d;
         try { d = Inventory.SaveRevalDraft(Book.Me, _no, DraftReq()); }
         catch (Exception ex) { return ex.Message; }
+        _version = d.Version;
         if (_no == null)
         {
             _no = d.No;

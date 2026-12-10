@@ -18,7 +18,7 @@ public static class OpsApi
         api.MapGet("/phys-counts", (HttpContext http, InventoryApp inv) => ApiExecutor.App(http, c => inv.PhysCounts(c)));
         api.MapGet("/phys-counts/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PhysCount(c, no)));
         api.MapPost("/phys-counts", (HttpContext http, PhysCountReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.NewPhysCount(c, r)));
-        api.MapPut("/phys-counts/{no}/lines", (HttpContext http, string no, List<PhysCountLineReq> r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetPhysCountLines(c, no, r)));
+        api.MapPut("/phys-counts/{no}/lines", (HttpContext http, string no, List<PhysCountLineReq> r, int? version, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetPhysCountLines(c, no, r, version)));
         api.MapPut("/phys-counts/{no}/header", (HttpContext http, string no, PhysCountHeaderReq r, InventoryApp inv) => ApiExecutor.App(http, c => inv.SetPhysCountHeader(c, no, r)));
         api.MapDelete("/phys-counts/{no}", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.DeletePhysCount(c, no)));
         api.MapPost("/phys-counts/{no}/post", (HttpContext http, string no, InventoryApp inv) => ApiExecutor.App(http, c => inv.PostPhysCount(c, no)));

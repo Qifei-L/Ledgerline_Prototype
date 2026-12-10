@@ -15,7 +15,11 @@ public sealed record DraftNoteView(int Id, string No, string Kind, string Type, 
     string? ReasonCode, bool ExactCostReversing, string? PostedDocNo, decimal TotalAmount, IReadOnlyList<DraftNoteLineView> Lines,
     string? Dept = null, string? Project = null, string? VatDate = null, string? Comment = null, string? DueDate = null,
     string? DocumentDate = null, decimal? CurrencyRate = null, bool PricesIncludeTax = false, string? Salesperson = null,
-    string? ShipTo = null, string? BillTo = null, IReadOnlyDictionary<string, decimal>? ParallelRates = null) : NoteView;
+    string? ShipTo = null, string? BillTo = null, IReadOnlyDictionary<string, decimal>? ParallelRates = null) : NoteView
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 
 public sealed record DraftNoteLineView(int LineNo, string LineType, int? ItemId, string? Item, int? AccountId, string? Account, string? ChargeNo,
     string Description, decimal Qty, decimal UnitPrice, decimal Amount, IReadOnlyList<string> Taxes, string? LotNo, string? SerialNo, string? Expiry,
@@ -43,7 +47,11 @@ public sealed record ReturnOrderView(int Id, string No, string Side, string Type
     IReadOnlyList<string> PostedDocuments, IReadOnlyList<ReturnOrderLineView> Lines,
     string? Dept = null, string? Project = null, string? VatDate = null, string? Comment = null, bool Editable = false,
     string? DocumentDate = null, decimal? CurrencyRate = null, bool PricesIncludeTax = false, string? Salesperson = null,
-    string? ShipTo = null, string? BillTo = null);
+    string? ShipTo = null, string? BillTo = null)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 
 /// OrigLine：原发票上的行号（从 1 起，没有为空）。
 public sealed record ReturnOrderLineView(int LineNo, int ItemId, string? Item, decimal Qty, decimal UnitPrice, IReadOnlyList<string> Taxes,

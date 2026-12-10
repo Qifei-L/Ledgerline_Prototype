@@ -18,6 +18,8 @@ public enum InvoiceDraftStatus { Open, Posted }
 /// 发票草稿：往来方、日期、到期日（空 = 按往来方的付款条件）、仓库、币种、外部单据号、备注和行。
 public class InvoiceDraft
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public OrderSide Side { get; set; }
@@ -112,7 +114,7 @@ public record InvoiceDraftReq(string Side, string? Contact = null, DateTime? Dat
     string? CurrencyCode = null, string? ExternalDocNo = null, string? Comment = null, List<InvoiceDraftLineReq>? Lines = null,
     string? ReasonCode = null, DateTime? VatDate = null, string? PaymentTermsCode = null, string? Dept = null, string? Project = null,
     DateTime? DocumentDate = null, decimal? CurrencyRate = null, bool? PricesIncludeTax = null, string? Salesperson = null,
-    string? ShipTo = null, string? BillTo = null, Dictionary<string, decimal>? ParallelRates = null);
+    string? ShipTo = null, string? BillTo = null, Dictionary<string, decimal>? ParallelRates = null, int? Version = null);
 
 public static class InvoiceDraftOps
 {
@@ -150,6 +152,7 @@ public static class InvoiceDraftOps
         if (!string.IsNullOrWhiteSpace(no))
         {
             d = OpenDraft(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             if (d.Side != side) throw new ArgumentException($"{d.No} 是{Table(d.Side)}");
         }
         m.CheckCurrency(r.CurrencyCode, Table(side));
@@ -270,7 +273,7 @@ public static class InvoiceDraftOps
         d.Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim();
         d.Lines = lines;
         if (before == null) DraftLog.Created(m, Table(side), d.No);
-        else DraftLog.Changed(m, Table(side), d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, Table(side), d.No, before, d); }
         return d;
     }
 

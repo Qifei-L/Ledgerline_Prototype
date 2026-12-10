@@ -45,7 +45,11 @@ public sealed record CreditCheckView(string Customer, decimal? CreditLimitLcy, d
 public sealed record ApplicationView(int Application, IReadOnlyList<DtlEntryView> DetailedEntries);
 /// 核销单：往来方、过账日期、摘要、核销分录、要核销到的分录（金额空 = 剩余全部），过账后是哪次核销（Application，未过账为 0）。
 public sealed record ApplicationDocView(int Id, string No, string Side, int? ContactId, string? Contact, string Date, string Memo,
-    ApplicationEntryView? Entry, string Status, string? UnappliedDate, int Application, IReadOnlyList<ApplicationDocLineView> Lines);
+    ApplicationEntryView? Entry, string Status, string? UnappliedDate, int Application, IReadOnlyList<ApplicationDocLineView> Lines)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 /// 核销单的一行：分录、填的金额（空 = 剩余全部）、过账后实际核销到这条分录的金额。
 public sealed record ApplicationDocLineView(int LineNo, int EntryNo, decimal? Amount, ApplicationEntryView? Entry, decimal? Applied);
 /// 核销单上选分录用：客户 / 供应商分类账分录的单据、日期、到期日、币种、原始和剩余金额、可享付款折扣。
@@ -398,7 +402,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             : Math.Abs(gl.DtlOf(e).Where(x => x.Type == DtlType.Application && x.ApplicationNo == d.ApplicationNo && x.UnappliedByNo != x.No).Sum(x => x.Amount));
         return new ApplicationDocView(d.Id, d.No, d.Side == CvSide.Customer ? "customer" : "vendor", d.ContactId == 0 ? null : d.ContactId,
             d.ContactId == 0 ? null : gl.M.ContactById(d.ContactId)?.Name, D(d.Date), d.Memo, E(d.EntryNo), d.Status.StatusText(), D(d.UnappliedDate),
-            d.ApplicationNo, d.Lines.Select(l => new ApplicationDocLineView(l.LineNo, l.EntryNo, l.Amount, E(l.EntryNo), Applied(l.EntryNo))).ToList());
+            d.ApplicationNo, d.Lines.Select(l => new ApplicationDocLineView(l.LineNo, l.EntryNo, l.Amount, E(l.EntryNo), Applied(l.EntryNo))).ToList()) with { Version = d.Version };
     }
 
     public PreviewView PaymentPreview(Caller c, WhtPaymentReq r) =>

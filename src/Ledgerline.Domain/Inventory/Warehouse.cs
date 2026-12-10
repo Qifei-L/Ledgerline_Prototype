@@ -10,6 +10,8 @@ public enum PhysCountStatus { Open, Posted }
 /// adjustment document for the differences.
 public class PhysCount
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public DateTime Date { get; set; }
@@ -106,7 +108,7 @@ public record PhysCountReq(DateTime Date, string Location, List<string>? Items =
 /// UnitCost：盘盈行的单位成本，空 = 按商品当前单位成本。
 public record PhysCountLineReq(int LineNo, decimal QtyCounted, decimal? UnitCost = null);
 /// 盘点单表头：原因代码、部门、项目、对方科目（科目代码，空 = 按一般过账设置的存货调整科目）。
-public record PhysCountHeaderReq(string? ReasonCode = null, string? Dept = null, string? Project = null, string? OffsetAccount = null);
+public record PhysCountHeaderReq(string? ReasonCode = null, string? Dept = null, string? Project = null, string? OffsetAccount = null, int? Version = null);
 public record BomReq(string Item, List<BomLineReq> Lines);
 public record BomLineReq(string Item, decimal QtyPer);
 public record AssemblyComponentTrackReq(string Item, string? Lot = null, string? Serial = null, DateTime? Expiry = null, List<TrackReq>? Tracking = null);
@@ -167,9 +169,10 @@ public static class WarehouseOps
     }
 
     /// Enter counted quantities (实盘数量).
-    public static PhysCount SetCounted(GlBook gl, string no, List<PhysCountLineReq> lines)
+    public static PhysCount SetCounted(GlBook gl, string no, List<PhysCountLineReq> lines, int? version = null)
     {
         var c = OpenCount(gl.M, no);
+        DraftVersion.Check(c.Version, version);
         var before = DraftLog.Snap(gl.M, c);
         foreach (var l in lines)
         {
@@ -179,6 +182,7 @@ public static class WarehouseOps
             line.QtyCounted = l.QtyCounted;
             line.UnitCost = l.UnitCost;
         }
+        c.Version++;
         DraftLog.Changed(gl.M, "盘点单", c.No, before, c);
         return c;
     }
@@ -188,6 +192,7 @@ public static class WarehouseOps
     {
         var m = gl.M;
         var c = OpenCount(m, no);
+        DraftVersion.Check(c.Version, r.Version);
         var reason = string.IsNullOrWhiteSpace(r.ReasonCode) ? null : r.ReasonCode.Trim();
         if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException($"找不到原因代码：{reason}");
         var offset = string.IsNullOrWhiteSpace(r.OffsetAccount) ? 0 : m.AccByCode(r.OffsetAccount.Trim());
@@ -196,6 +201,7 @@ public static class WarehouseOps
         c.Dept = string.IsNullOrWhiteSpace(r.Dept) ? null : r.Dept.Trim();
         c.Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim();
         c.OffsetAccountId = offset;
+        c.Version++;
         DraftLog.Changed(m, "盘点单", c.No, before, c);
         return c;
     }

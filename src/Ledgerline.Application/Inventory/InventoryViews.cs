@@ -75,17 +75,29 @@ public sealed record ItemApplicationView(int No, IleNo InboundIleNo, string Inbo
 // 实物盘点、组装、补货
 
 public sealed record PhysCountView(int Id, string No, string Date, string Location, string Status, string? PostedDocument, IReadOnlyList<PhysCountLineView> Lines,
-    string? ReasonCode = null, string? Dept = null, string? Project = null, string? OffsetAccount = null);
+    string? ReasonCode = null, string? Dept = null, string? Project = null, string? OffsetAccount = null)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 public sealed record PhysCountLineView(int LineNo, string Item, string? Lot, string? Serial, decimal QtyCalculated, decimal QtyCounted, decimal Difference,
     decimal? UnitCost = null);
 public sealed record InvDocView(int Id, string No, string Kind, string Date, string Location, string? GenBusPostingGroup, string? ReasonCode,
     string Memo, string Status, string? PostedDocument, IReadOnlyList<InvDocLineView> Lines, string? Dept = null, string? Project = null,
-    string? DocumentDate = null);
+    string? DocumentDate = null)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 public sealed record InvDocLineView(int LineNo, int ItemId, string Item, decimal Qty, decimal? UnitCost, string? Lot, string? Serial, string? Expiry,
     string? Dept = null, string? Project = null);
 public sealed record TransferView(int Id, string No, string ShipmentDate, string? ReceiptDate, string From, string To, string? InTransit,
     string Memo, string Status, string? ShipDocument, string? ReceiveDocument, IReadOnlyList<TransferLineView> Lines,
-    string? ReasonCode = null, string? Dept = null, string? Project = null, string? DocumentDate = null);
+    string? ReasonCode = null, string? Dept = null, string? Project = null, string? DocumentDate = null)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 public sealed record TransferLineView(int LineNo, int ItemId, string Item, decimal Qty, string? Lot, string? Serial, string? Dept = null, string? Project = null);
 public sealed record BomView(int Id, string Item, IReadOnlyList<BomLineView> Lines);
 public sealed record BomLineView(string Item, decimal QtyPer);
@@ -173,7 +185,11 @@ public sealed record RevalListRow(string? No, int Id, DateTime Date, string Stat
 /// 存货重估（草稿）：过账日期、仓库（null = 全部）、原因代码、重估差异科目代码（null = 按商品过账设置）、状态、过账单据、行。
 public sealed record RevalDraftView(int Id, string No, string Date, string? Location, string? ReasonCode, string? VarianceAccount, string Status,
     IReadOnlyList<string> PostedDocuments, IReadOnlyList<RevalDraftLineView> Lines,
-    string? Reason = null, string? Dept = null, string? Project = null, bool UpdateStandardCost = false);
+    string? Reason = null, string? Dept = null, string? Project = null, bool UpdateStandardCost = false)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 /// 存货重估的一行：商品、新单位成本；过账后它生成的重估单据和重估金额。
 public sealed record RevalDraftLineView(int LineNo, int ItemId, string Item, decimal NewUnitCost, string? PostedDocument, decimal? Amount,
     int? ApplyToIleNo = null);

@@ -10,7 +10,11 @@ public sealed record OrderView(int Id, string No, string Type, string Contact, s
     decimal PrepaymentPercent, string Status, IReadOnlyList<OrderLineView> Lines, IReadOnlyList<string> PostedDocuments, string? Comment = null,
     string? ReasonCode = null, string? PaymentTerms = null, string? DueDate = null, string? VatDate = null, string? Dept = null, string? Project = null,
     string? DocumentDate = null, decimal? CurrencyRate = null, bool PricesIncludeTax = false, string? Salesperson = null,
-    string? ShipTo = null, string? BillTo = null);
+    string? ShipTo = null, string? BillTo = null)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 /// Item 是商品名（还没选商品的草稿行为空）；ItemId 是商品系统号（没选为 0）。DefaultTaxes = 行上没选税时开票会用的税（商品默认税经往来方税务映射）。
 public sealed record OrderLineView(int LineNo, string Item, decimal Qty, decimal Price, IReadOnlyList<string>? Taxes, decimal QtyDelivered, decimal QtyInvoiced,
     decimal PrepaidGross, decimal PrepaidDeducted, int ItemId = 0, string? Dept = null, string? Project = null, IReadOnlyList<string>? DefaultTaxes = null,
@@ -51,7 +55,11 @@ public sealed record InvoiceDraftView(int Id, string No, string Side, string Typ
     string? DueDate, string? Location, string? Currency, string? ExternalDocumentNo, string? Comment, string? PostedDocument, decimal TotalAmount,
     IReadOnlyList<InvoiceDraftLineView> Lines, string? ReasonCode = null, string? VatDate = null, string? PaymentTerms = null,
     string? Dept = null, string? Project = null, bool PostsAsBill = false, string? DocumentDate = null, decimal? CurrencyRate = null, bool PricesIncludeTax = false,
-    string? Salesperson = null, string? ShipTo = null, string? BillTo = null, IReadOnlyDictionary<string, decimal>? ParallelRates = null);
+    string? Salesperson = null, string? ShipTo = null, string? BillTo = null, IReadOnlyDictionary<string, decimal>? ParallelRates = null)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 /// 发票草稿的一行：LineType = Item / Account / Charge；商品（系统号、名称）、科目（代码、「代码 名称」）或商品附加费编号；税种代码；
 /// 附加费行的分摊到的单据和分摊方式（没选为空）、逐条分摊；全额税的税基；从收货单 / 发货单带入的来源单号和行。
 public sealed record InvoiceDraftLineView(int LineNo, string LineType, int ItemId, string? Item, string? Account, string? AccountLabel,
@@ -71,16 +79,16 @@ public sealed record PrepaymentSetupView(string? SalesAccount, string? PurchaseA
 public static class TradeViews
 {
     // 草稿订单可以先没选往来方、商品（系统号 0）：名称为空。
-    public static OrderView Order(GlBook gl, TradeOrder o) => new(o.Id, o.No, o.Side.Text(), gl.M.ContactById(o.ContactId)?.Name ?? "", o.Date.ToString("yyyy-MM-dd"),
+    public static OrderView Order(GlBook gl, TradeOrder o) => new OrderView(o.Id, o.No, o.Side.Text(), gl.M.ContactById(o.ContactId)?.Name ?? "", o.Date.ToString("yyyy-MM-dd"),
         gl.M.LocName(o.LocationId), o.Currency == "" ? null : o.Currency, o.ExtDocNo == "" ? null : o.ExtDocNo, o.PrepaymentPct, o.Status.Text(),
         o.Lines.Select(l => new OrderLineView(l.LineNo, gl.M.ItemById(l.ItemId)?.Name ?? "", l.Qty, l.Price,
             l.TaxIds?.Select(id => gl.M.Tax(id)!.Code).ToList(), l.QtyDelivered, l.QtyInvoiced, l.PrepaidGross, l.PrepaidDeducted, l.ItemId,
             l.Dept, l.Project, l.TaxIds == null ? OrderOps.DefaultTaxCodes(gl.M, o, l) : null, l.LineDiscountPct)).ToList(),
         o.PostedDocs.ToList(), o.Comment == "" ? null : o.Comment,
         o.ReasonCode, o.PaymentTerms, o.DueDate?.ToString("yyyy-MM-dd"), o.VatDate?.ToString("yyyy-MM-dd"), o.Dept, o.Project,
-        o.DocumentDate?.ToString("yyyy-MM-dd"), o.CurrencyRate, o.PricesIncludeTax, o.Salesperson, o.ShipTo, o.BillTo);
+        o.DocumentDate?.ToString("yyyy-MM-dd"), o.CurrencyRate, o.PricesIncludeTax, o.Salesperson, o.ShipTo, o.BillTo) with { Version = o.Version };
 
-    public static InvoiceDraftView InvoiceDraft(GlBook gl, InvoiceDraft d) => new(d.Id, d.No, d.Side == OrderSide.Sales ? "sales" : "purchase",
+    public static InvoiceDraftView InvoiceDraft(GlBook gl, InvoiceDraft d) => new InvoiceDraftView(d.Id, d.No, d.Side == OrderSide.Sales ? "sales" : "purchase",
         InvoiceDraftOps.InvoiceText(d.Side), d.Status.StatusText(), d.ContactId, gl.M.ContactById(d.ContactId)?.Name, d.Date.ToString("yyyy-MM-dd"),
         d.DueDate?.ToString("yyyy-MM-dd"), d.LocationId == 0 ? null : gl.M.LocName(d.LocationId), d.Currency == "" ? null : d.Currency,
         d.ExtDocNo == "" ? null : d.ExtDocNo, d.Comment == "" ? null : d.Comment, d.PostedDocNo == "" ? null : d.PostedDocNo, d.Lines.Sum(l => l.Amount),
@@ -91,7 +99,7 @@ public static class TradeViews
             l.AssignMethod == ChargeAssignMethod.None ? null : l.AssignMethod, l.VatBaseAmount, l.SourceDocNo, l.SourceLineNo, l.Assignments.ToList(), l.LineDiscountPct)).ToList(),
         d.ReasonCode, d.VatDate?.ToString("yyyy-MM-dd"), d.PaymentTerms, d.Dept, d.Project, InvoiceDraftOps.PostsAsBill(d),
         d.DocumentDate?.ToString("yyyy-MM-dd"), d.CurrencyRate, d.PricesIncludeTax, d.Salesperson, d.ShipTo, d.BillTo,
-        d.ParallelRates?.ToDictionary(kv => kv.Key, kv => kv.Value));
+        d.ParallelRates?.ToDictionary(kv => kv.Key, kv => kv.Value)) with { Version = d.Version };
 
     /// 一张单据过账会得出的合计：试过账（GlBook.DryRun，和过账同一算法），从往来分录取含税合计（单据币种、本位币），
     /// 从税务分录取税额（本位币）。过不了账时只给行金额合计和原因。

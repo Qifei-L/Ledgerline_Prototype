@@ -39,7 +39,11 @@ public sealed record MonthClosedView(string Closed, IReadOnlyList<string> Closed
 public sealed record MonthReopenedView(string Reopened, IReadOnlyList<string> ClosedMonths);
 /// 凭证单：草稿或已过账；PostedDocument 是过账出的普通凭证单号（未过账时为 null）。
 public sealed record VoucherView(int Id, string No, string Date, string? ReasonCode, string Memo, string Status, string? PostedDocument,
-    IReadOnlyList<VoucherLineView> Lines, string? VatDate = null, string? Dept = null, string? Project = null, string? DocumentDate = null);
+    IReadOnlyList<VoucherLineView> Lines, string? VatDate = null, string? Dept = null, string? Project = null, string? DocumentDate = null)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 /// 凭证单的一行：科目代码和「代码 名称」（银行账户行为银行账户代码）、说明、借方、贷方、部门、项目；
 /// 带税行的进项 / 销项（purchase / sale）、税种代码、税基；分摊。
 public sealed record VoucherLineView(int LineNo, string Account, string AccountLabel, string Description, decimal Debit, decimal Credit,
@@ -265,7 +269,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             gl.M.Taxes.Where(t => !t.Blocked).OrderBy(t => t.Code).Select(t => (t.Code, t.Name)).ToList(),
             gl.M.ModuleFeatureOn(ModuleFeature.Allocation)));
 
-    static VoucherView Voucher(GlBook gl, VoucherDoc d) => new(d.Id, d.No, D(d.Date), d.ReasonCode, d.Memo, d.Status.StatusText(),
+    static VoucherView Voucher(GlBook gl, VoucherDoc d) => new VoucherView(d.Id, d.No, D(d.Date), d.ReasonCode, d.Memo, d.Status.StatusText(),
         d.PostedDocNo == "" ? null : d.PostedDocNo,
         d.Lines.Select(l => new VoucherLineView(l.LineNo, l.BankAccountId != 0 ? "" : gl.M.Code(l.AccountId) ?? "",
             l.BankAccountId != 0 ? gl.M.BankById(l.BankAccountId) is { } b ? $"{b.Code} {b.Name}" : $"#{l.BankAccountId}" : gl.M.AccLabel(l.AccountId),
@@ -274,7 +278,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             l.TaxType switch { VatEntryType.Purchase => "purchase", VatEntryType.Sale => "sale", _ => null },
             l.TaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).Select(x => x!).ToList(), l.VatBaseAmount,
             l.Allocations.Select(a => new AllocReq(gl.M.Code(a.AccountId) ?? "", a.Percent, a.Dept, a.Project)).ToList())).ToList(),
-        d.VatDate == null ? null : D(d.VatDate.Value), d.Dept, d.Project, d.DocumentDate == null ? null : D(d.DocumentDate.Value));
+        d.VatDate == null ? null : D(d.VatDate.Value), d.Dept, d.Project, d.DocumentDate == null ? null : D(d.DocumentDate.Value)) with { Version = d.Version };
 
     /// 批量生成演示单据并过账（压力测试用）。
     public object Bulk(Caller c, BulkReq? r) =>

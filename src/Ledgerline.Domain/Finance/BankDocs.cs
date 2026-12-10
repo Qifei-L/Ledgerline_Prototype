@@ -19,6 +19,8 @@ public enum PaymentLineKind { Customer, Vendor, Account }
 /// 收款单 / 付款单: date, 银行账户, 币种, 说明, 外部单据号, 原因代码, and lines. Total = the lines' amounts.
 public class PaymentDoc
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public PaymentDirection Direction { get; set; }
@@ -82,6 +84,8 @@ public class PaymentApply
 /// what arrives on the 转入 account when the two accounts are in different currencies (blank when the same).
 public class BankTransferDoc
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public DateTime Date { get; set; }
@@ -117,10 +121,10 @@ public record PaymentLineReq(string? Type = null, string? Contact = null, string
 
 public record PaymentDocReq(DateTime Date, string? Bank = null, string? Currency = null, string? Description = null,
     string? ExtDocNo = null, string? ReasonCode = null, List<PaymentLineReq>? Lines = null, DateTime? DocumentDate = null,
-    decimal? CurrencyRate = null);
+    decimal? CurrencyRate = null, int? Version = null);
 
 public record TransferDocReq(DateTime Date, string? FromBank = null, string? ToBank = null, decimal? Amount = null, decimal? AmountIn = null,
-    string? Description = null, string? ReasonCode = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null);
+    string? Description = null, string? ReasonCode = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null, int? Version = null);
 
 /// 转账单 posting: from one bank account to another on a date.
 public record BankTransferReq(string FromBank, string ToBank, DateTime Date, decimal Amount, decimal? AmountIn = null,
@@ -263,6 +267,7 @@ public static class BankDocOps
         else
         {
             d = OpenPayment(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             if (d.Direction != dir) throw new ArgumentException($"{no} 是{TableOf(d.Direction)}");
             before = DraftLog.Snap(m, d);
         }
@@ -278,7 +283,7 @@ public static class BankDocOps
         // An old one-line draft: its party and amount are in the lines now.
         (d.ContactId, d.Amount, d.Dept, d.Project) = (0, 0, null, null);
         if (before == null) DraftLog.Created(m, TableOf(dir), d.No);
-        else DraftLog.Changed(m, TableOf(dir), d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, TableOf(dir), d.No, before, d); }
         return d;
     }
 
@@ -370,6 +375,7 @@ public static class BankDocOps
         else
         {
             d = OpenTransfer(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             before = DraftLog.Snap(m, d);
         }
         d.Date = r.Date.Date;
@@ -384,7 +390,7 @@ public static class BankDocOps
         d.Dept = Blank(r.Dept);
         d.Project = Blank(r.Project);
         if (before == null) DraftLog.Created(m, TransferTable, d.No);
-        else DraftLog.Changed(m, TransferTable, d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, TransferTable, d.No, before, d); }
         return d;
     }
 

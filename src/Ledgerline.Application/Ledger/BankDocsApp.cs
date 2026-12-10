@@ -10,7 +10,11 @@ namespace Ledgerline.Application.Ledger;
 /// Total 是各行金额合计；Summary 是各行的往来方 / 科目（列表用）。
 public sealed record PaymentDocView(int Id, string No, string Direction, string Date, int BankAccountId, string? Bank, string? BankCurrency,
     string? Currency, string Description, string? ExtDocNo, string? ReasonCode, string Status, string? PostedDocument,
-    IReadOnlyList<PaymentLineView> Lines, decimal Total, string Summary, string? DocumentDate = null, decimal? CurrencyRate = null);
+    IReadOnlyList<PaymentLineView> Lines, decimal Total, string Summary, string? DocumentDate = null, decimal? CurrencyRate = null)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 
 /// 收付款单的一行。Type 是 customer / vendor / account，TypeText 是客户 / 供应商 / 科目；Contact 是往来方名称，Account 是科目编号，
 /// AccountLabel 是「编号 名称」；PostedEntryNo 是过账时这行写下的客户 / 供应商分类账分录号（科目行、未过账时为 null）。
@@ -35,7 +39,11 @@ public sealed record PaymentPostPreview(PostingPreview Posting, IReadOnlyList<Pa
 /// 转账单：草稿或已过账。AmountIn 只在两个账户币种不同时有。
 public sealed record TransferDocView(int Id, string No, string Date, int FromBankAccountId, string? FromBank, string? FromCurrency,
     int ToBankAccountId, string? ToBank, string? ToCurrency, decimal Amount, decimal? AmountIn, string Description, string? ReasonCode,
-    string? Dept, string? Project, string Status, string? PostedDocument, string? DocumentDate = null);
+    string? Dept, string? Project, string Status, string? PostedDocument, string? DocumentDate = null)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 
 /// 收付款单、转账单页（界面只读）：往来方（收款单为客户、付款单为供应商；转账单为空）、银行账户、币种代码、原因代码、本位币。
 public sealed record BankDocsPageData(IReadOnlyList<Contact> Parties, IReadOnlyList<BankAccount> Banks, IReadOnlyList<string> Currencies,
@@ -197,20 +205,20 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
         }).ToList();
         var names = lines.Select(l => l.Contact ?? l.AccountLabel).Where(x => x != null).Distinct().ToList();
         var summary = string.Join("、", names.Take(3)) + (names.Count > 3 ? $" 等 {names.Count} 项" : "");
-        return new(d.Id, d.No, BankDocOps.TableOf(d.Direction), D(d.Date), d.BankAccountId, bank?.Code,
+        return new PaymentDocView(d.Id, d.No, BankDocOps.TableOf(d.Direction), D(d.Date), d.BankAccountId, bank?.Code,
             bank == null || bank.Currency == "" ? null : bank.Currency, d.Currency == "" ? null : d.Currency,
             d.Description, d.ExtDocNo == "" ? null : d.ExtDocNo, d.ReasonCode, d.Status.StatusText(),
             d.PostedDocNo == "" ? null : d.PostedDocNo, lines, lines.Sum(l => l.Amount), summary,
-            d.DocumentDate == null ? null : D(d.DocumentDate.Value), d.CurrencyRate);
+            d.DocumentDate == null ? null : D(d.DocumentDate.Value), d.CurrencyRate) with { Version = d.Version };
     }
 
     static TransferDocView Transfer(GlBook gl, BankTransferDoc d)
     {
         var from = d.FromBankAccountId == 0 ? null : gl.M.BankById(d.FromBankAccountId);
         var to = d.ToBankAccountId == 0 ? null : gl.M.BankById(d.ToBankAccountId);
-        return new(d.Id, d.No, D(d.Date), d.FromBankAccountId, from?.Code, from == null || from.Currency == "" ? null : from.Currency,
+        return new TransferDocView(d.Id, d.No, D(d.Date), d.FromBankAccountId, from?.Code, from == null || from.Currency == "" ? null : from.Currency,
             d.ToBankAccountId, to?.Code, to == null || to.Currency == "" ? null : to.Currency, d.Amount, d.AmountIn,
             d.Description, d.ReasonCode, d.Dept, d.Project, d.Status.StatusText(), d.PostedDocNo == "" ? null : d.PostedDocNo,
-            d.DocumentDate == null ? null : D(d.DocumentDate.Value));
+            d.DocumentDate == null ? null : D(d.DocumentDate.Value)) with { Version = d.Version };
     }
 }

@@ -83,6 +83,8 @@ public static class NoteText
 
 public class NoteDraft
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public NoteDocKind Kind { get; set; }
@@ -215,6 +217,8 @@ public class ReturnOrderLine
 
 public class ReturnOrder
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public ReturnOrderSide Side { get; set; }
@@ -305,7 +309,7 @@ public record NoteDraftReq(
     string? Salesperson = null,
     string? ShipTo = null,
     string? BillTo = null,
-    Dictionary<string, decimal>? ParallelRates = null);
+    Dictionary<string, decimal>? ParallelRates = null, int? Version = null);
 
 public record CopyFromInvoiceReq(
     string InvoiceNo,
@@ -364,7 +368,7 @@ public record ReturnOrderReq(
     bool? PricesIncludeTax = null,
     string? Salesperson = null,
     string? ShipTo = null,
-    string? BillTo = null);
+    string? BillTo = null, int? Version = null);
 
 public record ReturnActionLineReq(
     int LineNo,
@@ -426,6 +430,7 @@ public static class NoteOps
         if (!string.IsNullOrWhiteSpace(no))
         {
             draft = Draft(m, no);
+            DraftVersion.Check(draft.Version, r.Version);
             if (draft.Status != NoteStatus.Draft)
                 throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}，仅草稿可以修改");
             if (draft.Kind != kind) throw new ValidationDomainException($"{draft.No} 是{draft.Kind.Text()}");
@@ -470,7 +475,7 @@ public static class NoteOps
         draft.DueDate = kind.IsDebitNote() ? r.DueDate?.Date : null;
         draft.Lines = lines;
         if (before == null) DraftLog.Created(m, kind.Text(), draft.No);
-        else DraftLog.Changed(m, kind.Text(), draft.No, before, draft);
+        else { draft.Version++; DraftLog.Changed(m, kind.Text(), draft.No, before, draft); }
         return draft;
     }
 
@@ -938,6 +943,7 @@ public static class NoteOps
     {
         var m = gl.M;
         var draft = Draft(m, no);
+            DraftVersion.Check(draft.Version, r.Version);
         if (draft.Status != NoteStatus.Draft)
             throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}，仅草稿可以修改");
 
@@ -977,6 +983,7 @@ public static class NoteOps
         draft.Comment = r.Comment?.Trim() ?? "";
         draft.DueDate = draft.Kind.IsDebitNote() ? r.DueDate?.Date : null;
         draft.Lines = lines;
+        draft.Version++;
         DraftLog.Changed(m, draft.Kind.Text(), draft.No, before, draft);
         return draft;
     }
@@ -1498,6 +1505,7 @@ public static class ReturnOrderOps
         if (!string.IsNullOrWhiteSpace(no))
         {
             o = Order(m, no);
+            DraftVersion.Check(o.Version, r.Version);
             if (o.Side != side) throw new ValidationDomainException($"{o.No} 是{o.Side.Text()}");
             if (!o.Editable) throw new ValidationDomainException($"{o.No} 已经收货 / 发货或开过贷项，不能再改");
         }
@@ -1631,7 +1639,7 @@ public static class ReturnOrderOps
         o.Comment = r.Comment?.Trim() ?? "";
         o.Lines = lines;
         if (before == null) DraftLog.Created(m, "退货订单", o.No);
-        else DraftLog.Changed(m, "退货订单", o.No, before, o);
+        else { o.Version++; DraftLog.Changed(m, "退货订单", o.No, before, o); }
         return o;
     }
 

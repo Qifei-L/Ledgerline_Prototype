@@ -515,6 +515,7 @@ else
     /// The draft being edited: from the address, or set when a new one is first saved (the address is then
     /// replaced without a page navigation, so this page keeps No = "new").
     string? _no;
+    int? _version;
     AutoSave? _auto;
 
     protected override void OnParametersSet()
@@ -523,10 +524,12 @@ else
         if (_shown == key) return;
         _shown = key; _err = null; _listCols = null; _links = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         _chargeData = No != null && !IsSales ? Trade.InvoiceChargePage(Book.Me) : null;
         if (Find() is { } d)
         {
+            _version = d.Version;
             _date = DateTime.Parse(d.Date); _due = d.DueDate == null ? null : DateTime.Parse(d.DueDate);
             _contact = d.Contact; _location = d.Location; _currency = d.Currency; _ext = d.ExternalDocumentNo; _comment = d.Comment;
             _terms = d.PaymentTerms; _reason = d.ReasonCode; _vatDate = d.VatDate == null ? null : DateTime.Parse(d.VatDate); _dept = d.Dept; _project = d.Project;
@@ -765,7 +768,7 @@ else
                     VatBaseAmount: l.VatBase)
             };
         }).ToList(), _reason, _vatDate, _terms, _dept, _project, DocumentDate: _docDate, CurrencyRate: string.IsNullOrEmpty(_currency) ? null : _rate,
-        PricesIncludeTax: _incl, Salesperson: _person, ShipTo: _shipTo, BillTo: _billTo, ParallelRates: _parRates);
+        PricesIncludeTax: _incl, Salesperson: _person, ShipTo: _shipTo, BillTo: _billTo, ParallelRates: _parRates, Version: _version);
 
     /// 采购：换仓库时，收货地址还空着就带出这个仓库的地址。
     void ShipFromLocation()
@@ -784,6 +787,7 @@ else
         catch (Exception ex) { return ex.Message; }
         for (var i = 0; i < typed.Count && i < d.Lines.Count; i++)
             if (typed[i].Type == "Item" && typed[i].Price == null && typed[i].Item != null) typed[i].Price = d.Lines[i].UnitPrice;
+        _version = d.Version;
         if (_no == null)
         {
             _no = d.No;

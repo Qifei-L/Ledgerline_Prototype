@@ -26,6 +26,8 @@ public static class OrderText
 
 public class TradeOrder
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public OrderSide Side { get; set; }
@@ -139,7 +141,7 @@ public record OrderDraftReq(string Type, string? Contact, DateTime Date, string?
     string? ExternalDocNo = null, decimal PrepaymentPercent = 0, string? Comment = null, List<OrderDraftLineReq>? Lines = null,
     string? ReasonCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, DateTime? VatDate = null, string? Dept = null, string? Project = null,
     DateTime? DocumentDate = null, decimal? CurrencyRate = null, bool? PricesIncludeTax = null, string? Salesperson = null,
-    string? ShipTo = null, string? BillTo = null);
+    string? ShipTo = null, string? BillTo = null, int? Version = null);
 public record OrderDraftLineReq(int? LineNo = null, string? Item = null, decimal Qty = 0, decimal? Price = null, List<string>? Taxes = null,
     string? Dept = null, string? Project = null, decimal? LineDiscountPct = null);
 /// Quantities to receive / ship / invoice per order line; null = everything still open on every line.
@@ -206,6 +208,7 @@ public static class OrderOps
         if (!string.IsNullOrWhiteSpace(no))
         {
             o = Order(m, no);
+            DraftVersion.Check(o.Version, r.Version);
             if (o.Side != side) throw new ArgumentException($"{o.No} 是{o.Side.Text()}");
             if (o.Status != OrderStatus.Open) throw new ArgumentException($"{o.No} 已完成，不能再改");
         }
@@ -302,7 +305,7 @@ public static class OrderOps
         o.Dept = string.IsNullOrWhiteSpace(r.Dept) ? null : r.Dept.Trim(); o.Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim();
         o.Lines = lines;
         if (before == null) DraftLog.Created(m, "订单", o.No);
-        else DraftLog.Changed(m, "订单", o.No, before, o);
+        else { o.Version++; DraftLog.Changed(m, "订单", o.No, before, o); }
         return o;
     }
 

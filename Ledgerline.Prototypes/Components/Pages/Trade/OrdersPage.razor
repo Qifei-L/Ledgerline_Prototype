@@ -437,6 +437,7 @@ else
     /// The order being edited: from the address, or set when a new one is first saved (the address is then
     /// replaced without a page navigation, so this page keeps No = "new").
     string? _no;
+    int? _version;
     AutoSave? _auto;
 
     protected override void OnParametersSet()
@@ -445,6 +446,7 @@ else
         if (_shown == key) return;
         _shown = key; _err = null; _listCols = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         if (Find() is { } o) Fill(o);
         else
@@ -459,6 +461,7 @@ else
 
     void Fill(OrderView o)
     {
+        _version = o.Version;
         _date = DateTime.Parse(o.Date); _contact = o.Contact == "" ? null : o.Contact; _location = o.Location == "" ? null : o.Location;
         _currency = o.Currency; _ext = o.ExternalDocumentNo; _comment = o.Comment; _prepPct = o.PrepaymentPercent;
         _terms = o.PaymentTerms; _due = o.DueDate == null ? null : DateTime.Parse(o.DueDate); _reason = o.ReasonCode;
@@ -583,7 +586,7 @@ else
         Typed().Select(l => new OrderDraftLineReq(l.LineNo, l.Item?.Name, l.Qty, l.Price, l.Taxes.Count == 0 ? null : l.Taxes.ToList(), l.Dept, l.Project,
             l.Disc == 0 ? null : l.Disc)).ToList(),
         _reason, _terms, _due, _vatDate, _dept, _project, DocumentDate: _docDate, CurrencyRate: string.IsNullOrEmpty(_currency) ? null : _rate,
-        PricesIncludeTax: _incl, Salesperson: _person, ShipTo: _shipTo, BillTo: _billTo);
+        PricesIncludeTax: _incl, Salesperson: _person, ShipTo: _shipTo, BillTo: _billTo, Version: _version);
 
     /// 采购：换仓库时，收货地址还空着就带出这个仓库的地址。
     void ShipFromLocation()
@@ -607,6 +610,7 @@ else
             typed[i].DefaultTaxes = o.Lines[i].DefaultTaxes;
         }
         _totals = LoadTotals(o.No);
+        _version = o.Version;
         if (_no == null)
         {
             _no = o.No;
