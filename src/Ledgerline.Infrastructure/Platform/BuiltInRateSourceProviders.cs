@@ -56,8 +56,8 @@ public sealed class FrankfurterRateSourceProvider : IRateSourceProvider
             {
                 var b = a.AddYears(1).AddDays(-1) < to ? a.AddYears(1).AddDays(-1) : to;
                 var url = $"{Api}/providers/{key.ToLowerInvariant()}/rates?base={baseCur}&quotes={string.Join(',', wanted)}&from={a:yyyy-MM-dd}&to={b:yyyy-MM-dd}";
-                var body = await RateHttp.GetStringAsync($"{Info.Name}（{key}）", url, ct);
-                rows.AddRange(RateHttp.ParseRateRows(body) ?? throw new RateFetchException($"{Info.Name}（{key}）返回的内容看不懂"));
+                var body = await RateHttp.GetStringAsync(L.T("{0} ({1})", Info.Name, key), url, ct);
+                rows.AddRange(RateHttp.ParseRateRows(body) ?? throw new RateFetchException(L.T("The response from {0} ({1}) could not be understood", Info.Name, key)));
             }
             foreach (var g in rows.Where(r => r.Base == baseCur && r.Date <= to && wanted.Contains(r.Quote)).GroupBy(r => r.Quote))
             {
@@ -87,7 +87,7 @@ public sealed class FrankfurterRateSourceProvider : IRateSourceProvider
         {
             if (_providers is { } c && c.At > DateTime.UtcNow.AddDays(-1)) return c.Map;
             var body = await RateHttp.GetStringAsync("Frankfurter", $"{Api}/providers", ct);
-            var map = RateHttp.ParseProviders(body) ?? throw new RateFetchException("Frankfurter 的央行列表看不懂");
+            var map = RateHttp.ParseProviders(body) ?? throw new RateFetchException(L.T("The Frankfurter central bank list could not be understood"));
             _providers = (DateTime.UtcNow, map);
             return map;
         }
@@ -125,16 +125,16 @@ internal static class RateHttp
     /// 取一个网址的文本；任何失败都变成一句给会计看的话。
     internal static async Task<string> GetStringAsync(string source, string url, CancellationToken ct)
     {
-        if (!IsSafePublicHttpsUrl(url)) throw new RateFetchException($"{source} 的地址不是公网 HTTPS 地址");
+        if (!IsSafePublicHttpsUrl(url)) throw new RateFetchException(L.T("The address of {0} is not a public HTTPS address", source));
         var host = new Uri(url).Host;
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
             linked.CancelAfter(Timeout);
             using var resp = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, linked.Token);
-            if (resp.StatusCode == HttpStatusCode.NotFound) throw new RateFetchException($"{source} 没有这一天的汇率");
-            if (!resp.IsSuccessStatusCode) throw new RateFetchException($"{source} 返回错误 {(int)resp.StatusCode}");
-            if (resp.Content.Headers.ContentLength is long len && len > MaxAnswerBytes) throw new RateFetchException($"{source} 返回的内容太大");
+            if (resp.StatusCode == HttpStatusCode.NotFound) throw new RateFetchException(L.T("{0} has no exchange rate for that day", source));
+            if (!resp.IsSuccessStatusCode) throw new RateFetchException(L.T("{0} returned error {1}", source, (int)resp.StatusCode));
+            if (resp.Content.Headers.ContentLength is long len && len > MaxAnswerBytes) throw new RateFetchException(L.T("The response from {0} is too large", source));
 
             await using var stream = await resp.Content.ReadAsStreamAsync(linked.Token);
             using var ms = new MemoryStream();
@@ -142,14 +142,14 @@ internal static class RateHttp
             int read;
             while ((read = await stream.ReadAsync(buffer, linked.Token)) > 0)
             {
-                if (ms.Length + read > MaxAnswerBytes) throw new RateFetchException($"{source} 返回的内容太大");
+                if (ms.Length + read > MaxAnswerBytes) throw new RateFetchException(L.T("The response from {0} is too large", source));
                 ms.Write(buffer, 0, read);
             }
             return Encoding.UTF8.GetString(ms.ToArray());
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (OperationCanceledException) { throw new RateFetchException($"连 {host} 超时"); }
-        catch (HttpRequestException e) { throw new RateFetchException($"连不上 {host}（{e.HttpRequestError}）"); }
+        catch (OperationCanceledException) { throw new RateFetchException(L.T("Connecting to {0} timed out", host)); }
+        catch (HttpRequestException e) { throw new RateFetchException(L.T("Cannot connect to {0} ({1})", host, e.HttpRequestError)); }
     }
 
     internal static bool TryDate(string? s, out DateTime d) =>

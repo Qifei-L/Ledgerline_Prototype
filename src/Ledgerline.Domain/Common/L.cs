@@ -51,6 +51,12 @@ public static class L
     /// <summary>Translates an English composite format and fills in the arguments (current culture, like an interpolated string).</summary>
     public static string T(string en, params object?[] args) => string.Format(T(en), args);
 
+    /// <summary>
+    /// The Chinese text of an English source string whatever the current language is. For input aliases (column headers in an
+    /// imported file, accepted spellings) that must keep matching Chinese input when the user interface is English.
+    /// </summary>
+    public static string InChinese(string en) => Zh.Value.TryGetValue(en, out var zh) ? zh : en;
+
     static readonly ConcurrentDictionary<(string Lang, string File, int Line), object?> Cache = new();
 
     /// <summary>

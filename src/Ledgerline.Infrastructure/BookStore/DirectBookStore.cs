@@ -433,7 +433,7 @@ public sealed class DirectBookStore : IDirectBookStore
         if (snap.M.Accounts.Count == 0) return Fail();
         if (snap.Format < GlSnapshot.CurrentFormat)
         {
-            Console.WriteLine($"{schema} 用的是旧的快照格式；按初始数据重建。");
+            Console.WriteLine(L.T("{0} uses an old snapshot format; rebuilt from the initial data.", schema));
             return Fail();
         }
 
@@ -489,7 +489,7 @@ public sealed class DirectBookStore : IDirectBookStore
         // 操作里：先把数据库表对象的新增和改动写进库，快照里不带它们。
         if (op0 != null)
         {
-            if (!op0.Write) throw new InvalidOperationException("只读操作不能保存账本");
+            if (!op0.Write) throw new InvalidOperationException(L.T("A read-only operation cannot save the ledger"));
             if (op0.Contexts.TryGetValue(schema, out var ctx0)) ctx0.FlushAll();
         }
         var rows = tables.Collect(book.ToSnapshot(skipDbBacked: true));
@@ -604,7 +604,7 @@ public sealed class DirectBookStore : IDirectBookStore
         var seen = new HashSet<string>();
         foreach (var r in rows)
             if (!seen.Add(info.KeyOf(r)))
-                throw new InvalidOperationException($"表 {info.Name} 主键重复：{info.KeyOf(r).Replace('\u001f', '/')}");
+                throw new InvalidOperationException(L.T("Duplicate primary key in table {0}: {1}", info.Name, info.KeyOf(r).Replace('\u001f', '/')));
     }
 
     /// 删掉一个公司的整个 schema。

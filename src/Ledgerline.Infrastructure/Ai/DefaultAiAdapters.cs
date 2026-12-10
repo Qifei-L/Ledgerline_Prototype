@@ -44,9 +44,9 @@ public sealed class ConfigurableLlmClient : ILlmClient, IDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Messages.Count == 0)
-            throw new ArgumentException("LLM 请求必须至少包含一条消息");
+            throw new ArgumentException(L.T("An LLM request must contain at least one message"));
         if (!IsConfigured)
-            throw new InvalidOperationException("没有配置 Ai:Endpoint / Ai:ApiKey");
+            throw new InvalidOperationException(L.T("Ai:Endpoint / Ai:ApiKey is not configured"));
 
         return IsAnthropic
             ? await CompleteAnthropicAsync(request, ct)

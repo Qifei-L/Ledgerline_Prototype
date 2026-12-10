@@ -59,11 +59,11 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
         bool force = false)
     {
         if (userId <= 0)
-            throw new ArgumentException("用户标识（UserId）必须为正整数");
+            throw new ArgumentException(L.T("The user identifier (UserId) must be a positive integer"));
 
         var normalizedTitle = title?.Trim() ?? "";
         if (normalizedTitle.Length == 0)
-            throw new ArgumentException("通知标题不能为空");
+            throw new ArgumentException(L.T("The notification title cannot be empty"));
 
         var normalizedCategory = NormalizeCategory(category);
         var normalizedMessage = message?.Trim() ?? "";
@@ -128,7 +128,7 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
         lock (_lock)
         {
             return _store.MarkRead(userId, notificationId, DateTime.UtcNow)
-                ?? throw new NotFoundDomainException($"通知不存在：#{notificationId}");
+                ?? throw new NotFoundDomainException(L.T("Notification does not exist: #{0}", notificationId));
         }
     }
 
@@ -153,7 +153,7 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
     public IReadOnlyList<MyNotificationSetting> GetSettings(int userId)
     {
         if (userId <= 0)
-            throw new ArgumentException("用户标识（UserId）必须为正整数");
+            throw new ArgumentException(L.T("The user identifier (UserId) must be a positive integer"));
 
         lock (_lock)
         {
@@ -193,11 +193,11 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
     public MyNotificationSetting UpdateSetting(int userId, string category, bool enabled, bool emailDigest = false)
     {
         if (userId <= 0)
-            throw new ArgumentException("用户标识（UserId）必须为正整数");
+            throw new ArgumentException(L.T("The user identifier (UserId) must be a positive integer"));
 
         var raw = category?.Trim() ?? "";
         if (raw.Length == 0)
-            throw new ArgumentException("通知分类（Category）不能为空");
+            throw new ArgumentException(L.T("The notification category (Category) cannot be empty"));
 
         var normalized = NormalizeCategory(raw);
         var setting = new MyNotificationSetting
@@ -287,21 +287,21 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
                     : NotificationSeverityLevel.Info;
 
         if (lower.Contains("overdue"))
-            return ("overdue", NotificationSeverityLevel.Warning, $"到期提醒：{ev.EventType}", "/approvals");
+            return ("overdue", NotificationSeverityLevel.Warning, L.T("Due reminder: {0}", ev.EventType), "/approvals");
 
         if (lower.StartsWith("approval."))
-            return ("approval", severity, $"审批通知：{ev.EventType}", "/approvals");
+            return ("approval", severity, L.T("Approval notice: {0}", ev.EventType), "/approvals");
 
         if (lower.StartsWith("backup."))
-            return ("backup", severity, $"备份通知：{ev.EventType}", "/settings");
+            return ("backup", severity, L.T("Backup notice: {0}", ev.EventType), "/settings");
 
         if (lower.StartsWith("job."))
-            return ("job", severity, $"后台任务：{ev.EventType}", "/jobs");
+            return ("job", severity, L.T("Background job: {0}", ev.EventType), "/jobs");
 
         if (lower.StartsWith("auth.") || lower.StartsWith("security.") || lower.StartsWith("user.") || lower.StartsWith("role."))
-            return ("security", severity, $"安全通知：{ev.EventType}", "/audit");
+            return ("security", severity, L.T("Security notice: {0}", ev.EventType), "/audit");
 
-        return ("system", severity, $"系统事件：{ev.EventType}", "/notifications");
+        return ("system", severity, L.T("System event: {0}", ev.EventType), "/notifications");
     }
 
     HashSet<int> ResolveRecipients(DomainEvent ev)
@@ -490,10 +490,10 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
         int? bookId = null)
     {
         if (retentionDays is < MinRetentionDays or > MaxRetentionDays)
-            throw new ArgumentException($"保留天数必须在 {MinRetentionDays} 到 {MaxRetentionDays} 天之间");
+            throw new ArgumentException(L.T("The retention days must be between {0} and {1}", MinRetentionDays, MaxRetentionDays));
 
         if (bookId is int bid && bid <= 0)
-            throw new ArgumentException("账套标识（BookId）必须为正整数");
+            throw new ArgumentException(L.T("The book identifier (BookId) must be a positive integer"));
 
         RetentionPolicy saved;
         lock (_lock)
@@ -539,7 +539,7 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
         lock (_lock)
         {
             var existing = _policies.Find(policyId)
-                ?? throw new NotFoundDomainException($"保留策略不存在：#{policyId}");
+                ?? throw new NotFoundDomainException(L.T("Retention policy does not exist: #{0}", policyId));
 
             snapshot = existing.Clone();
             _customHandlers.TryGetValue(existing.Target, out customHandler);

@@ -173,7 +173,7 @@ public sealed class McpDispatcherService(
     IMcpTicketStore? ticketStore = null)
 {
     static readonly TimeSpan ConfirmationTtl = TimeSpan.FromMinutes(5);
-    static readonly ApprovalRequirement TaxSetup = ApprovalRequirement.Exempt("只建/改税种，不过账");
+    static ApprovalRequirement TaxSetup => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Creates/changes tax types only; nothing is posted")));
 
     /// 两步确认的票据存放处：默认在内存里；postgres 模式换成管理库的表。
     readonly IMcpTicketStore _tickets = ticketStore ?? new InMemoryMcpTicketStore();
@@ -361,7 +361,7 @@ public sealed class McpDispatcherService(
         var (userId, bookId) = (c.UserId, c.BookId);
         access.RequireActiveUser(userId);
         if (string.IsNullOrWhiteSpace(toolName))
-            return Fail("工具名称 (tool) 不能为空");
+            return Fail(L.T("Tool name (tool) cannot be empty"));
 
         var normalizedTool = toolName.Trim().ToLowerInvariant();
         var root = args is { ValueKind: JsonValueKind.Object } el ? el : ParseEmptyObject();
@@ -385,7 +385,7 @@ public sealed class McpDispatcherService(
             "post_direct_payment" => PreviewPostDirectPayment(c, root),
             "create_tax" => PreviewCreateTax(c, root),
 
-            _ => Fail($"未知 MCP 工具：{toolName}")
+            _ => Fail(L.T("Unknown MCP tool: {0}", toolName))
         };
     }
 
@@ -394,7 +394,7 @@ public sealed class McpDispatcherService(
         var (userId, bookId) = (c.UserId, c.BookId);
         access.RequireActiveUser(userId);
         if (string.IsNullOrWhiteSpace(token))
-            return Fail("确认令牌不能为空");
+            return Fail(L.T("The confirmation token cannot be empty"));
 
         var trimmedToken = token.Trim();
         McpConfirmationTicket ticket;
@@ -404,19 +404,19 @@ public sealed class McpDispatcherService(
             PruneExpiredTicketsLocked();
 
             if (_tickets.Find(trimmedToken) is not { } existing)
-                return Fail("确认令牌不存在或已失效，请重新调用工具生成预览", trimmedToken);
+                return Fail(L.T("The confirmation token does not exist or has expired; call the tool again to generate a preview"), trimmedToken);
 
             if (existing.UserId != userId)
-                return Fail("确认令牌不属于当前登录用户", trimmedToken);
+                return Fail(L.T("The confirmation token does not belong to the signed-in user"), trimmedToken);
 
             if (existing.BookId != bookId)
-                return Fail($"确认令牌绑定于账套 #{existing.BookId}，与请求账套 #{bookId} 不匹配", trimmedToken);
+                return Fail(L.T("The confirmation token is bound to book #{0} and does not match the requested book #{1}", existing.BookId, bookId), trimmedToken);
 
             if (existing.Consumed)
-                return Fail("确认令牌已被使用，不可重复执行", trimmedToken, existing.PreviewSummary);
+                return Fail(L.T("The confirmation token has already been used and cannot be run again"), trimmedToken, existing.PreviewSummary);
 
             if (DateTime.UtcNow > existing.ExpiresAtUtc)
-                return Fail("确认令牌已过期（有效期 5 分钟），请重新调用工具生成预览", trimmedToken, existing.PreviewSummary);
+                return Fail(L.T("The confirmation token has expired (valid for 5 minutes); call the tool again to generate a preview"), trimmedToken, existing.PreviewSummary);
 
             // Re-validate RBAC before consuming so a permission failure does not silently execute.
             ValidateWritePermission(userId, bookId, existing.ToolName, existing.ArgsJson);
@@ -434,7 +434,7 @@ public sealed class McpDispatcherService(
             "post_voucher" => ExecutePostVoucher(c, root),
             "post_direct_payment" => ExecutePostDirectPayment(c, root),
             "create_tax" => ExecuteCreateTax(c, root),
-            _ => throw new InvalidOperationException($"不支持确认执行的工具：{ticket.ToolName}")
+            _ => throw new InvalidOperationException(L.T("Tool does not support confirmed execution: {0}", ticket.ToolName))
         };
 
         return new McpInvokeResult(
@@ -553,11 +553,11 @@ public sealed class McpDispatcherService(
                 taxCodes.Add(single);
         }
         if (taxCodes.Count == 0)
-            throw new ArgumentException("请提供至少一个税种代码（taxes 或 tax）");
+            throw new ArgumentException(L.T("Provide at least one tax type code (taxes or tax)"));
 
         var use = CodeEnum.Parse<TaxUse>(GetString(args, "use") ?? "sale");
         var doc = CodeEnum.Parse<TaxDoc>(GetString(args, "doc"));
-        var amount = GetDecimal(args, "amount") ?? throw new ArgumentException("金额 (amount) 必填");
+        var amount = GetDecimal(args, "amount") ?? throw new ArgumentException(L.T("Amount (amount) is required"));
         var qty = GetDecimal(args, "qty") ?? 1m;
         var amountIncludesTax = GetBool(args, "amountIncludesTax") ?? false;
         var fullTaxBase = GetDecimal(args, "fullTaxBase");
@@ -635,9 +635,9 @@ public sealed class McpDispatcherService(
     {
         var id = GetString(args, "id") ?? GetString(args, "topic");
         if (string.IsNullOrWhiteSpace(id))
-            throw new ArgumentException("请提供技能标识（id 或 topic）");
+            throw new ArgumentException(L.T("Provide the skill identifier (id or topic)"));
         var detail = skills.GetSkill(id)
-            ?? throw new NotFoundDomainException($"未找到会计技能：{id}");
+            ?? throw new NotFoundDomainException(L.T("Accounting skill not found: {0}", id));
         return Ok(detail);
     }
 
@@ -652,7 +652,7 @@ public sealed class McpDispatcherService(
         return exec.Read(c, Permissions.GlPost, gl =>
         {
             var req = ParseVoucherReq(gl, args);
-            var preview = gl.DryRun($"MCP 记账凭证（{req.Date:yyyy-MM-dd}）", () => GlOps.Post(gl, req));
+            var preview = gl.DryRun(L.T("MCP journal voucher ({0:yyyy-MM-dd})", req.Date), () => GlOps.Post(gl, req));
             if (preview.Error != null)
                 return Fail(preview.Error);
 
@@ -697,7 +697,7 @@ public sealed class McpDispatcherService(
         return exec.Read(c, DirectPaymentPermission(side), gl =>
         {
             var req = ParseDirectPaymentReq(gl, args);
-            var preview = gl.DryRun($"MCP 直接收付款（{req.Side} {req.Contact} {req.Amount:N2}）", () => gl.PostDirectPayment(req));
+            var preview = gl.DryRun(L.T("MCP direct receipt/payment ({0} {1} {2:N2})", req.Side, req.Contact, req.Amount), () => gl.PostDirectPayment(req));
             if (preview.Error != null)
                 return Fail(preview.Error);
 
@@ -866,7 +866,7 @@ public sealed class McpDispatcherService(
     void EnsureBookExists(int bookId)
     {
         if (books.FindRecord(bookId) == null)
-            throw new NotFoundDomainException($"账套不存在：#{bookId}");
+            throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
     }
 
     void ValidateWritePermission(int userId, int bookId, string toolName, string argsJson)
@@ -888,7 +888,7 @@ public sealed class McpDispatcherService(
                 access.RequirePermission(userId, bookId, Permissions.TaxManage);
                 break;
             default:
-                throw new ArgumentException($"未知写入工具：{toolName}");
+                throw new ArgumentException(L.T("Unknown write tool: {0}", toolName));
         }
     }
 
@@ -910,18 +910,18 @@ public sealed class McpDispatcherService(
         var extDocNo = GetString(args, "externalDocNo");
 
         if (!TryGetProp(args, "lines", out var linesEl) || linesEl.ValueKind != JsonValueKind.Array)
-            throw new ArgumentException("凭证分录行 (lines) 必填且必须为数组");
+            throw new ArgumentException(L.T("Voucher lines (lines) are required and must be an array"));
 
         var lines = new List<LineReq>();
         foreach (var item in linesEl.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.Object)
-                throw new ArgumentException("凭证分录行元素必须为 JSON 对象");
+                throw new ArgumentException(L.T("Voucher line elements must be JSON objects"));
 
             var account = GetString(item, "account") ?? GetString(item, "accountCode");
             var bank = GetString(item, "bank") ?? GetString(item, "bankCode");
             if (string.IsNullOrWhiteSpace(account) && string.IsNullOrWhiteSpace(bank))
-                throw new ArgumentException("每条凭证行必须提供科目代码 (account) 或银行代码 (bank)");
+                throw new ArgumentException(L.T("Every voucher line must give an account code (account) or bank code (bank)"));
 
             var debit = GetDecimal(item, "debit") ?? 0m;
             var credit = GetDecimal(item, "credit") ?? 0m;
@@ -934,15 +934,15 @@ public sealed class McpDispatcherService(
                 else if (string.Equals(side, "debit", StringComparison.OrdinalIgnoreCase))
                     debit = amt;
                 else
-                    throw new ArgumentException("使用 amount 时必须指定 side（debit 或 credit）");
+                    throw new ArgumentException(L.T("When amount is used, side (debit or credit) must be given"));
             }
 
             if (debit < 0m || credit < 0m)
-                throw new ArgumentException("凭证行借方/贷方金额不能为负数");
+                throw new ArgumentException(L.T("Voucher line debit/credit amounts cannot be negative"));
             if (debit == 0m && credit == 0m)
-                throw new ArgumentException("凭证行借方或贷方金额必须大于 0");
+                throw new ArgumentException(L.T("A voucher line's debit or credit amount must be greater than 0"));
             if (debit > 0m && credit > 0m)
-                throw new ArgumentException("单条凭证行不能同时填写借方和贷方金额");
+                throw new ArgumentException(L.T("A single voucher line cannot have both a debit and a credit amount"));
 
             lines.Add(new LineReq(
                 Item: null,
@@ -959,12 +959,12 @@ public sealed class McpDispatcherService(
         }
 
         if (lines.Count < 2)
-            throw new ArgumentException("记账凭证至少需要 2 条分录行");
+            throw new ArgumentException(L.T("A voucher needs at least 2 lines"));
 
         var sumDr = lines.Sum(l => l.Debit);
         var sumCr = lines.Sum(l => l.Credit);
         if (sumDr != sumCr)
-            throw new ArgumentException($"凭证借贷不平衡：借方 {sumDr:N2} ≠ 贷方 {sumCr:N2}");
+            throw new ArgumentException(L.T("Voucher is unbalanced: debit {0:N2} ≠ credit {1:N2}", sumDr, sumCr));
 
         return new DocReq(
             Type: "manual",
@@ -982,10 +982,10 @@ public sealed class McpDispatcherService(
     static DirectPaymentReq ParseDirectPaymentReq(GlBook gl, JsonElement args)
     {
         var side = NormalizePaymentSide(GetString(args, "side"));
-        var contact = GetString(args, "contact") ?? throw new ArgumentException("往来方 (contact) 必填");
-        var amount = GetDecimal(args, "amount") ?? throw new ArgumentException("金额 (amount) 必填");
+        var contact = GetString(args, "contact") ?? throw new ArgumentException(L.T("Customer/vendor (contact) is required"));
+        var amount = GetDecimal(args, "amount") ?? throw new ArgumentException(L.T("Amount (amount) is required"));
         if (amount <= 0m)
-            throw new ArgumentException("收付款金额 (amount) 必须大于 0");
+            throw new ArgumentException(L.T("Receipt/payment amount (amount) must be greater than 0"));
 
         var date = GetDate(args, "date") ?? GetDate(args, "postingDate") ?? gl.WorkDate;
         return new DirectPaymentReq(
@@ -1010,7 +1010,7 @@ public sealed class McpDispatcherService(
         {
             "customer" or "receipt" or "ar" or "客户" or "收款" => "customer",
             "vendor" or "payment" or "ap" or "供应商" or "付款" => "vendor",
-            _ => throw new ArgumentException($"收付款方向无效：{raw}（请填写 customer/receipt 或 vendor/payment）")
+            _ => throw new ArgumentException(L.T("Invalid receipt/payment direction: {0} (use customer/receipt or vendor/payment)", raw))
         };
     }
 
@@ -1018,11 +1018,11 @@ public sealed class McpDispatcherService(
     {
         var code = GetString(args, "code");
         if (string.IsNullOrWhiteSpace(code))
-            throw new ArgumentException("税种代码 (code) 必填");
+            throw new ArgumentException(L.T("Tax type code (code) is required"));
 
         var percent = GetDecimal(args, "percent") ?? GetDecimal(args, "rate") ?? 0m;
         if (percent < 0m)
-            throw new ArgumentException("税率 (percent) 不能为负数");
+            throw new ArgumentException(L.T("Tax rate (percent) cannot be negative"));
 
         return new TaxReq(
             Code: code.Trim(),
@@ -1050,13 +1050,13 @@ public sealed class McpDispatcherService(
 
     static void ValidateTaxReqWithoutMutation(BcMaster m, TaxReq r)
     {
-        if (string.IsNullOrWhiteSpace(r.Code)) throw new ArgumentException("税种代码必填");
+        if (string.IsNullOrWhiteSpace(r.Code)) throw new ArgumentException(L.T("Tax type code is required"));
         var trigger = r.Trigger ?? TaxTrigger.Invoice;
         if (trigger == TaxTrigger.TaxPayment && string.IsNullOrWhiteSpace(r.TaxPaymentForm))
-            throw new ArgumentException($"税种 {r.Code}：缴税时实现要填缴税单据（taxPaymentForm）");
+            throw new ArgumentException(L.T("Tax type {0}: for realization on payment, the tax payment form (taxPaymentForm) is required", r.Code));
 
         if (r.NonDeductiblePercent is decimal nd && (nd < 0m || nd > 100m))
-            throw new ArgumentException("不可抵扣 % 要在 0 ~ 100");
+            throw new ArgumentException(L.T("Non-deductible % must be between 0 and 100"));
 
         EnsureAccountExistsIfSet(m, r.SalesAccount);
         EnsureAccountExistsIfSet(m, r.PurchaseAccount);
@@ -1069,7 +1069,7 @@ public sealed class McpDispatcherService(
     {
         if (string.IsNullOrWhiteSpace(accountCode)) return;
         if (!m.Accounts.Any(a => a.Code == accountCode))
-            throw new ArgumentException($"找不到科目：{accountCode}");
+            throw new ArgumentException(L.T("Account not found: {0}", accountCode));
     }
 
     static object FormatTax(GlBook gl, Tax t) => new
@@ -1165,7 +1165,7 @@ public sealed class McpDispatcherService(
         if (el.ValueKind == JsonValueKind.String &&
             decimal.TryParse(el.GetString()?.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed))
             return parsed;
-        throw new ArgumentException($"字段 {name} 不是有效数字");
+        throw new ArgumentException(L.T("Field {0} is not a valid number", name));
     }
 
     static int? GetInt(JsonElement obj, string name)
@@ -1177,7 +1177,7 @@ public sealed class McpDispatcherService(
         if (el.ValueKind == JsonValueKind.String &&
             int.TryParse(el.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
             return parsed;
-        throw new ArgumentException($"字段 {name} 不是有效整数");
+        throw new ArgumentException(L.T("Field {0} is not a valid integer", name));
     }
 
     static bool? GetBool(JsonElement obj, string name)
@@ -1188,7 +1188,7 @@ public sealed class McpDispatcherService(
         if (el.ValueKind == JsonValueKind.False) return false;
         if (el.ValueKind == JsonValueKind.String && bool.TryParse(el.GetString()?.Trim(), out var b))
             return b;
-        throw new ArgumentException($"字段 {name} 不是有效布尔值");
+        throw new ArgumentException(L.T("Field {0} is not a valid boolean", name));
     }
 
     static DateTime? GetDate(JsonElement obj, string name)
@@ -1199,6 +1199,6 @@ public sealed class McpDispatcherService(
             return exact.Date;
         if (DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
             return dt.Date;
-        throw new ArgumentException($"字段 {name} 不是有效日期（请使用 YYYY-MM-DD）：{raw}");
+        throw new ArgumentException(L.T("Field {0} is not a valid date (use YYYY-MM-DD): {1}", name, raw));
     }
 }

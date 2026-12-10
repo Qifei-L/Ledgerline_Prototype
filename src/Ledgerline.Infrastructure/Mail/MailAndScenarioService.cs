@@ -55,7 +55,7 @@ public sealed class InMemoryOutboxMailSender : IMailSender
         ct.ThrowIfCancellationRequested();
 
         if (message.To.Count == 0)
-            return Task.FromResult(new MailSendOutcome("Failed", "收件人列表不能为空"));
+            return Task.FromResult(new MailSendOutcome("Failed", L.T("The recipient list cannot be empty")));
 
         _store.Add(new DispatchedEmail(account.Code, message, DateTime.UtcNow), 2000);
 
@@ -81,7 +81,7 @@ public sealed class SmtpMailSender : IMailSender
         ct.ThrowIfCancellationRequested();
 
         if (message.To.Count == 0)
-            return new MailSendOutcome("Failed", "收件人列表不能为空");
+            return new MailSendOutcome("Failed", L.T("The recipient list cannot be empty"));
 
         if (string.IsNullOrWhiteSpace(account.SmtpHost))
             return await _devFallback.SendAsync(account, message, ct);

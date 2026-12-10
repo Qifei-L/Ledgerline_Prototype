@@ -19,12 +19,12 @@ public sealed class AccessControlService(
     public UserAccount? FindUser(int userId) => users.FindById(userId);
 
     public UserAccount RequireUser(int userId) =>
-        users.FindById(userId) ?? throw new UnauthorizedDomainException("用户不存在或已失效");
+        users.FindById(userId) ?? throw new UnauthorizedDomainException(L.T("User does not exist or is no longer valid"));
 
     public UserAccount RequireActiveUser(int userId)
     {
         var user = RequireUser(userId);
-        if (!user.IsActive) throw new UnauthorizedDomainException("账号已被停用");
+        if (!user.IsActive) throw new UnauthorizedDomainException(L.T("The account has been disabled"));
         return user;
     }
 
@@ -83,7 +83,7 @@ public sealed class AccessControlService(
     {
         RequireActiveUser(userId);
         if (!HasPermission(userId, bookId, permission))
-            throw new ForbiddenDomainException($"缺少所需权限：{permission}", permission);
+            throw new ForbiddenDomainException(L.T("Missing required permission: {0}", permission), permission);
     }
 
     // ---------- Organizations ----------
@@ -95,16 +95,16 @@ public sealed class AccessControlService(
         var mine = orgs.ListMembershipsByUser(user.Id).Select(m => orgs.FindById(m.OrgId)).OfType<Organization>().ToList();
         if (!string.IsNullOrWhiteSpace(orgCode))
         {
-            var org = orgs.FindByCode(orgCode.Trim()) ?? throw new UnauthorizedDomainException($"组织不存在：{orgCode.Trim()}");
+            var org = orgs.FindByCode(orgCode.Trim()) ?? throw new UnauthorizedDomainException(L.T("Organization does not exist: {0}", orgCode.Trim()));
             if (!user.IsSuperAdmin && mine.All(o => o.Id != org.Id))
-                throw new UnauthorizedDomainException($"你不是组织 {org.Name} 的成员");
+                throw new UnauthorizedDomainException(L.T("You are not a member of organization {0}", org.Name));
             return org;
         }
         return mine.Count switch
         {
             1 => mine[0],
-            0 => throw new UnauthorizedDomainException("你还没有加入任何组织，请联系组织管理员"),
-            _ => throw new UnauthorizedDomainException("你在多个组织里，请写明要进入哪个组织")
+            0 => throw new UnauthorizedDomainException(L.T("You have not joined any organization yet; contact the organization administrator")),
+            _ => throw new UnauthorizedDomainException(L.T("You belong to several organizations; state which one to enter"))
         };
     }
 
@@ -112,9 +112,9 @@ public sealed class AccessControlService(
     public Organization RequireSessionOrg(int userId, int orgId)
     {
         var user = RequireActiveUser(userId);
-        var org = orgs.FindById(orgId) ?? throw new UnauthorizedDomainException("组织不存在，请重新登录");
+        var org = orgs.FindById(orgId) ?? throw new UnauthorizedDomainException(L.T("The organization does not exist; sign in again"));
         if (!user.IsSuperAdmin && orgs.FindMembership(orgId, userId) == null)
-            throw new UnauthorizedDomainException($"你已不是组织 {org.Name} 的成员，请重新登录");
+            throw new UnauthorizedDomainException(L.T("You are no longer a member of organization {0}; sign in again", org.Name));
         return org;
     }
 
@@ -134,7 +134,7 @@ public sealed class AccessControlService(
     {
         var user = RequireActiveUser(userId);
         if (!IsOrgAdmin(userId, orgId))
-            throw new ForbiddenDomainException("只有组织管理员可以管理用户");
+            throw new ForbiddenDomainException(L.T("Only organization administrators can manage users"));
         return user;
     }
 
@@ -180,13 +180,13 @@ public sealed class AccessControlService(
     void RequireInOrg(int orgId, UserAccount target)
     {
         if (orgs.FindMembership(orgId, target.Id) == null)
-            throw new ForbiddenDomainException($"用户 {target.Username} 不在本组织");
+            throw new ForbiddenDomainException(L.T("User {0} is not in this organization", target.Username));
     }
 
     /// 管账套成员要是这本账套所属组织的管理员；返回那个组织。
     Organization RequireBookOrgAdmin(int actorUserId, BookRecord book)
     {
-        var org = OrgOfBook(book.Id) ?? throw new ForbiddenDomainException($"账套 {book.Code} 不属于任何组织");
+        var org = OrgOfBook(book.Id) ?? throw new ForbiddenDomainException(L.T("Book {0} does not belong to any organization", book.Code));
         RequireOrgAdmin(actorUserId, org.Id);
         return org;
     }
@@ -217,7 +217,7 @@ public sealed class AccessControlService(
                 var ownerRole = roles.FindByCode("owner");
                 result.Add(new UserBookAccessView(
                     b.Id, b.Code, b.Name, b.Country, b.Currency, b.Status.ToString(),
-                    ownerRole?.Id ?? 0, "superadmin", "超级管理员", false,
+                    ownerRole?.Id ?? 0, "superadmin", L.T("Super administrator"), false,
                     Permissions.Catalog.Select(p => p.Code).ToList()));
             }
         }
@@ -238,15 +238,15 @@ public sealed class AccessControlService(
         var actor = RequireOrgAdmin(actorUserId, orgId);
         var org = orgs.FindById(orgId)!;
         if (req.InitialBookId is int ib && !org.BookIds.Contains(ib))
-            throw new ForbiddenDomainException($"账套 #{ib} 不属于本组织");
+            throw new ForbiddenDomainException(L.T("Book #{0} does not belong to this organization", ib));
 
-        var username = NormalizeRequired(req.Username, "用户名");
-        var email = NormalizeRequired(req.Email, "邮箱").ToLowerInvariant();
+        var username = NormalizeRequired(req.Username, L.T("Username"));
+        var email = NormalizeRequired(req.Email, L.T("Email address")).ToLowerInvariant();
         ValidatePassword(req.Password);
-        if (users.UsernameExists(username)) throw new ConflictDomainException($"用户名已存在：{username}");
-        if (users.EmailExists(email)) throw new ConflictDomainException($"邮箱已存在：{email}");
+        if (users.UsernameExists(username)) throw new ConflictDomainException(L.T("The username already exists: {0}", username));
+        if (users.EmailExists(email)) throw new ConflictDomainException(L.T("The email address already exists: {0}", email));
         if (req.IsSuperAdmin && !actor.IsSuperAdmin)
-            throw new ForbiddenDomainException("只有超级管理员可以授予超级管理员身份");
+            throw new ForbiddenDomainException(L.T("Only a super administrator can grant super administrator status"));
 
         var created = users.Add(new UserAccount
         {
@@ -270,8 +270,8 @@ public sealed class AccessControlService(
 
         if (req.InitialBookId is int bid && !string.IsNullOrWhiteSpace(req.InitialRoleCode))
         {
-            var book = books.FindById(bid) ?? throw new NotFoundDomainException($"账套不存在：#{bid}");
-            var role = roles.FindByCode(req.InitialRoleCode.Trim()) ?? throw new NotFoundDomainException($"角色不存在：{req.InitialRoleCode}");
+            var book = books.FindById(bid) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bid));
+            var role = roles.FindByCode(req.InitialRoleCode.Trim()) ?? throw new NotFoundDomainException(L.T("Role does not exist: {0}", req.InitialRoleCode));
             memberships.Upsert(new BookMembership
             {
                 UserId = created.Id,
@@ -283,7 +283,7 @@ public sealed class AccessControlService(
             });
         }
 
-        Log(actor, null, AuditAction.UserCreated, created.Username, $"创建用户 #{created.Id}（{created.Email}），加入组织 {org.Code}", true, ip);
+        Log(actor, null, AuditAction.UserCreated, created.Username, L.T("Created user #{0} ({1}), added to organization {2}", created.Id, created.Email, org.Code), true, ip);
         return ToView(created);
     }
 
@@ -292,22 +292,22 @@ public sealed class AccessControlService(
     {
         var actor = RequireOrgAdmin(actorUserId, orgId);
 
-        var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException($"用户不存在：#{targetUserId}");
+        var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException(L.T("User does not exist: #{0}", targetUserId));
         RequireInOrg(orgId, target);
         if (req.Email != null)
         {
-            var email = NormalizeRequired(req.Email, "邮箱").ToLowerInvariant();
-            if (users.EmailExists(email, target.Id)) throw new ConflictDomainException($"邮箱已存在：{email}");
+            var email = NormalizeRequired(req.Email, L.T("Email address")).ToLowerInvariant();
+            if (users.EmailExists(email, target.Id)) throw new ConflictDomainException(L.T("The email address already exists: {0}", email));
             target.Email = email;
         }
         if (req.DisplayName != null)
-            target.DisplayName = NormalizeRequired(req.DisplayName, "显示名称");
+            target.DisplayName = NormalizeRequired(req.DisplayName, L.T("Display name"));
 
         if (req.IsSuperAdmin is bool sa && sa != target.IsSuperAdmin)
         {
-            if (!actor.IsSuperAdmin) throw new ForbiddenDomainException("只有超级管理员可以变更超级管理员标识");
+            if (!actor.IsSuperAdmin) throw new ForbiddenDomainException(L.T("Only a super administrator can change the super administrator flag"));
             if (!sa && users.List().Count(u => u.IsSuperAdmin && u.IsActive) <= 1)
-                throw new ArgumentException("系统至少需要保留一名启用中的超级管理员");
+                throw new ArgumentException(L.T("The system must keep at least one active super administrator"));
             target.IsSuperAdmin = sa;
             target.TokenVersion++;
         }
@@ -315,9 +315,9 @@ public sealed class AccessControlService(
         if (req.IsActive is bool active && active != target.IsActive)
         {
             if (target.Id == actor.Id && !active)
-                throw new ArgumentException("不能停用当前登录账号");
+                throw new ArgumentException(L.T("The currently signed-in account cannot be disabled"));
             if (!active && target.IsSuperAdmin && users.List().Count(u => u.IsSuperAdmin && u.IsActive) <= 1)
-                throw new ArgumentException("不能停用最后一名超级管理员");
+                throw new ArgumentException(L.T("The last super administrator cannot be disabled"));
             target.IsActive = active;
             if (!active)
             {
@@ -328,7 +328,7 @@ public sealed class AccessControlService(
 
         var updated = users.Update(target);
         Log(actor, null, AuditAction.UserUpdated, updated.Username,
-            $"更新用户 #{updated.Id}（Active={updated.IsActive}, SuperAdmin={updated.IsSuperAdmin}）", true, ip);
+            L.T("Updated user #{0} (Active={1}, SuperAdmin={2})", updated.Id, updated.IsActive, updated.IsSuperAdmin), true, ip);
         return ToView(updated);
     }
 
@@ -338,13 +338,13 @@ public sealed class AccessControlService(
         var actor = RequireOrgAdmin(actorUserId, orgId);
         ValidatePassword(newPassword);
 
-        var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException($"用户不存在：#{targetUserId}");
+        var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException(L.T("User does not exist: #{0}", targetUserId));
         RequireInOrg(orgId, target);
         target.PasswordHash = passwordHasher.Hash(newPassword);
         target.TokenVersion++;
         users.Update(target);
         refreshTokens.RevokeAllForUser(target.Id, DateTime.UtcNow);
-        Log(actor, null, AuditAction.UserPasswordReset, target.Username, $"管理员重置密码并吊销所有会话", true, ip);
+        Log(actor, null, AuditAction.UserPasswordReset, target.Username, L.T("An administrator reset the password and revoked all sessions"), true, ip);
     }
 
     // ---------- Roles ----------
@@ -356,9 +356,9 @@ public sealed class AccessControlService(
         var actor = RequireActiveUser(actorUserId);
         RequirePermission(actorUserId, activeBookId, Permissions.RolesManage);
 
-        var code = NormalizeRequired(req.Code, "角色代码").ToLowerInvariant();
-        var name = NormalizeRequired(req.Name, "角色名称");
-        if (roles.CodeExists(code)) throw new ConflictDomainException($"角色代码已存在：{code}");
+        var code = NormalizeRequired(req.Code, L.T("Role code")).ToLowerInvariant();
+        var name = NormalizeRequired(req.Name, L.T("Role name"));
+        if (roles.CodeExists(code)) throw new ConflictDomainException(L.T("The role code already exists: {0}", code));
         var perms = ValidatePermissions(req.Permissions);
 
         var created = roles.Add(new RoleDefinition
@@ -369,7 +369,7 @@ public sealed class AccessControlService(
             IsSystem = false,
             Permissions = perms
         });
-        Log(actor, activeBookId, AuditAction.RoleCreated, created.Code, $"创建自定义角色 {created.Name}（{created.Permissions.Count} 项权限）", true, ip);
+        Log(actor, activeBookId, AuditAction.RoleCreated, created.Code, L.T("Created custom role {0} ({1} permissions)", created.Name, created.Permissions.Count), true, ip);
         return created;
     }
 
@@ -378,16 +378,16 @@ public sealed class AccessControlService(
         var actor = RequireActiveUser(actorUserId);
         RequirePermission(actorUserId, activeBookId, Permissions.RolesManage);
 
-        var role = roles.FindById(roleId) ?? throw new NotFoundDomainException($"角色不存在：#{roleId}");
+        var role = roles.FindById(roleId) ?? throw new NotFoundDomainException(L.T("Role does not exist: #{0}", roleId));
         if (role.Code.Equals("owner", StringComparison.OrdinalIgnoreCase) && req.Permissions != null)
-            throw new ArgumentException("内置 owner 角色的权限集合不可削减");
+            throw new ArgumentException(L.T("The permission set of the built-in owner role cannot be reduced"));
 
-        if (req.Name != null) role.Name = NormalizeRequired(req.Name, "角色名称");
+        if (req.Name != null) role.Name = NormalizeRequired(req.Name, L.T("Role name"));
         if (req.Description != null) role.Description = req.Description.Trim();
         if (req.Permissions != null) role.Permissions = ValidatePermissions(req.Permissions);
 
         var updated = roles.Update(role);
-        Log(actor, activeBookId, AuditAction.RoleUpdated, updated.Code, $"更新角色 {updated.Name}（{updated.Permissions.Count} 项权限）", true, ip);
+        Log(actor, activeBookId, AuditAction.RoleUpdated, updated.Code, L.T("Updated role {0} ({1} permissions)", updated.Name, updated.Permissions.Count), true, ip);
         return updated;
     }
 
@@ -396,18 +396,18 @@ public sealed class AccessControlService(
         var actor = RequireActiveUser(actorUserId);
         RequirePermission(actorUserId, activeBookId, Permissions.RolesManage);
 
-        var role = roles.FindById(roleId) ?? throw new NotFoundDomainException($"角色不存在：#{roleId}");
-        if (role.IsSystem) throw new ArgumentException($"系统内置角色 {role.Code} 不可删除");
+        var role = roles.FindById(roleId) ?? throw new NotFoundDomainException(L.T("Role does not exist: #{0}", roleId));
+        if (role.IsSystem) throw new ArgumentException(L.T("The built-in role {0} cannot be deleted", role.Code));
 
         // Ensure no book membership references this role
         foreach (var b in books.List(includeArchived: true))
         {
             if (memberships.ListByBook(b.Id).Any(m => m.RoleId == roleId))
-                throw new ConflictDomainException($"角色 {role.Code} 仍被账套 {b.Code} 的成员使用，请先调整成员角色");
+                throw new ConflictDomainException(L.T("Role {0} is still used by members of book {1}; change the member roles first", role.Code, b.Code));
         }
 
         roles.Delete(roleId);
-        Log(actor, activeBookId, AuditAction.RoleDeleted, role.Code, $"删除自定义角色 {role.Name}", true, ip);
+        Log(actor, activeBookId, AuditAction.RoleDeleted, role.Code, L.T("Deleted custom role {0}", role.Name), true, ip);
     }
 
     // ---------- Book Memberships ----------
@@ -416,7 +416,7 @@ public sealed class AccessControlService(
     public IReadOnlyList<BookMemberView> ListBookMembers(int actorUserId, int bookId)
     {
         RequireActiveUser(actorUserId);
-        if (books.FindById(bookId) == null) throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        if (books.FindById(bookId) == null) throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         if (!(OrgOfBook(bookId) is { } org && IsOrgAdmin(actorUserId, org.Id)))
             RequirePermission(actorUserId, bookId, Permissions.UsersRead);
 
@@ -437,12 +437,12 @@ public sealed class AccessControlService(
     public BookMemberView AssignBookMember(int actorUserId, int bookId, int targetUserId, AssignMemberReq req, string? ip = null)
     {
         var actor = RequireActiveUser(actorUserId);
-        var book = books.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var book = books.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         var org = RequireBookOrgAdmin(actorUserId, book);
-        var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException($"用户不存在：#{targetUserId}");
+        var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException(L.T("User does not exist: #{0}", targetUserId));
         RequireInOrg(org.Id, target);
-        var role = roles.FindByCode(NormalizeRequired(req.RoleCode, "角色代码"))
-            ?? throw new NotFoundDomainException($"角色不存在：{req.RoleCode}");
+        var role = roles.FindByCode(NormalizeRequired(req.RoleCode, L.T("Role code")))
+            ?? throw new NotFoundDomainException(L.T("Role does not exist: {0}", req.RoleCode));
 
         if (req.IsDefault)
         {
@@ -464,7 +464,7 @@ public sealed class AccessControlService(
         });
 
         Log(actor, book.Id, AuditAction.MemberAssigned, $"{book.Code}:{target.Username}",
-            $"分配角色 {role.Code}（{role.Name}）", true, ip);
+            L.T("Assigned role {0} ({1})", role.Code, role.Name), true, ip);
 
         return new BookMemberView(
             target.Id, target.Username, target.DisplayName, target.Email, target.IsActive, target.IsSuperAdmin,
@@ -475,22 +475,22 @@ public sealed class AccessControlService(
     public void RemoveBookMember(int actorUserId, int bookId, int targetUserId, string? ip = null)
     {
         var actor = RequireActiveUser(actorUserId);
-        var book = books.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var book = books.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         RequireBookOrgAdmin(actorUserId, book);
-        var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException($"用户不存在：#{targetUserId}");
+        var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException(L.T("User does not exist: #{0}", targetUserId));
         var current = memberships.Find(targetUserId, bookId)
-            ?? throw new NotFoundDomainException($"用户 {target.Username} 不是账套 {book.Code} 的成员");
+            ?? throw new NotFoundDomainException(L.T("User {0} is not a member of book {1}", target.Username, book.Code));
 
         var ownerRole = roles.FindByCode("owner");
         if (ownerRole != null && current.RoleId == ownerRole.Id)
         {
             var ownerCount = memberships.ListByBook(bookId).Count(m => m.RoleId == ownerRole.Id);
             if (ownerCount <= 1)
-                throw new ArgumentException($"账套 {book.Code} 至少需要保留一名账套所有者（owner）");
+                throw new ArgumentException(L.T("Book {0} must keep at least one book owner (owner)", book.Code));
         }
 
         memberships.Remove(targetUserId, bookId);
-        Log(actor, book.Id, AuditAction.MemberRemoved, $"{book.Code}:{target.Username}", "移出账套成员", true, ip);
+        Log(actor, book.Id, AuditAction.MemberRemoved, $"{book.Code}:{target.Username}", L.T("Removed from book members"), true, ip);
     }
 
     public IReadOnlyList<AuthAuditEntry> QueryAudit(int actorUserId, int? activeBookId, int? filterBookId = null, string? actionPrefix = null, int limit = 100)
@@ -508,13 +508,13 @@ public sealed class AccessControlService(
     public static void ValidatePassword(string password)
     {
         if (string.IsNullOrWhiteSpace(password) || password.Length < 6)
-            throw new ArgumentException("密码长度不能少于 6 位");
+            throw new ArgumentException(L.T("The password must be at least 6 characters long"));
     }
 
     public static string NormalizeRequired(string? value, string label)
     {
         var v = value?.Trim() ?? "";
-        if (v == "") throw new ArgumentException($"{label}不能为空");
+        if (v == "") throw new ArgumentException(L.T("{0} cannot be empty", label));
         return v;
     }
 
@@ -525,7 +525,7 @@ public sealed class AccessControlService(
         {
             var c = raw?.Trim() ?? "";
             if (c == "") continue;
-            if (!Permissions.IsValid(c)) throw new ArgumentException($"未知权限代码：{c}");
+            if (!Permissions.IsValid(c)) throw new ArgumentException(L.T("Unknown permission code: {0}", c));
             set.Add(c);
         }
         return set;

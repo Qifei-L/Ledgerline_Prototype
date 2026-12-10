@@ -79,7 +79,7 @@ public sealed class PostgresProjectAndResourceStore : IProjectAndResourceStore
             copy.Code = Key(copy.Code);
             using var s = _books.Write(copy.BookId);
             if (_resources.Select(s, "book_id = $1", copy.BookId).Any(r => r.BookId == copy.BookId && r.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"资源编号已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("The resource no. already exists: {0}", copy.Code));
 
             copy.Id = _books.AllocateId(s, "resource_master", copy.Id);
             _resources.Insert(s, copy);
@@ -94,7 +94,7 @@ public sealed class PostgresProjectAndResourceStore : IProjectAndResourceStore
         {
             using var s = _books.Write(resource.BookId);
             if (_resources.One(s, resource.Id) is not { } existing || existing.BookId != resource.BookId)
-                throw new NotFoundDomainException($"资源不存在：#{resource.Id}");
+                throw new NotFoundDomainException(L.T("Resource does not exist: #{0}", resource.Id));
 
             var copy = resource.Clone();
             copy.Code = existing.Code; // Code changes must go through RenameResourceCode
@@ -108,17 +108,17 @@ public sealed class PostgresProjectAndResourceStore : IProjectAndResourceStore
     {
         var norm = Key(newCode);
         if (string.IsNullOrWhiteSpace(norm))
-            throw new ArgumentException("资源编号不能为空");
+            throw new ArgumentException(L.T("The resource no. cannot be empty"));
 
         lock (_lock)
         {
             using var s = _books.Write(bookId);
             if (_resources.One(s, resourceId) is not { } existing || existing.BookId != bookId)
-                throw new NotFoundDomainException($"资源不存在：#{resourceId}");
+                throw new NotFoundDomainException(L.T("Resource does not exist: #{0}", resourceId));
 
             if (!existing.Code.Equals(norm, StringComparison.OrdinalIgnoreCase) &&
                 _resources.Select(s, "book_id = $1", bookId).Any(r => r.BookId == bookId && r.Id != resourceId && r.Code.Equals(norm, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"资源编号已被占用：{norm}");
+                throw new ConflictDomainException(L.T("The resource no. is already taken: {0}", norm));
 
             existing.Code = norm;
             _resources.Put(s, existing);
@@ -216,7 +216,7 @@ public sealed class PostgresProjectAndResourceStore : IProjectAndResourceStore
             copy.Code = Key(copy.Code);
             using var s = _books.Write(copy.BookId);
             if (_projects.Select(s, "book_id = $1", copy.BookId).Any(p => p.BookId == copy.BookId && p.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"项目编号已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("The project no. already exists: {0}", copy.Code));
 
             copy.Id = _books.AllocateId(s, "project_master", copy.Id);
             _projects.Insert(s, copy);
@@ -231,7 +231,7 @@ public sealed class PostgresProjectAndResourceStore : IProjectAndResourceStore
         {
             using var s = _books.Write(project.BookId);
             if (_projects.One(s, project.Id) is not { } existing || existing.BookId != project.BookId)
-                throw new NotFoundDomainException($"项目不存在：#{project.Id}");
+                throw new NotFoundDomainException(L.T("Project does not exist: #{0}", project.Id));
 
             var copy = project.Clone();
             copy.Code = existing.Code; // Code changes must go through RenameProjectCode
@@ -245,17 +245,17 @@ public sealed class PostgresProjectAndResourceStore : IProjectAndResourceStore
     {
         var norm = Key(newCode);
         if (string.IsNullOrWhiteSpace(norm))
-            throw new ArgumentException("项目编号不能为空");
+            throw new ArgumentException(L.T("The project no. cannot be empty"));
 
         lock (_lock)
         {
             using var s = _books.Write(bookId);
             if (_projects.One(s, projectId) is not { } existing || existing.BookId != bookId)
-                throw new NotFoundDomainException($"项目不存在：#{projectId}");
+                throw new NotFoundDomainException(L.T("Project does not exist: #{0}", projectId));
 
             if (!existing.Code.Equals(norm, StringComparison.OrdinalIgnoreCase) &&
                 _projects.Select(s, "book_id = $1", bookId).Any(p => p.BookId == bookId && p.Id != projectId && p.Code.Equals(norm, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"项目编号已被占用：{norm}");
+                throw new ConflictDomainException(L.T("The project no. is already taken: {0}", norm));
 
             existing.Code = norm;
             _projects.Put(s, existing);
@@ -314,7 +314,7 @@ public sealed class PostgresProjectAndResourceStore : IProjectAndResourceStore
         {
             using var s = _books.Write(entry.BookId);
             if (_projectEntries.One(s, entry.Id) is not { } existing || existing.BookId != entry.BookId)
-                throw new NotFoundDomainException($"项目分类账分录不存在：#{entry.Id}");
+                throw new NotFoundDomainException(L.T("Project ledger entry does not exist: #{0}", entry.Id));
 
             var copy = entry.Clone();
             _projectEntries.Put(s, copy);
@@ -370,7 +370,7 @@ public sealed class PostgresProjectAndResourceStore : IProjectAndResourceStore
         {
             using var s = _books.Write(entry.BookId);
             if (_wipEntries.One(s, entry.Id) is not { } existing || existing.BookId != entry.BookId)
-                throw new NotFoundDomainException($"项目 WIP 分录不存在：#{entry.Id}");
+                throw new NotFoundDomainException(L.T("Project WIP entry does not exist: #{0}", entry.Id));
 
             var copy = entry.Clone();
             _wipEntries.Put(s, copy);

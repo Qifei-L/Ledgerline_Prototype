@@ -69,7 +69,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
     }
 
     static PaymentDirection DirectionOf(string no) =>
-        BankDocOps.DirectionOf(no) ?? throw new ArgumentException($"找不到收付款单：{no}");
+        BankDocOps.DirectionOf(no) ?? throw new ArgumentException(L.T("Receipt/payment document not found: {0}", no));
 
     // ---------- 收款单 / 付款单 ----------
 
@@ -78,17 +78,17 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
 
     public PaymentDocView PaymentDoc(Caller c, string no) =>
         exec.Read(c, ReadPerm(DirectionOf(no)), gl =>
-            Payment(gl, gl.M.PaymentDocs.ByNo(no) ?? throw new ArgumentException($"找不到收付款单：{no}")));
+            Payment(gl, gl.M.PaymentDocs.ByNo(no) ?? throw new ArgumentException(L.T("Receipt/payment document not found: {0}", no))));
 
     public PaymentDocView SavePaymentDoc(Caller c, PaymentDirection dir, string? no, PaymentDocReq r) =>
-        exec.Write(c, WritePerm(dir), ApprovalRequirement.Exempt("收付款单草稿"), AuditAction.FinancePaymentDocSaved, gl =>
+        exec.Write(c, WritePerm(dir), ApprovalRequirement.Exempt(L.T("Receipt/payment draft")), AuditAction.FinancePaymentDocSaved, gl =>
         {
             RequireGlPost(c, (r.Lines ?? []).Any(l => BankDocOps.KindOf(l, dir) == PaymentLineKind.Account));
             return Payment(gl, BankDocOps.SavePayment(gl.M, dir, no, r));
         }, v => v.No);
 
     public DeletedView<string> DeletePaymentDoc(Caller c, string no) =>
-        exec.Write(c, WritePerm(DirectionOf(no)), ApprovalRequirement.Exempt("收付款单草稿"), AuditAction.FinancePaymentDocDeleted,
+        exec.Write(c, WritePerm(DirectionOf(no)), ApprovalRequirement.Exempt(L.T("Receipt/payment draft")), AuditAction.FinancePaymentDocDeleted,
             gl => new DeletedView<string>(BankDocOps.DeletePayment(gl.M, no).No), v => v.Deleted);
 
     /// 过账：一张单据，往来行按选的「核销到」一起核销（核销不了整张不过账）；审批检查（直接收付款类型、单据合计、草稿编号）和审计动作与直接收付款相同。
@@ -156,14 +156,14 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
 
     public TransferDocView TransferDoc(Caller c, string no) =>
         exec.Read(c, Permissions.BankRead, gl =>
-            Transfer(gl, gl.M.TransferDocs.ByNo(no) ?? throw new ArgumentException($"找不到转账单：{no}")));
+            Transfer(gl, gl.M.TransferDocs.ByNo(no) ?? throw new ArgumentException(L.T("Transfer document not found: {0}", no))));
 
     public TransferDocView SaveTransferDoc(Caller c, string? no, TransferDocReq r) =>
-        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("转账单草稿"), AuditAction.FinanceBankTransferSaved,
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Transfer draft")), AuditAction.FinanceBankTransferSaved,
             gl => Transfer(gl, BankDocOps.SaveTransfer(gl.M, no, r)), v => v.No);
 
     public DeletedView<string> DeleteTransferDoc(Caller c, string no) =>
-        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("转账单草稿"), AuditAction.FinanceBankTransferDeleted,
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Transfer draft")), AuditAction.FinanceBankTransferDeleted,
             gl => new DeletedView<string>(BankDocOps.DeleteTransfer(gl.M, no).No), v => v.Deleted);
 
     /// 过账：一张普通凭证；审批按「直接收付款」类型、转出金额和转出账户的币种查。
@@ -173,7 +173,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
 
     public PostingPreview TransferDocPreview(Caller c, string no) =>
         exec.Read(c, Permissions.BankRead, gl =>
-            gl.DryRun($"转账单 {no}", () => gl.PostBankTransfer(BankDocOps.TransferReq(gl.M, no))));
+            gl.DryRun(L.T("Transfer voucher {0}", no), () => gl.PostBankTransfer(BankDocOps.TransferReq(gl.M, no))));
 
     public BankDocsPageData TransferPage(Caller c) =>
         exec.Read(c, Permissions.BankRead, gl => Page(gl, []));
@@ -208,7 +208,7 @@ public sealed class BankDocsApp(BookCommandExecutor exec, AccessControlService a
                 l.DeferralCode, l.DeferralStart?.ToString("yyyy-MM-dd"), l.DeferralPeriods);
         }).ToList();
         var names = lines.Select(l => l.Contact ?? l.AccountLabel).Where(x => x != null).Distinct().ToList();
-        var summary = string.Join("、", names.Take(3)) + (names.Count > 3 ? $" 等 {names.Count} 项" : "");
+        var summary = string.Join(L.T(" · "), names.Take(3)) + (names.Count > 3 ? L.T(" and {0} more", names.Count) : "");
         return new PaymentDocView(d.Id, d.No, BankDocOps.TableOf(d.Direction), D(d.Date), d.BankAccountId, bank?.Code,
             bank == null || bank.Currency == "" ? null : bank.Currency, d.Currency == "" ? null : d.Currency,
             d.Description, d.ExtDocNo == "" ? null : d.ExtDocNo, d.ReasonCode, d.Status.StatusText(),

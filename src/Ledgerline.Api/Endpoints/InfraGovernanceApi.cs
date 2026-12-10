@@ -37,7 +37,7 @@ public static class InfraGovernanceApi
             {
                 var created = gov.SendNotification(PlatformHttp.RequireUserId(http), PlatformHttp.ReadBookId(http), req);
                 if (created == null)
-                    return (object)new { suppressed = true, reason = "目标用户已关闭该分类的通知偏好" };
+                    return (object)new { suppressed = true, reason = L.T("The target user has turned off notifications for this category") };
                 return created;
             }, StatusCodes.Status201Created));
 

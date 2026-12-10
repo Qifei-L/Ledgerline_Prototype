@@ -13,9 +13,9 @@ public sealed class UserSession(AuthService auth, AccessControlService access)
 
     public bool SignedIn => _userId > 0;
 
-    public int UserId => _userId > 0 ? _userId : throw new UnauthorizedDomainException("请先登录");
+    public int UserId => _userId > 0 ? _userId : throw new UnauthorizedDomainException(L.T("Sign in first"));
 
-    public int BookId => _bookId > 0 ? _bookId : throw new ValidationDomainException("请先选择账套");
+    public int BookId => _bookId > 0 ? _bookId : throw new ValidationDomainException(L.T("Select a book first"));
 
     /// 当前调用方；没登录或没选账套时拒绝。
     public Caller Caller => new(UserId, BookId, Ledgerline.Domain.GeneralLedger.ActorChannel.Page, _ip);
@@ -42,7 +42,7 @@ public sealed class UserSession(AuthService auth, AccessControlService access)
     public void SelectBook(int bookId)
     {
         if (!access.CanAccessBook(UserId, bookId))
-            throw new ForbiddenDomainException($"没有账套 #{bookId} 的访问权限");
+            throw new ForbiddenDomainException(L.T("No access permission for book #{0}", bookId));
         _bookId = bookId;
     }
 

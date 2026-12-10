@@ -163,8 +163,8 @@ public sealed class ServiceManagementService(
 {
     readonly object _opLock = new();
 
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改售后服务记录，不过账");
-    static readonly ApprovalRequirement ServicePosting = ApprovalRequirement.Exempt("服务合同预收、递延收入确认、服务单开票凭证，沿用原来不走审批");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Changes after-sales service records only; nothing is posted")));
+    static ApprovalRequirement ServicePosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Service contract prepayment, deferred revenue recognition and service order invoicing vouchers keep the original no-approval behavior")));
 
     // ---------- Service Item CRUD & Warranty ----------
 
@@ -173,18 +173,18 @@ public sealed class ServiceManagementService(
 
     public ServiceItem GetServiceItem(Caller caller, int serviceItemId) =>
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindServiceItemById(caller.BookId, serviceItemId)
-            ?? throw new NotFoundDomainException($"服务设备不存在：#{serviceItemId}")));
+            ?? throw new NotFoundDomainException(L.T("Service item does not exist: #{0}", serviceItemId))));
 
     public ServiceItem CreateServiceItem(Caller caller, CreateServiceItemReq req) =>
         exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceItemCreated, gl =>
     {
         var bookId = caller.BookId;
         if (req.WarrantyPartsUntil != null || req.WarrantyLaborUntil != null)
-            gl.M.RequireModuleFeature(ModuleFeature.Warranty, "服务设备不能填保修期");
+            gl.M.RequireModuleFeature(ModuleFeature.Warranty, L.T("A service item cannot have a warranty period"));
 
-        var name = AccessControlService.NormalizeRequired(req.Name, "服务设备名称");
-        var itemCode = AccessControlService.NormalizeRequired(req.ItemCode, "关联物料编码").ToUpperInvariant();
-        var customerCode = AccessControlService.NormalizeRequired(req.CustomerCode, "客户编码");
+        var name = AccessControlService.NormalizeRequired(req.Name, L.T("Service item name"));
+        var itemCode = AccessControlService.NormalizeRequired(req.ItemCode, L.T("Linked item code")).ToUpperInvariant();
+        var customerCode = AccessControlService.NormalizeRequired(req.CustomerCode, L.T("Customer code"));
         var installDate = (req.InstallDate ?? exec.TodayInBook(bookId)).Date;
         var status = string.IsNullOrWhiteSpace(req.Status) ? ServiceItemStatus.Installed : ParseServiceItemStatus(req.Status);
 
@@ -195,10 +195,10 @@ public sealed class ServiceManagementService(
         {
             var code = string.IsNullOrWhiteSpace(req.Code)
                 ? GenerateNextServiceItemCode(bookId)
-                : NormalizeCode(req.Code, "服务设备编号");
+                : NormalizeCode(req.Code, L.T("Service item no."));
 
             if (store.ServiceItemCodeExists(bookId, code))
-                throw new ConflictDomainException($"服务设备编号已存在：{code}");
+                throw new ConflictDomainException(L.T("The service item no. already exists: {0}", code));
 
             created = store.AddServiceItem(new ServiceItem
             {
@@ -222,18 +222,18 @@ public sealed class ServiceManagementService(
         exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceItemUpdated, gl =>
     {
         if (req.WarrantyPartsUntil != null || req.WarrantyLaborUntil != null)
-            gl.M.RequireModuleFeature(ModuleFeature.Warranty, "服务设备不能填保修期");
+            gl.M.RequireModuleFeature(ModuleFeature.Warranty, L.T("A service item cannot have a warranty period"));
 
         ServiceItem saved;
         lock (_opLock)
         {
             var item = store.FindServiceItemById(caller.BookId, serviceItemId)
-                ?? throw new NotFoundDomainException($"服务设备不存在：#{serviceItemId}");
+                ?? throw new NotFoundDomainException(L.T("Service item does not exist: #{0}", serviceItemId));
 
-            if (req.Name != null) item.Name = AccessControlService.NormalizeRequired(req.Name, "服务设备名称");
+            if (req.Name != null) item.Name = AccessControlService.NormalizeRequired(req.Name, L.T("Service item name"));
             if (req.SerialNo != null) item.SerialNo = req.SerialNo.Trim();
-            if (req.ItemCode != null) item.ItemCode = AccessControlService.NormalizeRequired(req.ItemCode, "关联物料编码").ToUpperInvariant();
-            if (req.CustomerCode != null) item.CustomerCode = AccessControlService.NormalizeRequired(req.CustomerCode, "客户编码");
+            if (req.ItemCode != null) item.ItemCode = AccessControlService.NormalizeRequired(req.ItemCode, L.T("Linked item code")).ToUpperInvariant();
+            if (req.CustomerCode != null) item.CustomerCode = AccessControlService.NormalizeRequired(req.CustomerCode, L.T("Customer code"));
             if (req.InstallDate is DateTime inst) item.InstallDate = inst.Date;
             if (req.WarrantyPartsUntil is DateTime wp) item.WarrantyPartsUntil = wp.Date;
             if (req.WarrantyLaborUntil is DateTime wl) item.WarrantyLaborUntil = wl.Date;
@@ -251,7 +251,7 @@ public sealed class ServiceManagementService(
     {
         gl.M.RequireModuleFeature(ModuleFeature.Warranty);
         var item = store.FindServiceItemById(caller.BookId, serviceItemId)
-            ?? throw new NotFoundDomainException($"服务设备不存在：#{serviceItemId}");
+            ?? throw new NotFoundDomainException(L.T("Service item does not exist: #{0}", serviceItemId));
 
         var asOf = (asOfDate ?? exec.TodayInBook(caller.BookId)).Date;
         return EvaluateWarranty(item, asOf);
@@ -268,20 +268,20 @@ public sealed class ServiceManagementService(
         gl.M.RequireModuleFeature(ModuleFeature.Loaners);
         var bookId = caller.BookId;
 
-        var name = AccessControlService.NormalizeRequired(req.Name, "备用机名称");
+        var name = AccessControlService.NormalizeRequired(req.Name, L.T("Loaner name"));
         var status = string.IsNullOrWhiteSpace(req.Status) ? LoanerStatus.Available : ParseLoanerStatus(req.Status);
         if (status == LoanerStatus.Lent)
-            throw new ArgumentException("新建备用机不能直接设为 Lent 状态，请通过借出接口分配到服务单");
+            throw new ArgumentException(L.T("A new loaner cannot be set to Lent directly; assign it to a service order through the lend interface"));
 
         LoanerItem created;
         lock (_opLock)
         {
             var code = string.IsNullOrWhiteSpace(req.Code)
                 ? GenerateNextLoanerCode(bookId)
-                : NormalizeCode(req.Code, "备用机编号");
+                : NormalizeCode(req.Code, L.T("Loaner no."));
 
             if (store.LoanerCodeExists(bookId, code))
-                throw new ConflictDomainException($"备用机编号已存在：{code}");
+                throw new ConflictDomainException(L.T("The loaner no. already exists: {0}", code));
 
             created = store.AddLoaner(new LoanerItem
             {
@@ -304,17 +304,17 @@ public sealed class ServiceManagementService(
         lock (_opLock)
         {
             var loaner = store.FindLoanerById(caller.BookId, loanerId)
-                ?? throw new NotFoundDomainException($"备用机不存在：#{loanerId}");
+                ?? throw new NotFoundDomainException(L.T("Loaner does not exist: #{0}", loanerId));
 
-            if (req.Name != null) loaner.Name = AccessControlService.NormalizeRequired(req.Name, "备用机名称");
+            if (req.Name != null) loaner.Name = AccessControlService.NormalizeRequired(req.Name, L.T("Loaner name"));
             if (req.SerialNo != null) loaner.SerialNo = req.SerialNo.Trim();
             if (req.Status != null)
             {
                 var next = ParseLoanerStatus(req.Status);
                 if (loaner.CurrentlyLentToOrderId != null && next != LoanerStatus.Lent)
-                    throw new ArgumentException($"备用机 {loaner.Code} 当前已借出至服务单 #{loaner.CurrentlyLentToOrderId}，请先办理归还");
+                    throw new ArgumentException(L.T("Loaner {0} is currently lent to service order #{1}; return it first", loaner.Code, loaner.CurrentlyLentToOrderId));
                 if (next == LoanerStatus.Lent && loaner.CurrentlyLentToOrderId == null)
-                    throw new ArgumentException("请通过借出接口将备用机分配至服务单");
+                    throw new ArgumentException(L.T("Assign the loaner to a service order through the lend interface"));
                 loaner.Status = next;
             }
 
@@ -335,16 +335,16 @@ public sealed class ServiceManagementService(
         lock (_opLock)
         {
             var loaner = store.FindLoanerById(bookId, loanerId)
-                ?? throw new NotFoundDomainException($"备用机不存在：#{loanerId}");
+                ?? throw new NotFoundDomainException(L.T("Loaner does not exist: #{0}", loanerId));
 
             if (loaner.Status != LoanerStatus.Available || loaner.CurrentlyLentToOrderId != null)
-                throw new ConflictDomainException($"备用机 {loaner.Code} 当前不可借出（状态：{loaner.Status}）");
+                throw new ConflictDomainException(L.T("Loaner {0} cannot be lent right now (status: {1})", loaner.Code, loaner.Status));
 
             var order = store.FindOrderById(bookId, req.ServiceOrderId)
-                ?? throw new NotFoundDomainException($"服务单不存在：#{req.ServiceOrderId}");
+                ?? throw new NotFoundDomainException(L.T("Service order does not exist: #{0}", req.ServiceOrderId));
 
             if (order.Status is ServiceOrderStatus.Resolved or ServiceOrderStatus.Invoiced or ServiceOrderStatus.Cancelled)
-                throw new ArgumentException($"服务单 {order.No} 状态为 {order.Status}，无法借出备用机");
+                throw new ArgumentException(L.T("Service order {0} has status {1}; a loaner cannot be lent", order.No, order.Status));
 
             loaner.CurrentlyLentToOrderId = order.Id;
             loaner.Status = LoanerStatus.Lent;
@@ -364,10 +364,10 @@ public sealed class ServiceManagementService(
         lock (_opLock)
         {
             var loaner = store.FindLoanerById(caller.BookId, loanerId)
-                ?? throw new NotFoundDomainException($"备用机不存在：#{loanerId}");
+                ?? throw new NotFoundDomainException(L.T("Loaner does not exist: #{0}", loanerId));
 
             if (loaner.Status != LoanerStatus.Lent || loaner.CurrentlyLentToOrderId == null)
-                throw new ArgumentException($"备用机 {loaner.Code} 当前未借出，无需归还");
+                throw new ArgumentException(L.T("Loaner {0} is not lent; nothing to return", loaner.Code));
 
             loaner.CurrentlyLentToOrderId = null;
             loaner.Status = LoanerStatus.Available;
@@ -388,7 +388,7 @@ public sealed class ServiceManagementService(
 
     public ServiceContract GetContract(Caller caller, int contractId) =>
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindContractById(caller.BookId, contractId)
-            ?? throw new NotFoundDomainException($"服务合同不存在：#{contractId}")));
+            ?? throw new NotFoundDomainException(L.T("Service contract does not exist: #{0}", contractId))));
 
     public ServiceContract CreateContract(Caller caller, CreateServiceContractReq req) =>
         exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceContractCreated, gl =>
@@ -396,23 +396,23 @@ public sealed class ServiceManagementService(
         gl.M.RequireModuleFeature(ModuleFeature.ServiceContracts);
         var bookId = caller.BookId;
 
-        var customerCode = AccessControlService.NormalizeRequired(req.CustomerCode, "客户编码");
+        var customerCode = AccessControlService.NormalizeRequired(req.CustomerCode, L.T("Customer code"));
         if (req.EndDate.Date < req.StartDate.Date)
-            throw new ArgumentException("合同结束日期（EndDate）不能早于开始日期（StartDate）");
+            throw new ArgumentException(L.T("The contract end date (EndDate) cannot be earlier than the start date (StartDate)"));
         if (req.AnnualAmount <= 0m)
-            throw new ArgumentException("合同年费（AnnualAmount）必须大于 0");
+            throw new ArgumentException(L.T("The annual contract amount (AnnualAmount) must be greater than 0"));
         if (req.BillingMonths <= 0 || req.BillingMonths > 120)
-            throw new ArgumentException("计费月数（BillingMonths）必须在 1 ~ 120 之间");
+            throw new ArgumentException(L.T("The billing months (BillingMonths) must be between 1 and 120"));
 
         ServiceContract created;
         lock (_opLock)
         {
             var no = string.IsNullOrWhiteSpace(req.No)
                 ? GenerateNextContractNo(bookId)
-                : NormalizeCode(req.No, "服务合同号");
+                : NormalizeCode(req.No, L.T("Service contract no."));
 
             if (store.FindContractByNo(bookId, no) != null)
-                throw new ConflictDomainException($"服务合同号已存在：{no}");
+                throw new ConflictDomainException(L.T("The service contract no. already exists: {0}", no));
 
             created = store.AddContract(new ServiceContract
             {
@@ -442,17 +442,17 @@ public sealed class ServiceManagementService(
         lock (_opLock)
         {
             var contract = store.FindContractById(bookId, contractId)
-                ?? throw new NotFoundDomainException($"服务合同不存在：#{contractId}");
+                ?? throw new NotFoundDomainException(L.T("Service contract does not exist: #{0}", contractId));
 
             if (contract.Status != ServiceContractStatus.Quote)
-                throw new ArgumentException($"服务合同 {contract.No} 当前状态为 {contract.Status}，只有 Quote 状态才能签约");
+                throw new ArgumentException(L.T("Service contract {0} has status {1}; only a Quote can be signed", contract.No, contract.Status));
 
             {
                 var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
                 var months = contract.BillingMonths;
                 var totalContractAmount = Round(contract.AnnualAmount * months / 12m, decimals);
                 if (totalContractAmount <= 0m)
-                    throw new ArgumentException("合同总金额必须大于 0");
+                    throw new ArgumentException(L.T("The total contract amount must be greater than 0"));
 
                 var baseMonthly = Round(totalContractAmount / months, decimals);
                 var deferrals = new List<ServiceDeferralEntry>(months);
@@ -476,10 +476,10 @@ public sealed class ServiceManagementService(
                 if (req?.PostPrepaidBilling == true)
                 {
                     var postingDate = ResolvePostingDate(gl, bookId, req.PostingDate);
-                    var arAcc = ResolveAccount(gl, req.ReceivablesAccountCode, "应收账款", ["1122", "1002"], '1');
-                    var defAcc = ResolveAccount(gl, req.DeferredRevenueAccountCode, "递延收益/预收账款", ["2205", "2203", "2241", "2202"], '2');
+                    var arAcc = ResolveAccount(gl, req.ReceivablesAccountCode, L.T("Accounts receivable"), ["1122", "1002"], '1');
+                    var defAcc = ResolveAccount(gl, req.DeferredRevenueAccountCode, L.T("Deferred revenue/prepayments"), ["2205", "2203", "2241", "2202"], '2');
                     var memo = string.IsNullOrWhiteSpace(req.Description)
-                        ? $"服务合同预收开票：{contract.No}（客户 {contract.CustomerCode}，{months} 个月递延）"
+                        ? L.T("Service contract prepayment invoice: {0} (customer {1}, {2} months deferred)", contract.No, contract.CustomerCode, months)
                         : req.Description.Trim();
 
                     var doc = PostGlVoucher(gl, postingDate,
@@ -510,10 +510,10 @@ public sealed class ServiceManagementService(
         lock (_opLock)
         {
             var contract = store.FindContractById(bookId, contractId)
-                ?? throw new NotFoundDomainException($"服务合同不存在：#{contractId}");
+                ?? throw new NotFoundDomainException(L.T("Service contract does not exist: #{0}", contractId));
 
             if (contract.Status != ServiceContractStatus.Signed)
-                throw new ArgumentException($"服务合同 {contract.No} 当前状态为 {contract.Status}，只有 Signed 状态才能确认递延收入");
+                throw new ArgumentException(L.T("Service contract {0} has status {1}; deferred revenue can only be recognized when it is Signed", contract.No, contract.Status));
 
             var dueEntries = contract.Deferrals
                 .Where(d => !d.Recognized && d.PeriodDate.Date <= cutoff)
@@ -536,11 +536,11 @@ public sealed class ServiceManagementService(
                 }
 
                 var postingDate = ResolvePostingDate(gl, bookId, req?.PostingDate);
-                var defAcc = ResolveAccount(gl, req?.DeferredRevenueAccountCode, "递延收益/预收账款", ["2205", "2203", "2241", "2202"], '2');
-                var revAcc = ResolveAccount(gl, req?.ServiceRevenueAccountCode, "服务收入", ["600104", "600101"], '6');
+                var defAcc = ResolveAccount(gl, req?.DeferredRevenueAccountCode, L.T("Deferred revenue/prepayments"), ["2205", "2203", "2241", "2202"], '2');
+                var revAcc = ResolveAccount(gl, req?.ServiceRevenueAccountCode, L.T("Service revenue"), ["600104", "600101"], '6');
 
                 var memo = string.IsNullOrWhiteSpace(req?.Description)
-                    ? $"服务合同递延收入确认：{contract.No}（客户 {contract.CustomerCode}，截至 {cutoff:yyyy-MM-dd} 共 {dueEntries.Count} 期）"
+                    ? L.T("Service contract deferred revenue recognition: {0} (customer {1}, {3} periods up to {2:yyyy-MM-dd})", contract.No, contract.CustomerCode, cutoff, dueEntries.Count)
                     : req.Description.Trim();
 
                 var doc = PostGlVoucher(gl, postingDate,
@@ -561,7 +561,7 @@ public sealed class ServiceManagementService(
                 return Snapshot.Copy(new RecognizeDeferralResult(saved, cutoff, dueEntries.Count, totalToRecognize, remainingAfter, doc.No));
             }
         }
-    }, r => $"{r.Contract.No} → {r.GlDocNo ?? "无凭证"}");
+    }, r => $"{r.Contract.No} → {r.GlDocNo ?? L.T("No voucher")}");
 
     // ---------- Service Order Lifecycle (Create -> Dispatch -> Resolve -> Invoice) ----------
 
@@ -574,7 +574,7 @@ public sealed class ServiceManagementService(
 
     public ServiceOrder GetOrder(Caller caller, int orderId) =>
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindOrderById(caller.BookId, orderId)
-            ?? throw new NotFoundDomainException($"服务单不存在：#{orderId}")));
+            ?? throw new NotFoundDomainException(L.T("Service order does not exist: #{0}", orderId))));
 
     /// Creates a new Service Order and automatically applies warranty coverage to Part/Labor lines
     /// when the linked ServiceItem has an active warranty window.
@@ -583,16 +583,16 @@ public sealed class ServiceManagementService(
     {
         var bookId = caller.BookId;
         if (req.Lines?.Any(l => l.CoveredByWarranty == true) == true)
-            gl.M.RequireModuleFeature(ModuleFeature.Warranty, "服务单明细不能标保修");
+            gl.M.RequireModuleFeature(ModuleFeature.Warranty, L.T("A service order line cannot be marked as warranty"));
 
-        var customerCode = AccessControlService.NormalizeRequired(req.CustomerCode, "客户编码");
+        var customerCode = AccessControlService.NormalizeRequired(req.CustomerCode, L.T("Customer code"));
         var priority = string.IsNullOrWhiteSpace(req.Priority) ? ServicePriority.Normal : ParsePriority(req.Priority);
         var (defaultResp, defaultRes) = DefaultSlaHours(priority);
         var slaResponse = req.SlaResponseHours ?? defaultResp;
         var slaResolve = req.SlaResolveHours ?? defaultRes;
 
         if (slaResponse < 0m || slaResolve < 0m)
-            throw new ArgumentException("SLA 响应时间与解决时间不能为负数");
+            throw new ArgumentException(L.T("The SLA response time and resolution time cannot be negative"));
 
         var createdAtUtc = req.CreatedAtUtc ?? DateTime.UtcNow;
 
@@ -603,16 +603,16 @@ public sealed class ServiceManagementService(
             if (req.ServiceItemId is int siId)
             {
                 var si = store.FindServiceItemById(bookId, siId)
-                    ?? throw new NotFoundDomainException($"服务设备不存在：#{siId}");
+                    ?? throw new NotFoundDomainException(L.T("Service item does not exist: #{0}", siId));
                 warranty = EvaluateWarranty(si, req.CreatedAtUtc?.Date ?? exec.TodayInBook(bookId));
             }
 
             var no = string.IsNullOrWhiteSpace(req.No)
                 ? GenerateNextOrderNo(bookId)
-                : NormalizeCode(req.No, "服务单号");
+                : NormalizeCode(req.No, L.T("Service order no."));
 
             if (store.FindOrderByNo(bookId, no) != null)
-                throw new ConflictDomainException($"服务单号已存在：{no}");
+                throw new ConflictDomainException(L.T("The service order no. already exists: {0}", no));
 
             var lines = BuildOrderLines(req.Lines, warranty);
 
@@ -643,7 +643,7 @@ public sealed class ServiceManagementService(
         exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ServiceOrderDispatched, gl =>
     {
         var bookId = caller.BookId;
-        var technician = AccessControlService.NormalizeRequired(req.AssignedTechnician, "指派工程师");
+        var technician = AccessControlService.NormalizeRequired(req.AssignedTechnician, L.T("Assigned engineer"));
 
         ServiceOrder saved;
         decimal responseElapsedHours;
@@ -652,14 +652,14 @@ public sealed class ServiceManagementService(
         lock (_opLock)
         {
             var order = store.FindOrderById(bookId, orderId)
-                ?? throw new NotFoundDomainException($"服务单不存在：#{orderId}");
+                ?? throw new NotFoundDomainException(L.T("Service order does not exist: #{0}", orderId));
 
             if (order.Status is ServiceOrderStatus.Resolved or ServiceOrderStatus.Invoiced or ServiceOrderStatus.Cancelled)
-                throw new ArgumentException($"服务单 {order.No} 当前状态为 {order.Status}，无法派单");
+                throw new ArgumentException(L.T("Service order {0} has status {1}; it cannot be dispatched", order.No, order.Status));
 
             var respondedAt = req.RespondedAtUtc ?? DateTime.UtcNow;
             if (respondedAt < order.CreatedAtUtc)
-                throw new ArgumentException("响应时间（RespondedAtUtc）不能早于服务单创建时间");
+                throw new ArgumentException(L.T("The response time (RespondedAtUtc) cannot be earlier than the service order creation time"));
 
             order.AssignedTechnician = technician;
             order.RespondedAtUtc ??= respondedAt;
@@ -679,7 +679,7 @@ public sealed class ServiceManagementService(
     {
         var bookId = caller.BookId;
         if (req?.AdditionalLines?.Any(l => l.CoveredByWarranty == true) == true)
-            gl.M.RequireModuleFeature(ModuleFeature.Warranty, "服务单明细不能标保修");
+            gl.M.RequireModuleFeature(ModuleFeature.Warranty, L.T("A service order line cannot be marked as warranty"));
 
         ServiceOrder saved;
         decimal responseElapsedHours;
@@ -690,14 +690,14 @@ public sealed class ServiceManagementService(
         lock (_opLock)
         {
             var order = store.FindOrderById(bookId, orderId)
-                ?? throw new NotFoundDomainException($"服务单不存在：#{orderId}");
+                ?? throw new NotFoundDomainException(L.T("Service order does not exist: #{0}", orderId));
 
             if (order.Status is ServiceOrderStatus.Resolved or ServiceOrderStatus.Invoiced or ServiceOrderStatus.Cancelled)
-                throw new ArgumentException($"服务单 {order.No} 当前状态为 {order.Status}，无法执行完工解决");
+                throw new ArgumentException(L.T("Service order {0} has status {1}; it cannot be resolved", order.No, order.Status));
 
             var resolvedAt = req?.ResolvedAtUtc ?? DateTime.UtcNow;
             if (resolvedAt < order.CreatedAtUtc)
-                throw new ArgumentException("解决时间（ResolvedAtUtc）不能早于服务单创建时间");
+                throw new ArgumentException(L.T("The resolution time (ResolvedAtUtc) cannot be earlier than the service order creation time"));
 
             if (req?.AdditionalLines is { Count: > 0 } extra)
             {
@@ -741,10 +741,10 @@ public sealed class ServiceManagementService(
         lock (_opLock)
         {
             var order = store.FindOrderById(bookId, orderId)
-                ?? throw new NotFoundDomainException($"服务单不存在：#{orderId}");
+                ?? throw new NotFoundDomainException(L.T("Service order does not exist: #{0}", orderId));
 
             if (order.Status != ServiceOrderStatus.Resolved)
-                throw new ArgumentException($"服务单 {order.No} 当前状态为 {order.Status}，只有 Resolved 状态才能开票入账");
+                throw new ArgumentException(L.T("Service order {0} has status {1}; it can only be invoiced when it is Resolved", order.No, order.Status));
 
             {
                 var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
@@ -770,11 +770,11 @@ public sealed class ServiceManagementService(
                 if (netBillable > 0m)
                 {
                     var postingDate = ResolvePostingDate(gl, bookId, req?.PostingDate);
-                    var arAcc = ResolveAccount(gl, req?.ReceivablesAccountCode, "应收账款", ["1122", "1002"], '1');
-                    var revAcc = ResolveAccount(gl, req?.ServiceRevenueAccountCode, "服务收入", ["600104", "600101"], '6');
+                    var arAcc = ResolveAccount(gl, req?.ReceivablesAccountCode, L.T("Accounts receivable"), ["1122", "1002"], '1');
+                    var revAcc = ResolveAccount(gl, req?.ServiceRevenueAccountCode, L.T("Service revenue"), ["600104", "600101"], '6');
 
                     var memo = string.IsNullOrWhiteSpace(req?.Description)
-                        ? $"售后服务单开票：{order.No}（客户 {order.CustomerCode}，原价 {gross:N2}，质保减免 {warrantyDiscount:N2}，应收 {netBillable:N2}）"
+                        ? L.T("After-sales service order invoice: {0} (customer {1}, list price {2:N2}, warranty reduction {3:N2}, receivable {4:N2})", order.No, order.CustomerCode, gross, warrantyDiscount, netBillable)
                         : req.Description.Trim();
 
                     var doc = PostGlVoucher(gl, postingDate,
@@ -792,7 +792,7 @@ public sealed class ServiceManagementService(
                 return Snapshot.Copy(new InvoiceServiceOrderResult(saved, gross, warrantyDiscount, netBillable, glDocNo));
             }
         }
-    }, r => $"{r.Order.No} → {r.InvoicedGlDocNo ?? "无凭证"}");
+    }, r => $"{r.Order.No} → {r.InvoicedGlDocNo ?? L.T("No voucher")}");
 
     // ---------- Internal Helpers ----------
 
@@ -839,9 +839,9 @@ public sealed class ServiceManagementService(
         {
             var kind = ParseLineKind(l.Kind);
             if (l.Qty <= 0m)
-                throw new ArgumentException($"服务单明细数量必须大于 0（{l.Description}）");
+                throw new ArgumentException(L.T("The service order line quantity must be greater than 0 ({0})", l.Description));
             if (l.UnitPrice < 0m)
-                throw new ArgumentException($"服务单明细单价不能为负数（{l.Description}）");
+                throw new ArgumentException(L.T("The service order line unit price cannot be negative ({0})", l.Description));
 
             var autoCovered = warranty != null && kind switch
             {
@@ -853,7 +853,7 @@ public sealed class ServiceManagementService(
             result.Add(new ServiceOrderLine
             {
                 Kind = kind,
-                Description = AccessControlService.NormalizeRequired(l.Description, "服务单明细说明"),
+                Description = AccessControlService.NormalizeRequired(l.Description, L.T("Service order line description")),
                 Qty = l.Qty,
                 UnitPrice = l.UnitPrice,
                 CoveredByWarranty = l.CoveredByWarranty ?? autoCovered
@@ -865,9 +865,9 @@ public sealed class ServiceManagementService(
     static void ValidateWarrantyDates(DateTime installDate, DateTime? partsUntil, DateTime? laborUntil)
     {
         if (partsUntil is DateTime wp && wp.Date < installDate.Date)
-            throw new ArgumentException("配件质保截止日（WarrantyPartsUntil）不能早于安装日期（InstallDate）");
+            throw new ArgumentException(L.T("The parts warranty end date (WarrantyPartsUntil) cannot be earlier than the install date (InstallDate)"));
         if (laborUntil is DateTime wl && wl.Date < installDate.Date)
-            throw new ArgumentException("人工质保截止日（WarrantyLaborUntil）不能早于安装日期（InstallDate）");
+            throw new ArgumentException(L.T("The labor warranty end date (WarrantyLaborUntil) cannot be earlier than the install date (InstallDate)"));
     }
 
     static (decimal ResponseHours, decimal ResolveHours) DefaultSlaHours(ServicePriority priority) => priority switch
@@ -953,9 +953,9 @@ public sealed class ServiceManagementService(
         {
             var trimmed = requested.Trim();
             var acc = gl.M.Accounts.FirstOrDefault(a => a.Code.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
-                ?? throw new ArgumentException($"{roleLabel} G/L 科目不存在：{trimmed}");
+                ?? throw new ArgumentException(L.T("The {0} G/L account does not exist: {1}", roleLabel, trimmed));
             if (gl.InfoOf(acc.Id).Type != AccType.Posting)
-                throw new ArgumentException($"{roleLabel} G/L 科目 {acc.Code}（{acc.Name}）不是过账科目");
+                throw new ArgumentException(L.T("The {0} G/L account {1} ({2}) is not a posting account", roleLabel, acc.Code, acc.Name));
             return acc.Code;
         }
 
@@ -972,7 +972,7 @@ public sealed class ServiceManagementService(
         if (byPrefix != null)
             return byPrefix.Code;
 
-        throw new ArgumentException($"找不到可用的{roleLabel}过账科目，请显式指定科目代码");
+        throw new ArgumentException(L.T("No usable posting account for {0} was found; give the account code explicitly", roleLabel));
     }
 
     // ---------- Normalization & Parsing Helpers ----------
@@ -981,7 +981,7 @@ public sealed class ServiceManagementService(
     {
         var code = AccessControlService.NormalizeRequired(raw, label).ToUpperInvariant();
         if (code.Length > 32 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.')))
-            throw new ArgumentException($"{label}仅允许 1-32 位字母、数字、连字符、下划线或点号");
+            throw new ArgumentException(L.T("{0} only allows 1-32 letters, digits, hyphens, underscores or dots", label));
         return code;
     }
 
@@ -994,7 +994,7 @@ public sealed class ServiceManagementService(
         "normal" or "中" or "普通" => ServicePriority.Normal,
         "high" or "高" => ServicePriority.High,
         "critical" or "紧急" => ServicePriority.Critical,
-        _ => throw new ArgumentException($"不支持的服务优先级：{raw}（可选：Low / Normal / High / Critical）")
+        _ => throw new ArgumentException(L.T("Unsupported service priority: {0} (available: Low / Normal / High / Critical)", raw))
     };
 
     static ServiceOrderStatus ParseOrderStatus(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1005,7 +1005,7 @@ public sealed class ServiceManagementService(
         "resolved" or "已解决" => ServiceOrderStatus.Resolved,
         "invoiced" or "已开票" => ServiceOrderStatus.Invoiced,
         "cancelled" or "canceled" or "已取消" => ServiceOrderStatus.Cancelled,
-        _ => throw new ArgumentException($"不支持的服务单状态：{raw}（可选：Open / Dispatched / InProgress / Resolved / Invoiced / Cancelled）")
+        _ => throw new ArgumentException(L.T("Unsupported service order status: {0} (available: Open / Dispatched / InProgress / Resolved / Invoiced / Cancelled)", raw))
     };
 
     static ServiceContractStatus ParseContractStatus(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1014,7 +1014,7 @@ public sealed class ServiceManagementService(
         "signed" or "已签约" or "生效" => ServiceContractStatus.Signed,
         "expired" or "已过期" => ServiceContractStatus.Expired,
         "cancelled" or "canceled" or "已取消" => ServiceContractStatus.Cancelled,
-        _ => throw new ArgumentException($"不支持的服务合同状态：{raw}（可选：Quote / Signed / Expired / Cancelled）")
+        _ => throw new ArgumentException(L.T("Unsupported service contract status: {0} (available: Quote / Signed / Expired / Cancelled)", raw))
     };
 
     static ServiceItemStatus ParseServiceItemStatus(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1025,7 +1025,7 @@ public sealed class ServiceManagementService(
         "own" or "自有" => ServiceItemStatus.Own,
         "loaned" or "已借出" => ServiceItemStatus.Loaned,
         "retired" or "已报废" => ServiceItemStatus.Retired,
-        _ => throw new ArgumentException($"不支持的服务设备状态：{raw}（可选：Installed / TemporarilyInstalled / Defective / Own / Loaned / Retired）")
+        _ => throw new ArgumentException(L.T("Unsupported service item status: {0} (available: Installed / TemporarilyInstalled / Defective / Own / Loaned / Retired)", raw))
     };
 
     static LoanerStatus ParseLoanerStatus(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1034,7 +1034,7 @@ public sealed class ServiceManagementService(
         "lent" or "已借出" => LoanerStatus.Lent,
         "maintenance" or "维护中" => LoanerStatus.Maintenance,
         "retired" or "已报废" => LoanerStatus.Retired,
-        _ => throw new ArgumentException($"不支持的备用机状态：{raw}（可选：Available / Lent / Maintenance / Retired）")
+        _ => throw new ArgumentException(L.T("Unsupported loaner status: {0} (available: Available / Lent / Maintenance / Retired)", raw))
     };
 
     static ServiceOrderLineKind ParseLineKind(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1042,7 +1042,7 @@ public sealed class ServiceManagementService(
         "labor" or "工时" or "人工" => ServiceOrderLineKind.Labor,
         "part" or "sparepart" or "spare_part" or "配件" or "备件" => ServiceOrderLineKind.Part,
         "fee" or "费用" => ServiceOrderLineKind.Fee,
-        _ => throw new ArgumentException($"不支持的服务单行类型：{raw}（可选：Labor / Part / Fee）")
+        _ => throw new ArgumentException(L.T("Unsupported service order line type: {0} (available: Labor / Part / Fee)", raw))
     };
 
     /// What this service holds that still uses a 模块功能: contracts quoted or signed, loaners not retired,
@@ -1050,11 +1050,11 @@ public sealed class ServiceManagementService(
     public List<string> ModuleFeatureUse(int bookId, ModuleFeature f) => f switch
     {
         ModuleFeature.ServiceContracts => FeatureSwitches.Few(store.ListContracts(bookId)
-            .Where(c => c.Status is ServiceContractStatus.Quote or ServiceContractStatus.Signed).Select(c => $"服务合同 {c.No}")),
+            .Where(c => c.Status is ServiceContractStatus.Quote or ServiceContractStatus.Signed).Select(c => L.T("Service contract {0}", c.No))),
         ModuleFeature.Loaners => FeatureSwitches.Few(store.ListLoaners(bookId)
-            .Where(l => l.Status != LoanerStatus.Retired).Select(l => $"借用机 {l.Code}")),
+            .Where(l => l.Status != LoanerStatus.Retired).Select(l => L.T("Loaner {0}", l.Code))),
         ModuleFeature.Warranty => FeatureSwitches.Few(store.ListServiceItems(bookId)
-            .Where(i => i.WarrantyPartsUntil != null || i.WarrantyLaborUntil != null).Select(i => $"服务设备 {i.Code} 的保修期")),
+            .Where(i => i.WarrantyPartsUntil != null || i.WarrantyLaborUntil != null).Select(i => L.T("Warranty period of service item {0}", i.Code))),
         _ => []
     };
 }

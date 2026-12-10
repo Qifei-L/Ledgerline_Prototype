@@ -49,7 +49,7 @@ public sealed class UserPreferenceService(
         {
             var lang = req.Language.Trim();
             if (!SupportedLanguages.Contains(lang))
-                throw new ArgumentException($"不支持的界面语言：{lang}（可选：{string.Join(" / ", SupportedLanguages)}）");
+                throw new ArgumentException(L.T("Unsupported UI language: {0} (available: {1})", lang, string.Join(" / ", SupportedLanguages)));
             prefs.Language = lang;
         }
 
@@ -57,18 +57,18 @@ public sealed class UserPreferenceService(
         {
             var theme = req.Theme.Trim().ToLowerInvariant();
             if (!SupportedThemes.Contains(theme))
-                throw new ArgumentException($"不支持的主题：{theme}（可选：{string.Join(" / ", SupportedThemes)}）");
+                throw new ArgumentException(L.T("Unsupported theme: {0} (available: {1})", theme, string.Join(" / ", SupportedThemes)));
             prefs.Theme = theme;
         }
 
         if (req.TimeZone != null)
-            prefs.TimeZone = AccessControlService.NormalizeRequired(req.TimeZone, "时区");
+            prefs.TimeZone = AccessControlService.NormalizeRequired(req.TimeZone, L.T("Time zone"));
 
         if (req.DateFormat != null)
-            prefs.DateFormat = AccessControlService.NormalizeRequired(req.DateFormat, "日期格式");
+            prefs.DateFormat = AccessControlService.NormalizeRequired(req.DateFormat, L.T("Date format"));
 
         if (req.NumberFormat != null)
-            prefs.NumberFormat = AccessControlService.NormalizeRequired(req.NumberFormat, "数字格式");
+            prefs.NumberFormat = AccessControlService.NormalizeRequired(req.NumberFormat, L.T("Number format"));
 
         if (req.ClearDefaultBook)
         {
@@ -76,8 +76,8 @@ public sealed class UserPreferenceService(
         }
         else if (req.DefaultBookId is int bid)
         {
-            if (books.FindById(bid) == null) throw new NotFoundDomainException($"账套不存在：#{bid}");
-            if (!access.CanAccessBook(userId, bid)) throw new ForbiddenDomainException($"当前用户无权访问账套 #{bid}");
+            if (books.FindById(bid) == null) throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bid));
+            if (!access.CanAccessBook(userId, bid)) throw new ForbiddenDomainException(L.T("The current user has no access to book #{0}", bid));
             prefs.DefaultBookId = bid;
         }
 
@@ -111,7 +111,7 @@ public sealed class UserPreferenceService(
         prefs.UpdatedAtUtc = DateTime.UtcNow;
         store.SaveGlobal(prefs);
         access.Log(user, prefs.DefaultBookId, AuditAction.PrefsUpdated, user.Username,
-            $"更新个人偏好（语言={prefs.Language}, 主题={prefs.Theme}, 每页={prefs.PageSize}）", true, ip);
+            L.T("Updated personal preferences (language={0}, theme={1}, page size={2})", prefs.Language, prefs.Theme, prefs.PageSize), true, ip);
 
         return GetEffective(userId, prefs.DefaultBookId);
     }
@@ -120,7 +120,7 @@ public sealed class UserPreferenceService(
     {
         access.RequireActiveUser(userId);
         if (!access.CanAccessBook(userId, bookId))
-            throw new ForbiddenDomainException($"无权访问账套 #{bookId}");
+            throw new ForbiddenDomainException(L.T("No access to book #{0}", bookId));
         return store.GetBook(userId, bookId);
     }
 
@@ -128,7 +128,7 @@ public sealed class UserPreferenceService(
     {
         var user = access.RequireActiveUser(userId);
         if (!access.CanAccessBook(userId, bookId))
-            throw new ForbiddenDomainException($"无权访问账套 #{bookId}");
+            throw new ForbiddenDomainException(L.T("No access to book #{0}", bookId));
 
         var prefs = store.GetBook(userId, bookId);
         if (req.DefaultLocationCode != null) prefs.DefaultLocationCode = string.IsNullOrWhiteSpace(req.DefaultLocationCode) ? null : req.DefaultLocationCode.Trim();
@@ -148,7 +148,7 @@ public sealed class UserPreferenceService(
 
         prefs.UpdatedAtUtc = DateTime.UtcNow;
         var saved = store.SaveBook(prefs);
-        access.Log(user, bookId, AuditAction.PrefsBookUpdated, $"{user.Username}:book#{bookId}", "更新账套级操作偏好与默认维度", true, ip);
+        access.Log(user, bookId, AuditAction.PrefsBookUpdated, $"{user.Username}:book#{bookId}", L.T("Updated book-level operation preferences and default dimensions"), true, ip);
         return saved;
     }
 
@@ -156,7 +156,7 @@ public sealed class UserPreferenceService(
     {
         var user = access.RequireActiveUser(userId);
         store.ResetGlobal(userId);
-        access.Log(user, null, AuditAction.PrefsReset, user.Username, "重置个人偏好为默认值", true, ip);
+        access.Log(user, null, AuditAction.PrefsReset, user.Username, L.T("Reset personal preferences to defaults"), true, ip);
         return GetEffective(userId);
     }
 }

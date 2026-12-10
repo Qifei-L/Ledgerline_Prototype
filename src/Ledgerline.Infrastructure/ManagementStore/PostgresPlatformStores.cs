@@ -30,7 +30,7 @@ public sealed class PostgresBookRegistryStore(PgDatabase db) : IBookRegistryStor
     public BookRecord Update(BookRecord book)
     {
         var copy = book.Clone();
-        if (!_t.Update(copy)) throw new NotFoundDomainException($"账套不存在：#{book.Id}");
+        if (!_t.Update(copy)) throw new NotFoundDomainException(L.T("Book does not exist: #{0}", book.Id));
         return copy.Clone();
     }
 
@@ -61,7 +61,7 @@ public sealed class PostgresUserStore(PgDatabase db) : IUserStore
     public UserAccount Update(UserAccount user)
     {
         var copy = user.Clone();
-        if (!_t.Update(copy)) throw new NotFoundDomainException($"用户不存在：#{user.Id}");
+        if (!_t.Update(copy)) throw new NotFoundDomainException(L.T("User does not exist: #{0}", user.Id));
         return copy.Clone();
     }
 
@@ -90,7 +90,7 @@ public sealed class PostgresRoleStore(PgDatabase db) : IRoleStore
     public RoleDefinition Update(RoleDefinition role)
     {
         var copy = role.Clone();
-        if (!_t.Update(copy)) throw new NotFoundDomainException($"角色不存在：#{role.Id}");
+        if (!_t.Update(copy)) throw new NotFoundDomainException(L.T("Role does not exist: #{0}", role.Id));
         return copy.Clone();
     }
 
@@ -232,7 +232,7 @@ public sealed class PostgresOrgStore(PgDatabase db) : IOrgStore
     public Organization Update(Organization org)
     {
         var copy = org.Clone();
-        if (!_t.Update(copy)) throw new NotFoundDomainException($"组织不存在：#{org.Id}");
+        if (!_t.Update(copy)) throw new NotFoundDomainException(L.T("Organization does not exist: #{0}", org.Id));
         return copy.Clone();
     }
 
@@ -277,7 +277,7 @@ public sealed class PostgresApiTokenStore(PgDatabase db) : IApiTokenStore
     public PersonalApiToken Update(PersonalApiToken token)
     {
         var copy = token.Clone();
-        if (!_t.Update(copy)) throw new NotFoundDomainException($"API 令牌不存在：#{token.Id}");
+        if (!_t.Update(copy)) throw new NotFoundDomainException(L.T("API token does not exist: #{0}", token.Id));
         return copy.Clone();
     }
 }
@@ -304,7 +304,7 @@ public sealed class PostgresSyncDeviceStore(PgDatabase db) : ISyncDeviceStore
     public SyncDevice Update(SyncDevice device)
     {
         var copy = device.Clone();
-        if (!_t.Update(copy)) throw new NotFoundDomainException($"同步设备不存在：#{device.Id}");
+        if (!_t.Update(copy)) throw new NotFoundDomainException(L.T("Sync device does not exist: #{0}", device.Id));
         return copy.Clone();
     }
 }
@@ -325,7 +325,7 @@ public sealed class PostgresJobQueueStore(PgDatabase db) : IJobQueueStore
     public BackgroundJob Update(BackgroundJob job)
     {
         var copy = job.Clone();
-        if (!_t.Update(copy)) throw new NotFoundDomainException($"后台任务不存在：#{job.Id}");
+        if (!_t.Update(copy)) throw new NotFoundDomainException(L.T("Background job does not exist: #{0}", job.Id));
         return copy.Clone();
     }
 

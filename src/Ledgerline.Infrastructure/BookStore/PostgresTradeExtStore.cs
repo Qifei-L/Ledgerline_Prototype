@@ -68,7 +68,7 @@ public sealed class PostgresTradeExtStore : ITradeExtStore
             copy.No = Key(copy.No);
             using var s = _books.Write(copy.BookId);
             if (_blanketOrders.Select(s, "book_id = $1", copy.BookId).Any(b => b.BookId == copy.BookId && b.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"一揽子订单编号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The blanket order no. already exists: {0}", copy.No));
 
             copy.Id = _books.AllocateId(s, "blanket_order", copy.Id);
             _blanketOrders.Insert(s, copy);
@@ -83,7 +83,7 @@ public sealed class PostgresTradeExtStore : ITradeExtStore
         {
             using var s = _books.Write(order.BookId);
             if (_blanketOrders.One(s, order.Id) is not { } existing || existing.BookId != order.BookId)
-                throw new NotFoundDomainException($"一揽子订单不存在：#{order.Id}");
+                throw new NotFoundDomainException(L.T("Blanket order does not exist: #{0}", order.Id));
 
             var copy = order.Clone();
             copy.No = existing.No;
@@ -130,7 +130,7 @@ public sealed class PostgresTradeExtStore : ITradeExtStore
             copy.No = Key(copy.No);
             using var s = _books.Write(copy.BookId);
             if (_requisitions.Select(s, "book_id = $1", copy.BookId).Any(r => r.BookId == copy.BookId && r.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"采购申请单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The purchase requisition no. already exists: {0}", copy.No));
 
             copy.Id = _books.AllocateId(s, "purchase_requisition", copy.Id);
             _requisitions.Insert(s, copy);
@@ -145,7 +145,7 @@ public sealed class PostgresTradeExtStore : ITradeExtStore
         {
             using var s = _books.Write(requisition.BookId);
             if (_requisitions.One(s, requisition.Id) is not { } existing || existing.BookId != requisition.BookId)
-                throw new NotFoundDomainException($"采购申请单不存在：#{requisition.Id}");
+                throw new NotFoundDomainException(L.T("Purchase requisition does not exist: #{0}", requisition.Id));
 
             var copy = requisition.Clone();
             copy.No = existing.No;
@@ -193,7 +193,7 @@ public sealed class PostgresTradeExtStore : ITradeExtStore
         {
             using var s = _books.Write(link.BookId);
             if (_dropShipments.One(s, link.Id) is not { } existing || existing.BookId != link.BookId)
-                throw new NotFoundDomainException($"直发关联记录不存在：#{link.Id}");
+                throw new NotFoundDomainException(L.T("Drop shipment link does not exist: #{0}", link.Id));
 
             var copy = link.Clone();
             _dropShipments.Put(s, copy);
@@ -241,7 +241,7 @@ public sealed class PostgresTradeExtStore : ITradeExtStore
         {
             using var s = _books.Write(rule.BookId);
             if (_priceRules.One(s, rule.Id) is not { } existing || existing.BookId != rule.BookId)
-                throw new NotFoundDomainException($"阶梯价规则不存在：#{rule.Id}");
+                throw new NotFoundDomainException(L.T("Tiered price rule does not exist: #{0}", rule.Id));
 
             var copy = rule.Clone();
             _priceRules.Put(s, copy);

@@ -14,13 +14,13 @@ public sealed class RapidStartConfigPackageService(
     public ConfigPackageSnapshot ExportBookPackage(int bookId, string packageCode, string name)
     {
         var rec = books.FindRecord(bookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+            ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
 
         var code = string.IsNullOrWhiteSpace(packageCode)
             ? $"PKG-{rec.Code}"
             : packageCode.Trim().ToUpperInvariant();
         var pkgName = string.IsNullOrWhiteSpace(name)
-            ? $"{rec.Name} 配置包"
+            ? L.T("{0} configuration package", rec.Name)
             : name.Trim();
 
         ConfigPackageSnapshot snapshot = null!;
@@ -117,7 +117,7 @@ public sealed class RapidStartConfigPackageService(
     public ConfigPackageApplyResult ApplyPackage(GlBook gl, int bookId, string bookCode, ConfigPackageSnapshot pkg, bool dryRun)
     {
         if (pkg == null)
-            throw new ArgumentException("配置包内容不能为空");
+            throw new ArgumentException(L.T("The configuration package content cannot be empty"));
 
         var pkgCode = string.IsNullOrWhiteSpace(pkg.PackageCode) ? "UNNAMED" : pkg.PackageCode.Trim();
         var pkgName = string.IsNullOrWhiteSpace(pkg.Name) ? pkgCode : pkg.Name.Trim();
@@ -306,7 +306,7 @@ public sealed class RapidStartConfigPackageService(
                         Blocked = t.Blocked
                     };
                     gl.M.Taxes.Add(cloned);
-                    gl.M.Log("税种", cloned.Code, "配置包导入", null, pkgCode, "新增");
+                    gl.M.Log(L.T("Tax (alias)"), cloned.Code, L.T("Configuration package import"), null, pkgCode, L.T("Added"));
                     existingTaxByCode[cloned.Code] = cloned.Id;
                 }
                 else
@@ -360,7 +360,7 @@ public sealed class RapidStartConfigPackageService(
                         }).ToList()
                     };
                     gl.M.FiscalPositions.Add(cloned);
-                    gl.M.Log("税务映射规则", cloned.Code, "配置包导入", null, pkgCode, "新增");
+                    gl.M.Log(L.T("Tax mapping rules (alias)"), cloned.Code, L.T("Configuration package import"), null, pkgCode, L.T("Added"));
                 }
                 existingFpCodes.Add(code);
             }

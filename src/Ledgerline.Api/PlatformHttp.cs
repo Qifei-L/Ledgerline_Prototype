@@ -12,11 +12,11 @@ public static class PlatformHttp
     public static int RequireUserId(HttpContext http)
     {
         if (http.User.Identity?.IsAuthenticated != true)
-            throw new UnauthorizedDomainException("请先登录并在请求头携带 Authorization: Bearer <token>");
+            throw new UnauthorizedDomainException(L.T("Sign in first and send Authorization: Bearer <token> in the request header"));
 
         var raw = http.User.FindFirstValue("sub") ?? http.User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!int.TryParse(raw, out var id) || id <= 0)
-            throw new UnauthorizedDomainException("访问令牌缺少有效的用户标识");
+            throw new UnauthorizedDomainException(L.T("The access token has no valid user identifier"));
 
         return id;
     }
@@ -27,7 +27,7 @@ public static class PlatformHttp
         RequireUserId(http);
         var raw = http.User.FindFirstValue("org");
         if (!int.TryParse(raw, out var id) || id <= 0)
-            throw new UnauthorizedDomainException("请求没有组织：请重新登录；用个人令牌时在请求头 X-Org 写明组织代码");
+            throw new UnauthorizedDomainException(L.T("The request has no organization: sign in again; with a personal token, put the organization code in the X-Org request header"));
         return id;
     }
 

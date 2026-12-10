@@ -125,7 +125,7 @@ public sealed class InMemoryFileAttachmentStore : IFileAttachmentStore
         lock (_lock)
         {
             if (!_byId.ContainsKey(attachment.Id))
-                throw new NotFoundDomainException($"附件不存在：#{attachment.Id}");
+                throw new NotFoundDomainException(L.T("Attachment does not exist: #{0}", attachment.Id));
             var copy = attachment.Clone();
             _byId[copy.Id] = copy;
             return copy.Clone();

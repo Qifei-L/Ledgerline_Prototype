@@ -24,7 +24,7 @@ public sealed class PgTableInfo
     readonly Dictionary<string, int> _index = new(StringComparer.OrdinalIgnoreCase);
     int[]? _keyIdx;
 
-    public int Index(string column) => TryIndex(column) ?? throw new InvalidOperationException($"表 {Name} 没有列 {column}");
+    public int Index(string column) => TryIndex(column) ?? throw new InvalidOperationException(L.T("Table {0} has no column {1}", Name, column));
 
     public int? TryIndex(string column)
     {
@@ -53,7 +53,7 @@ public sealed class PgTableInfo
 public sealed class PgCatalog(IReadOnlyDictionary<string, PgTableInfo> tables)
 {
     public IReadOnlyDictionary<string, PgTableInfo> Tables { get; } = tables;
-    public PgTableInfo this[string table] => Tables.TryGetValue(table, out var t) ? t : throw new InvalidOperationException($"建表脚本里没有表 {table}");
+    public PgTableInfo this[string table] => Tables.TryGetValue(table, out var t) ? t : throw new InvalidOperationException(L.T("The table script has no table {0}", table));
 
     public static PgCatalog Load(NpgsqlConnection conn, string schema)
     {
@@ -115,6 +115,6 @@ public sealed class PgCatalog(IReadOnlyDictionary<string, PgTableInfo> tables)
         "bytea" => NpgsqlDbType.Bytea,
         "uuid" => NpgsqlDbType.Uuid,
         "jsonb" => NpgsqlDbType.Jsonb,
-        _ => throw new NotSupportedException($"建表脚本里用了还没支持的列类型：{name}")
+        _ => throw new NotSupportedException(L.T("The table script uses a column type that is not supported yet: {0}", name))
     };
 }

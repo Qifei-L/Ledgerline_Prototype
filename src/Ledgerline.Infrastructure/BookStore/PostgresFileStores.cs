@@ -28,7 +28,7 @@ public sealed partial class PostgresBlobStorage(PgDatabase db) : IBlobStorage
     public void Put(string key, byte[] content)
     {
         if (!TryBook(key, out var bookId))
-            throw new ArgumentException($"存储键必须以 book-<账套 id>/ 开头：{key}");
+            throw new ArgumentException(L.T("The storage key must start with book-<book id>/: {0}", key));
         using var s = _books.Write(bookId);
         using var cmd = s.Cmd(
             $"insert into {PgRows.Q(s.Schema, "file_blob")} (storage_key, content) values ($1, $2) " +
@@ -163,7 +163,7 @@ public sealed class PostgresFileAttachmentStore : IFileAttachmentStore
         {
             using var c = _books.Open();
             var schema = _books.OwnerOf(c, "file_attachment", attachment.Id)
-                ?? throw new NotFoundDomainException($"附件不存在：#{attachment.Id}");
+                ?? throw new NotFoundDomainException(L.T("Attachment does not exist: #{0}", attachment.Id));
             var copy = attachment.Clone();
             using var s = _books.OpenSchema(schema, write: true);
             _t.Put(s, copy);

@@ -16,7 +16,7 @@ public sealed class LocalDevLlmClient(IConfiguration configuration, AccountingSk
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Messages.Count == 0)
-            throw new ArgumentException("LLM 请求必须至少包含一条消息");
+            throw new ArgumentException(L.T("An LLM request must contain at least one message"));
         return Task.FromResult(BuildLocalDevResponse(request));
     }
 

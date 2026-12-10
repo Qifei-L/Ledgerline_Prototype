@@ -84,41 +84,41 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     public CompanyView Company(Caller c) => exec.Read(c, Permissions.BooksRead, gl => LedgerViews.Company(gl.Company));
 
     public CompanyView OpenCompany(Caller c, string code) =>
-        exec.Write(c, Permissions.BooksManage, ApprovalRequirement.Exempt("账套管理"), AuditAction.LedgerCompanyOpened, gl =>
+        exec.Write(c, Permissions.BooksManage, ApprovalRequirement.Exempt(L.T("Book management")), AuditAction.LedgerCompanyOpened, gl =>
         {
             books.OpenCompany(c.BookId, gl, code);
             return LedgerViews.Company(gl.Company);
         }, v => v.Code);
 
     public ResetView Reset(Caller c, ResetReq? r) =>
-        exec.Write(c, Permissions.BooksManage, ApprovalRequirement.Exempt("账套管理"), AuditAction.LedgerBookReset, gl =>
+        exec.Write(c, Permissions.BooksManage, ApprovalRequirement.Exempt(L.T("Book management")), AuditAction.LedgerBookReset, gl =>
         {
             gl.Reset(r?.Empty ?? false);
-            return new ResetView(gl.Company.Code, r?.Empty == true ? "空账（只有基础设置）" : "演示账簿");
+            return new ResetView(gl.Company.Code, r?.Empty == true ? L.T("Empty book (basic setup only)") : L.T("Demo book"));
         }, v => $"{v.Company} {v.Book}");
 
     // ---------- 科目 ----------
 
     public AccountView AddAccount(Caller c, AccountReq r) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountCreated, gl =>
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.LedgerAccountCreated, gl =>
         {
             var a = GlOps.AddGlAccount(gl, r);
             return new AccountView(a.Id, a.Code, a.Name, a.Label);
         }, v => v.Code);
 
     public string RenameAccount(Caller c, string code, RenameReq r) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountRenamed,
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.LedgerAccountRenamed,
             gl => GlOps.RenameAccount(gl.M, code, r.Name).Label, v => v);
 
     public AccountSettingsView SetAccountSettings(Caller c, string code, AccountSettingsReq r) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountSettingsChanged, gl =>
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.LedgerAccountSettingsChanged, gl =>
         {
             var i = GlOps.SetAccountSettings(gl, code, r);
             return new AccountSettingsView(code, i.Blocked, i.DirectPosting, i.FxValuationAccountId == 0 ? null : gl.M.Code(i.FxValuationAccountId));
         }, v => v.Code);
 
     public AccountCodeView RenameAccountCode(Caller c, int id, RenameCodeReq r) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountCodeChanged, gl =>
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.LedgerAccountCodeChanged, gl =>
         {
             var a = GlOps.RenameAccountCode(gl.M, id, r.Code);
             return new AccountCodeView(a.Id, a.Code, a.Name);
@@ -128,7 +128,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     public AccountCardView AccountCard(Caller c, int id) =>
         exec.Read(c, Permissions.GlRead, gl =>
         {
-            var a = gl.M.Accounts.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException($"找不到科目 #{id}");
+            var a = gl.M.Accounts.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException(L.T("Account #{0} not found", id));
             var i = gl.InfoOf(id);
             return new AccountCardView(a.Id, a.Code, a.Name, i.Type == AccType.Posting, i.Blocked, gl.DirectPostingOf(id), i.Dept, i.Project,
                 gl.M.PartyAccounts().Contains(id), i.FxValuationAccountId == 0 ? null : gl.M.Code(i.FxValuationAccountId),
@@ -138,7 +138,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     /// 科目类型 of one account; 资产负债表 / 损益表 follows it. Refused while a posting group needs another type.
     public string SetAccountKind(Caller c, string code, AccKind kind) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountSettingsChanged, gl =>
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.LedgerAccountSettingsChanged, gl =>
         {
             gl.SetKind(gl.M.AccByCode(code), kind);
             return code;
@@ -146,7 +146,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     /// 删除科目: refused when it has entries, or (检查科目使用情况 on) when a setup still points to it.
     public DeletedView<string> DeleteAccount(Caller c, string code) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountDeleted,
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.LedgerAccountDeleted,
             gl => new DeletedView<string>(GlOps.DeleteAccount(gl, code).Label), v => v.Deleted);
 
     public IReadOnlyList<ChartRowView> Chart(Caller c, DateTime? from, DateTime? to) =>
@@ -170,7 +170,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             Enum.GetValues<BookModule>().Select(m => new ModuleView(m.ToString(), m.Text(), gl.M.ModuleOn(m))).ToList());
 
     public ModuleView SetModule(Caller c, ModuleSwitchReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.LedgerModuleSwitched, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.LedgerModuleSwitched, gl =>
         {
             var m = BookModuleText.Parse(r.Module);
             gl.M.SetModule(m, r.On);
@@ -188,14 +188,14 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     public GlSettingsView Settings(Caller c) => exec.Read(c, Permissions.SettingsRead, SettingsOf);
 
     public GlSettingsView SetSettings(Caller c, SettingsReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.LedgerSettingsChanged, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.LedgerSettingsChanged, gl =>
         {
             GlOps.SetSettings(gl, r);
             return SettingsOf(gl);
         });
 
     static GlSettingsView SettingsOf(GlBook gl) =>
-        new(gl.ShowReversed, gl.CorrectionDefault ? "红字" : "反方向", D(gl.AllowFrom), D(gl.AllowTo));
+        new(gl.ShowReversed, gl.CorrectionDefault ? L.T("Negative") : L.T("Opposite direction"), D(gl.AllowFrom), D(gl.AllowTo));
 
     public IReadOnlyList<ChangeLogView> ChangeLog(Caller c, string? table, string? record, DateTime? from, DateTime? to) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.M.ChangeLog.Search(table, record)
@@ -206,11 +206,11 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 r.x.Channel?.Text() ?? "—")).ToList());
 
     public string SetDefaultDims(Caller c, DimDefaultReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.LedgerDefaultDimensionsChanged,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.LedgerDefaultDimensionsChanged,
             gl => GlOps.SetDefaultDims(gl, r), _ => $"{r.Table} {r.Key}");
 
     public BudgetSavedView SetBudget(Caller c, List<BudgetReq> rows) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.LedgerBudgetSaved, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.LedgerBudgetSaved, gl =>
         {
             foreach (var b in rows) GlOps.SetBudget(gl, b);
             return new BudgetSavedView(rows.Count);
@@ -223,19 +223,19 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             gl => LedgerViews.Timed(gl, () => GlOps.Post(gl, r)), v => v.Document.No);
 
     public PostedView Reverse(Caller c, string no, ReverseReq? r) =>
-        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.LedgerDocumentReversed,
+        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.LedgerDocumentReversed,
             gl => LedgerViews.Timed(gl, () => GlOps.Reverse(gl, no, r)), v => $"{no} → {v.Document.No}");
 
     public RegisterView ReverseTransaction(Caller c, int entryNo, ReverseReq? r) =>
-        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.LedgerTransactionReversed,
+        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.LedgerTransactionReversed,
             gl => LedgerViews.Register(gl, gl.ReverseTransaction(entryNo, r?.Correction, r?.ReasonCode)), v => $"#{entryNo} → register {v.Register}");
 
     public RegisterView ReverseRegister(Caller c, int registerNo, ReverseReq? r) =>
-        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.LedgerRegisterReversed,
+        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.LedgerRegisterReversed,
             gl => LedgerViews.Register(gl, gl.ReverseRegister(registerNo, r?.Correction, r?.ReasonCode)), v => $"register {registerNo} → {v.Register}");
 
     public RegisterView CloseYear(Caller c, CloseYearReq r) =>
-        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), AuditAction.LedgerYearClosed,
+        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt(L.T("Period management")), AuditAction.LedgerYearClosed,
             gl => LedgerViews.Register(gl, gl.CloseYear(r.Year, r.Account == null ? gl.RetainedEarningsId : gl.M.AccByCode(r.Account))),
             v => $"{r.Year} → register {v.Register}");
 
@@ -246,15 +246,15 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     public VoucherView Voucher(Caller c, string no) =>
         exec.Read(c, Permissions.GlRead, gl =>
-            Voucher(gl, gl.M.Vouchers.ByNo(no) ?? throw new ArgumentException($"找不到凭证单：{no}")));
+            Voucher(gl, gl.M.Vouchers.ByNo(no) ?? throw new ArgumentException(L.T("Voucher not found: {0}", no))));
 
     /// no = null 新建；否则改这张未过账的凭证单。借贷可以先不平，过账时才查。
     public VoucherView SaveVoucher(Caller c, string? no, VoucherReq r) =>
-        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("凭证单草稿"), AuditAction.LedgerVoucherSaved,
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Voucher draft")), AuditAction.LedgerVoucherSaved,
             gl => Voucher(gl, VoucherOps.SaveVoucher(gl.M, no, r)), v => v.No);
 
     public DeletedView<string> DeleteVoucher(Caller c, string no) =>
-        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("凭证单草稿"), AuditAction.LedgerVoucherDeleted,
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Voucher draft")), AuditAction.LedgerVoucherDeleted,
             gl => new DeletedView<string>(VoucherOps.DeleteVoucher(gl.M, no).No), v => v.Deleted);
 
     /// 过账：和记账凭证（Post、MCP 记账凭证）同一条路 —— 同一权限、同一审批检查、GlOps.Post。
@@ -282,7 +282,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     /// 批量生成演示单据并过账（压力测试用）。
     public object Bulk(Caller c, BulkReq? r) =>
-        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("批量导入"), AuditAction.LedgerBulkLoaded, gl =>
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Bulk import")), AuditAction.LedgerBulkLoaded, gl =>
         {
             r ??= new BulkReq();
             return Ledgerline.Application.Bulk.Bulk.Load(gl, r, Ledgerline.Application.Bulk.Bulk.Generate(r));
@@ -291,7 +291,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
     // ---------- 期间 ----------
 
     public PeriodWindowView SetPeriod(Caller c, PeriodReq r) =>
-        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), AuditAction.LedgerPostingWindowChanged, gl =>
+        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt(L.T("Period management")), AuditAction.LedgerPostingWindowChanged, gl =>
         {
             GlOps.SetPeriod(gl, r);
             return new PeriodWindowView(D(gl.AllowFrom), D(gl.AllowTo));
@@ -301,14 +301,14 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.GlRead, gl => new ClosedPeriodsView(gl.ClosedMonths.OrderBy(x => x).ToList(), D(gl.AllowFrom), D(gl.AllowTo)));
 
     public MonthClosedView CloseMonth(Caller c, int year, int month) =>
-        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), AuditAction.LedgerMonthClosed, gl =>
+        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt(L.T("Period management")), AuditAction.LedgerMonthClosed, gl =>
         {
             var ym = gl.CloseMonth(year, month);
             return new MonthClosedView(ym, gl.ClosedMonths.OrderBy(x => x).ToList());
         }, v => v.Closed);
 
     public MonthReopenedView ReopenMonth(Caller c, int year, int month) =>
-        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt("期间管理"), AuditAction.LedgerMonthReopened, gl =>
+        exec.Write(c, Permissions.GlClose, ApprovalRequirement.Exempt(L.T("Period management")), AuditAction.LedgerMonthReopened, gl =>
         {
             var ym = gl.ReopenMonth(year, month);
             return new MonthReopenedView(ym, gl.ClosedMonths.OrderBy(x => x).ToList());
@@ -373,7 +373,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             .Select(d => new DocRowView(d.No, d.Kind.Text(), D(d.Date), gl.CorrectedBy(d)?.No)).ToList());
 
     public DocView Document(Caller c, string no) =>
-        exec.Read(c, Permissions.GlRead, gl => LedgerViews.Doc(gl, gl.Doc(no) ?? throw new ArgumentException($"找不到单据：{no}")));
+        exec.Read(c, Permissions.GlRead, gl => LedgerViews.Doc(gl, gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no))));
 
     public IReadOnlyList<RegisterRowView> Registers(Caller c) =>
         exec.Read(c, Permissions.GlRead, gl => gl.Registers.ScanAll().Select(r => new RegisterRowView(r.No, r.What, r.SourceCode, r.From, r.To)).ToList());
@@ -412,11 +412,11 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var party = side?.Addresses.Select(a => (Label: $"{a.Code} {a.Name}".Trim(),
                 Text: AddrText(a.Name, a.Address, a.Address2, a.PostCode, a.City, a.County, a.Country, a.Contact, a.Phone)))
                 .Where(x => x.Text != null).Select(x => (x.Label, x.Text!)).ToList() ?? [];
-            var locs = gl.M.Locations.Select(l => (Label: $"仓库 {l.Code}", Code: l.Code, Name: l.Name,
+            var locs = gl.M.Locations.Select(l => (Label: L.T("Warehouse {0}", l.Code), Code: l.Code, Name: l.Name,
                 Text: AddrText(l.Name, l.Address, l.Address2, l.PostCode, l.City, l.County, l.Country, l.Contact, l.Phone)))
                 .Where(x => x.Text != null).ToList();
             var choices = new List<(string, DocAddress)>();
-            if (main != null) choices.Add((sales ? "客户主地址" : "供应商主地址", main));
+            if (main != null) choices.Add((sales ? L.T("Customer main address") : L.T("Vendor main address"), main));
             choices.AddRange(party);
             if (!sales) choices.AddRange(locs.Select(x => (x.Label, x.Text!)));
             DocAddress? ship, bill = main;
@@ -506,7 +506,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             var items = new Dictionary<int, Item>();
             foreach (var x in itemIds) if (gl.M.ItemById(x) is { } it) items[x] = it;
             var invoices = receipt
-                ? d.Lines.Select(l => l.IleNo).Distinct().ToDictionary(n => n, n => string.Join("、", gl.Docs.Posted().Where(x => x.Lines.Any(y => y.ReceiptIleNo == n)).Select(x => x.No)))
+                ? d.Lines.Select(l => l.IleNo).Distinct().ToDictionary(n => n, n => string.Join(L.T(" · "), gl.Docs.Posted().Where(x => x.Lines.Any(y => y.ReceiptIleNo == n)).Select(x => x.No)))
                 : new Dictionary<int, string>();
             return new DocCardData(d, d.ContactId != 0 ? gl.M.ContactById(d.ContactId) : null,
                 d.AppliesToDocId != 0 ? gl.Doc(d.AppliesToDocId)?.No : null, gl.CorrectedBy(d),
@@ -521,7 +521,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     /// 单据卡片上的「预览冲销过账」：算出冲销（或贷项）会过的分录，不保存。
     public PostingPreview CorrectionPreview(Caller c, int docId) =>
-        exec.Read(c, Permissions.GlRead, gl => gl.PreviewCorrection(gl.Doc(docId) ?? throw new ArgumentException($"找不到单据 #{docId}")));
+        exec.Read(c, Permissions.GlRead, gl => gl.PreviewCorrection(gl.Doc(docId) ?? throw new ArgumentException(L.T("Document #{0} not found", docId))));
 
     /// 科目表页（界面只读）：科目表（带类型和缩进）、期间内按科目的净变动 / 截止余额 / 借方 / 贷方发生额、每个科目的（净变动, 余额）、
     /// 明细科目（系统号和代码）、允许过账的起止日期。
@@ -539,7 +539,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
 
     /// 科目表页的「新增」：一个过账科目（带科目类型，资产负债表 / 损益表跟着类型），或一行合计起 / 合计止 / 合计（带合计范围）。
     public AccountView AddChartAccount(Caller c, AccountReq r) =>
-        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.LedgerAccountCreated, gl =>
+        exec.Write(c, Permissions.GlCoaManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.LedgerAccountCreated, gl =>
         {
             var a = GlOps.AddGlAccount(gl, r);
             return new AccountView(a.Id, a.Code, a.Name, a.Label);
@@ -614,11 +614,11 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             list.AddRange(gl.Docs.SearchNo(q, nDoc)
                 .Select(d => new MentionView(d.Kind.Text(), d.No, d.Date.ToString("yyyy-MM-dd"), d.No)));
             list.AddRange(gl.M.Contacts.Search(true, q, nParty)
-                .Select(x => new MentionView("客户", x.Code, x.Name, $"{x.Code} {x.Name}")));
+                .Select(x => new MentionView(L.T("Customer"), x.Code, x.Name, $"{x.Code} {x.Name}")));
             list.AddRange(gl.M.Contacts.Search(false, q, nParty)
-                .Select(x => new MentionView("供应商", x.Code, x.Name, $"{x.Code} {x.Name}")));
+                .Select(x => new MentionView(L.T("Vendor"), x.Code, x.Name, $"{x.Code} {x.Name}")));
             list.AddRange(gl.M.Items.Search(q, nItem)
-                .Select(i => new MentionView("商品", i.No, i.Name, $"{i.No} {i.Name}")));
+                .Select(i => new MentionView(L.T("Item"), i.No, i.Name, $"{i.No} {i.Name}")));
             return (IReadOnlyList<MentionView>)list;
         });
 
@@ -657,13 +657,13 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         if (d.Kind == GlKind.Adjustment)
         {
             if (gl.M.PhysCounts.ByPostedDocNo(d.No) is { } count)
-                return new($"盘点 {count.No}", $"/items/counts/{count.No}");
+                return new(L.T("Count {0}", count.No), $"/items/counts/{count.No}");
             if (gl.M.Assemblies.ByDocNo(d.No) is { } asm)
-                return new($"组装 {asm.No}", "/items/assembly");
+                return new(L.T("Assembly {0}", asm.No), "/items/assembly");
             if (gl.M.InvDocs.ByPostedDocNo(d.No) is { } inv)
                 return inv.Kind == InvDocKind.Receipt
-                    ? new($"收货单 {inv.No}", $"/items/receipts/{inv.No}")
-                    : new($"发货单 {inv.No}", $"/items/shipments/{inv.No}");
+                    ? new(L.T("Receipt {0}", inv.No), $"/items/receipts/{inv.No}")
+                    : new(L.T("Shipment {0}", inv.No), $"/items/shipments/{inv.No}");
         }
         return new(d.Origin, null);
     }
@@ -684,9 +684,9 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             string Reversal(GlRegister r)
             {
                 var es = Es(r);
-                var by = es.Where(e => e.ReversedByNo != 0).Select(e => gl.Entries.Find(e.ReversedByNo)!.RegisterNo).Distinct().Select(n => $"被 #{n} 冲");
-                var of = es.Where(e => e.ReversalOfNo != 0).Select(e => gl.Entries.Find(e.ReversalOfNo)!.RegisterNo).Distinct().Select(n => $"冲 #{n}");
-                return string.Join("，", by.Concat(of));
+                var by = es.Where(e => e.ReversedByNo != 0).Select(e => gl.Entries.Find(e.ReversedByNo)!.RegisterNo).Distinct().Select(n => L.T("Reversed by #{0}", n));
+                var of = es.Where(e => e.ReversalOfNo != 0).Select(e => gl.Entries.Find(e.ReversalOfNo)!.RegisterNo).Distinct().Select(n => L.T("Reverses #{0}", n));
+                return string.Join(L.T(", "), by.Concat(of));
             }
             return new RegisterListData(regs, regs.ToDictionary(r => (int)r.No, r => Es(r).Sum(e => e.Debit)), regs.ToDictionary(r => (int)r.No, Reversal),
                 regs.ToDictionary(r => (int)r.No, r => PostedAtText(c, r.PostedAtUtc)));
@@ -707,7 +707,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.GlRead, gl =>
         {
             var n = NamesView.OfSetup(gl);
-            string Retained() { try { return n.Acc(gl.RetainedEarningsId); } catch (ArgumentException) { return "（未设 4104）"; } }
+            string Retained() { try { return n.Acc(gl.RetainedEarningsId); } catch (ArgumentException) { return L.T("(4104 not set)"); } }
             var runs = gl.Registers.OfSource("CLOSEINC")
                 .Select(r => (Reg: r, Lines: gl.Entries.RangeByNo(r.From, r.To).ToList())).Where(x => x.Lines.Count > 0).ToList();
             var list = new List<CloseListRow>();
@@ -718,13 +718,13 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 var accs = g.GroupBy(e => e.AccountId).Count(a => a.Sum(e => e.Debit - e.Credit) != 0);
                 if (accs == 0) continue;
                 var done = runs.Count(x => x.Lines[0].Date.Year == year);
-                list.Add(new("待结转", done == 0 ? $"结转{year}" : $"结转{year}-{done + 1}", 0, year, new DateTime(year, 12, 31), accs,
+                list.Add(new(L.T("To carry forward"), done == 0 ? L.T("Carry forward {0}", year) : L.T("Carry forward {0}-{1}", year, done + 1), 0, year, new DateTime(year, 12, 31), accs,
                     Retained(), -g.Sum(e => e.Debit - e.Credit)));
             }
             foreach (var (r, es) in runs)
             {
                 var re = es.FirstOrDefault(e => !gl.InfoOf(e.AccountId).IncomeStatement) ?? es[^1];
-                list.Add(new("已过账", es[0].DocNo, r.No, es[0].Date.Year, es[0].Date, es.Count(e => e != re), n.Acc(re.AccountId), re.Credit - re.Debit));
+                list.Add(new(L.T("Posted"), es[0].DocNo, r.No, es[0].Date.Year, es[0].Date, es.Count(e => e != re), n.Acc(re.AccountId), re.Credit - re.Debit));
             }
             return list.OrderByDescending(x => x.Year).ThenBy(x => x.Status == "待结转" ? 0 : 1).ThenByDescending(x => x.RegisterNo).ToList();
         });
@@ -763,7 +763,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             return new DocRefsView(gl.Docs.ScanAll().Select(d => (int)d.Id).ToHashSet(), byNo);
         });
 
-    const string AdjPrefix = "调整成本 ";
+    static string AdjPrefix => L.T("Adjust cost ");
 
     /// 查找分录的候选单号：已过账单据（新的在前），再加只有分录的单号（调整成本、结转）；另给最近过账的 10 张。
     public DocCandidatesView DocCandidates(Caller c) =>
@@ -775,7 +775,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             foreach (var d in posted)
                 map.TryAdd(d.No, new(d.No, d.Kind.Text(), d.Date, Party(d.ContactId)));
             foreach (var e in gl.Entries.WithoutDoc())
-                map.TryAdd(e.DocNo, new(e.DocNo, e.DocNo.StartsWith(AdjPrefix) ? "调整成本" : "结转", e.Date, ""));
+                map.TryAdd(e.DocNo, new(e.DocNo, e.DocNo.StartsWith(AdjPrefix) ? L.T("Adjust cost") : L.T("Carry-forward"), e.Date, ""));
             return new DocCandidatesView(posted.Take(10).Select(d => new DocCandView(d.No, d.Kind.Text(), d.Date, Party(d.ContactId))).ToList(),
                 map.Values.ToList());
         });

@@ -14,7 +14,7 @@ public sealed class GovernanceApp(
     ApprovalService approvals,
     AccessControlService access)
 {
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改编号序列或审批数据，不过账");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Changes number series or approval data only; nothing is posted")));
 
     // ---------- 编号序列 ----------
 
@@ -82,7 +82,7 @@ public sealed class GovernanceApp(
         exec.Write(c, Permissions.BooksRead, NoPosting, AuditAction.GovernanceApprovalDelegateDeleted, _ =>
         {
             var existing = approvals.FindDelegate(c.BookId, id)
-                ?? throw new NotFoundDomainException($"审批代理配置不存在：#{id}");
+                ?? throw new NotFoundDomainException(L.T("Approval delegation does not exist: #{0}", id));
             if (existing.UserId != c.UserId)
                 access.RequirePermission(c.UserId, c.BookId, Permissions.SettingsManage);
             approvals.DeleteDelegate(c.BookId, id);
@@ -98,7 +98,7 @@ public sealed class GovernanceApp(
             if (!string.IsNullOrWhiteSpace(status))
             {
                 if (!Enum.TryParse<ApprovalStatus>(status.Trim(), ignoreCase: true, out var s))
-                    throw new ArgumentException($"无效的审批状态：{status}");
+                    throw new ArgumentException(L.T("Invalid approval status: {0}", status));
                 parsed = s;
             }
             return approvals.ListRequests(c.BookId, parsed);

@@ -77,7 +77,7 @@ public sealed class InMemoryWmsStore : IWmsStore
                 b.LocationCode.Equals(copy.LocationCode, StringComparison.OrdinalIgnoreCase) &&
                 b.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
             {
-                throw new ConflictDomainException($"仓库 {copy.LocationCode} 下库位编码已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("The bin code already exists in warehouse {0}: {1}", copy.LocationCode, copy.Code));
             }
 
             copy.Id = copy.Id > 0 && !_bins.ContainsKey(copy.Id) ? copy.Id : _nextBinId++;
@@ -92,7 +92,7 @@ public sealed class InMemoryWmsStore : IWmsStore
         lock (_lock)
         {
             if (!_bins.TryGetValue(bin.Id, out var existing) || existing.BookId != bin.BookId)
-                throw new NotFoundDomainException($"库位不存在：#{bin.Id}");
+                throw new NotFoundDomainException(L.T("Bin does not exist: #{0}", bin.Id));
 
             var copy = bin.Clone();
             copy.LocationCode = existing.LocationCode;
@@ -231,7 +231,7 @@ public sealed class InMemoryWmsStore : IWmsStore
             copy.LocationCode = Key(copy.LocationCode);
 
             if (_activities.Values.Any(a => a.BookId == copy.BookId && a.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"仓库作业单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The warehouse activity no. already exists: {0}", copy.No));
 
             copy.Id = copy.Id > 0 && !_activities.ContainsKey(copy.Id) ? copy.Id : _nextActivityId++;
             if (copy.Id >= _nextActivityId) _nextActivityId = copy.Id + 1;
@@ -245,7 +245,7 @@ public sealed class InMemoryWmsStore : IWmsStore
         lock (_lock)
         {
             if (!_activities.TryGetValue(activity.Id, out var existing) || existing.BookId != activity.BookId)
-                throw new NotFoundDomainException($"仓库作业单不存在：#{activity.Id}");
+                throw new NotFoundDomainException(L.T("Warehouse activity does not exist: #{0}", activity.Id));
 
             var copy = activity.Clone();
             copy.No = existing.No;
@@ -303,7 +303,7 @@ public sealed class InMemoryWmsStore : IWmsStore
             copy.ToLocationCode = Key(copy.ToLocationCode);
 
             if (_transferOrders.Values.Any(o => o.BookId == copy.BookId && o.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"调拨单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The transfer order no. already exists: {0}", copy.No));
 
             copy.Id = copy.Id > 0 && !_transferOrders.ContainsKey(copy.Id) ? copy.Id : _nextTransferOrderId++;
             if (copy.Id >= _nextTransferOrderId) _nextTransferOrderId = copy.Id + 1;
@@ -317,7 +317,7 @@ public sealed class InMemoryWmsStore : IWmsStore
         lock (_lock)
         {
             if (!_transferOrders.TryGetValue(order.Id, out var existing) || existing.BookId != order.BookId)
-                throw new NotFoundDomainException($"调拨单不存在：#{order.Id}");
+                throw new NotFoundDomainException(L.T("Transfer order does not exist: #{0}", order.Id));
 
             var copy = order.Clone();
             copy.No = existing.No;

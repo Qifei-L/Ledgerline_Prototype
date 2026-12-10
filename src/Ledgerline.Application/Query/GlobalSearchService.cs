@@ -45,7 +45,7 @@ public sealed class GlobalSearchService(
     {
         var (actorUserId, bookId) = (caller.UserId, caller.BookId);
         if (books.FindRecord(bookId) == null)
-            throw new NotFoundDomainException($"账套不存在：#{bookId}");
+            throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
 
         var term = query?.Trim() ?? "";
         var tokens = term.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -88,7 +88,7 @@ public sealed class GlobalSearchService(
                         a.Id,
                         a.Code,
                         a.Name,
-                        $"总账科目 · {a.Code}",
+                        L.T("G/L account · {0}", a.Code),
                         $"/accounts/{a.Id}",
                         score));
                 }
@@ -164,10 +164,10 @@ public sealed class GlobalSearchService(
 
                     var roleLabel = (c.IsCustomer, c.IsVendor) switch
                     {
-                        (true, true) => "客户 / 供应商",
-                        (true, false) => "客户",
-                        (false, true) => "供应商",
-                        _ => "往来单位"
+                        (true, true) => L.T("Customer / vendor"),
+                        (true, false) => L.T("Customer"),
+                        (false, true) => L.T("Vendor"),
+                        _ => L.T("Business partner")
                     };
 
                     var subtitleParts = new List<string> { roleLabel };
@@ -258,7 +258,7 @@ public sealed class GlobalSearchService(
                     if (score <= 0) continue;
 
                     var subtitle = string.IsNullOrWhiteSpace(fp.Description)
-                        ? $"税务映射规则 · {fp.TaxMaps.Count} 条规则"
+                        ? L.T("Tax mapping rule · {0} rules", fp.TaxMaps.Count)
                         : fp.Description;
 
                     hits.Add(new GlobalSearchHit(
@@ -289,7 +289,7 @@ public sealed class GlobalSearchService(
 
                     var curr = string.IsNullOrEmpty(bank.Currency) ? lcy : bank.Currency;
                     var subtitle = string.IsNullOrWhiteSpace(bank.BankAccountNo)
-                        ? $"银行账户 · {curr}"
+                        ? L.T("Bank account · {0}", curr)
                         : $"{curr} · {bank.BankAccountNo}";
 
                     hits.Add(new GlobalSearchHit(

@@ -8,12 +8,11 @@ namespace Ledgerline.Application.Platform;
 /// Loads, flattens, and caches JSON i18n bundles (zh-CN, km-KH, and derived en-US) from Assets/i18n or embedded resources.
 public sealed class LocalizationService : ILocalizationService
 {
-    static readonly (string Code, string Name)[] KnownLocales =
-    [
+    static (string Code, string Name)[] KnownLocales => L.Cached<(string Code, string Name)[]>(() => [
         ("en-US", "English (US)"),
-        ("zh-CN", "简体中文 (中国)"),
+        ("zh-CN", L.T("Chinese (Simplified, China)")),
         ("km-KH", "ភាសាខ្មែរ (កម្ពុជា)")
-    ];
+    ]);
 
     readonly Lazy<LoadedCatalog> _catalog;
 
@@ -47,7 +46,7 @@ public sealed class LocalizationService : ILocalizationService
         var canonical = NormalizeLocale(locale);
         var cat = _catalog.Value;
         if (!cat.Bundles.TryGetValue(canonical, out var bundle))
-            throw new NotFoundDomainException($"找不到语言包：{locale}");
+            throw new NotFoundDomainException(L.T("Language pack not found: {0}", locale));
 
         return bundle;
     }

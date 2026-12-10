@@ -15,7 +15,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
     // ---------- 往来方 ----------
 
     public ContactView AddContact(Caller c, ContactReq r) =>
-        exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt("主数据维护"), AuditAction.SetupContactCreated, gl =>
+        exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.SetupContactCreated, gl =>
         {
             var x = GlOps.AddContact(gl.M, r);
             if (r.Dept != null || r.Project != null) gl.ContactDims.Set(x.Id, (r.Dept, r.Project));
@@ -23,13 +23,13 @@ public sealed class SetupApp(BookCommandExecutor exec)
         }, v => $"{v.Code} {v.Name}");
 
     public ContactView RenameContactCode(Caller c, int id, RenameCodeReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.SetupContactCodeChanged,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.SetupContactCodeChanged,
             gl => LedgerViews.Contact(gl, GlOps.RenameContactCode(gl.M, id, r.Code)), v => $"#{v.Id} {v.Code}");
 
     public ContactView SetContact(Caller c, string name, ContactReq r) =>
-        exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt("主数据维护"), AuditAction.SetupContactSaved, gl =>
+        exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.SetupContactSaved, gl =>
         {
-            var x = GlOps.Named(gl.M.Contacts.ScanAll(), k => k.Name, name, "往来方");
+            var x = GlOps.Named(gl.M.Contacts.ScanAll(), k => k.Name, name, L.T("Customer/vendor"));
             GlOps.SetContact(gl.M, x, r);
             return LedgerViews.Contact(gl, x);
         }, v => $"{v.Code} {v.Name}");
@@ -60,14 +60,14 @@ public sealed class SetupApp(BookCommandExecutor exec)
 
     /// 返回设置表现在的行数。
     public int PutGeneralSetup(Caller c, GeneralSetupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupGeneralSetupSaved, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupGeneralSetupSaved, gl =>
         {
             GlOps.PutGeneralSetup(gl.M, r);
             return gl.M.GeneralSetups.Count;
         }, _ => $"{r.GenBusPostingGroup} / {r.GenProdPostingGroup}");
 
     public GroupCode PutGroup(Caller c, GroupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupPostingGroupSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupPostingGroupSaved,
             gl => Snapshot.Copy(GlOps.PutGroup(gl.M, r)), v => v.Code);
 
     // ---------- 一般业务 / 一般产品 / 存货过账组（代码 + 说明） ----------
@@ -78,36 +78,36 @@ public sealed class SetupApp(BookCommandExecutor exec)
             .Select(g => new PostingGroupRow(g.Code, g.Description, GlOps.GroupUses(gl, k, g.Code))).ToList());
 
     public string AddPostingGroup(Caller c, PostingGroupKind k, string code, string? description) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupPostingGroupCreated,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupPostingGroupCreated,
             gl => GlOps.AddGroup(gl.M, k, code, description).Code, v => $"{GlOps.GroupKindName(k)} {v}");
 
     public string SetPostingGroupDescription(Caller c, PostingGroupKind k, string code, string? description) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupPostingGroupSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupPostingGroupSaved,
             gl => GlOps.SetGroupDescription(gl.M, k, code, description).Code, v => $"{GlOps.GroupKindName(k)} {v}");
 
     public string DeletePostingGroup(Caller c, PostingGroupKind k, string code) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupPostingGroupDeleted,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupPostingGroupDeleted,
             gl => GlOps.DeleteGroup(gl, k, code).Code, v => $"{GlOps.GroupKindName(k)} {v}");
 
     public string PutCustomerGroup(Caller c, PartyGroupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupCustomerGroupSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupCustomerGroupSaved,
             gl =>
             {
-                gl.RequireKind(r.Account, AccKind.Receivable, "客户过账组的应收科目");
+                gl.RequireKind(r.Account, AccKind.Receivable, L.T("Receivables account of the customer posting group"));
                 return GlOps.PutPartyGroup(gl.M, gl.M.CustomerGroups, r).Code;
             }, v => v);
 
     public string PutVendorGroup(Caller c, PartyGroupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupVendorGroupSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupVendorGroupSaved,
             gl =>
             {
-                gl.RequireKind(r.Account, AccKind.Payable, "供应商过账组的应付科目");
+                gl.RequireKind(r.Account, AccKind.Payable, L.T("Payables account of the vendor posting group"));
                 return GlOps.PutPartyGroup(gl.M, gl.M.VendorGroups, r).Code;
             }, v => v);
 
     /// 客户 / 供应商过账组的说明和备选组。
     public string PutPartyGroupAlternatives(Caller c, CvSide side, PartyGroupAltReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"),
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")),
             side == CvSide.Customer ? AuditAction.SetupCustomerGroupSaved : AuditAction.SetupVendorGroupSaved,
             gl => GlOps.PutPartyGroupAlternatives(gl.M, side == CvSide.Customer, r).Code, v => v);
 
@@ -120,7 +120,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
             var groups = (side == CvSide.Customer ? gl.M.CustomerGroups : gl.M.VendorGroups).ToList();
             return new PartyGroupListData(groups,
                 groups.Select(g => (int)g.AccountId).Distinct().ToDictionary(a => a, a => gl.M.AccLabel(a)),
-                groups.Select(g => g.Code).Distinct().ToDictionary(code => code, code => string.Join("、",
+                groups.Select(g => g.Code).Distinct().ToDictionary(code => code, code => string.Join(L.T(" · "),
                     gl.M.Contacts.ScanAll().Where(x => (side == CvSide.Customer ? x.CustomerGroup : x.VendorGroup) == code).Select(x => x.Name))));
         });
 
@@ -136,7 +136,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
             gl.M.PaymentTermsList.ToList(), gl.M.ReminderTermsList.ToList(), gl.M.FinChargeTermsList.ToList(),
             gl.M.PaymentTolerancePct, gl.M.MaxPaymentTolerance, gl.M.CustomerGroups.ToList(), gl.M.VendorGroups.ToList(),
             gl.M.PaymentTermsList.Select(t => t.Code).Distinct().ToDictionary(code => code,
-                code => string.Join("、", gl.M.Contacts.ScanAll().Where(x => x.PaymentTerms == code).Select(x => x.Name))),
+                code => string.Join(L.T(" · "), gl.M.Contacts.ScanAll().Where(x => x.PaymentTerms == code).Select(x => x.Name))),
             NamesView.OfSetup(gl)));
 }
 

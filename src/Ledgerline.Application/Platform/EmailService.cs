@@ -62,10 +62,10 @@ public sealed class EmailService : IEmailService
 
     public EmailAccountUpsertResult UpsertAccount(UpsertEmailAccountReq req)
     {
-        var code = NormalizeCode(req.Code, "发件账户代码");
+        var code = NormalizeCode(req.Code, L.T("Sender account code"));
         var displayName = string.IsNullOrWhiteSpace(req.DisplayName) ? code : req.DisplayName.Trim();
-        var fromAddress = NormalizeEmail(req.FromAddress, "发件人地址");
-        var port = req.SmtpPort is > 0 and <= 65535 ? req.SmtpPort : throw new ArgumentException("SMTP 端口必须在 1 ~ 65535 之间");
+        var fromAddress = NormalizeEmail(req.FromAddress, L.T("Sender address"));
+        var port = req.SmtpPort is > 0 and <= 65535 ? req.SmtpPort : throw new ArgumentException(L.T("The SMTP port must be between 1 and 65535"));
 
         EmailAccount saved;
         bool isNew;
@@ -113,10 +113,10 @@ public sealed class EmailService : IEmailService
         {
             var accounts = _store.Accounts();
             var acc = accounts.FirstOrDefault(a => a.Id == accountId)
-                ?? throw new NotFoundDomainException($"邮件账户不存在：#{accountId}");
+                ?? throw new NotFoundDomainException(L.T("Mail account does not exist: #{0}", accountId));
 
             if (accounts.Count <= 1)
-                throw new ArgumentException("系统至少需要保留一个邮件账户");
+                throw new ArgumentException(L.T("The system must keep at least one mail account"));
 
             removedCode = acc.Code;
             accounts.Remove(acc);
@@ -158,19 +158,19 @@ public sealed class EmailService : IEmailService
     {
         RequireBook(bookId);
 
-        var accountCode = NormalizeCode(req.AccountCode, "发件账户代码");
+        var accountCode = NormalizeCode(req.AccountCode, L.T("Sender account code"));
         var subject = string.IsNullOrWhiteSpace(req.SubjectTemplate)
-            ? throw new ArgumentException("邮件主题模板不能为空")
+            ? throw new ArgumentException(L.T("The mail subject template cannot be empty"))
             : req.SubjectTemplate.Trim();
         var body = string.IsNullOrWhiteSpace(req.BodyTemplate)
-            ? throw new ArgumentException("邮件正文模板不能为空")
+            ? throw new ArgumentException(L.T("The mail body template cannot be empty"))
             : req.BodyTemplate;
 
         EmailScenarioMapping saved;
         lock (_gate)
         {
             if (!_store.Accounts().Any(a => a.Code.Equals(accountCode, StringComparison.OrdinalIgnoreCase)))
-                throw new NotFoundDomainException($"找不到邮件账户：{accountCode}");
+                throw new NotFoundDomainException(L.T("Mail account not found: {0}", accountCode));
 
             var mapping = new EmailScenarioMapping
             {
@@ -212,13 +212,13 @@ public sealed class EmailService : IEmailService
                 : BuildDefaultScenario(bookId, scenario);
 
             if (!mapping.Active)
-                throw new ArgumentException($"邮件场景 {scenario} 在当前账套已停用");
+                throw new ArgumentException(L.T("Mail scenario {0} is deactivated in the current book", scenario));
 
             var accounts = _store.Accounts();
             var found = accounts.FirstOrDefault(a => a.Active && a.Code.Equals(mapping.AccountCode, StringComparison.OrdinalIgnoreCase))
                         ?? accounts.FirstOrDefault(a => a.Active && a.IsDefault)
                         ?? accounts.FirstOrDefault(a => a.Active)
-                        ?? throw new ArgumentException("没有可用的启用状态邮件账户");
+                        ?? throw new ArgumentException(L.T("There is no enabled mail account"));
             account = CloneAccount(found);
         }
 
@@ -297,12 +297,12 @@ public sealed class EmailService : IEmailService
     // ---------- Helpers ----------
 
     BookRecord RequireBook(int bookId) =>
-        _books.FindRecord(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        _books.FindRecord(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
 
     static string NormalizeCode(string? raw, string label)
     {
         var code = raw?.Trim().ToUpperInvariant() ?? "";
-        if (code == "") throw new ArgumentException($"{label}不能为空");
+        if (code == "") throw new ArgumentException(L.T("{0} cannot be empty", label));
         return code;
     }
 
@@ -310,7 +310,7 @@ public sealed class EmailService : IEmailService
     {
         var email = raw?.Trim() ?? "";
         if (email == "" || !email.Contains('@'))
-            throw new ArgumentException($"{label}格式不正确：{raw}");
+            throw new ArgumentException(L.T("The format of {0} is incorrect: {1}", label, raw));
         return email;
     }
 
@@ -325,11 +325,11 @@ public sealed class EmailService : IEmailService
         foreach (var email in list)
         {
             if (!email.Contains('@'))
-                throw new ArgumentException($"无效的收件邮箱地址：{email}");
+                throw new ArgumentException(L.T("Invalid recipient email address: {0}", email));
         }
 
         if (required && list.Count == 0)
-            throw new ArgumentException("至少需要填写一个收件人邮箱");
+            throw new ArgumentException(L.T("At least one recipient email address is required"));
 
         return list;
     }
@@ -377,13 +377,8 @@ public sealed class EmailService : IEmailService
             BookId = bookId,
             Scenario = scenario,
             AccountCode = "DEFAULT",
-            SubjectTemplate = "[{{CompanyName}}] 销售发票 / Sales Invoice {{DocNo}}",
-            BodyTemplate = "<div style=\"font-family:sans-serif;line-height:1.6\">"
-                           + "<h3>销售发票通知 / Sales Invoice</h3>"
-                           + "<p>尊敬的 {{CustomerName}} / Dear {{CustomerName}},</p>"
-                           + "<p>附上发票 <strong>{{DocNo}}</strong>，金额 <strong>{{Currency}} {{Amount}}</strong>，到期日 <strong>{{DueDate}}</strong>。</p>"
-                           + "<p>Please find attached Invoice <strong>{{DocNo}}</strong> for <strong>{{Currency}} {{Amount}}</strong>, due on <strong>{{DueDate}}</strong>.</p>"
-                           + "<p style=\"color:#64748b\">{{CompanyName}} ({{BookCode}})</p></div>",
+            SubjectTemplate = L.T("[{{CompanyName}}] Sales invoice {{DocNo}}"),
+            BodyTemplate = L.T("<div style=\"font-family:sans-serif;line-height:1.6\"><h3>Sales invoice</h3><p>Dear {{CustomerName}},</p><p>Please find attached Invoice <strong>{{DocNo}}</strong> for <strong>{{Currency}} {{Amount}}</strong>, due on <strong>{{DueDate}}</strong>.</p><p style=\"color:#64748b\">{{CompanyName}} ({{BookCode}})</p></div>"),
             Active = true
         },
         EmailScenario.CustomerStatement => new EmailScenarioMapping
@@ -391,13 +386,8 @@ public sealed class EmailService : IEmailService
             BookId = bookId,
             Scenario = scenario,
             AccountCode = "DEFAULT",
-            SubjectTemplate = "[{{CompanyName}}] 客户对账单 / Customer Statement ({{Period}})",
-            BodyTemplate = "<div style=\"font-family:sans-serif;line-height:1.6\">"
-                           + "<h3>客户对账单 / Customer Statement</h3>"
-                           + "<p>尊敬的 {{CustomerName}} / Dear {{CustomerName}},</p>"
-                           + "<p>截至 {{Date}}（期间 {{Period}}），您的期末余额为 <strong>{{Currency}} {{Balance}}</strong>，请查收明细对账单。</p>"
-                           + "<p>Your statement for period {{Period}} shows a closing balance of <strong>{{Currency}} {{Balance}}</strong>.</p>"
-                           + "<p style=\"color:#64748b\">{{CompanyName}} ({{BookCode}})</p></div>",
+            SubjectTemplate = L.T("[{{CompanyName}}] Customer statement ({{Period}})"),
+            BodyTemplate = L.T("<div style=\"font-family:sans-serif;line-height:1.6\"><h3>Customer statement</h3><p>Dear {{CustomerName}},</p><p>Your statement for period {{Period}} (as of {{Date}}) shows a closing balance of <strong>{{Currency}} {{Balance}}</strong>.</p><p style=\"color:#64748b\">{{CompanyName}} ({{BookCode}})</p></div>"),
             Active = true
         },
         EmailScenario.Reminder => new EmailScenarioMapping
@@ -405,13 +395,8 @@ public sealed class EmailService : IEmailService
             BookId = bookId,
             Scenario = scenario,
             AccountCode = "DEFAULT",
-            SubjectTemplate = "[{{CompanyName}}] 逾期账款催款通知 / Payment Reminder {{DocNo}}",
-            BodyTemplate = "<div style=\"font-family:sans-serif;line-height:1.6\">"
-                           + "<h3>逾期付款提醒 / Payment Reminder</h3>"
-                           + "<p>尊敬的 {{CustomerName}} / Dear {{CustomerName}},</p>"
-                           + "<p>单据 <strong>{{DocNo}}</strong> 已于 <strong>{{DueDate}}</strong> 到期，尚欠金额 <strong>{{Currency}} {{OverdueAmount}}</strong>，请尽快安排付款。</p>"
-                           + "<p>Invoice <strong>{{DocNo}}</strong> was due on <strong>{{DueDate}}</strong> with an overdue balance of <strong>{{Currency}} {{OverdueAmount}}</strong>. Please arrange settlement promptly.</p>"
-                           + "<p style=\"color:#64748b\">{{CompanyName}} ({{BookCode}})</p></div>",
+            SubjectTemplate = L.T("[{{CompanyName}}] Payment reminder {{DocNo}}"),
+            BodyTemplate = L.T("<div style=\"font-family:sans-serif;line-height:1.6\"><h3>Payment reminder</h3><p>Dear {{CustomerName}},</p><p>Invoice <strong>{{DocNo}}</strong> was due on <strong>{{DueDate}}</strong> with an overdue balance of <strong>{{Currency}} {{OverdueAmount}}</strong>. Please arrange settlement promptly.</p><p style=\"color:#64748b\">{{CompanyName}} ({{BookCode}})</p></div>"),
             Active = true
         },
         EmailScenario.ApprovalRequest => new EmailScenarioMapping
@@ -419,12 +404,8 @@ public sealed class EmailService : IEmailService
             BookId = bookId,
             Scenario = scenario,
             AccountCode = "DEFAULT",
-            SubjectTemplate = "[{{CompanyName}}] 待审批提醒 / Approval Required: {{DocNo}}",
-            BodyTemplate = "<div style=\"font-family:sans-serif;line-height:1.6\">"
-                           + "<h3>单据审批请求 / Approval Request</h3>"
-                           + "<p>单据 <strong>{{DocNo}}</strong>（金额 {{Currency}} {{Amount}}）由 {{Requester}} 提交，请登录系统审批。</p>"
-                           + "<p>Document <strong>{{DocNo}}</strong> ({{Currency}} {{Amount}}) submitted by {{Requester}} is awaiting your approval.</p>"
-                           + "<p style=\"color:#64748b\">{{CompanyName}} ({{BookCode}})</p></div>",
+            SubjectTemplate = L.T("[{{CompanyName}}] Approval required: {{DocNo}}"),
+            BodyTemplate = L.T("<div style=\"font-family:sans-serif;line-height:1.6\"><h3>Approval request</h3><p>Document <strong>{{DocNo}}</strong> ({{Currency}} {{Amount}}) submitted by {{Requester}} is awaiting your approval. Sign in to approve it.</p><p style=\"color:#64748b\">{{CompanyName}} ({{BookCode}})</p></div>"),
             Active = true
         },
         EmailScenario.BackupAlert => new EmailScenarioMapping
@@ -432,11 +413,8 @@ public sealed class EmailService : IEmailService
             BookId = bookId,
             Scenario = scenario,
             AccountCode = "DEFAULT",
-            SubjectTemplate = "[{{CompanyName}}] 账套备份通知 / Backup Alert ({{BookCode}})",
-            BodyTemplate = "<div style=\"font-family:sans-serif;line-height:1.6\">"
-                           + "<h3>账套备份状态 / Backup Notification</h3>"
-                           + "<p>账套 <strong>{{BookCode}}</strong>（{{CompanyName}}）备份状态：<strong>{{Status}}</strong>，时间：{{Date}}。</p>"
-                           + "<p>Backup status for book <strong>{{BookCode}}</strong>: <strong>{{Status}}</strong>. {{Message}}</p></div>",
+            SubjectTemplate = L.T("[{{CompanyName}}] Backup alert ({{BookCode}})"),
+            BodyTemplate = L.T("<div style=\"font-family:sans-serif;line-height:1.6\"><h3>Backup notification</h3><p>Backup status for book <strong>{{BookCode}}</strong> ({{CompanyName}}): <strong>{{Status}}</strong>, time: {{Date}}. {{Message}}</p></div>"),
             Active = true
         },
         EmailScenario.PasswordReset => new EmailScenarioMapping
@@ -444,11 +422,8 @@ public sealed class EmailService : IEmailService
             BookId = bookId,
             Scenario = scenario,
             AccountCode = "DEFAULT",
-            SubjectTemplate = "[{{CompanyName}}] 密码重置通知 / Password Reset",
-            BodyTemplate = "<div style=\"font-family:sans-serif;line-height:1.6\">"
-                           + "<h3>密码重置 / Password Reset</h3>"
-                           + "<p>您的账号重置验证码 / 链接：<strong>{{ResetToken}}</strong>（有效期 {{ExpiresMinutes}} 分钟）。</p>"
-                           + "<p>Use reset code <strong>{{ResetToken}}</strong> within {{ExpiresMinutes}} minutes.</p></div>",
+            SubjectTemplate = L.T("[{{CompanyName}}] Password reset"),
+            BodyTemplate = L.T("<div style=\"font-family:sans-serif;line-height:1.6\"><h3>Password reset</h3><p>Your reset code/link: <strong>{{ResetToken}}</strong> (valid for {{ExpiresMinutes}} minutes).</p></div>"),
             Active = true
         },
         _ => new EmailScenarioMapping

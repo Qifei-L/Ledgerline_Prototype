@@ -59,7 +59,7 @@ public sealed class PgBooks(PgDatabase db)
     /// 写：账套不存在抛"账套不存在"。
     public PgBookSession Write(int bookId)
     {
-        var schema = SchemaOf(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var schema = SchemaOf(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         return OpenSchema(schema, write: true);
     }
 

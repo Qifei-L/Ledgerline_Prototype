@@ -12,7 +12,7 @@ public sealed class SnapshotUpgradeStep1To2 : ISnapshotUpgradeStep
     public int FromFormat => 1;
     public int ToFormat => 2;
     public string Name => "CoreDefaultsAndViewsBackfill";
-    public string Description => "补齐公司基础信息默认值、允许过账期间边界及视图/分析配置集合。";
+    public string Description => L.T("Fills in default company information, the posting period boundaries and the view/analysis configuration sets.");
 
     public void Apply(GlSnapshot snap)
     {
@@ -48,7 +48,7 @@ public sealed class SnapshotUpgradeStep2To3 : ISnapshotUpgradeStep
     public int FromFormat => 2;
     public int ToFormat => 3;
     public string Name => "VatAndWhtSubledgerBackfill";
-    public string Description => "初始化 VAT/WHT 税务分类账、申报期间、报表模板，并回填单据默认汇率（Rate = 1）。";
+    public string Description => L.T("Initializes the VAT/WHT tax ledgers, filing periods and report templates, and fills the default document exchange rate (Rate = 1).");
 
     public void Apply(GlSnapshot snap)
     {
@@ -77,7 +77,7 @@ public sealed class SnapshotUpgradeStep3To4 : ISnapshotUpgradeStep
     public int FromFormat => 3;
     public int ToFormat => 4;
     public string Name => "SubledgerAndDimensionsBackfill";
-    public string Description => "初始化应收应付明细账、银行对账单、催款/财务费用单、汇兑调整登记簿及主数据默认维度映射。";
+    public string Description => L.T("Initializes the receivables/payables ledgers, bank statements, reminders/finance charge memos, the exchange rate adjustment register and the default dimension mappings of master data.");
 
     public void Apply(GlSnapshot snap)
     {
@@ -99,7 +99,7 @@ public sealed class SnapshotUpgradeStep4To5 : ISnapshotUpgradeStep
     public int FromFormat => 4;
     public int ToFormat => 5;
     public string Name => "InventoryValuationAndReportsBackfill";
-    public string Description => "回填价值分录估值日期（ValuationDate），补齐存货设置、附加费、模板及财务报表定义集合。";
+    public string Description => L.T("Fills the valuation date (ValuationDate) of value entries and the inventory setup, item charges, templates and financial report definition sets.");
 
     public void Apply(GlSnapshot snap)
     {
@@ -125,7 +125,7 @@ public sealed class SnapshotUpgradeStep5To6 : ISnapshotUpgradeStep
     public int FromFormat => 5;
     public int ToFormat => 6;
     public string Name => "PureTaxAndImmutableIdsBackfill";
-    public string Description => "回填全部主数据不可变系统 ID（EnsureIds）、外键引用 ID，并规范化纯配置化税种（Tax/FiscalPosition）与单据行 TaxIds。";
+    public string Description => L.T("Fills the immutable system IDs of all master data (EnsureIds) and the foreign key IDs, and normalizes configuration-only tax types (Tax/FiscalPosition) and document line TaxIds.");
 
     public void Apply(GlSnapshot snap)
     {
@@ -208,7 +208,7 @@ public sealed class SnapshotUpgradeRunner : ISnapshotUpgradeRunner
             foreach (var step in additionalSteps)
             {
                 if (step.ToFormat <= step.FromFormat)
-                    throw new ArgumentException($"升级步骤 {step.Name} 的目标版本必须大于源版本（{step.FromFormat} -> {step.ToFormat}）");
+                    throw new ArgumentException(L.T("The target version of upgrade step {0} must be greater than the source version ({1} -> {2})", step.Name, step.FromFormat, step.ToFormat));
                 byEdge[(step.FromFormat, step.ToFormat)] = step;
             }
         }
@@ -261,6 +261,6 @@ public sealed class SnapshotUpgradeRunner : ISnapshotUpgradeRunner
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(snap, CloneJsonOpts);
         return JsonSerializer.Deserialize<GlSnapshot>(bytes, CloneJsonOpts)
-            ?? throw new ArgumentException("无法克隆快照进行升级演练");
+            ?? throw new ArgumentException(L.T("The snapshot cannot be cloned for an upgrade dry run"));
     }
 }

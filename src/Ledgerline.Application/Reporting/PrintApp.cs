@@ -48,16 +48,16 @@ public sealed class PrintApp(
         else if (!string.IsNullOrWhiteSpace(req.Html))
         {
             if (books.FindRecord(c.BookId) == null)
-                throw new NotFoundDomainException($"账套不存在：#{c.BookId}");
+                throw new NotFoundDomainException(L.T("Book does not exist: #{0}", c.BookId));
             // 渲染是异步的外部进程，不能放进账套锁里：先经统一入口查权限，再渲染。
             exec.Read(c, Permissions.ReportsExport, _ => 0);
             html = req.Html;
             fileBase = $"document-{c.BookId}-{DateTime.UtcNow:yyyyMMdd}";
-            what = string.IsNullOrWhiteSpace(req.HeaderText) ? "单据" : req.HeaderText.Trim();
+            what = string.IsNullOrWhiteSpace(req.HeaderText) ? L.T("Document") : req.HeaderText.Trim();
         }
         else
         {
-            throw new ArgumentException("请提供 reportCode 或 html 内容");
+            throw new ArgumentException(L.T("Provide reportCode or html content"));
         }
 
         var opts = new PdfRenderOptions(
@@ -67,7 +67,7 @@ public sealed class PrintApp(
             FooterText: req.FooterText ?? "");
 
         var rendered = await pdfRenderer.RenderHtmlAsync(html, opts, ct);
-        output.Printed(c, $"{what}（PDF {fileBase}.pdf）");
+        output.Printed(c, L.T("{0} (PDF {1}.pdf)", what, fileBase));
         return new RenderedPrintFile(rendered, fileBase);
     }
 }

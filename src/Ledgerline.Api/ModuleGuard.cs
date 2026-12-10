@@ -53,7 +53,7 @@ static class ModuleGuard
             if (books.ModuleOn(mod, bookId, PlatformHttp.ReadBookId(http), PlatformHttp.ReadBookCode(http)) == false)
             {
                 http.Response.StatusCode = StatusCodes.Status400BadRequest;
-                await http.Response.WriteAsJsonAsync(new { error = $"本账套没有启用「{mod.Text()}」模块（在设置 · 模块开关里打开）", code = "module_off" });
+                await http.Response.WriteAsJsonAsync(new { error = L.T("The \"{0}\" module is not enabled in this book (turn it on in Setup · Module switches)", mod.Text()), code = "module_off" });
                 return;
             }
         }

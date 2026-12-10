@@ -607,7 +607,7 @@ public sealed class PgDtlTable : PgAppendTable<DtlEntry>, IDtlTable
 public sealed class PgChangeLogTable(PgOpContext ctx) : PgAppendTable<ChangeLogEntry>(ctx, "change_log", r => r.No), IChangeLogTable, IRowScan
 {
     public int NextNo() => Count + 1;
-    public bool Remove(ChangeLogEntry row) => throw new NotSupportedException("更改日志只追加，不删行");
+    public bool Remove(ChangeLogEntry row) => throw new NotSupportedException(L.T("The change log is append-only; rows are not deleted"));
     public IEnumerable<object> ScanRows() => ScanAll();
 
     public IEnumerable<ChangeLogEntry> Search(string? table, string? record)
@@ -637,7 +637,7 @@ public sealed class PgTimeRegisterTable : PgAppendTable<TimeRegisterEntry>, ITim
 
     protected override void Registered(TimeRegisterEntry row, int key) => _pos[row] = key;
 
-    public bool Remove(TimeRegisterEntry row) => throw new NotSupportedException("时间登记不删行");
+    public bool Remove(TimeRegisterEntry row) => throw new NotSupportedException(L.T("Time registrations are not deleted"));
     public IEnumerable<object> ScanRows() => ScanAll();
 
     public TimeRegisterEntry? OfUserDate(string user, DateTime date) =>

@@ -21,7 +21,7 @@ public static class StoreMode
 
     public static string ConnectionString(IServiceProvider sp) =>
         sp.GetService<IConfiguration>()?["Ledgerline:Postgres:ConnectionString"]
-        ?? throw new InvalidOperationException("Ledgerline:Store=postgres / direct 需要配置 Ledgerline:Postgres:ConnectionString");
+        ?? throw new InvalidOperationException(L.T("Ledgerline:Store=postgres / direct needs Ledgerline:Postgres:ConnectionString to be configured"));
 
     /// 注册一个存储端口：postgres 模式用 Pg 实现，其余模式用原来的内存实现。
     public static IServiceCollection AddStore<TPort, TMemory, TPg>(this IServiceCollection services)
@@ -59,7 +59,7 @@ public sealed class PgDatabase : IDisposable
         "book_" + new string(code.Trim().ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
 
     /// 账套库的表结构（读自第一个建好的账套 schema；所有账套一样）。
-    public PgCatalog BookCatalog => _bookCatalog ?? throw new InvalidOperationException("还没有建过任何账套 schema");
+    public PgCatalog BookCatalog => _bookCatalog ?? throw new InvalidOperationException(L.T("No book schema has been created yet"));
 
     BookTables? _bookTables;
 
@@ -96,7 +96,7 @@ public sealed class PgDatabase : IDisposable
     /// 删掉一个账套的整个 schema（目前没有页面或接口调它；删账套流程出现时用）。
     public void DropBookSchema(string schema)
     {
-        if (!schema.StartsWith("book_", StringComparison.Ordinal)) throw new ArgumentException("只能删账套 schema");
+        if (!schema.StartsWith("book_", StringComparison.Ordinal)) throw new ArgumentException(L.T("Only book schemas can be dropped"));
         lock (_lock)
         {
             using var conn = Source.OpenConnection();
@@ -144,7 +144,7 @@ public sealed class PgDatabase : IDisposable
     static string ReadSql(string resource)
     {
         using var s = typeof(PgDatabase).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException($"找不到嵌入的建表脚本 {resource}");
+            ?? throw new InvalidOperationException(L.T("The embedded table script {0} was not found", resource));
         using var r = new StreamReader(s);
         return r.ReadToEnd();
     }

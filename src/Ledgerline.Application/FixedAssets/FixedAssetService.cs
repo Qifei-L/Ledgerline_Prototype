@@ -284,8 +284,8 @@ public sealed class FixedAssetService(
 
     readonly object _opLock = new();
 
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改固定资产卡片、折旧账簿设置或保险单，不过账");
-    static readonly ApprovalRequirement FaPosting = ApprovalRequirement.Exempt("固定资产购置、折旧、调整、重分类、处置凭证，沿用原来不走审批");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Changes fixed asset cards, depreciation book settings or insurance policies only; nothing is posted")));
+    static ApprovalRequirement FaPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Fixed asset acquisition, depreciation, adjustment, reclassification and disposal vouchers keep the original no-approval behavior")));
 
     // ---------- Book Definitions (Lazy Defaults) ----------
 
@@ -299,7 +299,7 @@ public sealed class FixedAssetService(
             {
                 BookId = bookId,
                 Code = DefaultCompanyBookCode,
-                Name = "财务折旧账簿 (COMPANY)",
+                Name = L.T("Company depreciation book (COMPANY)"),
                 GlIntegrated = true,
                 DefaultMethod = DepreciationMethod.StraightLine,
                 RoundingPrecision = precision
@@ -312,7 +312,7 @@ public sealed class FixedAssetService(
             {
                 BookId = bookId,
                 Code = DefaultTaxBookCode,
-                Name = "税务折旧账簿 (TAX)",
+                Name = L.T("Tax depreciation book (TAX)"),
                 GlIntegrated = false,
                 DefaultMethod = DepreciationMethod.StraightLine,
                 RoundingPrecision = precision
@@ -325,7 +325,7 @@ public sealed class FixedAssetService(
         EnsureDefaultBooks(gl, bookId);
         var code = NormalizeBookCode(bookCode);
         return store.FindBookDefinition(bookId, code)
-            ?? throw new NotFoundDomainException($"折旧账簿不存在：{code}（默认账簿：COMPANY / TAX）");
+            ?? throw new NotFoundDomainException(L.T("Depreciation book does not exist: {0} (default books: COMPANY / TAX)", code));
     }
 
     // ---------- Asset Master CRUD ----------
@@ -364,7 +364,7 @@ public sealed class FixedAssetService(
         var bookId = caller.BookId;
         EnsureDefaultBooks(gl, bookId);
         var asset = store.FindAssetById(bookId, assetId)
-            ?? throw new NotFoundDomainException($"固定资产不存在：#{assetId}");
+            ?? throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", assetId));
         var defs = store.ListBookDefinitions(bookId).ToDictionary(d => d.Code, StringComparer.OrdinalIgnoreCase);
         var assetBooks = store.ListAssetBooks(bookId, assetId: assetId);
         var entries = store.ListLedgerEntries(bookId, assetId: assetId);
@@ -392,16 +392,16 @@ public sealed class FixedAssetService(
         var bookId = caller.BookId;
         EnsureDefaultBooks(gl, bookId);
 
-        var name = AccessControlService.NormalizeRequired(req.Name, "固定资产名称");
+        var name = AccessControlService.NormalizeRequired(req.Name, L.T("Fixed asset name"));
         FixedAsset created;
         lock (_opLock)
         {
             var code = string.IsNullOrWhiteSpace(req.Code)
                 ? GenerateNextAssetCode(bookId)
-                : NormalizeCode(req.Code, "固定资产编号");
+                : NormalizeCode(req.Code, L.T("Fixed asset no."));
 
             if (store.AssetCodeExists(bookId, code))
-                throw new ConflictDomainException($"固定资产编号已存在：{code}");
+                throw new ConflictDomainException(L.T("Fixed asset no. already exists: {0}", code));
 
             created = store.AddAsset(new FixedAsset
             {
@@ -433,9 +433,9 @@ public sealed class FixedAssetService(
         lock (_opLock)
         {
             var asset = store.FindAssetById(bookId, assetId)
-                ?? throw new NotFoundDomainException($"固定资产不存在：#{assetId}");
+                ?? throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", assetId));
 
-            if (req.Name != null) asset.Name = AccessControlService.NormalizeRequired(req.Name, "固定资产名称");
+            if (req.Name != null) asset.Name = AccessControlService.NormalizeRequired(req.Name, L.T("Fixed asset name"));
             if (req.ClassCode != null) asset.ClassCode = req.ClassCode.Trim().ToUpperInvariant();
             if (req.SubclassCode != null) asset.SubclassCode = req.SubclassCode.Trim().ToUpperInvariant();
             if (req.LocationCode != null) asset.LocationCode = req.LocationCode.Trim().ToUpperInvariant();
@@ -447,9 +447,9 @@ public sealed class FixedAssetService(
             {
                 var next = ParseStatus(req.Status);
                 if (asset.Status == FaStatus.Disposed && next != FaStatus.Disposed)
-                    throw new ArgumentException("已处置的固定资产不能直接修改状态");
+                    throw new ArgumentException(L.T("The status of a disposed fixed asset cannot be changed directly"));
                 if (next == FaStatus.Disposed && asset.Status != FaStatus.Disposed)
-                    throw new ArgumentException("请通过资产处置接口执行处置，不能直接将状态改为 Disposed");
+                    throw new ArgumentException(L.T("Dispose of the asset through the asset disposal interface; the status cannot be set to Disposed directly"));
                 asset.Status = next;
             }
 
@@ -466,13 +466,13 @@ public sealed class FixedAssetService(
         var bookId = caller.BookId;
         EnsureDefaultBooks(gl, bookId);
 
-        var code = NormalizeCode(newCode, "固定资产编号");
+        var code = NormalizeCode(newCode, L.T("Fixed asset no."));
         FixedAsset renamed;
         string oldCode;
         lock (_opLock)
         {
             var existing = store.FindAssetById(bookId, assetId)
-                ?? throw new NotFoundDomainException($"固定资产不存在：#{assetId}");
+                ?? throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", assetId));
             oldCode = existing.Code;
             renamed = store.RenameAssetCode(bookId, assetId, code);
         }
@@ -487,14 +487,14 @@ public sealed class FixedAssetService(
         var bookDef = ResolveBookDefinition(gl, bookId, depBookCode);
         // 多折旧账簿 off: only the company book.
         if (!bookDef.Code.Equals(DefaultCompanyBookCode, StringComparison.OrdinalIgnoreCase))
-            gl.M.RequireModuleFeature(ModuleFeature.MultiDepBooks, $"只能用公司折旧账簿 {DefaultCompanyBookCode}，不能用 {bookDef.Code}");
+            gl.M.RequireModuleFeature(ModuleFeature.MultiDepBooks, L.T("Only the company depreciation book {0} can be used, not {1}", DefaultCompanyBookCode, bookDef.Code));
 
         FaAssetBook saved;
         string assetCode;
         lock (_opLock)
         {
             var asset = store.FindAssetById(bookId, assetId)
-                ?? throw new NotFoundDomainException($"固定资产不存在：#{assetId}");
+                ?? throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", assetId));
             assetCode = asset.Code;
 
             var existing = store.FindAssetBook(assetId, bookDef.Code);
@@ -503,11 +503,11 @@ public sealed class FixedAssetService(
                 : ParseMethod(req.Method);
 
             if (RequiresUsefulLife(method) && req.UsefulLifeMonths <= 0)
-                throw new ArgumentException("直线法及余额递减转直线法折旧的使用年限（UsefulLifeMonths）必须大于 0");
+                throw new ArgumentException(L.T("The useful life (UsefulLifeMonths) for straight-line and declining-balance-to-straight-line depreciation must be greater than 0"));
             if (req.UsefulLifeMonths < 0)
-                throw new ArgumentException("使用年限（UsefulLifeMonths）不能为负数");
+                throw new ArgumentException(L.T("The useful life (UsefulLifeMonths) cannot be negative"));
             if (req.SalvageValue < 0m)
-                throw new ArgumentException("残值（SalvageValue）不能为负数");
+                throw new ArgumentException(L.T("The salvage value (SalvageValue) cannot be negative"));
 
             var annualPct = req.AnnualDecliningPct;
             if (UsesDecliningRate(method))
@@ -515,7 +515,7 @@ public sealed class FixedAssetService(
                 if (annualPct <= 0m && req.UsefulLifeMonths > 0)
                     annualPct = Round(Math.Min(100m, 200m * 12m / req.UsefulLifeMonths), 4);
                 if (annualPct <= 0m || annualPct > 100m)
-                    throw new ArgumentException("余额递减法年折旧率（AnnualDecliningPct）必须在 (0, 100] 范围内");
+                    throw new ArgumentException(L.T("The annual declining-balance rate (AnnualDecliningPct) must be in (0, 100]"));
             }
 
             var costAcc = ResolveCostAccount(gl, req.CostAccountCode ?? existing?.CostAccountCode, bookDef.GlIntegrated);
@@ -556,18 +556,18 @@ public sealed class FixedAssetService(
         var bookId = caller.BookId;
         var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
         if (req.Amount <= 0m)
-            throw new ArgumentException("购置原值金额（Amount）必须大于 0");
+            throw new ArgumentException(L.T("The acquisition cost (Amount) must be greater than 0"));
 
         var amount = Round(req.Amount, bookDef.RoundingPrecision);
         if (amount <= 0m)
-            throw new ArgumentException("舍入后的购置原值金额必须大于 0");
+            throw new ArgumentException(L.T("The acquisition cost after rounding must be greater than 0"));
 
         var postingDate = req.PostingDate.Date;
 
         lock (_opLock)
         {
             var asset = store.FindAssetById(bookId, assetId)
-                ?? throw new NotFoundDomainException($"固定资产不存在：#{assetId}");
+                ?? throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", assetId));
             EnsureAssetOperable(asset);
 
             var assetBook = store.FindAssetBook(assetId, bookDef.Code);
@@ -581,15 +581,15 @@ public sealed class FixedAssetService(
                         : ParseMethod(req.Method);
                     var life = req.UsefulLifeMonths ?? 60;
                     if (RequiresUsefulLife(method) && life <= 0)
-                        throw new ArgumentException("直线法及余额递减转直线法折旧的使用年限（UsefulLifeMonths）必须大于 0");
+                        throw new ArgumentException(L.T("The useful life (UsefulLifeMonths) for straight-line and declining-balance-to-straight-line depreciation must be greater than 0"));
                     var salvage = Round(req.SalvageValue ?? 0m, bookDef.RoundingPrecision);
-                    if (salvage < 0m) throw new ArgumentException("残值不能为负数");
+                    if (salvage < 0m) throw new ArgumentException(L.T("The salvage value cannot be negative"));
                     var pct = req.AnnualDecliningPct ?? 0m;
                     if (UsesDecliningRate(method))
                     {
                         if (pct <= 0m && life > 0) pct = Round(Math.Min(100m, 200m * 12m / life), 4);
                         if (pct <= 0m || pct > 100m)
-                            throw new ArgumentException("余额递减法年折旧率必须在 (0, 100] 范围内");
+                            throw new ArgumentException(L.T("The annual declining-balance rate must be in (0, 100]"));
                     }
 
                     costAcc = ResolveCostAccount(gl, req.CostAccountCode, bookDef.GlIntegrated);
@@ -626,7 +626,7 @@ public sealed class FixedAssetService(
                 var existingBal = ComputeBalances(existingEntries, false);
 
                 var memo = string.IsNullOrWhiteSpace(req.Description)
-                    ? $"固定资产购置：{asset.Code} {asset.Name} ({bookDef.Code})"
+                    ? L.T("Fixed asset acquisition: {0} {1} ({2})", asset.Code, asset.Name, bookDef.Code)
                     : req.Description.Trim();
 
                 var hasVendor = !string.IsNullOrWhiteSpace(req.VendorCode);
@@ -636,7 +636,7 @@ public sealed class FixedAssetService(
                 string? glDocNo = null;
                 if (bookDef.GlIntegrated)
                 {
-                    ValidatePostingAccount(gl, costAcc, "固定资产原值");
+                    ValidatePostingAccount(gl, costAcc, L.T("Fixed asset cost"));
                     if (vendor != null)
                     {
                         ValidateNonFullTax(gl, req.Taxes);
@@ -658,17 +658,17 @@ public sealed class FixedAssetService(
                                 .Where(e => e.AccountId == costAccId)
                                 .Sum(e => e.Debit - e.Credit);
                             if (postedCost <= 0m)
-                                throw new ArgumentException($"供应商采购发票 {billDoc.No} 未向固定资产原值科目 {costAcc} 过账有效借方金额");
+                                throw new ArgumentException(L.T("Vendor purchase invoice {0} did not post an effective debit amount to the fixed asset cost account {1}", billDoc.No, costAcc));
                             if (assetBook.SalvageValue > existingBal.AcquisitionCost + postedCost)
-                                throw new ArgumentException($"残值 {assetBook.SalvageValue} 不能超过资产原值 {existingBal.AcquisitionCost + postedCost}");
+                                throw new ArgumentException(L.T("The salvage value {0} cannot exceed the asset cost {1}", assetBook.SalvageValue, existingBal.AcquisitionCost + postedCost));
                             return (postedCost, billDoc.No);
                         });
                     }
                     else
                     {
                         if (assetBook.SalvageValue > existingBal.AcquisitionCost + capitalizedAmount)
-                            throw new ArgumentException($"残值 {assetBook.SalvageValue} 不能超过资产原值 {existingBal.AcquisitionCost + capitalizedAmount}");
-                        var offsetAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, "购置对方科目", "1002", "2202", "2241");
+                            throw new ArgumentException(L.T("The salvage value {0} cannot exceed the asset cost {1}", assetBook.SalvageValue, existingBal.AcquisitionCost + capitalizedAmount));
+                        var offsetAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, L.T("Acquisition offset account"), "1002", "2202", "2241");
                         var doc = PostGlVoucher(gl, postingDate,
                         [
                             JLine(costAcc, capitalizedAmount, 0m, memo, req.Dept, req.Project),
@@ -680,7 +680,7 @@ public sealed class FixedAssetService(
                 else
                 {
                     if (assetBook.SalvageValue > existingBal.AcquisitionCost + capitalizedAmount)
-                        throw new ArgumentException($"残值 {assetBook.SalvageValue} 不能超过资产原值 {existingBal.AcquisitionCost + capitalizedAmount}");
+                        throw new ArgumentException(L.T("The salvage value {0} cannot exceed the asset cost {1}", assetBook.SalvageValue, existingBal.AcquisitionCost + capitalizedAmount));
                 }
 
                 var savedBook = store.UpsertAssetBook(assetBook);
@@ -706,7 +706,7 @@ public sealed class FixedAssetService(
                 return Snapshot.Copy(new FaAcquireResult(asset, savedBook, entry, glDocNo));
             }
         }
-    }, r => $"{r.Asset.Code}:{r.AssetBook.BookCode} → {r.GlDocNo ?? "无凭证"}");
+    }, r => $"{r.Asset.Code}:{r.AssetBook.BookCode} → {r.GlDocNo ?? L.T("No voucher")}");
 
     // ---------- Depreciation Preview & Posting ----------
 
@@ -763,7 +763,7 @@ public sealed class FixedAssetService(
                         var expAcc = ResolveDepExpenseAccount(gl, item.DepExpenseAccountCode, glRequired: true);
                         var accumAcc = ResolveAccumDepAccount(gl, item.AccumDepAccountCode, glRequired: true);
                         var lineMemo = string.IsNullOrWhiteSpace(req.Description)
-                            ? $"计提折旧：{item.AssetCode} {item.AssetName} ({bookDef.Code} {item.FromDate:yyyy-MM-dd}~{item.ToDate:yyyy-MM-dd})"
+                            ? L.T("Depreciation: {0} {1} ({2} {3:yyyy-MM-dd}~{4:yyyy-MM-dd})", item.AssetCode, item.AssetName, bookDef.Code, item.FromDate, item.ToDate)
                             : $"{req.Description.Trim()} · {item.AssetCode}";
 
                         glLines.Add(JLine(expAcc, item.Amount, 0m, lineMemo, req.Dept, req.Project));
@@ -786,7 +786,7 @@ public sealed class FixedAssetService(
                 }
 
                 var memo = string.IsNullOrWhiteSpace(req.Description)
-                    ? $"计提折旧：{item.AssetCode} ({bookDef.Code} {item.FromDate:yyyy-MM-dd}~{item.ToDate:yyyy-MM-dd}，{item.Days}天)"
+                    ? L.T("Depreciation: {0} ({1} {2:yyyy-MM-dd}~{3:yyyy-MM-dd}, {4} days)", item.AssetCode, bookDef.Code, item.FromDate, item.ToDate, item.Days)
                     : $"{req.Description.Trim()} · {item.AssetCode}";
 
                 var entry = store.AddLedgerEntry(new FaLedgerEntry
@@ -816,7 +816,7 @@ public sealed class FixedAssetService(
                 postedLines,
                 plan.Skipped));
         }
-    }, r => $"{r.BookCode} {r.Lines.Count} 项 → {r.GlDocNo ?? "无凭证"}");
+    }, r => L.T("{0} {1} items → {2}", r.BookCode, r.Lines.Count, r.GlDocNo ?? L.T("No voucher")));
 
     // ---------- Write-Down / Appreciation / Maintenance Adjustment ----------
 
@@ -829,34 +829,34 @@ public sealed class FixedAssetService(
         var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
         var entryType = ParseAdjustmentType(req.EntryType);
         if (req.Amount <= 0m)
-            throw new ArgumentException("调整金额（Amount）必须大于 0");
+            throw new ArgumentException(L.T("The adjustment amount (Amount) must be greater than 0"));
 
         var amount = Round(req.Amount, bookDef.RoundingPrecision);
         if (amount <= 0m)
-            throw new ArgumentException("舍入后的调整金额必须大于 0");
+            throw new ArgumentException(L.T("The adjustment amount after rounding must be greater than 0"));
 
         var postingDate = req.PostingDate.Date;
 
         lock (_opLock)
         {
             var asset = store.FindAssetById(bookId, assetId)
-                ?? throw new NotFoundDomainException($"固定资产不存在：#{assetId}");
+                ?? throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", assetId));
             EnsureAssetOperable(asset);
 
             var assetBook = store.FindAssetBook(assetId, bookDef.Code)
-                ?? throw new ArgumentException($"固定资产 {asset.Code} 尚未配置折旧账簿 {bookDef.Code}");
+                ?? throw new ArgumentException(L.T("Fixed asset {0} has no depreciation book {1} set up yet", asset.Code, bookDef.Code));
 
             var entries = store.ListLedgerEntries(bookId, assetId: assetId, bookCode: bookDef.Code);
             var bal = ComputeBalances(entries, false);
             if (bal.AcquisitionCost <= 0m)
-                throw new ArgumentException($"固定资产 {asset.Code} 在 {bookDef.Code} 账簿尚未购置入账");
+                throw new ArgumentException(L.T("Fixed asset {0} has not been acquired in book {1}", asset.Code, bookDef.Code));
 
             decimal nextNbv;
             if (entryType == FaEntryType.WriteDown)
             {
                 nextNbv = bal.NetBookValue - amount;
                 if (nextNbv < 0m)
-                    throw new ArgumentException($"减值金额 {amount:N2} 超过当前账面净值 {bal.NetBookValue:N2}");
+                    throw new ArgumentException(L.T("The impairment amount {0:N2} exceeds the current net book value {1:N2}", amount, bal.NetBookValue));
             }
             else if (entryType == FaEntryType.Appreciation)
             {
@@ -868,7 +868,7 @@ public sealed class FixedAssetService(
             }
 
             var memo = string.IsNullOrWhiteSpace(req.Description)
-                ? $"{AdjustmentLabel(entryType)}：{asset.Code} {asset.Name} ({bookDef.Code})"
+                ? L.T("{0}: {1} {2} ({3})", AdjustmentLabel(entryType), asset.Code, asset.Name, bookDef.Code)
                 : req.Description.Trim();
 
             string? glDocNo = null;
@@ -878,7 +878,7 @@ public sealed class FixedAssetService(
                     List<LineReq> glLines;
                     if (entryType == FaEntryType.WriteDown)
                     {
-                        var expenseAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, "减值损失科目", "6711", assetBook.DepExpenseAccountCode, "6602");
+                        var expenseAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, L.T("Impairment loss account"), "6711", assetBook.DepExpenseAccountCode, "6602");
                         var contraAcc = ResolveAccumDepAccount(gl, assetBook.AccumDepAccountCode, glRequired: true);
                         glLines =
                         [
@@ -889,7 +889,7 @@ public sealed class FixedAssetService(
                     else if (entryType == FaEntryType.Appreciation)
                     {
                         var costAcc = ResolveCostAccount(gl, assetBook.CostAccountCode, glRequired: true);
-                        var surplusAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, "重估增值对方科目", "6301", assetBook.GainLossAccountCode, "4104");
+                        var surplusAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, L.T("Appreciation offset account"), "6301", assetBook.GainLossAccountCode, "4104");
                         glLines =
                         [
                             JLine(costAcc, amount, 0m, memo, req.Dept, req.Project),
@@ -899,7 +899,7 @@ public sealed class FixedAssetService(
                     else
                     {
                         var maintExpAcc = ResolveDepExpenseAccount(gl, assetBook.DepExpenseAccountCode, glRequired: true);
-                        var offsetAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, "维护费对方科目", "1002", "2202", "2241");
+                        var offsetAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, L.T("Maintenance offset account"), "1002", "2202", "2241");
                         glLines =
                         [
                             JLine(maintExpAcc, amount, 0m, memo, req.Dept, req.Project),
@@ -927,7 +927,7 @@ public sealed class FixedAssetService(
 
             return (Result: Snapshot.Copy(new FaAdjustResult(asset, entry, nextNbv, glDocNo)), BookCode: bookDef.Code);
         }
-    }, r => $"{r.Result.Asset.Code}:{r.BookCode} → {r.Result.GlDocNo ?? "无凭证"}").Result;
+    }, r => $"{r.Result.Asset.Code}:{r.BookCode} → {r.Result.GlDocNo ?? L.T("No voucher")}").Result;
 
     // ---------- Reclassification / Split ----------
 
@@ -936,7 +936,7 @@ public sealed class FixedAssetService(
     {
         var bookId = caller.BookId;
         if (req.SourceAssetId == req.TargetAssetId)
-            throw new ArgumentException("转出资产与转入资产不能是同一项资产");
+            throw new ArgumentException(L.T("The asset transferred out and the asset transferred in cannot be the same asset"));
 
         var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
         var postingDate = req.PostingDate.Date;
@@ -944,28 +944,28 @@ public sealed class FixedAssetService(
         lock (_opLock)
         {
             var source = store.FindAssetById(bookId, req.SourceAssetId)
-                ?? throw new NotFoundDomainException($"转出固定资产不存在：#{req.SourceAssetId}");
+                ?? throw new NotFoundDomainException(L.T("The fixed asset transferred out does not exist: #{0}", req.SourceAssetId));
             var target = store.FindAssetById(bookId, req.TargetAssetId)
-                ?? throw new NotFoundDomainException($"转入固定资产不存在：#{req.TargetAssetId}");
+                ?? throw new NotFoundDomainException(L.T("The fixed asset transferred in does not exist: #{0}", req.TargetAssetId));
             EnsureAssetOperable(source);
             EnsureAssetOperable(target);
 
             var sourceBook = store.FindAssetBook(source.Id, bookDef.Code)
-                ?? throw new ArgumentException($"转出资产 {source.Code} 尚未配置折旧账簿 {bookDef.Code}");
+                ?? throw new ArgumentException(L.T("Asset transferred out {0} has no depreciation book {1} set up", source.Code, bookDef.Code));
 
             var sourceEntries = store.ListLedgerEntries(bookId, assetId: source.Id, bookCode: bookDef.Code);
             var sourceBal = ComputeBalances(sourceEntries, false);
             if (sourceBal.AcquisitionCost <= 0m)
-                throw new ArgumentException($"转出资产 {source.Code} 在 {bookDef.Code} 账簿中无可用原值");
+                throw new ArgumentException(L.T("Asset transferred out {0} has no usable cost in book {1}", source.Code, bookDef.Code));
 
             bool isFull;
             decimal costMoved, accumMoved, wdMoved, appMoved;
             if (req.FixedCostAmount is decimal fixedCost)
             {
-                if (fixedCost <= 0m) throw new ArgumentException("重分类固定金额必须大于 0");
+                if (fixedCost <= 0m) throw new ArgumentException(L.T("The fixed amount to reclassify must be greater than 0"));
                 fixedCost = Round(fixedCost, bookDef.RoundingPrecision);
                 if (fixedCost > sourceBal.AcquisitionCost)
-                    throw new ArgumentException($"重分类金额 {fixedCost:N2} 超过源资产原值 {sourceBal.AcquisitionCost:N2}");
+                    throw new ArgumentException(L.T("The reclassification amount {0:N2} exceeds the cost of the source asset {1:N2}", fixedCost, sourceBal.AcquisitionCost));
                 isFull = fixedCost == sourceBal.AcquisitionCost;
                 if (isFull)
                 {
@@ -987,7 +987,7 @@ public sealed class FixedAssetService(
             {
                 var pct = req.Percentage ?? 100m;
                 if (pct <= 0m || pct > 100m)
-                    throw new ArgumentException("重分类百分比必须在 (0, 100] 范围内");
+                    throw new ArgumentException(L.T("The reclassification percentage must be in (0, 100]"));
                 isFull = pct == 100m;
                 if (isFull)
                 {
@@ -1007,14 +1007,14 @@ public sealed class FixedAssetService(
             }
 
             if (costMoved <= 0m)
-                throw new ArgumentException("计算得到的重分类原值金额必须大于 0");
+                throw new ArgumentException(L.T("The calculated reclassification cost must be greater than 0"));
 
             var remSourceNbv = (sourceBal.AcquisitionCost - costMoved)
                 + (sourceBal.Appreciation - appMoved)
                 - (sourceBal.WriteDown - wdMoved)
                 - (sourceBal.AccumulatedDepreciation - accumMoved);
             if (remSourceNbv < 0m)
-                throw new ArgumentException($"重分类后源资产净值将为负数（{remSourceNbv:N2}），请同时结转累计折旧或调小转出金额");
+                throw new ArgumentException(L.T("After reclassification the net book value of the source asset would be negative ({0:N2}); transfer accumulated depreciation too or reduce the amount transferred out", remSourceNbv));
 
             var targetBook = store.FindAssetBook(target.Id, bookDef.Code);
             var createdTargetBook = false;
@@ -1040,7 +1040,7 @@ public sealed class FixedAssetService(
             }
 
             var memo = string.IsNullOrWhiteSpace(req.Description)
-                ? $"固定资产重分类：{source.Code} → {target.Code} ({bookDef.Code})"
+                ? L.T("Fixed asset reclassification: {0} → {1} ({2})", source.Code, target.Code, bookDef.Code)
                 : req.Description.Trim();
 
             string? glDocNo = null;
@@ -1101,7 +1101,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.Reclassification,
                     Amount = -costMoved,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（转出原值）",
+                    Description = L.T("{0} (cost transferred out)", memo),
                     Reversed = false
                 }),
                 store.AddLedgerEntry(new FaLedgerEntry
@@ -1113,7 +1113,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.Reclassification,
                     Amount = costMoved,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（转入原值）",
+                    Description = L.T("{0} (cost transferred in)", memo),
                     Reversed = false
                 })
             };
@@ -1129,7 +1129,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.Depreciation,
                     Amount = -accumMoved,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（转出累计折旧）",
+                    Description = L.T("{0} (accumulated depreciation transferred out)", memo),
                     Reversed = false
                 }));
                 addedEntries.Add(store.AddLedgerEntry(new FaLedgerEntry
@@ -1141,7 +1141,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.Depreciation,
                     Amount = accumMoved,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（转入累计折旧）",
+                    Description = L.T("{0} (accumulated depreciation transferred in)", memo),
                     Reversed = false
                 }));
             }
@@ -1157,7 +1157,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.WriteDown,
                     Amount = -wdMoved,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（转出减值）",
+                    Description = L.T("{0} (impairment transferred out)", memo),
                     Reversed = false
                 }));
                 addedEntries.Add(store.AddLedgerEntry(new FaLedgerEntry
@@ -1169,7 +1169,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.WriteDown,
                     Amount = wdMoved,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（转入减值）",
+                    Description = L.T("{0} (impairment transferred in)", memo),
                     Reversed = false
                 }));
             }
@@ -1185,7 +1185,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.Appreciation,
                     Amount = -appMoved,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（转出重估增值）",
+                    Description = L.T("{0} (appreciation transferred out)", memo),
                     Reversed = false
                 }));
                 addedEntries.Add(store.AddLedgerEntry(new FaLedgerEntry
@@ -1197,7 +1197,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.Appreciation,
                     Amount = appMoved,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（转入重估增值）",
+                    Description = L.T("{0} (appreciation transferred in)", memo),
                     Reversed = false
                 }));
             }
@@ -1225,7 +1225,7 @@ public sealed class FixedAssetService(
                 glDocNo,
                 addedEntries)), Codes: $"{source.Code}->{target.Code}");
         }
-    }, r => $"{r.Codes} → {r.Result.GlDocNo ?? "无凭证"}").Result;
+    }, r => $"{r.Codes} → {r.Result.GlDocNo ?? L.T("No voucher")}").Result;
 
     // ---------- Disposal ----------
 
@@ -1235,9 +1235,9 @@ public sealed class FixedAssetService(
         var bookId = caller.BookId;
         var bookDef = ResolveBookDefinition(gl, bookId, req.BookCode);
         if (req.Proceeds < 0m)
-            throw new ArgumentException("处置收入（Proceeds）不能为负数");
+            throw new ArgumentException(L.T("The disposal proceeds (Proceeds) cannot be negative"));
         if (req.DisposalPercent <= 0m || req.DisposalPercent > 100m)
-            throw new ArgumentException("处置比例（DisposalPercent）必须在 (0, 100] 范围内");
+            throw new ArgumentException(L.T("The disposal percentage (DisposalPercent) must be in (0, 100]"));
 
         var precision = Math.Clamp(bookDef.RoundingPrecision, 0, 4);
         var proceeds = Round(req.Proceeds, precision);
@@ -1247,27 +1247,27 @@ public sealed class FixedAssetService(
         lock (_opLock)
         {
             var asset = store.FindAssetById(bookId, assetId)
-                ?? throw new NotFoundDomainException($"固定资产不存在：#{assetId}");
+                ?? throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", assetId));
             if (asset.Status == FaStatus.Disposed)
-                throw new ArgumentException($"固定资产 {asset.Code} 已经处置");
+                throw new ArgumentException(L.T("Fixed asset {0} has already been disposed of", asset.Code));
             if (asset.Blocked)
-                throw new ArgumentException($"固定资产 {asset.Code} 已被冻结");
+                throw new ArgumentException(L.T("Fixed asset {0} is blocked", asset.Code));
 
             var assetBook = store.FindAssetBook(assetId, bookDef.Code)
-                ?? throw new ArgumentException($"固定资产 {asset.Code} 尚未配置折旧账簿 {bookDef.Code}");
+                ?? throw new ArgumentException(L.T("Fixed asset {0} has no depreciation book {1} set up yet", asset.Code, bookDef.Code));
 
             if (assetBook.DisposedPct + disposalPct > 100m)
-                throw new ArgumentException($"累计处置比例超过 100%（已处置 {assetBook.DisposedPct:0.####}%，本次 {disposalPct:0.####}%，剩余可处置 {100m - assetBook.DisposedPct:0.####}%）");
+                throw new ArgumentException(L.T("The cumulative disposal percentage exceeds 100% (already disposed {0:0.####}%, this time {1:0.####}%, remaining {2:0.####}%)", assetBook.DisposedPct, disposalPct, 100m - assetBook.DisposedPct));
 
             if (assetBook.LastDepreciatedTo is DateTime lastDep && disposalDate < lastDep.Date)
-                throw new ArgumentException($"处置日期 {disposalDate:yyyy-MM-dd} 不能早于最后折旧日期 {lastDep:yyyy-MM-dd}");
+                throw new ArgumentException(L.T("The disposal date {0:yyyy-MM-dd} cannot be earlier than the last depreciation date {1:yyyy-MM-dd}", disposalDate, lastDep));
             if (assetBook.AcquisitionDate is DateTime acqDate && disposalDate < acqDate.Date)
-                throw new ArgumentException($"处置日期 {disposalDate:yyyy-MM-dd} 不能早于购置日期 {acqDate:yyyy-MM-dd}");
+                throw new ArgumentException(L.T("The disposal date {0:yyyy-MM-dd} cannot be earlier than the acquisition date {1:yyyy-MM-dd}", disposalDate, acqDate));
 
             var entries = store.ListLedgerEntries(bookId, assetId: assetId, bookCode: bookDef.Code);
             var bal = ComputeBalances(entries, false);
             if (bal.AcquisitionCost <= 0m)
-                throw new ArgumentException($"固定资产 {asset.Code} 在 {bookDef.Code} 账簿尚未购置入账");
+                throw new ArgumentException(L.T("Fixed asset {0} has not been acquired in book {1}", asset.Code, bookDef.Code));
 
             var remainingPct = 100m - assetBook.DisposedPct;
             var isFinalDisposal = assetBook.DisposedPct + disposalPct >= 100m;
@@ -1300,7 +1300,7 @@ public sealed class FixedAssetService(
                         ValidateNonFullTax(gl, req.Taxes);
                         var gainLossAcc = ResolveDisposalGainOrLossAccount(gl, assetBook.GainLossAccountCode, isGain: proceeds >= disposedNbv);
                         var invoiceMemo = string.IsNullOrWhiteSpace(req.Description)
-                            ? $"固定资产处置开票：{asset.Code} {asset.Name} ({bookDef.Code}，比例 {disposalPct:0.##}%)"
+                            ? L.T("Fixed asset disposal invoicing: {0} {1} ({2}, percentage {3:0.##}%)", asset.Code, asset.Name, bookDef.Code, disposalPct)
                             : req.Description.Trim();
 
                         (salesInvoiceDocNo, effectiveProceeds, gainOrLoss, glDocNo) = gl.Atomic(() =>
@@ -1324,8 +1324,8 @@ public sealed class FixedAssetService(
                             var netGainOrLoss = netProceedsLcy - disposedNbv;
 
                             var retireMemo = string.IsNullOrWhiteSpace(req.Description)
-                                ? $"固定资产处置结转：{asset.Code} {asset.Name} ({bookDef.Code}，比例 {disposalPct:0.##}%，净值 {disposedNbv:N2}，净收入 {netProceedsLcy:N2}，损益 {netGainOrLoss:N2})"
-                                : $"{req.Description.Trim()}（资产结转）";
+                                ? L.T("Fixed asset disposal carry-forward: {0} {1} ({2}, percentage {3:0.##}%, net book value {4:N2}, net proceeds {5:N2}, gain/loss {6:N2})", asset.Code, asset.Name, bookDef.Code, disposalPct, disposedNbv, netProceedsLcy, netGainOrLoss)
+                                : L.T("{0} (asset carry-forward)", req.Description.Trim());
 
                             var retireLines = new List<LineReq>();
                             if (disposedTotalContra > 0m)
@@ -1354,13 +1354,13 @@ public sealed class FixedAssetService(
                     else
                     {
                         var voucherMemo = string.IsNullOrWhiteSpace(req.Description)
-                            ? $"固定资产处置：{asset.Code} {asset.Name} ({bookDef.Code}，比例 {disposalPct:0.##}%，净值 {disposedNbv:N2}，收入 {effectiveProceeds:N2}，损益 {gainOrLoss:N2})"
+                            ? L.T("Fixed asset disposal: {0} {1} ({2}, percentage {3:0.##}%, net book value {4:N2}, proceeds {5:N2}, gain/loss {6:N2})", asset.Code, asset.Name, bookDef.Code, disposalPct, disposedNbv, effectiveProceeds, gainOrLoss)
                             : req.Description.Trim();
 
                         var glLines = new List<LineReq>();
                         if (effectiveProceeds > 0m)
                         {
-                            var proceedsAcc = ResolveOffsetAccount(gl, req.ProceedsAccountCode, "处置收款科目", "1002", "1122");
+                            var proceedsAcc = ResolveOffsetAccount(gl, req.ProceedsAccountCode, L.T("Disposal receipt account"), "1002", "1122");
                             glLines.Add(JLine(proceedsAcc, effectiveProceeds, 0m, voucherMemo, req.Dept, req.Project));
                         }
 
@@ -1391,7 +1391,7 @@ public sealed class FixedAssetService(
             }
 
             var memo = string.IsNullOrWhiteSpace(req.Description)
-                ? $"固定资产处置：{asset.Code} {asset.Name} ({bookDef.Code}，比例 {disposalPct:0.##}%，净值 {disposedNbv:N2}，收入 {effectiveProceeds:N2}，损益 {gainOrLoss:N2})"
+                ? L.T("Fixed asset disposal: {0} {1} ({2}, percentage {3:0.##}%, net book value {4:N2}, proceeds {5:N2}, gain/loss {6:N2})", asset.Code, asset.Name, bookDef.Code, disposalPct, disposedNbv, effectiveProceeds, gainOrLoss)
                 : req.Description.Trim();
 
             var disposedSalvage = isFinalDisposal
@@ -1419,7 +1419,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.AcquisitionCost,
                     Amount = -disposedCost,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（冲减原值）",
+                    Description = L.T("{0} (cost reduced)", memo),
                     Reversed = false
                 });
             }
@@ -1435,7 +1435,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.Depreciation,
                     Amount = -disposedAccumDep,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（冲减累计折旧）",
+                    Description = L.T("{0} (accumulated depreciation reduced)", memo),
                     Reversed = false
                 });
             }
@@ -1451,7 +1451,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.WriteDown,
                     Amount = -disposedWriteDown,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（冲减减值）",
+                    Description = L.T("{0} (impairment reduced)", memo),
                     Reversed = false
                 });
             }
@@ -1467,7 +1467,7 @@ public sealed class FixedAssetService(
                     EntryType = FaEntryType.Appreciation,
                     Amount = -disposedAppreciation,
                     GlDocNo = glDocNo,
-                    Description = $"{memo}（冲减重估增值）",
+                    Description = L.T("{0} (appreciation reduced)", memo),
                     Reversed = false
                 });
             }
@@ -1501,7 +1501,7 @@ public sealed class FixedAssetService(
                 salesInvoiceDocNo,
                 disposalPct));
         }
-    }, r => $"{r.Asset.Code}:{r.BookCode} → {r.SalesInvoiceDocNo ?? r.GlDocNo ?? "无凭证"}");
+    }, r => $"{r.Asset.Code}:{r.BookCode} → {r.SalesInvoiceDocNo ?? r.GlDocNo ?? L.T("No voucher")}");
 
     // ---------- Insurance Policies ----------
 
@@ -1512,24 +1512,24 @@ public sealed class FixedAssetService(
         var bookId = caller.BookId;
         EnsureDefaultBooks(gl, bookId);
 
-        var policyNo = NormalizeCode(req.PolicyNo, "保险单号");
-        var insurer = AccessControlService.NormalizeRequired(req.Insurer, "保险公司");
-        if (req.CoverageAmount <= 0m) throw new ArgumentException("保额（CoverageAmount）必须大于 0");
-        if (req.AnnualPremium < 0m) throw new ArgumentException("年保费（AnnualPremium）不能为负数");
+        var policyNo = NormalizeCode(req.PolicyNo, L.T("Insurance policy no."));
+        var insurer = AccessControlService.NormalizeRequired(req.Insurer, L.T("Insurance company"));
+        if (req.CoverageAmount <= 0m) throw new ArgumentException(L.T("The coverage amount (CoverageAmount) must be greater than 0"));
+        if (req.AnnualPremium < 0m) throw new ArgumentException(L.T("The annual premium (AnnualPremium) cannot be negative"));
         if (req.ExpiryDate.Date < req.EffectiveDate.Date)
-            throw new ArgumentException("保险到期日不能早于生效日");
+            throw new ArgumentException(L.T("The insurance expiry date cannot be earlier than the effective date"));
 
         var distinctAssets = (req.AssetIds ?? []).Distinct().ToList();
         FaInsurancePolicy created;
         lock (_opLock)
         {
             if (store.InsurancePolicyNoExists(bookId, policyNo))
-                throw new ConflictDomainException($"保险单号已存在：{policyNo}");
+                throw new ConflictDomainException(L.T("Insurance policy no. already exists: {0}", policyNo));
 
             foreach (var aid in distinctAssets)
             {
                 if (store.FindAssetById(bookId, aid) == null)
-                    throw new NotFoundDomainException($"投保固定资产不存在：#{aid}");
+                    throw new NotFoundDomainException(L.T("The insured fixed asset does not exist: #{0}", aid));
             }
 
             created = store.AddInsurancePolicy(new FaInsurancePolicy
@@ -1654,9 +1654,9 @@ public sealed class FixedAssetService(
         var bookId = caller.BookId;
         var bookDef = ResolveBookDefinition(gl, bookId, bookCode);
         var asset = store.FindAssetById(bookId, assetId)
-            ?? throw new NotFoundDomainException($"固定资产不存在：#{assetId}");
+            ?? throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", assetId));
         var ab = store.FindAssetBook(assetId, bookDef.Code)
-            ?? throw new NotFoundDomainException($"固定资产 {asset.Code} 未配置折旧账簿 {bookDef.Code}");
+            ?? throw new NotFoundDomainException(L.T("Fixed asset {0} has no depreciation book {1} set up", asset.Code, bookDef.Code));
 
         var entries = store.ListLedgerEntries(bookId, assetId: assetId, bookCode: bookDef.Code);
         var bal = ComputeBalances(entries, asset.Status == FaStatus.Disposed);
@@ -2090,11 +2090,11 @@ public sealed class FixedAssetService(
     {
         var trimmed = code.Trim();
         if (trimmed == "")
-            throw new ArgumentException($"缺少{roleLabel} G/L 科目代码");
+            throw new ArgumentException(L.T("The {0} G/L account code is missing", roleLabel));
         var acc = gl.M.Accounts.FirstOrDefault(a => a.Code.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException($"{roleLabel} G/L 科目不存在：{trimmed}（请先在科目表中创建或指定有效过账科目）");
+            ?? throw new ArgumentException(L.T("The {0} G/L account does not exist: {1} (create it in the chart of accounts first or give a valid posting account)", roleLabel, trimmed));
         if (gl.InfoOf(acc.Id).Type != AccType.Posting)
-            throw new ArgumentException($"{roleLabel} G/L 科目 {acc.Code}（{acc.Name}）不是过账科目");
+            throw new ArgumentException(L.T("The {0} G/L account {1} ({2}) is not a posting account", roleLabel, acc.Code, acc.Name));
         return acc.Code;
     }
 
@@ -2121,61 +2121,61 @@ public sealed class FixedAssetService(
     static string ResolveCostAccount(GlBook gl, string? requested, bool glRequired)
     {
         if (!string.IsNullOrWhiteSpace(requested))
-            return glRequired ? ValidatePostingAccount(gl, requested, "固定资产原值") : requested.Trim();
+            return glRequired ? ValidatePostingAccount(gl, requested, L.T("Fixed asset cost")) : requested.Trim();
         var fallback = TryFindPostingAccount(gl, "1601", "1600", "1500", "1901", "1405")
             ?? TryFindFirstPostingByPrefix(gl, '1');
         if (fallback != null) return fallback;
         if (glRequired)
-            throw new ArgumentException("找不到可用的固定资产原值过账科目（请在科目表中创建如 1601 固定资产科目，或显式指定 CostAccountCode）");
+            throw new ArgumentException(L.T("No usable posting account for fixed asset cost was found (create one such as 1601 Fixed assets in the chart of accounts, or give CostAccountCode explicitly)"));
         return "";
     }
 
     static string ResolveAccumDepAccount(GlBook gl, string? requested, bool glRequired)
     {
         if (!string.IsNullOrWhiteSpace(requested))
-            return glRequired ? ValidatePostingAccount(gl, requested, "累计折旧") : requested.Trim();
+            return glRequired ? ValidatePostingAccount(gl, requested, L.T("Accumulated depreciation")) : requested.Trim();
         var fallback = TryFindPostingAccount(gl, "1602", "1603", "1610", "1901", "2241")
             ?? TryFindFirstPostingByPrefix(gl, '1');
         if (fallback != null) return fallback;
         if (glRequired)
-            throw new ArgumentException("找不到可用的累计折旧过账科目（请在科目表中创建如 1602 累计折旧科目，或显式指定 AccumDepAccountCode）");
+            throw new ArgumentException(L.T("No usable posting account for accumulated depreciation was found (create one such as 1602 Accumulated depreciation in the chart of accounts, or give AccumDepAccountCode explicitly)"));
         return "";
     }
 
     static string ResolveDepExpenseAccount(GlBook gl, string? requested, bool glRequired)
     {
         if (!string.IsNullOrWhiteSpace(requested))
-            return glRequired ? ValidatePostingAccount(gl, requested, "折旧费用") : requested.Trim();
+            return glRequired ? ValidatePostingAccount(gl, requested, L.T("Depreciation expense")) : requested.Trim();
         var fallback = TryFindPostingAccount(gl, "6602", "6601", "640101", "6711")
             ?? TryFindFirstPostingByPrefix(gl, '6');
         if (fallback != null) return fallback;
         if (glRequired)
-            throw new ArgumentException("找不到可用的折旧费用过账科目（请在科目表中创建如 6602 管理费用科目，或显式指定 DepExpenseAccountCode）");
+            throw new ArgumentException(L.T("No usable posting account for depreciation expense was found (create one such as 6602 Administrative expenses in the chart of accounts, or give DepExpenseAccountCode explicitly)"));
         return "";
     }
 
     static string ResolveGainLossAccount(GlBook gl, string? requested, bool glRequired)
     {
         if (!string.IsNullOrWhiteSpace(requested))
-            return glRequired ? ValidatePostingAccount(gl, requested, "处置损益") : requested.Trim();
+            return glRequired ? ValidatePostingAccount(gl, requested, L.T("Disposal gain/loss")) : requested.Trim();
         // Leave empty when not explicitly specified so disposal automatically routes gains to 6301 and losses to 6711.
         var fallback = TryFindPostingAccount(gl, "6711", "6301", "6602")
             ?? TryFindFirstPostingByPrefix(gl, '6');
         if (fallback == null && glRequired)
-            throw new ArgumentException("找不到可用的处置损益过账科目（请显式指定 GainLossAccountCode）");
+            throw new ArgumentException(L.T("No usable posting account for disposal gain/loss was found (give GainLossAccountCode explicitly)"));
         return "";
     }
 
     static string ResolveDisposalGainOrLossAccount(GlBook gl, string? configured, bool isGain)
     {
         if (!string.IsNullOrWhiteSpace(configured))
-            return ValidatePostingAccount(gl, configured, isGain ? "处置收益" : "处置损失");
+            return ValidatePostingAccount(gl, configured, isGain ? L.T("Disposal gain") : L.T("Disposal loss"));
 
         var fallback = isGain
             ? TryFindPostingAccount(gl, "6301", "600101") ?? TryFindFirstPostingByPrefix(gl, '6')
             : TryFindPostingAccount(gl, "6711", "6602") ?? TryFindFirstPostingByPrefix(gl, '6');
 
-        return fallback ?? throw new ArgumentException($"找不到可用的{(isGain ? "处置收益" : "处置损失")}过账科目");
+        return fallback ?? throw new ArgumentException(L.T("No usable posting account for {0} was found", (isGain ? L.T("Disposal gain") : L.T("Disposal loss"))));
     }
 
     static string ResolveOffsetAccount(GlBook gl, string? requested, string roleLabel, params string[] fallbackCodes)
@@ -2185,7 +2185,7 @@ public sealed class FixedAssetService(
 
         var fallback = TryFindPostingAccount(gl, fallbackCodes);
         if (fallback != null) return fallback;
-        throw new ArgumentException($"找不到可用的{roleLabel}过账科目，请显式指定对方科目代码");
+        throw new ArgumentException(L.T("No usable posting account for {0} was found; give the offset account code explicitly", roleLabel));
     }
 
     // ---------- Validation & Parsing Helpers ----------
@@ -2205,9 +2205,9 @@ public sealed class FixedAssetService(
     static void EnsureAssetOperable(FixedAsset asset)
     {
         if (asset.Status == FaStatus.Disposed)
-            throw new ArgumentException($"固定资产 {asset.Code} 已处置，无法继续操作");
+            throw new ArgumentException(L.T("Fixed asset {0} has been disposed of; no further action is possible", asset.Code));
         if (asset.Blocked)
-            throw new ArgumentException($"固定资产 {asset.Code} 已冻结，无法继续操作");
+            throw new ArgumentException(L.T("Fixed asset {0} is blocked; no further action is possible", asset.Code));
     }
 
     static string NormalizeBookCode(string? bookCode) =>
@@ -2217,7 +2217,7 @@ public sealed class FixedAssetService(
     {
         var code = AccessControlService.NormalizeRequired(raw, label).ToUpperInvariant();
         if (code.Length > 32 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.')))
-            throw new ArgumentException($"{label}仅允许 1-32 位字母、数字、连字符、下划线或点号");
+            throw new ArgumentException(L.T("{0} only allows 1-32 letters, digits, hyphens, underscores or dots", label));
         return code;
     }
 
@@ -2230,11 +2230,11 @@ public sealed class FixedAssetService(
         var contact = gl.M.Contacts.ScanAll().FirstOrDefault(c =>
                 c.Code.Equals(key, StringComparison.OrdinalIgnoreCase) ||
                 c.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException($"找不到{(requireVendor ? "供应商" : "客户")}：{key}");
+            ?? throw new ArgumentException(L.T("{0} not found: {1}", (requireVendor ? L.T("Vendor") : L.T("Customer")), key));
         if (requireVendor && !contact.IsVendor)
-            throw new ArgumentException($"{contact.Name}（{contact.Code}）不是供应商");
+            throw new ArgumentException(L.T("{0} ({1}) is not a vendor", contact.Name, contact.Code));
         if (!requireVendor && !contact.IsCustomer)
-            throw new ArgumentException($"{contact.Name}（{contact.Code}）不是客户");
+            throw new ArgumentException(L.T("{0} ({1}) is not a customer", contact.Name, contact.Code));
         return contact;
     }
 
@@ -2246,7 +2246,7 @@ public sealed class FixedAssetService(
             if (string.IsNullOrWhiteSpace(raw)) continue;
             var tax = gl.M.TaxByCode(raw.Trim());
             if (tax.AmountType == TaxAmountType.FullTax)
-                throw new ArgumentException($"固定资产购置/处置发票不支持全额税税种：{tax.Code}");
+                throw new ArgumentException(L.T("Fixed asset acquisition/disposal invoices do not support full-tax tax types: {0}", tax.Code));
         }
     }
 
@@ -2269,7 +2269,7 @@ public sealed class FixedAssetService(
         "decliningbalance1switchtostraightline" or "declining_balance1_switch_to_straight_line" or "declining_balance_1_switch_to_straight_line" or "db1_sl" or "db1-sl" or "db1/sl" or "余额递减1转直线" => DepreciationMethod.DecliningBalance1SwitchToStraightLine,
         "decliningbalance2switchtostraightline" or "declining_balance2_switch_to_straight_line" or "declining_balance_2_switch_to_straight_line" or "db2_sl" or "db2-sl" or "db2/sl" or "余额递减2转直线" => DepreciationMethod.DecliningBalance2SwitchToStraightLine,
         "manual" or "手工" => DepreciationMethod.Manual,
-        _ => throw new ArgumentException($"不支持的折旧方法：{raw}（可选：StraightLine / DecliningBalance1 / DecliningBalance2 / DecliningBalance1SwitchToStraightLine / DecliningBalance2SwitchToStraightLine / Manual）")
+        _ => throw new ArgumentException(L.T("Unsupported depreciation method: {0} (available: StraightLine / DecliningBalance1 / DecliningBalance2 / DecliningBalance1SwitchToStraightLine / DecliningBalance2SwitchToStraightLine / Manual)", raw))
     };
 
     static FaStatus ParseStatus(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -2278,7 +2278,7 @@ public sealed class FixedAssetService(
         "active" or "在用" or "启用" => FaStatus.Active,
         "disposed" or "已处置" => FaStatus.Disposed,
         "inactive" or "停用" => FaStatus.Inactive,
-        _ => throw new ArgumentException($"不支持的固定资产状态：{raw}（可选：Draft / Active / Disposed / Inactive）")
+        _ => throw new ArgumentException(L.T("Unsupported fixed asset status: {0} (available: Draft / Active / Disposed / Inactive)", raw))
     };
 
     static FaEntryType ParseAdjustmentType(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -2286,14 +2286,14 @@ public sealed class FixedAssetService(
         "writedown" or "write_down" or "write-down" or "减值" => FaEntryType.WriteDown,
         "appreciation" or "revaluation" or "重估增值" or "增值" => FaEntryType.Appreciation,
         "maintenance" or "维护" or "维修" => FaEntryType.Maintenance,
-        _ => throw new ArgumentException($"不支持的调整类型：{raw}（可选：WriteDown / Appreciation / Maintenance）")
+        _ => throw new ArgumentException(L.T("Unsupported adjustment type: {0} (available: WriteDown / Appreciation / Maintenance)", raw))
     };
 
     static string AdjustmentLabel(FaEntryType type) => type switch
     {
-        FaEntryType.WriteDown => "固定资产减值",
-        FaEntryType.Appreciation => "固定资产重估增值",
-        FaEntryType.Maintenance => "固定资产维护费",
+        FaEntryType.WriteDown => L.T("Fixed asset impairment"),
+        FaEntryType.Appreciation => L.T("Fixed asset appreciation"),
+        FaEntryType.Maintenance => L.T("Fixed asset maintenance"),
         _ => type.ToString()
     };
 
@@ -2303,8 +2303,8 @@ public sealed class FixedAssetService(
     {
         ModuleFeature.MultiDepBooks => FeatureSwitches.Few(store.ListAssetBooks(bookId)
             .Where(b => !b.BookCode.Equals(DefaultCompanyBookCode, StringComparison.OrdinalIgnoreCase))
-            .Select(b => $"资产 {store.FindAssetById(bookId, b.AssetId)?.Code ?? $"#{b.AssetId}"} 在折旧账簿 {b.BookCode}")),
-        ModuleFeature.Insurance => FeatureSwitches.Few(store.ListInsurancePolicies(bookId).Select(p => $"保险单 {p.PolicyNo}")),
+            .Select(b => L.T("Asset {0} in depreciation book {1}", store.FindAssetById(bookId, b.AssetId)?.Code ?? $"#{b.AssetId}", b.BookCode))),
+        ModuleFeature.Insurance => FeatureSwitches.Few(store.ListInsurancePolicies(bookId).Select(p => L.T("Insurance policy {0}", p.PolicyNo))),
         _ => []
     };
 }

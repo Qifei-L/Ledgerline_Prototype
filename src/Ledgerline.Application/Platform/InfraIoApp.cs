@@ -30,7 +30,7 @@ public sealed class InfraIoApp(
         var r = mail.UpsertAccount(req);
         var saved = r.Account;
         access.Log(actor, null, r.Created ? AuditAction.MailAccountCreated : AuditAction.MailAccountUpdated, saved.Code,
-            $"{(r.Created ? "新增" : "更新")}邮件账户 {saved.Code}（{saved.FromAddress}，默认={saved.IsDefault}，启用={saved.Active}）", true, ip);
+            L.T("{0} mail account {1} ({2}, default={3}, enabled={4})", (r.Created ? L.T("Added") : L.T("Updated")), saved.Code, saved.FromAddress, saved.IsDefault, saved.Active), true, ip);
         return saved;
     }
 
@@ -39,7 +39,7 @@ public sealed class InfraIoApp(
         var actor = access.RequireActiveUser(userId);
         access.RequirePermission(userId, null, Permissions.SettingsManage);
         var removedCode = mail.DeleteAccount(accountId);
-        access.Log(actor, null, AuditAction.MailAccountDeleted, removedCode, $"删除邮件账户 #{accountId}（{removedCode}）", true, ip);
+        access.Log(actor, null, AuditAction.MailAccountDeleted, removedCode, L.T("Deleted mail account #{0} ({1})", accountId, removedCode), true, ip);
         return true;
     }
 
@@ -56,7 +56,7 @@ public sealed class InfraIoApp(
         var saved = mail.UpsertScenario(bookId, req);
         var book = RequireBook(bookId);
         access.Log(actor, bookId, AuditAction.MailScenarioUpdated, $"{book.Code}:{req.Scenario}",
-            $"更新账套 {book.Code} 邮件场景 {req.Scenario}（账户={saved.AccountCode}，启用={saved.Active}）", true, ip);
+            L.T("Updated mail scenario {1} of book {0} (account={2}, enabled={3})", book.Code, req.Scenario, saved.AccountCode, saved.Active), true, ip);
         return saved;
     }
 
@@ -76,7 +76,7 @@ public sealed class InfraIoApp(
         var record = await mail.SendByScenarioAsync(actor.DisplayName, bookId, scenario, to, tokens, attachments, cc, ct);
         var book = RequireBook(bookId);
         access.Log(actor, bookId, AuditAction.MailSent, $"{book.Code}:{scenario}",
-            $"发送邮件 [{scenario}] 至 {string.Join(", ", record.To)}，状态={record.Status}{(record.Error == null ? "" : $"，错误={record.Error}")}",
+            L.T("Sent mail [{0}] to {1}, status={2}{3}", scenario, string.Join(", ", record.To), record.Status, (record.Error == null ? "" : L.T(", error={0}", record.Error))),
             !record.Status.Equals("Failed", StringComparison.OrdinalIgnoreCase), ip);
         return record;
     }
@@ -94,7 +94,7 @@ public sealed class InfraIoApp(
             if (!access.HasPermission(userId, bookId, Permissions.ArWrite) &&
                 !access.HasPermission(userId, bookId, Permissions.SettingsManage))
             {
-                throw new ForbiddenDomainException($"缺少所需权限：{Permissions.ArWrite}", Permissions.ArWrite);
+                throw new ForbiddenDomainException(L.T("Missing required permission: {0}", Permissions.ArWrite), Permissions.ArWrite);
             }
             return;
         }
@@ -104,7 +104,7 @@ public sealed class InfraIoApp(
             if (!access.HasPermission(userId, bookId, Permissions.GlPost) &&
                 !access.HasPermission(userId, bookId, Permissions.SettingsManage))
             {
-                throw new ForbiddenDomainException($"缺少所需权限：{Permissions.GlPost}", Permissions.GlPost);
+                throw new ForbiddenDomainException(L.T("Missing required permission: {0}", Permissions.GlPost), Permissions.GlPost);
             }
             return;
         }
@@ -113,11 +113,11 @@ public sealed class InfraIoApp(
     }
 
     BookRecord RequireBook(int bookId) =>
-        books.FindRecord(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        books.FindRecord(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
 
     // ---------- 批量导入 ----------
 
-    static readonly ApprovalRequirement ImportNoApproval = ApprovalRequirement.Exempt("批量导入、应用配置包，沿用原来不走审批");
+    static ApprovalRequirement ImportNoApproval => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Bulk import and applying configuration packages keep the original no-approval behavior")));
 
     /// 读文件是技术活，先做；写账本经统一入口：真导入走 Write（锁、操作人、保存由入口做），试导入走 Read。
     /// 审计沿用原来的那一行（入口不再另记）。
@@ -142,10 +142,10 @@ public sealed class InfraIoApp(
                 ImportEntityKind.Items => AuditAction.ImportItems,
                 ImportEntityKind.ExchangeRates => AuditAction.ImportExchangeRates,
                 ImportEntityKind.OpeningBalances => AuditAction.ImportOpeningBalances,
-                _ => throw new ArgumentException($"不支持的导入类型：{kind}")
+                _ => throw new ArgumentException(L.T("Unsupported import type: {0}", kind))
             };
             access.Log(actor, bookId, action, rec.Code,
-                $"批量导入 {kind}：总计 {result.TotalRows} 行，有效 {result.ValidRows}，已导入 {result.ImportedCount}，跳过 {result.SkippedCount}，错误 {result.Errors.Count}",
+                L.T("Bulk import {0}: {1} rows in total, {2} valid, {3} imported, {4} skipped, {5} errors", kind, result.TotalRows, result.ValidRows, result.ImportedCount, result.SkippedCount, result.Errors.Count),
                 result.Errors.Count == 0, c.Ip);
         }
         return result;
@@ -159,7 +159,7 @@ public sealed class InfraIoApp(
             if (access.HasPermission(userId, bookId, Permissions.SettingsManage)) return Permissions.SettingsManage;
             if (access.HasPermission(userId, bookId, Permissions.ArWrite)) return Permissions.ArWrite;
             if (access.HasPermission(userId, bookId, Permissions.ApWrite)) return Permissions.ApWrite;
-            throw new ForbiddenDomainException($"缺少所需权限：{Permissions.SettingsManage}", Permissions.SettingsManage);
+            throw new ForbiddenDomainException(L.T("Missing required permission: {0}", Permissions.SettingsManage), Permissions.SettingsManage);
         }
 
         var required = kind switch
@@ -182,7 +182,7 @@ public sealed class InfraIoApp(
         access.RequirePermission(userId, bookId, Permissions.SettingsRead);
         var snapshot = packages.ExportBookPackage(bookId, packageCode, name);
         access.Log(actor, bookId, AuditAction.ConfigPackageExported, snapshot.PackageCode,
-            $"导出配置包 {snapshot.PackageCode}（科目 {snapshot.Accounts.Count}、税种 {snapshot.Taxes.Count}、税务映射 {snapshot.FiscalPositions.Count}、付款条件 {snapshot.PaymentTerms.Count}、仓库 {snapshot.Locations.Count}）",
+            L.T("Exported configuration package {0} (accounts {1}, tax types {2}, tax mappings {3}, payment terms {4}, warehouses {5})", snapshot.PackageCode, snapshot.Accounts.Count, snapshot.Taxes.Count, snapshot.FiscalPositions.Count, snapshot.PaymentTerms.Count, snapshot.Locations.Count),
             true, ip);
         return snapshot;
     }
@@ -202,7 +202,7 @@ public sealed class InfraIoApp(
         if (!dryRun)
         {
             access.Log(actor, bookId, AuditAction.ConfigPackageApplied, r.PackageCode,
-                $"应用配置包 {r.PackageCode} 至账套 {r.BookCode}：科目 +{r.AccountsAdded}，税种 +{r.TaxesAdded}，税务映射 +{r.FiscalPositionsAdded}，付款条件 +{r.PaymentTermsAdded}，仓库 +{r.LocationsAdded}",
+                L.T("Applied configuration package {0} to book {1}: accounts +{2}, tax types +{3}, tax mappings +{4}, payment terms +{5}, warehouses +{6}", r.PackageCode, r.BookCode, r.AccountsAdded, r.TaxesAdded, r.FiscalPositionsAdded, r.PaymentTermsAdded, r.LocationsAdded),
                 true, c.Ip);
         }
         return r;

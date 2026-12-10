@@ -84,7 +84,7 @@ public sealed class PostgresWmsStore : IWmsStore
                 b.LocationCode.Equals(copy.LocationCode, StringComparison.OrdinalIgnoreCase) &&
                 b.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
             {
-                throw new ConflictDomainException($"仓库 {copy.LocationCode} 下库位编码已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("The bin code already exists in warehouse {0}: {1}", copy.LocationCode, copy.Code));
             }
 
             copy.Id = _books.AllocateId(s, "warehouse_bin", copy.Id);
@@ -100,7 +100,7 @@ public sealed class PostgresWmsStore : IWmsStore
         {
             using var s = _books.Write(bin.BookId);
             if (_bins.One(s, bin.Id) is not { } existing || existing.BookId != bin.BookId)
-                throw new NotFoundDomainException($"库位不存在：#{bin.Id}");
+                throw new NotFoundDomainException(L.T("Bin does not exist: #{0}", bin.Id));
 
             var copy = bin.Clone();
             copy.LocationCode = existing.LocationCode;
@@ -257,7 +257,7 @@ public sealed class PostgresWmsStore : IWmsStore
 
             using var s = _books.Write(copy.BookId);
             if (_activities.Select(s, "book_id = $1", copy.BookId).Any(a => a.BookId == copy.BookId && a.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"仓库作业单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The warehouse activity no. already exists: {0}", copy.No));
 
             copy.Id = _books.AllocateId(s, "warehouse_activity", copy.Id);
             _activities.Insert(s, copy);
@@ -272,7 +272,7 @@ public sealed class PostgresWmsStore : IWmsStore
         {
             using var s = _books.Write(activity.BookId);
             if (_activities.One(s, activity.Id) is not { } existing || existing.BookId != activity.BookId)
-                throw new NotFoundDomainException($"仓库作业单不存在：#{activity.Id}");
+                throw new NotFoundDomainException(L.T("Warehouse activity does not exist: #{0}", activity.Id));
 
             var copy = activity.Clone();
             copy.No = existing.No;
@@ -326,7 +326,7 @@ public sealed class PostgresWmsStore : IWmsStore
 
             using var s = _books.Write(copy.BookId);
             if (_transferOrders.Select(s, "book_id = $1", copy.BookId).Any(o => o.BookId == copy.BookId && o.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"调拨单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The transfer order no. already exists: {0}", copy.No));
 
             copy.Id = _books.AllocateId(s, "transfer_order", copy.Id);
             _transferOrders.Insert(s, copy);
@@ -341,7 +341,7 @@ public sealed class PostgresWmsStore : IWmsStore
         {
             using var s = _books.Write(order.BookId);
             if (_transferOrders.One(s, order.Id) is not { } existing || existing.BookId != order.BookId)
-                throw new NotFoundDomainException($"调拨单不存在：#{order.Id}");
+                throw new NotFoundDomainException(L.T("Transfer order does not exist: #{0}", order.Id));
 
             var copy = order.Clone();
             copy.No = existing.No;

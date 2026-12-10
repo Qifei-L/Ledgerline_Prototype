@@ -46,7 +46,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
                 ? (isDebitNote ? AuditAction.TradeDebitNoteCopiedAndPosted : AuditAction.TradeCreditMemoCopiedAndPosted)
                 : (isDebitNote ? AuditAction.TradeDebitNoteCopied : AuditAction.TradeCreditMemoCopied), gl =>
             {
-                var orig = gl.Doc(r.InvoiceNo) ?? throw new NotFoundDomainException($"找不到原发票：{r.InvoiceNo}");
+                var orig = gl.Doc(r.InvoiceNo) ?? throw new NotFoundDomainException(L.T("Original invoice not found: {0}", r.InvoiceNo));
                 var isSales = orig.Kind == GlKind.SalesInvoice;
                 var kind = isDebitNote
                     ? (isSales ? NoteDocKind.SalesDebitNote : NoteDocKind.PurchaseDebitNote)
@@ -58,11 +58,11 @@ public sealed class NotesApp(BookCommandExecutor exec)
             }, NoteNo);
 
     public DraftNoteView UpdateNote(Caller c, bool isDebitNote, string no, NoteDraftReq r) =>
-        exec.Write(c, NoteWritePermByNo(no), ApprovalRequirement.Exempt(isDebitNote ? "借项通知单草稿修改" : "贷项通知单草稿修改"),
+        exec.Write(c, NoteWritePermByNo(no), ApprovalRequirement.Exempt(isDebitNote ? L.T("Debit memo draft change") : L.T("Credit memo draft change")),
             isDebitNote ? AuditAction.TradeDebitNoteSaved : AuditAction.TradeCreditMemoSaved, gl => DraftOf(gl, NoteOps.UpdateNoteDraft(gl, no, r)), v => v.No);
 
     public DeletedView<string> DeleteNote(Caller c, bool isDebitNote, string no) =>
-        exec.Write(c, NoteWritePermByNo(no), ApprovalRequirement.Exempt(isDebitNote ? "借项通知单草稿删除" : "贷项通知单草稿删除"),
+        exec.Write(c, NoteWritePermByNo(no), ApprovalRequirement.Exempt(isDebitNote ? L.T("Debit memo draft deletion") : L.T("Credit memo draft deletion")),
             isDebitNote ? AuditAction.TradeDebitNoteDeleted : AuditAction.TradeCreditMemoDeleted, gl =>
             {
                 NoteOps.DeleteNoteDraft(gl, no);
@@ -84,7 +84,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl =>
         {
             var d = NoteOps.Draft(gl.M, no);
-            if (d.Kind.IsDebitNote() != isDebitNote) throw new NotFoundDomainException($"找不到{(isDebitNote ? "借项通知单" : "贷项通知单")}：{no}");
+            if (d.Kind.IsDebitNote() != isDebitNote) throw new NotFoundDomainException(L.T("{0} not found: {1}", (isDebitNote ? L.T("Debit memo") : L.T("Credit memo")), no));
             return DraftOf(gl, d);
         });
 
@@ -93,7 +93,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
     {
         var kind = isDebitNote ? NoteText.ParseDebitSide(r.Side) : NoteText.ParseCreditSide(r.Side);
         return exec.Write(c, kind.IsSales() ? Permissions.ArWrite : Permissions.ApWrite,
-            ApprovalRequirement.Exempt(isDebitNote ? "借项通知单草稿修改" : "贷项通知单草稿修改"),
+            ApprovalRequirement.Exempt(isDebitNote ? L.T("Debit memo draft change") : L.T("Credit memo draft change")),
             isDebitNote ? AuditAction.TradeDebitNoteSaved : AuditAction.TradeCreditMemoSaved,
             gl => DraftOf(gl, NoteOps.SaveNoteDraft(gl, kind, no, r)), v => v.No);
     }
@@ -108,7 +108,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
             var net = d.Lines.Sum(l => l.Amount);
             var p = NoteOps.PreviewNoteDraft(gl, no);
             var cv = p.Error == null ? p.Cv.LastOrDefault() : null;
-            if (cv == null) return new NoteTotalsView(p.Error ?? "试过账没有得出往来分录", net, 0m, net, cur, null, baseCur);
+            if (cv == null) return new NoteTotalsView(p.Error ?? L.T("The trial posting produced no customer/vendor entries"), net, 0m, net, cur, null, baseCur);
             var total = Math.Abs(cv.Amount);
             return new NoteTotalsView(null, net, total - net, total, cur, d.Currency == "" ? null : Math.Abs(cv.AmountLcy), baseCur,
                 TradeViews.ParallelTotals(gl, p));
@@ -128,9 +128,9 @@ public sealed class NotesApp(BookCommandExecutor exec)
     public IReadOnlyList<InvoiceCopyLineView> InvoiceCopyLines(Caller c, string invoiceNo, bool forDebitNote) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
-            var orig = gl.Doc(invoiceNo.Trim()) ?? throw new NotFoundDomainException($"找不到原发票：{invoiceNo}");
+            var orig = gl.Doc(invoiceNo.Trim()) ?? throw new NotFoundDomainException(L.T("Original invoice not found: {0}", invoiceNo));
             if (!orig.Posted || orig.Kind is not (GlKind.SalesInvoice or GlKind.PurchaseInvoice))
-                throw new ValidationDomainException($"{orig.No} 不是已过账的销售 / 采购发票");
+                throw new ValidationDomainException(L.T("{0} is not a posted sales / purchase invoice", orig.No));
             var returned = gl.ReturnedQtys(orig);
             var list = new List<InvoiceCopyLineView>();
             for (var i = 0; i < orig.Lines.Count; i++)
@@ -148,7 +148,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         });
 
     public CreditMemoAppliedView ApplyCreditMemo(Caller c, string no, ApplyCreditMemoReq r) =>
-        exec.Write(c, ApplyPermByNo(no), ApprovalRequirement.Exempt("贷项通知单核销"), AuditAction.TradeCreditMemoApplied, gl =>
+        exec.Write(c, ApplyPermByNo(no), ApprovalRequirement.Exempt(L.T("Credit memo application")), AuditAction.TradeCreditMemoApplied, gl =>
         {
             var (appNo, e) = NoteOps.ApplyCreditMemo(gl, no, r);
             return new CreditMemoAppliedView(appNo, e.DocNo, e.No, e.Open, e.Remaining, e.RemainingLcy);
@@ -170,17 +170,17 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl => ReturnOrderOf(gl, ReturnOrderOps.Order(gl.M, no)));
 
     public ReturnOrderView NewReturnOrder(Caller c, ReturnOrderReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("退货订单草稿"), AuditAction.TradeReturnOrderCreated,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Return order draft")), AuditAction.TradeReturnOrderCreated,
             gl => ReturnOrderOf(gl, ReturnOrderOps.NewReturnOrder(gl, r)), v => v.No);
 
     /// 保存退货订单（页面边填边存）：no = null 新建；还没收货 / 发货 / 开贷项过的才能改。往来方、行可以先不全，收货 / 发货 / 开贷项时才查。
     public ReturnOrderView SaveReturnOrder(Caller c, string? no, ReturnOrderReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("退货订单草稿"), AuditAction.TradeReturnOrderSaved,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Return order draft")), AuditAction.TradeReturnOrderSaved,
             gl => ReturnOrderOf(gl, ReturnOrderOps.SaveReturnOrder(gl, no, r)), v => v.No);
 
     /// 删除退货订单：只有还没收货 / 发货 / 开贷项过的。
     public DeletedView<string> DeleteReturnOrder(Caller c, string no) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("退货订单草稿"), AuditAction.TradeReturnOrderDeleted,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Return order draft")), AuditAction.TradeReturnOrderDeleted,
             gl => new DeletedView<string>(ReturnOrderOps.DeleteReturnOrder(gl.M, no).No), v => v.Deleted);
 
     /// 退货订单卡片要选的（界面只读）。
@@ -202,11 +202,11 @@ public sealed class NotesApp(BookCommandExecutor exec)
             gl => PostedOf(gl, ReturnOrderOps.CreditReturnOrder(gl, no, r)), v => $"{no} → {v.No}");
 
     public ReturnDocView UndoReturnReceipt(Caller c, string no, UndoLinesReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("撤销销售退货收货"), AuditAction.TradeReturnReceiptUndone,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Undo sales return receipt")), AuditAction.TradeReturnReceiptUndone,
             gl => ReturnDoc(gl, ReturnOrderOps.UndoReturnReceipt(gl, no, r)), v => $"{no} → {v.No}");
 
     public ReturnDocView UndoReturnShipment(Caller c, string no, UndoLinesReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("撤销采购退货发货"), AuditAction.TradeReturnShipmentUndone,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Undo purchase return shipment")), AuditAction.TradeReturnShipmentUndone,
             gl => ReturnDoc(gl, ReturnOrderOps.UndoReturnShipment(gl, no, r)), v => $"{no} → {v.No}");
 
     // ---------- 已退未开票 ----------
@@ -388,7 +388,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
             : doc.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo))
             return PostedOf(gl, doc);
 
-        throw new NotFoundDomainException($"找不到{(isDebitNote ? "借项通知单" : "贷项通知单")}：{no}");
+        throw new NotFoundDomainException(L.T("{0} not found: {1}", (isDebitNote ? L.T("Debit memo") : L.T("Credit memo")), no));
     }
 
     static List<string> Taxes(GlBook gl, IEnumerable<int> ids) =>
@@ -428,7 +428,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         var draft = gl.M.NoteDrafts.ByPostedDocNo(d.No, true);
         var isSales = d.Kind is GlKind.SalesCreditMemo or GlKind.SalesDebitNote;
         var cv = gl.CvEntries.OfDoc(d.Id, d.No).FirstOrDefault();
-        return new PostedNoteView(d.Id, d.No, draft?.No, d.Kind.ToString(), d.Kind.Text(), isSales ? "sales" : "purchase", "Posted", "已过账", false,
+        return new PostedNoteView(d.Id, d.No, draft?.No, d.Kind.ToString(), d.Kind.Text(), isSales ? "sales" : "purchase", "Posted", L.T("Posted"), false,
             d.ContactId.Value, gl.M.ContactById(d.ContactId)?.Name, D(d.Date), D(d.DueDate), d.LocationId == 0 ? null : gl.M.LocName(d.LocationId),
             d.Currency == "" ? null : d.Currency, d.Currency == "" ? null : d.Rate, d.ExtDocNo == "" ? null : d.ExtDocNo,
             d.OriginalDocNo != "" ? d.OriginalDocNo : (d.AppliesToDocId == 0 ? null : gl.Doc(d.AppliesToDocId)?.No),

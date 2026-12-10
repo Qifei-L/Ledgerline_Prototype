@@ -141,7 +141,7 @@ public static class TradeViews
     /// 从税务分录取税额（本位币）。过不了账时只给行金额合计和原因。
     public static DocTotalsView Totals(GlBook gl, string? currency, decimal lineNet, Func<object?> post)
     {
-        var p = gl.DryRunForTotals("合计", post);
+        var p = gl.DryRunForTotals(L.T("Total"), post);
         var cur = string.IsNullOrEmpty(currency) ? null : currency;
         if (p.Error != null) return new DocTotalsView(cur, lineNet, null, null, null, null, p.Error);
         var cv = p.Cv.FirstOrDefault();

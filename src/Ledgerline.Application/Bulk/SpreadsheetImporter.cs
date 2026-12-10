@@ -21,11 +21,11 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
     public IReadOnlyList<SpreadsheetRow> Parse(string content)
     {
         if (string.IsNullOrWhiteSpace(content))
-            throw new ArgumentException("导入内容不能为空");
+            throw new ArgumentException(L.T("The import content cannot be empty"));
 
         var rows = ParseTabularContent(content);
         if (rows.Count == 0)
-            throw new ArgumentException("未解析到任何数据行（请确认包含表头行和至少一行数据）");
+            throw new ArgumentException(L.T("No data rows were parsed (make sure there is a header row and at least one data row)"));
 
         return rows.Select(r => new SpreadsheetRow(r.RowNumber, r.Values)).ToList();
     }
@@ -40,7 +40,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             ImportEntityKind.Items => ImportItems(gl, parsed, dryRun),
             ImportEntityKind.ExchangeRates => ImportExchangeRates(gl, parsed, dryRun),
             ImportEntityKind.OpeningBalances => ImportOpeningBalances(gl, parsed, dryRun),
-            _ => throw new ArgumentException($"不支持的导入类型：{kind}")
+            _ => throw new ArgumentException(L.T("Unsupported import type: {0}", kind))
         };
     }
 
@@ -59,29 +59,29 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
 
         foreach (var row in rows)
         {
-            var code = row.Get("code", "accountcode", "accountno", "no", "科目代码", "科目编号", "代码");
-            var name = row.Get("name", "accountname", "科目名称", "名称");
-            var type = row.Get("type", "accounttype", "科目类型", "类型");
-            var totaling = row.Get("totaling", "合计范围");
-            var dept = row.Get("dept", "department", "部门");
-            var project = row.Get("project", "项目");
+            var code = row.Get("code", "accountcode", "accountno", "no", L.InChinese("Account code"), L.InChinese("Account number"), L.InChinese("Code"));
+            var name = row.Get("name", "accountname", L.InChinese("Account name"), L.InChinese("Name"));
+            var type = row.Get("type", "accounttype", L.InChinese("Account type"), L.InChinese("Type"));
+            var totaling = row.Get("totaling", L.InChinese("Totaling range"));
+            var dept = row.Get("dept", "department", L.InChinese("Department"));
+            var project = row.Get("project", L.InChinese("Project"));
 
             var rowHasError = false;
             if (string.IsNullOrWhiteSpace(code))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Code", "科目代码必填"));
+                errors.Add(new ImportRowError(row.RowNumber, "Code", L.T("Account code is required")));
                 rowHasError = true;
             }
             if (string.IsNullOrWhiteSpace(name))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Name", "科目名称必填"));
+                errors.Add(new ImportRowError(row.RowNumber, "Name", L.T("Account name is required")));
                 rowHasError = true;
             }
 
             AccType parsedType = AccType.Posting;
             if (!string.IsNullOrWhiteSpace(type) && !TryParseAccType(type, out parsedType))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Type", $"科目类型无效：{type}（可选 posting / heading / begin-total / end-total / total）"));
+                errors.Add(new ImportRowError(row.RowNumber, "Type", L.T("Invalid account type: {0} (available: posting / heading / begin-total / end-total / total)", type)));
                 rowHasError = true;
             }
 
@@ -90,7 +90,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             if (existing.Contains(code!) || !seenInBatch.Add(code!))
             {
                 skipped++;
-                AddPreview(preview, $"Row {row.RowNumber}: [SKIP] Account {code} {name}（已存在或重复）");
+                AddPreview(preview, L.T("Row {0}: [SKIP] Account {1} {2} (already exists or duplicate)", row.RowNumber, code, name));
                 continue;
             }
 
@@ -138,26 +138,26 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
 
         foreach (var row in rows)
         {
-            var name = row.Get("name", "contactname", "partyname", "往来方", "往来方名称", "名称");
-            var code = row.Get("code", "contactcode", "no", "代码", "编号");
-            var customerRaw = row.Get("customer", "iscustomer", "客户", "是否客户");
-            var vendorRaw = row.Get("vendor", "isvendor", "供应商", "是否供应商");
-            var genBus = row.Get("genbuspostinggroup", "genbus", "一般业务过账组");
-            var custGrp = row.Get("customerpostinggroup", "customergroup", "客户过账组");
-            var vendGrp = row.Get("vendorpostinggroup", "vendorgroup", "供应商过账组");
-            var vatRegNo = row.Get("vatregistrationno", "vatregno", "taxid", "税号", "增值税登记号");
-            var country = row.Get("country", "国家");
-            var fiscalPos = row.Get("fiscalposition", "税务映射规则");
-            var currency = row.Get("currencycode", "currency", "币种");
-            var payTerms = row.Get("paymenttermscode", "paymentterms", "付款条件");
-            var creditLimitRaw = row.Get("creditlimit", "信用额度");
-            var email = row.Get("email", "邮箱");
-            var phone = row.Get("phone", "电话");
+            var name = row.Get("name", "contactname", "partyname", L.InChinese("Customer/vendor"), L.InChinese("Customer/vendor name"), L.InChinese("Name"));
+            var code = row.Get("code", "contactcode", "no", L.InChinese("Code"), L.InChinese("Number"));
+            var customerRaw = row.Get("customer", "iscustomer", L.InChinese("Customer"), L.InChinese("Is customer"));
+            var vendorRaw = row.Get("vendor", "isvendor", L.InChinese("Vendor"), L.InChinese("Is vendor"));
+            var genBus = row.Get("genbuspostinggroup", "genbus", L.InChinese("Gen. business posting group"));
+            var custGrp = row.Get("customerpostinggroup", "customergroup", L.InChinese("Customer posting group"));
+            var vendGrp = row.Get("vendorpostinggroup", "vendorgroup", L.InChinese("Vendor posting group"));
+            var vatRegNo = row.Get("vatregistrationno", "vatregno", "taxid", L.InChinese("Tax no."), L.InChinese("VAT registration no."));
+            var country = row.Get("country", L.InChinese("Country (alias)"));
+            var fiscalPos = row.Get("fiscalposition", L.InChinese("Tax mapping rules (alias)"));
+            var currency = row.Get("currencycode", "currency", L.InChinese("Currency"));
+            var payTerms = row.Get("paymenttermscode", "paymentterms", L.InChinese("Payment terms (alias)"));
+            var creditLimitRaw = row.Get("creditlimit", L.InChinese("Credit limit"));
+            var email = row.Get("email", L.InChinese("Email address"));
+            var phone = row.Get("phone", L.InChinese("Telephone"));
 
             var rowHasError = false;
             if (string.IsNullOrWhiteSpace(name))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Name", "往来方名称必填"));
+                errors.Add(new ImportRowError(row.RowNumber, "Name", L.T("Customer/vendor name is required")));
                 rowHasError = true;
             }
 
@@ -166,7 +166,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             {
                 if (!TryParseBool(customerRaw, out var b))
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "Customer", $"无法解析布尔值：{customerRaw}"));
+                    errors.Add(new ImportRowError(row.RowNumber, "Customer", L.T("Cannot parse boolean value: {0}", customerRaw)));
                     rowHasError = true;
                 }
                 else isCustomer = b;
@@ -177,7 +177,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             {
                 if (!TryParseBool(vendorRaw, out var b))
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "Vendor", $"无法解析布尔值：{vendorRaw}"));
+                    errors.Add(new ImportRowError(row.RowNumber, "Vendor", L.T("Cannot parse boolean value: {0}", vendorRaw)));
                     rowHasError = true;
                 }
                 else isVendor = b;
@@ -188,7 +188,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             {
                 if (!TryParseDecimal(creditLimitRaw, out var cl) || cl < 0)
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "CreditLimit", $"信用额度无效：{creditLimitRaw}"));
+                    errors.Add(new ImportRowError(row.RowNumber, "CreditLimit", L.T("Invalid credit limit: {0}", creditLimitRaw)));
                     rowHasError = true;
                 }
                 else creditLimit = cl;
@@ -196,31 +196,31 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
 
             if (!string.IsNullOrWhiteSpace(custGrp) && gl.M.CustomerGroups.All(g => g.Code != custGrp))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "CustomerPostingGroup", $"找不到客户过账组：{custGrp}"));
+                errors.Add(new ImportRowError(row.RowNumber, "CustomerPostingGroup", L.T("Customer posting group not found: {0}", custGrp)));
                 rowHasError = true;
             }
             if (!string.IsNullOrWhiteSpace(vendGrp) && gl.M.VendorGroups.All(g => g.Code != vendGrp))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "VendorPostingGroup", $"找不到供应商过账组：{vendGrp}"));
+                errors.Add(new ImportRowError(row.RowNumber, "VendorPostingGroup", L.T("Vendor posting group not found: {0}", vendGrp)));
                 rowHasError = true;
             }
             if (!string.IsNullOrWhiteSpace(fiscalPos) &&
                 gl.M.FiscalPositions.All(f => !f.Code.Equals(fiscalPos, StringComparison.OrdinalIgnoreCase)))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "FiscalPosition", $"找不到税务映射规则：{fiscalPos}"));
+                errors.Add(new ImportRowError(row.RowNumber, "FiscalPosition", L.T("Tax mapping rule not found: {0}", fiscalPos)));
                 rowHasError = true;
             }
             if (!string.IsNullOrWhiteSpace(currency) &&
                 !currency.Equals(gl.M.Company.Currency, StringComparison.OrdinalIgnoreCase) &&
                 gl.M.Currencies.All(c => !c.Code.Equals(currency, StringComparison.OrdinalIgnoreCase)))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "CurrencyCode", $"找不到币种：{currency}"));
+                errors.Add(new ImportRowError(row.RowNumber, "CurrencyCode", L.T("Currency not found: {0}", currency)));
                 rowHasError = true;
             }
             if (!string.IsNullOrWhiteSpace(payTerms) &&
                 gl.M.PaymentTermsList.All(p => !p.Code.Equals(payTerms, StringComparison.OrdinalIgnoreCase)))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "PaymentTermsCode", $"找不到付款条件：{payTerms}"));
+                errors.Add(new ImportRowError(row.RowNumber, "PaymentTermsCode", L.T("Payment terms not found: {0}", payTerms)));
                 rowHasError = true;
             }
 
@@ -230,7 +230,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
                 (!string.IsNullOrWhiteSpace(code) && (existingCodes.Contains(code!) || !seenCodes.Add(code!))))
             {
                 skipped++;
-                AddPreview(preview, $"Row {row.RowNumber}: [SKIP] Contact {name}（已存在或重复）");
+                AddPreview(preview, L.T("Row {0}: [SKIP] Contact {1} (already exists or duplicate)", row.RowNumber, name));
                 continue;
             }
 
@@ -289,23 +289,23 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
 
         foreach (var row in rows)
         {
-            var name = row.Get("name", "itemname", "商品名称", "名称");
-            var unit = row.Get("unit", "baseunit", "单位", "基本计量单位");
-            var type = row.Get("type", "itemtype", "类型", "商品类型");
-            var category = row.Get("category", "itemcategory", "类别", "商品类别");
-            var costing = row.Get("costingmethod", "costing", "计价方法");
-            var genProd = row.Get("genprodpostinggroup", "genprod", "一般产品过账组");
-            var invGrp = row.Get("inventorypostinggroup", "invgroup", "存货过账组");
-            var priceRaw = row.Get("unitprice", "price", "单价");
-            var stdCostRaw = row.Get("standardcost", "cost", "标准成本");
-            var taxesRaw = row.Get("taxes", "tax", "税种");
-            var salesTaxesRaw = row.Get("salestaxes", "销售税种");
-            var purchaseTaxesRaw = row.Get("purchasetaxes", "采购税种");
+            var name = row.Get("name", "itemname", L.InChinese("Item name"), L.InChinese("Name"));
+            var unit = row.Get("unit", "baseunit", L.InChinese("Unit"), L.InChinese("Base unit of measure (alias)"));
+            var type = row.Get("type", "itemtype", L.InChinese("Type"), L.InChinese("Item type"));
+            var category = row.Get("category", "itemcategory", L.InChinese("Category (short)"), L.InChinese("Item category (alias)"));
+            var costing = row.Get("costingmethod", "costing", L.InChinese("Costing method (alias)"));
+            var genProd = row.Get("genprodpostinggroup", "genprod", L.InChinese("Gen. product posting group (alias)"));
+            var invGrp = row.Get("inventorypostinggroup", "invgroup", L.InChinese("Inventory posting group (alias)"));
+            var priceRaw = row.Get("unitprice", "price", L.InChinese("Unit price (alias)"));
+            var stdCostRaw = row.Get("standardcost", "cost", L.InChinese("Standard cost (alias)"));
+            var taxesRaw = row.Get("taxes", "tax", L.InChinese("Tax (alias)"));
+            var salesTaxesRaw = row.Get("salestaxes", L.InChinese("Sales tax (alias)"));
+            var purchaseTaxesRaw = row.Get("purchasetaxes", L.InChinese("Purchase tax (alias)"));
 
             var rowHasError = false;
             if (string.IsNullOrWhiteSpace(name))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Name", "商品名称必填"));
+                errors.Add(new ImportRowError(row.RowNumber, "Name", L.T("Item name is required")));
                 rowHasError = true;
             }
 
@@ -314,7 +314,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             {
                 if (!TryParseDecimal(priceRaw, out var p) || p < 0)
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "UnitPrice", $"单价无效：{priceRaw}"));
+                    errors.Add(new ImportRowError(row.RowNumber, "UnitPrice", L.T("Invalid unit price: {0}", priceRaw)));
                     rowHasError = true;
                 }
                 else unitPrice = p;
@@ -325,7 +325,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             {
                 if (!TryParseDecimal(stdCostRaw, out var c) || c < 0)
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "StandardCost", $"标准成本无效：{stdCostRaw}"));
+                    errors.Add(new ImportRowError(row.RowNumber, "StandardCost", L.T("Invalid standard cost: {0}", stdCostRaw)));
                     rowHasError = true;
                 }
                 else stdCost = c;
@@ -333,7 +333,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
 
             if (!string.IsNullOrWhiteSpace(category) && gl.M.Categories.All(c => c.Code != category))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Category", $"找不到商品类别：{category}"));
+                errors.Add(new ImportRowError(row.RowNumber, "Category", L.T("Item category not found: {0}", category)));
                 rowHasError = true;
             }
 
@@ -343,7 +343,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
                 if (CodeEnum.TryParse<CostingMethod>(costing, out var cm)) costingMethod = cm;
                 else
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "CostingMethod", $"计价方法无效：{costing}（average / fifo / standard / specific）"));
+                    errors.Add(new ImportRowError(row.RowNumber, "CostingMethod", L.T("Invalid costing method: {0} (average / fifo / standard / specific)", costing)));
                     rowHasError = true;
                 }
             }
@@ -354,7 +354,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
                 if (CodeEnum.TryParse<ItemType>(type, out var it)) itemType = it;
                 else
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "Type", $"商品类型无效：{type}（inventory / service / non-inventory）"));
+                    errors.Add(new ImportRowError(row.RowNumber, "Type", L.T("Invalid item type: {0} (inventory / service / non-inventory)", type)));
                     rowHasError = true;
                 }
             }
@@ -366,7 +366,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             {
                 if (gl.M.Taxes.All(t => !t.Code.Equals(code, StringComparison.OrdinalIgnoreCase)))
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "Taxes", $"找不到税种：{code}"));
+                    errors.Add(new ImportRowError(row.RowNumber, "Taxes", L.T("Tax type not found: {0}", code)));
                     rowHasError = true;
                 }
             }
@@ -376,12 +376,12 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             if (existingNames.Contains(name!) || !seenNames.Add(name!))
             {
                 skipped++;
-                AddPreview(preview, $"Row {row.RowNumber}: [SKIP] Item {name}（已存在或重复）");
+                AddPreview(preview, L.T("Row {0}: [SKIP] Item {1} (already exists or duplicate)", row.RowNumber, name));
                 continue;
             }
 
             valid++;
-            AddPreview(preview, $"Row {row.RowNumber}: [ADD] Item {name} (Unit={unit ?? "件"}, Price={unitPrice?.ToString("0.##") ?? "0"})");
+            AddPreview(preview, $"Row {row.RowNumber}: [ADD] Item {name} (Unit={unit ?? L.T("Piece")}, Price={unitPrice?.ToString("0.##") ?? "0"})");
 
             if (!dryRun)
             {
@@ -425,40 +425,40 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
 
         foreach (var row in rows)
         {
-            var cur = row.Get("currency", "currencycode", "code", "币种", "货币")?.ToUpperInvariant();
-            var dateRaw = row.Get("startingdate", "date", "effectivedate", "起始日期", "日期");
-            var rateRaw = row.Get("rate", "exchangerate", "汇率");
-            var adjRaw = row.Get("adjustmentrate", "adjrate", "调整汇率");
+            var cur = row.Get("currency", "currencycode", "code", L.InChinese("Currency"), L.InChinese("Currency (alternative name)"))?.ToUpperInvariant();
+            var dateRaw = row.Get("startingdate", "date", "effectivedate", L.InChinese("Start date"), L.InChinese("Date"));
+            var rateRaw = row.Get("rate", "exchangerate", L.InChinese("Rate"));
+            var adjRaw = row.Get("adjustmentrate", "adjrate", L.InChinese("Adjustment rate"));
 
             var rowHasError = false;
             if (string.IsNullOrWhiteSpace(cur))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Currency", "币种代码必填"));
+                errors.Add(new ImportRowError(row.RowNumber, "Currency", L.T("Currency code is required")));
                 rowHasError = true;
             }
             else if (cur.Equals(gl.M.Company.Currency, StringComparison.OrdinalIgnoreCase))
             {
                 skipped++;
-                AddPreview(preview, $"Row {row.RowNumber}: [SKIP] {cur} 是本位币");
+                AddPreview(preview, L.T("Row {0}: [SKIP] {1} is the local currency", row.RowNumber, cur));
                 continue;
             }
             else if (gl.M.Currencies.All(c => !c.Code.Equals(cur, StringComparison.OrdinalIgnoreCase)))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Currency", $"账套中尚未维护币种：{cur}"));
+                errors.Add(new ImportRowError(row.RowNumber, "Currency", L.T("The currency has not been set up in the book: {0}", cur)));
                 rowHasError = true;
             }
 
             DateTime startDate = default;
             if (string.IsNullOrWhiteSpace(dateRaw) || !TryParseDate(dateRaw, out startDate))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "StartingDate", $"日期格式无效：{dateRaw}"));
+                errors.Add(new ImportRowError(row.RowNumber, "StartingDate", L.T("Invalid date format: {0}", dateRaw)));
                 rowHasError = true;
             }
 
             decimal rate = 0m;
             if (string.IsNullOrWhiteSpace(rateRaw) || !TryParseDecimal(rateRaw, out rate) || rate <= 0)
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Rate", $"汇率必须为大于 0 的数字：{rateRaw}"));
+                errors.Add(new ImportRowError(row.RowNumber, "Rate", L.T("The exchange rate must be a number greater than 0: {0}", rateRaw)));
                 rowHasError = true;
             }
 
@@ -467,7 +467,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             {
                 if (!TryParseDecimal(adjRaw, out var ar) || ar <= 0)
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "AdjustmentRate", $"调整汇率必须大于 0：{adjRaw}"));
+                    errors.Add(new ImportRowError(row.RowNumber, "AdjustmentRate", L.T("The adjustment exchange rate must be greater than 0: {0}", adjRaw)));
                     rowHasError = true;
                 }
                 else adjRate = ar;
@@ -513,18 +513,18 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
 
         foreach (var row in rows)
         {
-            var accCode = row.Get("account", "accountcode", "code", "科目", "科目代码");
-            var drRaw = row.Get("debit", "dr", "借方", "借方金额");
-            var crRaw = row.Get("credit", "cr", "贷方", "贷方金额");
-            var dateRaw = row.Get("date", "postingdate", "日期", "过账日期");
-            var memo = row.Get("memo", "description", "摘要") ?? "期初余额导入 Opening Balance";
-            var dept = row.Get("dept", "department", "部门");
-            var project = row.Get("project", "项目");
+            var accCode = row.Get("account", "accountcode", "code", L.InChinese("Account (alias)"), L.InChinese("Account code"));
+            var drRaw = row.Get("debit", "dr", L.InChinese("Debit"), L.InChinese("Debit amount"));
+            var crRaw = row.Get("credit", "cr", L.InChinese("Credit"), L.InChinese("Credit amount"));
+            var dateRaw = row.Get("date", "postingdate", L.InChinese("Date"), L.InChinese("Posting date (alias)"));
+            var memo = row.Get("memo", "description", L.InChinese("Summary")) ?? L.T("Opening balance import");
+            var dept = row.Get("dept", "department", L.InChinese("Department"));
+            var project = row.Get("project", L.InChinese("Project"));
 
             var rowHasError = false;
             if (string.IsNullOrWhiteSpace(accCode))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Account", "科目代码必填"));
+                errors.Add(new ImportRowError(row.RowNumber, "Account", L.T("Account code is required")));
                 rowHasError = true;
             }
             else
@@ -532,12 +532,12 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
                 var acc = gl.M.Accounts.FirstOrDefault(a => a.Code.Equals(accCode, StringComparison.OrdinalIgnoreCase));
                 if (acc == null)
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "Account", $"找不到科目：{accCode}"));
+                    errors.Add(new ImportRowError(row.RowNumber, "Account", L.T("Account not found: {0}", accCode)));
                     rowHasError = true;
                 }
                 else if (gl.InfoOf(acc.Id).Type != AccType.Posting)
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "Account", $"科目 {acc.Code} 不是过账科目"));
+                    errors.Add(new ImportRowError(row.RowNumber, "Account", L.T("Account {0} is not a posting account", acc.Code)));
                     rowHasError = true;
                 }
                 else
@@ -549,17 +549,17 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             decimal dr = 0m, cr = 0m;
             if (!string.IsNullOrWhiteSpace(drRaw) && (!TryParseDecimal(drRaw, out dr) || dr < 0))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Debit", $"借方金额无效：{drRaw}"));
+                errors.Add(new ImportRowError(row.RowNumber, "Debit", L.T("Invalid debit amount: {0}", drRaw)));
                 rowHasError = true;
             }
             if (!string.IsNullOrWhiteSpace(crRaw) && (!TryParseDecimal(crRaw, out cr) || cr < 0))
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Credit", $"贷方金额无效：{crRaw}"));
+                errors.Add(new ImportRowError(row.RowNumber, "Credit", L.T("Invalid credit amount: {0}", crRaw)));
                 rowHasError = true;
             }
             if (!rowHasError && dr > 0 && cr > 0)
             {
-                errors.Add(new ImportRowError(row.RowNumber, "Debit/Credit", "同一行不能同时填写借方和贷方金额"));
+                errors.Add(new ImportRowError(row.RowNumber, "Debit/Credit", L.T("A row cannot have both a debit and a credit amount")));
                 rowHasError = true;
             }
 
@@ -567,7 +567,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             {
                 if (!TryParseDate(dateRaw, out var parsedDate))
                 {
-                    errors.Add(new ImportRowError(row.RowNumber, "Date", $"日期格式无效：{dateRaw}"));
+                    errors.Add(new ImportRowError(row.RowNumber, "Date", L.T("Invalid date format: {0}", dateRaw)));
                     rowHasError = true;
                 }
                 else if (!dateSpecified)
@@ -585,7 +585,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             if (dr == 0 && cr == 0)
             {
                 skipped++;
-                AddPreview(preview, $"Row {row.RowNumber}: [SKIP] {accCode} 借贷均为 0");
+                AddPreview(preview, L.T("Row {0}: [SKIP] {1} debit and credit are both 0", row.RowNumber, accCode));
                 continue;
             }
 
@@ -615,7 +615,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             errors.Add(new ImportRowError(
                 0,
                 "Balance",
-                $"期初余额借贷不平衡：借方合计 {totalDr:N2} ≠ 贷方合计 {totalCr:N2}（差额 {totalDr - totalCr:N2}）"));
+                L.T("Opening balances are unbalanced: total debit {0:N2} ≠ total credit {1:N2} (difference {2:N2})", totalDr, totalCr, totalDr - totalCr)));
         }
 
         if (!dryRun && errors.Count == 0 && lineReqs.Count > 0)
@@ -772,11 +772,11 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
         }
         catch (Exception ex)
         {
-            throw new ArgumentException($"Excel SpreadsheetML XML 解析失败：{ex.Message}");
+            throw new ArgumentException(L.T("Excel SpreadsheetML XML parse failed: {0}", ex.Message));
         }
 
         var table = doc.Descendants().FirstOrDefault(e => e.Name.LocalName.Equals("Table", StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException("Excel XML 中缺少 <Table> 节点");
+            ?? throw new ArgumentException(L.T("The Excel XML has no <Table> node"));
 
         var grid = new List<List<string>>();
         foreach (var rowEl in table.Elements().Where(e => e.Name.LocalName.Equals("Row", StringComparison.OrdinalIgnoreCase)))

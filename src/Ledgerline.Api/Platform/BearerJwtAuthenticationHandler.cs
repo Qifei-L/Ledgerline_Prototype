@@ -43,7 +43,7 @@ public sealed class BearerJwtAuthenticationHandler(
             var patResult = orgTokens.ValidateToken(rawToken);
             var patUser = patResult?.User;
             if (patUser == null || !patUser.IsActive)
-                return Task.FromResult(AuthenticateResult.Fail("无效或已吊销的 Personal API Token"));
+                return Task.FromResult(AuthenticateResult.Fail(L.T("Invalid or revoked Personal API Token")));
 
             var patClaims = new List<Claim>
             {
@@ -70,14 +70,14 @@ public sealed class BearerJwtAuthenticationHandler(
 
         var validated = jwt.ValidateAccessToken(rawToken);
         if (validated == null)
-            return Task.FromResult(AuthenticateResult.Fail("无效或已过期的访问令牌"));
+            return Task.FromResult(AuthenticateResult.Fail(L.T("Invalid or expired access token")));
 
         var user = users.FindById(validated.UserId);
         if (user == null || !user.IsActive)
-            return Task.FromResult(AuthenticateResult.Fail("用户不存在或已停用"));
+            return Task.FromResult(AuthenticateResult.Fail(L.T("User does not exist or is disabled")));
 
         if (user.TokenVersion != validated.TokenVersion)
-            return Task.FromResult(AuthenticateResult.Fail("会话已失效，请重新登录"));
+            return Task.FromResult(AuthenticateResult.Fail(L.T("The session has expired; sign in again")));
 
         var claims = new List<Claim>
         {

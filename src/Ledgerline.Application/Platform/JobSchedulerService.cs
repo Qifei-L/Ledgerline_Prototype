@@ -69,7 +69,7 @@ public sealed class JobSchedulerService(
         if (req.BookId is int bid)
         {
             if (bookRegistry.FindById(bid) == null)
-                throw new NotFoundDomainException($"账套不存在：#{bid}");
+                throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bid));
 
             var requiredPerm = jobType == JobAdjustCost ? Permissions.InventoryCost : Permissions.BooksRead;
             access.RequirePermission(actorUserId, bid, requiredPerm);
@@ -106,7 +106,7 @@ public sealed class JobSchedulerService(
         });
 
         access.Log(actor, created.BookId, AuditAction.JobEnqueued, $"{created.JobType}#{created.Id}",
-            $"入队后台任务 #{created.Id}（类型 {created.JobType}，最大尝试 {created.MaxAttempts}，计划 {created.RunAfterUtc:O}）", true, ip);
+            L.T("Queued background job #{0} (type {1}, max attempts {2}, scheduled {3:O})", created.Id, created.JobType, created.MaxAttempts, created.RunAfterUtc), true, ip);
         PublishJobEvent("job.enqueued", created, actorUserId);
 
         return created;
@@ -136,15 +136,15 @@ public sealed class JobSchedulerService(
         var job = RequireManageableJob(actor, jobId);
 
         if (job.Status == JobStatus.Running || _inFlight.ContainsKey(jobId))
-            throw new ConflictDomainException($"任务 #{jobId} 正在运行中，无法取消");
+            throw new ConflictDomainException(L.T("Job #{0} is running and cannot be cancelled", jobId));
         if (job.Status is JobStatus.Succeeded or JobStatus.Cancelled)
-            throw new ConflictDomainException($"任务 #{jobId} 当前状态为 {job.Status}，无需取消");
+            throw new ConflictDomainException(L.T("Job #{0} has status {1}; there is nothing to cancel", jobId, job.Status));
 
         job.Status = JobStatus.Cancelled;
         job.CompletedAtUtc = DateTime.UtcNow;
         var updated = store.Update(job);
 
-        access.Log(actor, updated.BookId, AuditAction.JobCancelled, $"{updated.JobType}#{updated.Id}", $"取消后台任务 #{updated.Id}", true, ip);
+        access.Log(actor, updated.BookId, AuditAction.JobCancelled, $"{updated.JobType}#{updated.Id}", L.T("Cancelled background job #{0}", updated.Id), true, ip);
         PublishJobEvent("job.cancelled", updated, actorUserId);
 
         return updated;
@@ -156,9 +156,9 @@ public sealed class JobSchedulerService(
         var job = RequireManageableJob(actor, jobId);
 
         if (job.Status == JobStatus.Running || _inFlight.ContainsKey(jobId))
-            throw new ConflictDomainException($"任务 #{jobId} 正在运行中，无法重试");
+            throw new ConflictDomainException(L.T("Job #{0} is running and cannot be retried", jobId));
         if (job.Status is JobStatus.Queued or JobStatus.Succeeded)
-            throw new ConflictDomainException($"任务 #{jobId} 当前状态为 {job.Status}，仅 Failed / DeadLetter / Cancelled 状态可重新入队");
+            throw new ConflictDomainException(L.T("Job #{0} has status {1}; only Failed / DeadLetter / Cancelled jobs can be queued again", jobId, job.Status));
 
         job.Status = JobStatus.Queued;
         job.Attempts = 0;
@@ -168,7 +168,7 @@ public sealed class JobSchedulerService(
         job.RunAfterUtc = DateTime.UtcNow;
         var updated = store.Update(job);
 
-        access.Log(actor, updated.BookId, AuditAction.JobRetried, $"{updated.JobType}#{updated.Id}", $"重新入队后台任务 #{updated.Id}", true, ip);
+        access.Log(actor, updated.BookId, AuditAction.JobRetried, $"{updated.JobType}#{updated.Id}", L.T("Queued background job #{0} again", updated.Id), true, ip);
         PublishJobEvent("job.retried", updated, actorUserId);
 
         return updated;
@@ -194,12 +194,12 @@ public sealed class JobSchedulerService(
 
     public Task<BackgroundJob> ExecuteJobNow(long jobId, CancellationToken ct = default)
     {
-        var existing = store.FindById(jobId) ?? throw new NotFoundDomainException($"后台任务不存在：#{jobId}");
+        var existing = store.FindById(jobId) ?? throw new NotFoundDomainException(L.T("Background job does not exist: #{0}", jobId));
         if (existing.Status == JobStatus.Cancelled)
-            throw new ConflictDomainException($"后台任务 #{jobId} 已取消，无法执行");
+            throw new ConflictDomainException(L.T("Background job #{0} was cancelled and cannot run", jobId));
 
         if (!_inFlight.TryAdd(jobId, 0))
-            throw new ConflictDomainException($"后台任务 #{jobId} 正在执行中");
+            throw new ConflictDomainException(L.T("Background job #{0} is running", jobId));
 
         try
         {
@@ -250,7 +250,7 @@ public sealed class JobSchedulerService(
             {
                 // Host shutdown interrupted the run: put it back in Queued without consuming the retry permanently
                 running.Status = JobStatus.Queued;
-                running.LastError = "任务执行被服务停止中断，已重新放回队列";
+                running.LastError = L.T("The job was interrupted by a service stop and put back in the queue");
                 running.RunAfterUtc = DateTime.UtcNow.AddSeconds(5);
                 var requeued = store.Update(running);
                 return Task.FromResult(requeued);
@@ -298,7 +298,7 @@ public sealed class JobSchedulerService(
             JobFaDepreciationPreview => RunFaDepreciationPreview(job, root),
             JobEventDigest => RunEventDigest(job, root),
             JobCustom => RunCustomJob(job, root),
-            _ => throw new ArgumentException($"不支持的后台任务类型：{job.JobType}")
+            _ => throw new ArgumentException(L.T("Unsupported background job type: {0}", job.JobType))
         };
     }
 
@@ -312,7 +312,7 @@ public sealed class JobSchedulerService(
         var banks = ReadBool(payload, "banks") ?? true;
 
         // 和折旧预览一样：按排队人的身份走统一入口读账套（排队时查的是账套读权限）。
-        var lines = exec.Read(JobCaller(job, rec.Id, "汇兑调整预览"), Permissions.BooksRead, g => g.ExchAdjLines(new ExchAdjReq(
+        var lines = exec.Read(JobCaller(job, rec.Id, L.T("Exchange rate adjustment preview")), Permissions.BooksRead, g => g.ExchAdjLines(new ExchAdjReq(
             EndDate: endDate,
             Currencies: currencies,
             Customers: customers,
@@ -351,8 +351,8 @@ public sealed class JobSchedulerService(
         var itemFilters = ReadStringList(payload, "items");
 
         // 按排队人的身份走统一入口写账套：权限、记账期间、过账前校验、审计和页面上的“调整成本”一样。
-        var (adjustedCount, valueCount, glCount) = exec.Write(JobCaller(job, rec.Id, "成本调整"), Permissions.InventoryCost,
-            ApprovalRequirement.Exempt("成本调整"), AuditAction.InventoryCostAdjusted, gl =>
+        var (adjustedCount, valueCount, glCount) = exec.Write(JobCaller(job, rec.Id, L.T("Cost adjustment")), Permissions.InventoryCost,
+            ApprovalRequirement.Exempt(L.T("Cost adjustment")), AuditAction.InventoryCostAdjusted, gl =>
             {
                 HashSet<int>? itemIds = null;
                 if (itemFilters is { Count: > 0 })
@@ -440,7 +440,7 @@ public sealed class JobSchedulerService(
         var assetId = ReadInt(payload, "assetId");
 
         var actorUserId = job.CreatedByUserId
-            ?? throw new InvalidOperationException("折旧预览任务没有排队人，无法按排队人的权限读取固定资产");
+            ?? throw new InvalidOperationException(L.T("The depreciation preview job has no queuing user, so fixed assets cannot be read with that user's permissions"));
         var calc = fixedAssets.CalculateDepreciationForJob(actorUserId, rec.Id, new FaDepCalcReq(
             PostingDate: postingDate,
             BookCode: depBookCode,
@@ -533,21 +533,21 @@ public sealed class JobSchedulerService(
                     'm' => utc.AddMinutes(n),
                     'h' => utc.AddHours(n),
                     'd' => utc.AddDays(n),
-                    _ => throw new ArgumentException($"无效的 @every 周期单位：{cronExpression}（支持 s / m / h / d）")
+                    _ => throw new ArgumentException(L.T("Invalid @every period unit: {0} (supported: s / m / h / d)", cronExpression))
                 };
             }
-            throw new ArgumentException($"无效的 @every 表达式：{cronExpression}");
+            throw new ArgumentException(L.T("Invalid @every expression: {0}", cronExpression));
         }
 
         var parts = expr.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 5)
-            throw new ArgumentException($"无效的 Cron 表达式：{cronExpression}（需要 5 段 `分 时 日 月 周` 或 @hourly/@daily/@every 5m）");
+            throw new ArgumentException(L.T("Invalid cron expression: {0} (needs 5 fields `minute hour day month weekday` or @hourly/@daily/@every 5m)", cronExpression));
 
-        var minutes = ParseCronField(parts[0], 0, 59, "分钟");
-        var hours = ParseCronField(parts[1], 0, 23, "小时");
-        var days = ParseCronField(parts[2], 1, 31, "日期");
-        var months = ParseCronField(parts[3], 1, 12, "月份");
-        var dows = ParseCronField(parts[4], 0, 7, "星期");
+        var minutes = ParseCronField(parts[0], 0, 59, L.T("minute"));
+        var hours = ParseCronField(parts[1], 0, 23, L.T("hour"));
+        var days = ParseCronField(parts[2], 1, 31, L.T("Date"));
+        var months = ParseCronField(parts[3], 1, 12, L.T("month"));
+        var dows = ParseCronField(parts[4], 0, 7, L.T("weekday"));
         if (dows.Contains(7)) dows.Add(0);
 
         // Search minute-by-minute up to 366 days ahead
@@ -576,7 +576,7 @@ public sealed class JobSchedulerService(
             candidate = candidate.AddMinutes(1);
         }
 
-        throw new ArgumentException($"Cron 表达式在未来 366 天内没有可触发时间：{cronExpression}");
+        throw new ArgumentException(L.T("The cron expression has no trigger time in the next 366 days: {0}", cronExpression));
     }
 
     static HashSet<int> ParseCronField(string field, int min, int max, string label)
@@ -591,7 +591,7 @@ public sealed class JobSchedulerService(
             {
                 rangePart = part[..slashIdx];
                 if (!int.TryParse(part[(slashIdx + 1)..], out step) || step <= 0)
-                    throw new ArgumentException($"Cron {label}步长无效：{part}");
+                    throw new ArgumentException(L.T("Invalid step of cron {0}: {1}", label, part));
             }
 
             int start, end;
@@ -604,24 +604,24 @@ public sealed class JobSchedulerService(
             {
                 var bounds = rangePart.Split('-');
                 if (bounds.Length != 2 || !int.TryParse(bounds[0], out start) || !int.TryParse(bounds[1], out end))
-                    throw new ArgumentException($"Cron {label}范围无效：{part}");
+                    throw new ArgumentException(L.T("Invalid range of cron {0}: {1}", label, part));
             }
             else
             {
                 if (!int.TryParse(rangePart, out start))
-                    throw new ArgumentException($"Cron {label}数值无效：{part}");
+                    throw new ArgumentException(L.T("Invalid value of cron {0}: {1}", label, part));
                 end = slashIdx >= 0 ? max : start;
             }
 
             if (start < min || end > max || start > end)
-                throw new ArgumentException($"Cron {label}超出有效范围 [{min}..{max}]：{part}");
+                throw new ArgumentException(L.T("Cron {0} is outside the valid range [{1}..{2}]: {3}", label, min, max, part));
 
             for (var v = start; v <= end; v += step)
                 values.Add(v);
         }
 
         if (values.Count == 0)
-            throw new ArgumentException($"Cron {label}字段不能为空");
+            throw new ArgumentException(L.T("The cron {0} field cannot be empty", label));
         return values;
     }
 
@@ -633,13 +633,13 @@ public sealed class JobSchedulerService(
     static Caller JobCaller(BackgroundJob job, int bookId, string what)
     {
         var userId = job.CreatedByUserId
-            ?? throw new InvalidOperationException($"{what}任务没有排队人，无法按排队人的权限读写账套");
+            ?? throw new InvalidOperationException(L.T("The {0} job has no queuing user, so the book cannot be read or written with that user's permissions", what));
         return new Caller(userId, bookId, ActorChannel.Job, JobName: what);
     }
 
     BackgroundJob RequireManageableJob(UserAccount actor, long jobId)
     {
-        var job = store.FindById(jobId) ?? throw new NotFoundDomainException($"后台任务不存在：#{jobId}");
+        var job = store.FindById(jobId) ?? throw new NotFoundDomainException(L.T("Background job does not exist: #{0}", jobId));
         if (actor.IsSuperAdmin || job.CreatedByUserId == actor.Id)
             return job;
 
@@ -648,7 +648,7 @@ public sealed class JobSchedulerService(
         if (access.HasPermission(actor.Id, null, Permissions.BooksManage))
             return job;
 
-        throw new ForbiddenDomainException($"无权操作后台任务 #{jobId}");
+        throw new ForbiddenDomainException(L.T("No permission to operate on background job #{0}", jobId));
     }
 
     void PublishJobEvent(string eventType, BackgroundJob job, int? actorUserId)
@@ -676,9 +676,9 @@ public sealed class JobSchedulerService(
 
     static string NormalizeJobType(string? raw)
     {
-        var type = AccessControlService.NormalizeRequired(raw, "任务类型（JobType）").ToLowerInvariant();
+        var type = AccessControlService.NormalizeRequired(raw, L.T("Job type (JobType)")).ToLowerInvariant();
         if (!SupportedJobTypes.Contains(type))
-            throw new ArgumentException($"不支持的任务类型：{type}（支持：{string.Join(", ", SupportedJobTypes)}）");
+            throw new ArgumentException(L.T("Unsupported job type: {0} (supported: {1})", type, string.Join(", ", SupportedJobTypes)));
         return type;
     }
 
@@ -692,7 +692,7 @@ public sealed class JobSchedulerService(
         }
         catch (JsonException ex)
         {
-            throw new ArgumentException($"任务 PayloadJson 不是合法的 JSON：{ex.Message}");
+            throw new ArgumentException(L.T("The job PayloadJson is not valid JSON: {0}", ex.Message));
         }
     }
 

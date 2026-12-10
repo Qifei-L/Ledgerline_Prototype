@@ -165,7 +165,7 @@ public sealed class TradeExtService(
 {
     readonly object _opLock = new();
 
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改购销扩展记录，不过账");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Changes sales/purchase extension records only; nothing is posted")));
 
     // ============================================================
     // 1. Blanket Orders & Call-Off Release
@@ -199,7 +199,7 @@ public sealed class TradeExtService(
 
     public BlanketOrder GetBlanketOrder(Caller c, int blanketId) =>
         exec.Read(c, Permissions.TradeRead, gl => Snapshot.Copy(store.FindBlanketOrder(c.BookId, blanketId)
-            ?? throw new NotFoundDomainException($"一揽子订单不存在：#{blanketId}")));
+            ?? throw new NotFoundDomainException(L.T("Blanket order does not exist: #{0}", blanketId))));
 
     public BlanketOrder CreateBlanketOrder(Caller c, CreateBlanketOrderReq req) =>
         exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeBlanketCreated, gl =>
@@ -209,11 +209,11 @@ public sealed class TradeExtService(
 
         var side = ParseSide(req.Side);
         if (req.Lines == null || req.Lines.Count == 0)
-            throw new ArgumentException("一揽子订单至少需要一行商品");
+            throw new ArgumentException(L.T("A blanket order needs at least one item line"));
         var validFrom = req.ValidFrom.Date;
         DateTime? validTo = req.ValidTo?.Date;
         if (validTo is DateTime vt && vt < validFrom)
-            throw new ArgumentException($"有效截止日期 {vt:yyyy-MM-dd} 不能早于生效日期 {validFrom:yyyy-MM-dd}");
+            throw new ArgumentException(L.T("The valid-until date {0:yyyy-MM-dd} cannot be earlier than the effective date {1:yyyy-MM-dd}", vt, validFrom));
 
         BlanketOrder created;
         lock (_opLock)
@@ -231,13 +231,13 @@ public sealed class TradeExtService(
                 {
                     var lr = req.Lines[i];
                     var item = ResolveItem(gl.M, lr.ItemCode);
-                    if (item.Blocked) throw new ArgumentException($"商品 {item.Name} 已冻结");
-                    if (side == TradeSide.Sales && item.SalesBlocked) throw new ArgumentException($"商品 {item.Name} 已冻结销售");
-                    if (side == TradeSide.Purchase && item.PurchaseBlocked) throw new ArgumentException($"商品 {item.Name} 已冻结采购");
-                    if (lr.Qty <= 0m) throw new ArgumentException($"第 {i + 1} 行数量必须大于 0");
-                    if (lr.UnitPrice < 0m) throw new ArgumentException($"第 {i + 1} 行单价不能为负数");
+                    if (item.Blocked) throw new ArgumentException(L.T("Item {0} is blocked", item.Name));
+                    if (side == TradeSide.Sales && item.SalesBlocked) throw new ArgumentException(L.T("Item {0} is blocked for sales", item.Name));
+                    if (side == TradeSide.Purchase && item.PurchaseBlocked) throw new ArgumentException(L.T("Item {0} is blocked for purchases", item.Name));
+                    if (lr.Qty <= 0m) throw new ArgumentException(L.T("The quantity of line {0} must be greater than 0", i + 1));
+                    if (lr.UnitPrice < 0m) throw new ArgumentException(L.T("The unit price of line {0} cannot be negative", i + 1));
                     if (lr.DiscountPct < 0m || lr.DiscountPct > 100m)
-                        throw new ArgumentException($"第 {i + 1} 行折扣率必须在 0 到 100 之间");
+                        throw new ArgumentException(L.T("The discount rate of line {0} must be between 0 and 100", i + 1));
 
                     lines.Add(new BlanketOrderLine
                     {
@@ -258,7 +258,7 @@ public sealed class TradeExtService(
                 : req.No.Trim().ToUpperInvariant();
 
             if (store.FindBlanketOrderByNo(bookId, no) != null)
-                throw new ConflictDomainException($"一揽子订单编号已存在：{no}");
+                throw new ConflictDomainException(L.T("The blanket order no. already exists: {0}", no));
 
             created = store.AddBlanketOrder(new BlanketOrder
             {
@@ -288,9 +288,9 @@ public sealed class TradeExtService(
         lock (_opLock)
         {
             var bo = store.FindBlanketOrder(c.BookId, blanketId)
-                ?? throw new NotFoundDomainException($"一揽子订单不存在：#{blanketId}");
+                ?? throw new NotFoundDomainException(L.T("Blanket order does not exist: #{0}", blanketId));
             if (bo.Status == BlanketOrderStatus.Closed)
-                throw new ConflictDomainException($"一揽子订单 {bo.No} 已经关闭");
+                throw new ConflictDomainException(L.T("Blanket order {0} is already closed", bo.No));
             bo.Status = BlanketOrderStatus.Closed;
             updated = store.UpdateBlanketOrder(bo);
         }
@@ -311,14 +311,14 @@ public sealed class TradeExtService(
         lock (_opLock)
         {
             var bo = store.FindBlanketOrder(bookId, blanketId)
-                ?? throw new NotFoundDomainException($"一揽子订单不存在：#{blanketId}");
+                ?? throw new NotFoundDomainException(L.T("Blanket order does not exist: #{0}", blanketId));
 
             if (bo.Status == BlanketOrderStatus.Closed)
-                throw new ArgumentException($"一揽子订单 {bo.No} 已关闭，不能继续下达订单");
+                throw new ArgumentException(L.T("Blanket order {0} is closed; orders can no longer be released", bo.No));
             if (orderDate < bo.ValidFrom.Date)
-                throw new ArgumentException($"下达日期 {orderDate:yyyy-MM-dd} 早于一揽子订单生效日期 {bo.ValidFrom:yyyy-MM-dd}");
+                throw new ArgumentException(L.T("The release date {0:yyyy-MM-dd} is earlier than the effective date {1:yyyy-MM-dd} of the blanket order", orderDate, bo.ValidFrom));
             if (bo.ValidTo is DateTime vt && orderDate > vt.Date)
-                throw new ArgumentException($"一揽子订单 {bo.No} 已于 {vt:yyyy-MM-dd} 到期，不能在 {orderDate:yyyy-MM-dd} 下达");
+                throw new ArgumentException(L.T("Blanket order {0} expired on {1:yyyy-MM-dd}; it cannot be released on {2:yyyy-MM-dd}", bo.No, vt, orderDate));
 
             var picks = new List<(BlanketOrderLine Line, decimal Qty)>();
             if (req?.Lines is { Count: > 0 } requested)
@@ -327,13 +327,13 @@ public sealed class TradeExtService(
                 foreach (var r in requested)
                 {
                     if (!seen.Add(r.LineNo))
-                        throw new ArgumentException($"下达请求中存在重复行号：{r.LineNo}");
+                        throw new ArgumentException(L.T("The release request has duplicate line numbers: {0}", r.LineNo));
                     var line = bo.Lines.FirstOrDefault(l => l.LineNo == r.LineNo)
-                        ?? throw new ArgumentException($"一揽子订单 {bo.No} 不存在第 {r.LineNo} 行");
+                        ?? throw new ArgumentException(L.T("Blanket order {0} has no line {1}", bo.No, r.LineNo));
                     if (r.Qty <= 0m)
-                        throw new ArgumentException($"第 {r.LineNo} 行下达数量必须大于 0");
+                        throw new ArgumentException(L.T("The release quantity of line {0} must be greater than 0", r.LineNo));
                     if (r.Qty > line.RemainingQty)
-                        throw new ArgumentException($"第 {r.LineNo} 行下达数量 {r.Qty:0.####} 超过剩余可下达数量 {line.RemainingQty:0.####}");
+                        throw new ArgumentException(L.T("The release quantity {1:0.####} of line {0} exceeds the remaining releasable quantity {2:0.####}", r.LineNo, r.Qty, line.RemainingQty));
                     picks.Add((line, r.Qty));
                 }
             }
@@ -347,7 +347,7 @@ public sealed class TradeExtService(
             }
 
             if (picks.Count == 0)
-                throw new ArgumentException($"一揽子订单 {bo.No} 没有可下达的剩余数量");
+                throw new ArgumentException(L.T("Blanket order {0} has no remaining quantity to release", bo.No));
 
             {
                 var contact = ResolveContact(gl.M, bo.ContactCode, bo.Side);
@@ -418,7 +418,7 @@ public sealed class TradeExtService(
 
     public PurchaseRequisition GetRequisition(Caller c, int requisitionId) =>
         exec.Read(c, Permissions.TradeRead, gl => Snapshot.Copy(store.FindRequisition(c.BookId, requisitionId)
-            ?? throw new NotFoundDomainException($"采购申请单不存在：#{requisitionId}")));
+            ?? throw new NotFoundDomainException(L.T("Purchase requisition does not exist: #{0}", requisitionId))));
 
     public PurchaseRequisition CreateRequisition(Caller c, CreateRequisitionReq req) =>
         exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeRequisitionCreated, gl =>
@@ -427,7 +427,7 @@ public sealed class TradeExtService(
         var bookId = c.BookId;
 
         if (req.Lines == null || req.Lines.Count == 0)
-            throw new ArgumentException("采购申请单至少需要一行商品");
+            throw new ArgumentException(L.T("A purchase requisition needs at least one item line"));
 
         PurchaseRequisition created;
 
@@ -440,11 +440,11 @@ public sealed class TradeExtService(
                     var lr = req.Lines[i];
                     var item = ResolveItem(gl.M, lr.ItemCode);
                     if (item.Blocked || item.PurchaseBlocked)
-                        throw new ArgumentException($"商品 {item.Name} 已冻结采购");
+                        throw new ArgumentException(L.T("Item {0} is blocked for purchases", item.Name));
                     if (lr.Qty <= 0m)
-                        throw new ArgumentException($"第 {i + 1} 行申请数量必须大于 0");
+                        throw new ArgumentException(L.T("The requested quantity of line {0} must be greater than 0", i + 1));
                     if (lr.EstimatedUnitCost < 0m)
-                        throw new ArgumentException($"第 {i + 1} 行预估单价不能为负数");
+                        throw new ArgumentException(L.T("The estimated unit price of line {0} cannot be negative", i + 1));
 
                     var prefVendorCode = "";
                     var defaultCur = "";
@@ -475,7 +475,7 @@ public sealed class TradeExtService(
                 : req.No.Trim().ToUpperInvariant();
 
             if (store.FindRequisitionByNo(bookId, no) != null)
-                throw new ConflictDomainException($"采购申请单号已存在：{no}");
+                throw new ConflictDomainException(L.T("The purchase requisition no. already exists: {0}", no));
 
             created = store.AddRequisition(new PurchaseRequisition
             {
@@ -504,9 +504,9 @@ public sealed class TradeExtService(
         lock (_opLock)
         {
             var pr = store.FindRequisition(c.BookId, requisitionId)
-                ?? throw new NotFoundDomainException($"采购申请单不存在：#{requisitionId}");
+                ?? throw new NotFoundDomainException(L.T("Purchase requisition does not exist: #{0}", requisitionId));
             if (pr.Status != RequisitionStatus.Draft)
-                throw new ConflictDomainException($"采购申请单 {pr.No} 当前状态为 {pr.Status}，只有草稿状态可提交");
+                throw new ConflictDomainException(L.T("Purchase requisition {0} has status {1}; only a draft can be submitted", pr.No, pr.Status));
             pr.Status = RequisitionStatus.Submitted;
             saved = store.UpdateRequisition(pr);
         }
@@ -523,16 +523,16 @@ public sealed class TradeExtService(
         lock (_opLock)
         {
             var pr = store.FindRequisition(c.BookId, requisitionId)
-                ?? throw new NotFoundDomainException($"采购申请单不存在：#{requisitionId}");
+                ?? throw new NotFoundDomainException(L.T("Purchase requisition does not exist: #{0}", requisitionId));
             if (pr.Status is not (RequisitionStatus.Draft or RequisitionStatus.Submitted))
-                throw new ConflictDomainException($"采购申请单 {pr.No} 当前状态为 {pr.Status}，不能审批");
+                throw new ConflictDomainException(L.T("Purchase requisition {0} has status {1}; it cannot be approved", pr.No, pr.Status));
 
             pr.Status = RequisitionStatus.Approved;
             pr.ApproverUserId = c.UserId;
             pr.ApprovedAtUtc = DateTime.UtcNow;
             pr.RejectionReason = null;
             if (!string.IsNullOrWhiteSpace(req?.Comment))
-                pr.Notes = string.IsNullOrWhiteSpace(pr.Notes) ? req.Comment.Trim() : $"{pr.Notes} | 审批意见：{req.Comment.Trim()}";
+                pr.Notes = string.IsNullOrWhiteSpace(pr.Notes) ? req.Comment.Trim() : L.T("{0} | Approval comment: {1}", pr.Notes, req.Comment.Trim());
 
             saved = store.UpdateRequisition(pr);
         }
@@ -547,15 +547,15 @@ public sealed class TradeExtService(
         lock (_opLock)
         {
             var pr = store.FindRequisition(c.BookId, requisitionId)
-                ?? throw new NotFoundDomainException($"采购申请单不存在：#{requisitionId}");
+                ?? throw new NotFoundDomainException(L.T("Purchase requisition does not exist: #{0}", requisitionId));
             if (pr.Status == RequisitionStatus.Converted)
-                throw new ConflictDomainException($"采购申请单 {pr.No} 已转采购订单，不能驳回");
+                throw new ConflictDomainException(L.T("Purchase requisition {0} was already converted to a purchase order; it cannot be rejected", pr.No));
             if (pr.Status == RequisitionStatus.Rejected)
-                throw new ConflictDomainException($"采购申请单 {pr.No} 已被驳回");
+                throw new ConflictDomainException(L.T("Purchase requisition {0} was rejected", pr.No));
 
             pr.Status = RequisitionStatus.Rejected;
             pr.ApproverUserId = c.UserId;
-            pr.RejectionReason = string.IsNullOrWhiteSpace(req?.Reason) ? "已驳回" : req.Reason.Trim();
+            pr.RejectionReason = string.IsNullOrWhiteSpace(req?.Reason) ? L.T("Rejected") : req.Reason.Trim();
             saved = store.UpdateRequisition(pr);
         }
 
@@ -575,10 +575,10 @@ public sealed class TradeExtService(
         lock (_opLock)
         {
             var pr = store.FindRequisition(bookId, requisitionId)
-                ?? throw new NotFoundDomainException($"采购申请单不存在：#{requisitionId}");
+                ?? throw new NotFoundDomainException(L.T("Purchase requisition does not exist: #{0}", requisitionId));
 
             if (pr.Status != RequisitionStatus.Approved)
-                throw new ArgumentException($"采购申请单 {pr.No} 状态为 {pr.Status}，必须先审批通过（Approved）后才能转采购订单");
+                throw new ArgumentException(L.T("Purchase requisition {0} has status {1}; it must be approved (Approved) before it is converted to a purchase order", pr.No, pr.Status));
 
             var selectedLines = new List<RequisitionLine>();
             if (req?.LineNos is { Count: > 0 } wanted)
@@ -587,9 +587,9 @@ public sealed class TradeExtService(
                 foreach (var lno in set)
                 {
                     var line = pr.Lines.FirstOrDefault(l => l.LineNo == lno)
-                        ?? throw new ArgumentException($"采购申请单 {pr.No} 不存在第 {lno} 行");
+                        ?? throw new ArgumentException(L.T("Purchase requisition {0} has no line {1}", pr.No, lno));
                     if (!string.IsNullOrEmpty(line.ConvertedPoNo))
-                        throw new ConflictDomainException($"第 {lno} 行已转换为采购订单 {line.ConvertedPoNo}");
+                        throw new ConflictDomainException(L.T("Line {0} was already converted to purchase order {1}", lno, line.ConvertedPoNo));
                     selectedLines.Add(line);
                 }
             }
@@ -599,7 +599,7 @@ public sealed class TradeExtService(
             }
 
             if (selectedLines.Count == 0)
-                throw new ArgumentException($"采购申请单 {pr.No} 没有待转换的申请行");
+                throw new ArgumentException(L.T("Purchase requisition {0} has no lines to convert", pr.No));
 
             {
                 var locName = ResolveLocationName(gl.M, req?.LocationCode);
@@ -612,7 +612,7 @@ public sealed class TradeExtService(
                         ? req!.VendorCodeOverride!.Trim()
                         : line.PreferredVendorCode;
                     if (string.IsNullOrWhiteSpace(vendorKey))
-                        throw new ArgumentException($"采购申请单 {pr.No} 第 {line.LineNo} 行未指定供应商，请在行上填写 PreferredVendorCode 或在转换请求中指定 VendorCodeOverride");
+                        throw new ArgumentException(L.T("Line {1} of purchase requisition {0} has no vendor; fill PreferredVendorCode on the line or give VendorCodeOverride in the conversion request", pr.No, line.LineNo));
 
                     var vendor = ResolveContact(gl.M, vendorKey, TradeSide.Purchase);
                     var cur = ResolveCurrencyForOrder(gl, req?.CurrencyCode ?? line.Currency, vendor.Currency);
@@ -694,7 +694,7 @@ public sealed class TradeExtService(
 
     public DropShipmentLink GetDropShipment(Caller c, int linkId) =>
         exec.Read(c, Permissions.TradeRead, gl => Snapshot.Copy(store.FindDropShipment(c.BookId, linkId)
-            ?? throw new NotFoundDomainException($"直发关联记录不存在：#{linkId}")));
+            ?? throw new NotFoundDomainException(L.T("Drop shipment link does not exist: #{0}", linkId))));
 
     public DropShipmentLink CreateDropShipment(Caller c, CreateDropShipmentReq req) =>
         exec.Write(c, Permissions.TradeWrite, NoPosting, AuditAction.TradeDropshipCreated, gl =>
@@ -703,11 +703,11 @@ public sealed class TradeExtService(
         var bookId = c.BookId;
 
         if (req.Qty <= 0m)
-            throw new ArgumentException("直发数量必须大于 0");
+            throw new ArgumentException(L.T("The drop shipment quantity must be greater than 0"));
         if (req.UnitCost is decimal uc && uc < 0m)
-            throw new ArgumentException("采购单位成本不能为负数");
+            throw new ArgumentException(L.T("The purchase unit cost cannot be negative"));
         if (req.UnitPrice is decimal up && up < 0m)
-            throw new ArgumentException("销售单价不能为负数");
+            throw new ArgumentException(L.T("The sales unit price cannot be negative"));
 
         var orderDate = (req.OrderDate ?? exec.TodayInBook(bookId)).Date;
 
@@ -722,7 +722,7 @@ public sealed class TradeExtService(
                 var vendor = ResolveContact(gl.M, req.VendorCode, TradeSide.Purchase);
                 var item = ResolveItem(gl.M, req.ItemCode);
                 if (item.Blocked || item.SalesBlocked || item.PurchaseBlocked)
-                    throw new ArgumentException($"商品 {item.Name} 已冻结，无法建立直发关联");
+                    throw new ArgumentException(L.T("Item {0} is blocked; a drop shipment link cannot be created", item.Name));
 
                 custCode = string.IsNullOrWhiteSpace(customer.Code) ? customer.Name : customer.Code;
                 vendCode = string.IsNullOrWhiteSpace(vendor.Code) ? vendor.Name : vendor.Code;
@@ -742,7 +742,7 @@ public sealed class TradeExtService(
                         soNo = req.SalesOrderNo.Trim();
                         var existingSo = gl.M.Orders.ByNo(soNo, true);
                         if (existingSo != null && existingSo.Side != OrderSide.Sales)
-                            throw new ArgumentException($"{soNo} 不是销售订单");
+                            throw new ArgumentException(L.T("{0} is not a sales order", soNo));
                     }
                     else
                     {
@@ -758,7 +758,7 @@ public sealed class TradeExtService(
                         poNo = req.PurchaseOrderNo.Trim();
                         var existingPo = gl.M.Orders.ByNo(poNo, true);
                         if (existingPo != null && existingPo.Side != OrderSide.Purchase)
-                            throw new ArgumentException($"{poNo} 不是采购订单");
+                            throw new ArgumentException(L.T("{0} is not a purchase order", poNo));
                     }
                     else
                     {
@@ -801,7 +801,7 @@ public sealed class TradeExtService(
     }, r => $"DS-{r.Id:0000}");
 
     public FulfillDropShipmentResult FulfillDropShipment(Caller c, int linkId, FulfillDropShipmentReq? req = null) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("直发背靠背过账，沿用原来不走审批"), AuditAction.TradeDropshipFulfilled, gl =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Back-to-back drop shipment postings keep the original no-approval behavior")), AuditAction.TradeDropshipFulfilled, gl =>
     {
         gl.M.RequireTradeFeature(TradeFeature.DropShipment);
         var bookId = c.BookId;
@@ -814,10 +814,10 @@ public sealed class TradeExtService(
         lock (_opLock)
         {
             var link = store.FindDropShipment(bookId, linkId)
-                ?? throw new NotFoundDomainException($"直发关联记录不存在：#{linkId}");
+                ?? throw new NotFoundDomainException(L.T("Drop shipment link does not exist: #{0}", linkId));
 
             if (link.Status == DropShipmentStatus.Fulfilled)
-                throw new ConflictDomainException($"直发关联 DS-{link.Id:0000} 已完成履约过账（采购单 {link.PostedPurchaseDocNo} / 销售单 {link.PostedSalesDocNo}）");
+                throw new ConflictDomainException(L.T("Drop shipment link DS-{0:0000} has already been fulfilled and posted (purchase document {1} / sales document {2})", link.Id, link.PostedPurchaseDocNo, link.PostedSalesDocNo));
 
             {
                 var customer = ResolveContact(gl.M, link.CustomerCode, TradeSide.Sales);
@@ -843,10 +843,10 @@ public sealed class TradeExtService(
                             locName,
                             null,
                             [new LineReq(item.Name, link.Qty, link.UnitCost, null, null, 0, 0,
-                                $"直发采购 DS-{link.Id:0000}（{link.PurchaseOrderNo} → {link.SalesOrderNo}）")],
+                                L.T("Drop shipment purchase DS-{0:0000} ({1} → {2})", link.Id, link.PurchaseOrderNo, link.SalesOrderNo))],
                             CurrencyCode: currency,
                             ExternalDocNo: req?.VendorExternalDocNo ?? link.PurchaseOrderNo));
-                        pDoc.Origin = $"直发采购 DS-{link.Id:0000}";
+                        pDoc.Origin = L.T("Drop shipment purchase DS-{0:0000}", link.Id);
 
                         var sDoc = GlOps.Post(gl, new DocReq(
                             "sale",
@@ -855,10 +855,10 @@ public sealed class TradeExtService(
                             locName,
                             null,
                             [new LineReq(item.Name, link.Qty, link.UnitPrice, null, null, 0, 0,
-                                $"直发销售 DS-{link.Id:0000}（{link.SalesOrderNo} ← {link.PurchaseOrderNo}）")],
+                                L.T("Drop shipment sale DS-{0:0000} ({1} ← {2})", link.Id, link.SalesOrderNo, link.PurchaseOrderNo))],
                             CurrencyCode: currency,
                             ExternalDocNo: req?.CustomerExternalDocNo ?? link.SalesOrderNo));
-                        sDoc.Origin = $"直发销售 DS-{link.Id:0000}";
+                        sDoc.Origin = L.T("Drop shipment sale DS-{0:0000}", link.Id);
 
                         // Keep linked TradeOrder progress synchronized if real orders exist in GlBook
                         SyncOrderFulfilled(poOrder, item.Id, link.Qty, pDoc.No);
@@ -926,13 +926,13 @@ public sealed class TradeExtService(
         var bookId = c.BookId;
 
         var side = ParseSide(req.Side);
-        var itemCode = AccessControlService.NormalizeRequired(req.ItemCode, "商品代码");
-        if (req.MinQty < 0m) throw new ArgumentException("最小数量（MinQty）不能为负数");
-        if (req.UnitPrice < 0m) throw new ArgumentException("单价（UnitPrice）不能为负数");
+        var itemCode = AccessControlService.NormalizeRequired(req.ItemCode, L.T("Item number"));
+        if (req.MinQty < 0m) throw new ArgumentException(L.T("The minimum quantity (MinQty) cannot be negative"));
+        if (req.UnitPrice < 0m) throw new ArgumentException(L.T("The unit price (UnitPrice) cannot be negative"));
         if (req.LineDiscountPct < 0m || req.LineDiscountPct > 100m)
-            throw new ArgumentException("行折扣百分比（LineDiscountPct）必须在 0 到 100 之间");
+            throw new ArgumentException(L.T("The line discount percentage (LineDiscountPct) must be between 0 and 100"));
         if (req.ValidFrom is DateTime vf && req.ValidTo is DateTime vt && vt.Date < vf.Date)
-            throw new ArgumentException($"有效截止日期 {vt:yyyy-MM-dd} 不能早于生效日期 {vf:yyyy-MM-dd}");
+            throw new ArgumentException(L.T("The valid-until date {0:yyyy-MM-dd} cannot be earlier than the effective date {1:yyyy-MM-dd}", vt, vf));
 
         TieredPriceRule created;
         lock (_opLock)
@@ -970,22 +970,22 @@ public sealed class TradeExtService(
         lock (_opLock)
         {
             var rule = store.FindPriceRule(bookId, ruleId)
-                ?? throw new NotFoundDomainException($"阶梯价规则不存在：#{ruleId}");
+                ?? throw new NotFoundDomainException(L.T("Tiered price rule does not exist: #{0}", ruleId));
             var before = rule.Clone();
 
             if (req.MinQty is decimal mq)
             {
-                if (mq < 0m) throw new ArgumentException("最小数量（MinQty）不能为负数");
+                if (mq < 0m) throw new ArgumentException(L.T("The minimum quantity (MinQty) cannot be negative"));
                 rule.MinQty = mq;
             }
             if (req.UnitPrice is decimal up)
             {
-                if (up < 0m) throw new ArgumentException("单价（UnitPrice）不能为负数");
+                if (up < 0m) throw new ArgumentException(L.T("The unit price (UnitPrice) cannot be negative"));
                 rule.UnitPrice = up;
             }
             if (req.LineDiscountPct is decimal dp)
             {
-                if (dp < 0m || dp > 100m) throw new ArgumentException("行折扣百分比（LineDiscountPct）必须在 0 到 100 之间");
+                if (dp < 0m || dp > 100m) throw new ArgumentException(L.T("The line discount percentage (LineDiscountPct) must be between 0 and 100"));
                 rule.LineDiscountPct = dp;
             }
             if (req.ContactCode != null)
@@ -995,7 +995,7 @@ public sealed class TradeExtService(
             if (req.ValidFrom != null) rule.ValidFrom = req.ValidFrom.Value.Date;
             if (req.ValidTo != null) rule.ValidTo = req.ValidTo.Value.Date;
             if (rule.ValidFrom is DateTime vf && rule.ValidTo is DateTime vt && vt < vf)
-                throw new ArgumentException($"有效截止日期 {vt:yyyy-MM-dd} 不能早于生效日期 {vf:yyyy-MM-dd}");
+                throw new ArgumentException(L.T("The valid-until date {0:yyyy-MM-dd} cannot be earlier than the effective date {1:yyyy-MM-dd}", vt, vf));
             if (req.Priority is int prio) rule.Priority = prio;
             if (req.Active is bool active) rule.Active = active;
 
@@ -1014,9 +1014,9 @@ public sealed class TradeExtService(
         lock (_opLock)
         {
             var existing = store.FindPriceRule(bookId, ruleId)
-                ?? throw new NotFoundDomainException($"阶梯价规则不存在：#{ruleId}");
+                ?? throw new NotFoundDomainException(L.T("Tiered price rule does not exist: #{0}", ruleId));
             if (!store.DeletePriceRule(bookId, ruleId))
-                throw new NotFoundDomainException($"阶梯价规则不存在：#{ruleId}");
+                throw new NotFoundDomainException(L.T("Tiered price rule does not exist: #{0}", ruleId));
 
             SyncPriceLineDeleteLocked(gl, bookId, existing);
         }
@@ -1048,9 +1048,9 @@ public sealed class TradeExtService(
         DateTime date,
         string? currency)
     {
-        var cleanItem = AccessControlService.NormalizeRequired(itemCode, "商品代码");
+        var cleanItem = AccessControlService.NormalizeRequired(itemCode, L.T("Item number"));
         if (qty <= 0m)
-            throw new ArgumentException("询价数量（Qty）必须大于 0");
+            throw new ArgumentException(L.T("The price inquiry quantity (Qty) must be greater than 0"));
 
         var bookLcy = gl.M.Company.Currency;
         var reqCurrency = string.IsNullOrWhiteSpace(currency) ? bookLcy : currency.Trim().ToUpperInvariant();
@@ -1219,10 +1219,10 @@ public sealed class TradeExtService(
     // ============================================================
 
     public CopyDocResult CopyPostedDocument(Caller c, CopyDocReq req) =>
-        exec.Write(c, TradeOrGlWrite(c), ApprovalRequirement.Exempt("复制已过账单据，沿用原来不走审批"), AuditAction.TradeDocumentCopied, gl =>
+        exec.Write(c, TradeOrGlWrite(c), ApprovalRequirement.Exempt(L.T("Copying posted documents keeps the original no-approval behavior")), AuditAction.TradeDocumentCopied, gl =>
     {
         var bookId = c.BookId;
-        var sourceNo = AccessControlService.NormalizeRequired(req.SourceDocNo, "源单据号");
+        var sourceNo = AccessControlService.NormalizeRequired(req.SourceDocNo, L.T("Source document no."));
         var targetDate = req.TargetDate.Date;
 
         GlDoc newDoc;
@@ -1232,14 +1232,14 @@ public sealed class TradeExtService(
         {
             {
                 var src = gl.Doc(sourceNo)
-                    ?? throw new NotFoundDomainException($"找不到单据：{sourceNo}");
+                    ?? throw new NotFoundDomainException(L.T("Document not found: {0}", sourceNo));
                 if (!src.Posted)
-                    throw new ArgumentException($"单据 {src.No} 尚未过账，不能复制已过账单据");
+                    throw new ArgumentException(L.T("Document {0} is not posted; a posted document cannot be copied", src.No));
 
                 srcKind = src.Kind;
                 if (!string.IsNullOrWhiteSpace(req.ReasonCode) &&
                     gl.M.ReasonCodes.All(x => !x.Code.Equals(req.ReasonCode.Trim(), StringComparison.OrdinalIgnoreCase)))
-                    throw new ArgumentException($"找不到原因代码：{req.ReasonCode}");
+                    throw new ArgumentException(L.T("Reason code not found: {0}", req.ReasonCode));
                 var reasonCode = string.IsNullOrWhiteSpace(req.ReasonCode) ? src.ReasonCode : req.ReasonCode.Trim();
 
                 if (req.ReverseSignForCreditMemo &&
@@ -1251,7 +1251,7 @@ public sealed class TradeExtService(
                     cm.Correction = req.RedInkCorrection;
                     cm.ReasonCode = reasonCode;
                     cm.ExtDocNo = req.ExternalDocNo?.Trim() ?? "";
-                    cm.Origin = $"复制单据（冲销） {src.No}";
+                    cm.Origin = L.T("Copy document (reversal) {0}", src.No);
                     if (gl.Post(cm) is { } err)
                     {
                         gl.Docs.Remove(cm);
@@ -1280,8 +1280,8 @@ public sealed class TradeExtService(
                 var debit = req.ReverseSignForCreditMemo ? l.Credit : l.Debit;
                 var credit = req.ReverseSignForCreditMemo ? l.Debit : l.Credit;
                 var memo = string.IsNullOrWhiteSpace(l.Memo)
-                    ? $"复制自 {src.No}"
-                    : $"{l.Memo}（复制自 {src.No}）";
+                    ? L.T("Copied from {0}", src.No)
+                    : L.T("{0} (copied from {1})", l.Memo, src.No);
                 var taxCodes = l.TaxIds.Count > 0
                     ? l.TaxIds.Select(id => m.Tax(id)?.Code).Where(c => c != null).Cast<string>().ToList()
                     : null;
@@ -1295,14 +1295,14 @@ public sealed class TradeExtService(
                 if (l.BankAccountId != 0 || !string.IsNullOrWhiteSpace(l.BankCode))
                 {
                     var bankCode = l.BankCode ?? m.BankById(l.BankAccountId)?.Code
-                        ?? throw new ArgumentException($"找不到原单据银行账户 #{l.BankAccountId}");
+                        ?? throw new ArgumentException(L.T("The bank account #{0} of the original document was not found", l.BankAccountId));
                     jLines.Add(new LineReq(null, 0, 0, null, null, debit, credit, memo,
                         Dept: l.Dept, Project: l.Project, Bank: bankCode));
                 }
                 else
                 {
                     var accCode = m.Code(l.AccountId)
-                        ?? throw new ArgumentException($"找不到原单据科目 #{l.AccountId}");
+                        ?? throw new ArgumentException(L.T("The account #{0} of the original document was not found", l.AccountId));
                     jLines.Add(new LineReq(null, 0, 0, null, accCode, debit, credit, memo,
                         Dept: l.Dept, Project: l.Project, Taxes: taxCodes,
                         VatBaseAmount: l.VatBaseOnLine, GenPostingType: genPostingType));
@@ -1313,7 +1313,7 @@ public sealed class TradeExtService(
                 "manual", targetDate, null, null, null, jLines,
                 Dept: src.Dept, Project: src.Project, ReasonCode: reasonCode,
                 ExternalDocNo: req.ExternalDocNo?.Trim()));
-            jDoc.Origin = req.ReverseSignForCreditMemo ? $"复制凭证（反方向） {src.No}" : $"复制凭证 {src.No}";
+            jDoc.Origin = req.ReverseSignForCreditMemo ? L.T("Copy voucher (opposite direction) {0}", src.No) : L.T("Copy voucher {0}", src.No);
             return jDoc;
         }
 
@@ -1322,9 +1322,9 @@ public sealed class TradeExtService(
             var locName = ResolveLocationName(m, req.LocationCode) ?? m.LocName(src.LocationId);
             var adjLines = src.Lines.Select(l =>
             {
-                var item = m.ItemById(l.ItemId) ?? throw new ArgumentException($"找不到商品 #{l.ItemId}");
+                var item = m.ItemById(l.ItemId) ?? throw new ArgumentException(L.T("Item #{0} not found", l.ItemId));
                 var qty = req.ReverseSignForCreditMemo ? -l.Qty : l.Qty;
-                return new LineReq(item.Name, qty, 0, null, null, 0, 0, $"复制自 {src.No}",
+                return new LineReq(item.Name, qty, 0, null, null, 0, 0, L.T("Copied from {0}", src.No),
                     Dept: l.Dept, Project: l.Project, Lot: l.LotNo, Serial: l.SerialNo, Expiry: l.Expiry,
                     CostAmount: qty > 0 ? l.CostAmount : null);
             }).ToList();
@@ -1332,7 +1332,7 @@ public sealed class TradeExtService(
             var adjDoc = GlOps.Post(gl, new DocReq(
                 "adjustment", targetDate, null, string.IsNullOrEmpty(locName) ? null : locName, null, adjLines,
                 Dept: src.Dept, Project: src.Project, ReasonCode: reasonCode));
-            adjDoc.Origin = $"复制调整单 {src.No}";
+            adjDoc.Origin = L.T("Copy adjustment document {0}", src.No);
             return adjDoc;
         }
 
@@ -1342,21 +1342,21 @@ public sealed class TradeExtService(
             var toLoc = req.ReverseSignForCreditMemo ? m.LocName(src.LocationId) : m.LocName(src.ToLocationId);
             var trLines = src.Lines.Select(l =>
             {
-                var item = m.ItemById(l.ItemId) ?? throw new ArgumentException($"找不到商品 #{l.ItemId}");
-                return new LineReq(item.Name, l.Qty, 0, null, null, 0, 0, $"复制自 {src.No}",
+                var item = m.ItemById(l.ItemId) ?? throw new ArgumentException(L.T("Item #{0} not found", l.ItemId));
+                return new LineReq(item.Name, l.Qty, 0, null, null, 0, 0, L.T("Copied from {0}", src.No),
                     Dept: l.Dept, Project: l.Project, Lot: l.LotNo, Serial: l.SerialNo, Expiry: l.Expiry);
             }).ToList();
 
             var trDoc = GlOps.Post(gl, new DocReq(
                 "transfer", targetDate, null, fromLoc, toLoc, trLines,
                 Dept: src.Dept, Project: src.Project, ReasonCode: reasonCode));
-            trDoc.Origin = $"复制调拨单 {src.No}";
+            trDoc.Origin = L.T("Copy transfer order {0}", src.No);
             return trDoc;
         }
 
         // Trade item documents: SalesInvoice, PurchaseInvoice, SalesCreditMemo, PurchaseCreditMemo, PurchaseReceipt
         if (src.Lines.Any(l => l.ChargeNo != null))
-            throw new ArgumentException("暂不支持复制包含商品附加费（Charge）行的单据");
+            throw new ArgumentException(L.T("Copying documents that contain item charge lines is not supported yet"));
 
         var isSales = src.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo;
         var tradeSide = isSales ? TradeSide.Sales : TradeSide.Purchase;
@@ -1369,7 +1369,7 @@ public sealed class TradeExtService(
 
         var contact = !string.IsNullOrWhiteSpace(req.TargetContactCode)
             ? ResolveContact(m, req.TargetContactCode, tradeSide)
-            : m.ContactById(src.ContactId) ?? throw new ArgumentException($"找不到原单据往来方 #{src.ContactId}");
+            : m.ContactById(src.ContactId) ?? throw new ArgumentException(L.T("The customer/vendor #{0} of the original document was not found", src.ContactId));
 
         var loc = ResolveLocationName(m, req.LocationCode) ?? m.LocName(src.LocationId);
         var currency = req.CurrencyCode != null
@@ -1380,7 +1380,7 @@ public sealed class TradeExtService(
         var tradeLines = new List<LineReq>(src.Lines.Count);
         foreach (var l in src.Lines)
         {
-            var item = m.ItemById(l.ItemId) ?? throw new ArgumentException($"找不到商品 #{l.ItemId}");
+            var item = m.ItemById(l.ItemId) ?? throw new ArgumentException(L.T("Item #{0} not found", l.ItemId));
             var price = l.Price;
             if (req.RecalculatePrices)
             {
@@ -1398,7 +1398,7 @@ public sealed class TradeExtService(
                 : null;
 
             tradeLines.Add(new LineReq(
-                item.Name, Math.Abs(l.Qty), price, null, null, 0, 0, $"复制自 {src.No}",
+                item.Name, Math.Abs(l.Qty), price, null, null, 0, 0, L.T("Copied from {0}", src.No),
                 Dept: l.Dept, Project: l.Project,
                 Lot: l.LotNo, Serial: l.SerialNo, Expiry: l.Expiry,
                 Taxes: taxCodes, VatBaseAmount: l.VatBase));
@@ -1416,7 +1416,7 @@ public sealed class TradeExtService(
             ReasonCode: reasonCode,
             CurrencyCode: currency,
             ExternalDocNo: req.ExternalDocNo?.Trim() ?? (isSales ? (string.IsNullOrEmpty(src.ExtDocNo) ? null : src.ExtDocNo) : null)));
-        copied.Origin = $"复制单据 {src.No}";
+        copied.Origin = L.T("Copy document {0}", src.No);
         return copied;
     }
 
@@ -1428,12 +1428,12 @@ public sealed class TradeExtService(
         exec.Read(c, Permissions.TradeRead, gl => Snapshot.CopyAll(store.ListFulfillmentUndos(c.BookId, orderNo)));
 
     public UndoFulfillmentResult UndoFulfillment(Caller c, UndoFulfillmentReq req) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeFulfillmentUndone, gl =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.TradeFulfillmentUndone, gl =>
     {
         var bookId = c.BookId;
-        var orderNo = AccessControlService.NormalizeRequired(req.OrderNo, "订单号");
+        var orderNo = AccessControlService.NormalizeRequired(req.OrderNo, L.T("Order no."));
         if (req.LineNo <= 0)
-            throw new ArgumentException("订单行号（LineNo）必须大于 0");
+            throw new ArgumentException(L.T("The order line no. (LineNo) must be greater than 0"));
 
         var postingDate = (req.PostingDate ?? exec.TodayInBook(bookId)).Date;
 
@@ -1445,30 +1445,30 @@ public sealed class TradeExtService(
         {
             {
                 order = gl.M.Orders.ByNo(orderNo, true)
-                    ?? throw new NotFoundDomainException($"找不到订单：{orderNo}");
+                    ?? throw new NotFoundDomainException(L.T("Order not found: {0}", orderNo));
 
                 var line = order.Lines.FirstOrDefault(l => l.LineNo == req.LineNo)
-                    ?? throw new NotFoundDomainException($"订单 {order.No} 不存在第 {req.LineNo} 行");
+                    ?? throw new NotFoundDomainException(L.T("Order {0} has no line {1}", order.No, req.LineNo));
 
                 var uninvoicedDelivered = line.QtyDelivered - line.QtyInvoiced;
                 if (order.Side == OrderSide.Sales && line.Shipments.All(sh => sh.Qty <= sh.QtyInvoiced))
                     throw new ValidationDomainException(
-                        $"销售订单 {order.No} 第 {line.LineNo} 行没有未开票的销售发货单可撤销；已开票销售必须使用部分贷项通知单退货（POST /api/documents/{{no}}/partial-return）");
+                        L.T("Sales order {0} line {1} has no uninvoiced sales shipment to undo; invoiced sales must be returned with a partial credit memo (POST /api/documents/{{{{no}}}}/partial-return)", order.No, line.LineNo));
 
                 if (uninvoicedDelivered <= 0m)
-                    throw new ArgumentException($"订单 {order.No} 第 {line.LineNo} 行没有已履约但未开票的数量可撤销（已履约={line.QtyDelivered:0.####}，已开票={line.QtyInvoiced:0.####}）");
+                    throw new ArgumentException(L.T("Order {0} line {1} has no fulfilled but uninvoiced quantity to undo (fulfilled={2:0.####}, invoiced={3:0.####})", order.No, line.LineNo, line.QtyDelivered, line.QtyInvoiced));
 
                 var qtyToUndo = req.Qty ?? uninvoicedDelivered;
                 if (qtyToUndo <= 0m)
-                    throw new ArgumentException("撤销履约数量（Qty）必须大于 0");
+                    throw new ArgumentException(L.T("The quantity to undo (Qty) must be greater than 0"));
                 if (qtyToUndo > uninvoicedDelivered)
-                    throw new ArgumentException($"撤销数量 {qtyToUndo:0.####} 超过未开票已履约数量 {uninvoicedDelivered:0.####}");
+                    throw new ArgumentException(L.T("The quantity to undo {0:0.####} exceeds the fulfilled uninvoiced quantity {1:0.####}", qtyToUndo, uninvoicedDelivered));
 
                 var item = gl.M.ItemById(line.ItemId)
-                    ?? throw new NotFoundDomainException($"订单行关联商品不存在：#{line.ItemId}");
+                    ?? throw new NotFoundDomainException(L.T("The item linked to the order line does not exist: #{0}", line.ItemId));
                 var itemCode = string.IsNullOrWhiteSpace(item.No) ? item.Name : item.No;
                 var reasonText = string.IsNullOrWhiteSpace(req.Reason)
-                    ? $"撤销订单 {order.No} 第 {line.LineNo} 行履约"
+                    ? L.T("Undo fulfillment of order {0} line {1}", order.No, line.LineNo)
                     : req.Reason.Trim();
 
                 string? validReasonCode = null;
@@ -1476,7 +1476,7 @@ public sealed class TradeExtService(
                 {
                     var rc = req.ReasonCode.Trim();
                     if (gl.M.ReasonCodes.All(x => !x.Code.Equals(rc, StringComparison.OrdinalIgnoreCase)))
-                        throw new ArgumentException($"找不到原因代码：{rc}");
+                        throw new ArgumentException(L.T("Reason code not found: {0}", rc));
                     validReasonCode = rc;
                 }
 
@@ -1499,7 +1499,7 @@ public sealed class TradeExtService(
 
                         if (plan.Count == 0 || remaining > 0m)
                             throw new ValidationDomainException(
-                                $"采购订单 {order.No} 第 {line.LineNo} 行没有足够的未开票采购收货单行可撤销（未匹配数量={remaining:0.####}）");
+                                L.T("Purchase order {0} line {1} has not enough uninvoiced purchase receipt lines to undo (unmatched quantity={2:0.####})", order.No, line.LineNo, remaining));
 
                         compensatingDoc = gl.Atomic(() =>
                         {
@@ -1530,7 +1530,7 @@ public sealed class TradeExtService(
 
                         if (plan.Count == 0 || remaining > 0m)
                             throw new ValidationDomainException(
-                                $"销售订单 {order.No} 第 {line.LineNo} 行没有未开票的销售发货单可撤销；已开票销售必须使用部分贷项通知单退货（POST /api/documents/{{no}}/partial-return）");
+                                L.T("Sales order {0} line {1} has no uninvoiced sales shipment to undo; invoiced sales must be returned with a partial credit memo (POST /api/documents/{{{{no}}}}/partial-return)", order.No, line.LineNo));
 
                         compensatingDoc = gl.Atomic(() =>
                         {
@@ -1579,7 +1579,7 @@ public sealed class TradeExtService(
     {
         "sales" or "sale" or "销售" => TradeSide.Sales,
         "purchase" or "purch" or "采购" => TradeSide.Purchase,
-        _ => throw new ArgumentException($"交易方向无效：{raw}（可选：Sales / Purchase）")
+        _ => throw new ArgumentException(L.T("Invalid trade direction: {0} (available: Sales / Purchase)", raw))
     };
 
     static BlanketOrderStatus ParseBlanketStatus(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1587,7 +1587,7 @@ public sealed class TradeExtService(
         "open" or "开放" => BlanketOrderStatus.Open,
         "released" or "已下达" => BlanketOrderStatus.Released,
         "closed" or "已关闭" => BlanketOrderStatus.Closed,
-        _ => throw new ArgumentException($"一揽子订单状态无效：{raw}（可选：Open / Released / Closed）")
+        _ => throw new ArgumentException(L.T("Invalid blanket order status: {0} (available: Open / Released / Closed)", raw))
     };
 
     static RequisitionStatus ParseRequisitionStatus(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1597,29 +1597,29 @@ public sealed class TradeExtService(
         "approved" or "已审批" => RequisitionStatus.Approved,
         "converted" or "已转换" => RequisitionStatus.Converted,
         "rejected" or "已驳回" => RequisitionStatus.Rejected,
-        _ => throw new ArgumentException($"采购申请单状态无效：{raw}（可选：Draft / Submitted / Approved / Converted / Rejected）")
+        _ => throw new ArgumentException(L.T("Invalid purchase requisition status: {0} (available: Draft / Submitted / Approved / Converted / Rejected)", raw))
     };
 
     static DropShipmentStatus ParseDropShipmentStatus(string raw) => raw.Trim().ToLowerInvariant() switch
     {
         "linked" or "已关联" => DropShipmentStatus.Linked,
         "fulfilled" or "已履约" => DropShipmentStatus.Fulfilled,
-        _ => throw new ArgumentException($"直发状态无效：{raw}（可选：Linked / Fulfilled）")
+        _ => throw new ArgumentException(L.T("Invalid drop shipment status: {0} (available: Linked / Fulfilled)", raw))
     };
 
-    static string SideLabel(TradeSide side) => side == TradeSide.Sales ? "销售" : "采购";
+    static string SideLabel(TradeSide side) => side == TradeSide.Sales ? L.T("Sales") : L.T("Purchases");
 
     /// What this service still holds that uses a feature: unclosed blanket orders, requisitions not yet converted or
     /// rejected, drop shipments not yet fulfilled. Price rules show up in the book's own price lines.
     public List<string> TradeFeatureUse(int bookId, TradeFeature f) => f switch
     {
         TradeFeature.BlanketOrders => FeatureSwitches.Few(store.ListBlanketOrders(bookId)
-            .Where(b => b.Status != BlanketOrderStatus.Closed).Select(b => $"未关闭的一揽子订单 {b.No}")),
+            .Where(b => b.Status != BlanketOrderStatus.Closed).Select(b => L.T("Unclosed blanket order {0}", b.No))),
         TradeFeature.Requisitions => FeatureSwitches.Few(store.ListRequisitions(bookId)
             .Where(r => r.Status is RequisitionStatus.Draft or RequisitionStatus.Submitted or RequisitionStatus.Approved)
-            .Select(r => $"未完成的采购申请 {r.No}")),
+            .Select(r => L.T("Unfinished purchase requisition {0}", r.No))),
         TradeFeature.DropShipment => FeatureSwitches.Few(store.ListDropShipments(bookId)
-            .Where(d => d.Status == DropShipmentStatus.Linked).Select(d => $"未完成的直运 {d.SalesOrderNo}/{d.PurchaseOrderNo}")),
+            .Where(d => d.Status == DropShipmentStatus.Linked).Select(d => L.T("Unfinished drop shipment {0}/{1}", d.SalesOrderNo, d.PurchaseOrderNo))),
         _ => []
     };
 
@@ -1656,14 +1656,14 @@ public sealed class TradeExtService(
 
     static Contact ResolveContact(BcMaster m, string codeOrName, TradeSide? requiredSide)
     {
-        var key = AccessControlService.NormalizeRequired(codeOrName, requiredSide == TradeSide.Sales ? "客户" : requiredSide == TradeSide.Purchase ? "供应商" : "往来方");
+        var key = AccessControlService.NormalizeRequired(codeOrName, requiredSide == TradeSide.Sales ? L.T("Customer") : requiredSide == TradeSide.Purchase ? L.T("Vendor") : L.T("Customer/vendor"));
         var c = TryResolveContact(m, key)
-            ?? throw new ArgumentException($"找不到{(requiredSide == TradeSide.Sales ? "客户" : requiredSide == TradeSide.Purchase ? "供应商" : "往来方")}：{key}");
+            ?? throw new ArgumentException(L.T("{0} not found: {1}", (requiredSide == TradeSide.Sales ? L.T("Customer") : requiredSide == TradeSide.Purchase ? L.T("Vendor") : L.T("Customer/vendor")), key));
 
         if (requiredSide == TradeSide.Sales && !c.IsCustomer)
-            throw new ArgumentException($"{c.Name}（{c.Code}）不是客户");
+            throw new ArgumentException(L.T("{0} ({1}) is not a customer", c.Name, c.Code));
         if (requiredSide == TradeSide.Purchase && !c.IsVendor)
-            throw new ArgumentException($"{c.Name}（{c.Code}）不是供应商");
+            throw new ArgumentException(L.T("{0} ({1}) is not a vendor", c.Name, c.Code));
         return c;
     }
 
@@ -1675,9 +1675,9 @@ public sealed class TradeExtService(
 
     static Item ResolveItem(BcMaster m, string codeOrName)
     {
-        var key = AccessControlService.NormalizeRequired(codeOrName, "商品");
+        var key = AccessControlService.NormalizeRequired(codeOrName, L.T("Item"));
         return TryResolveItem(m, key)
-            ?? throw new ArgumentException($"找不到商品：{key}");
+            ?? throw new ArgumentException(L.T("Item not found: {0}", key));
     }
 
     static Item? TryResolveItem(BcMaster m, string key) =>
@@ -1693,7 +1693,7 @@ public sealed class TradeExtService(
         var loc = m.Locations.FirstOrDefault(l => l.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
             ?? m.Locations.FirstOrDefault(l => l.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
             ?? m.Locations.FirstOrDefault(l => l.Name.Contains(key, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException($"找不到仓库：{key}");
+            ?? throw new ArgumentException(L.T("Warehouse not found: {0}", key));
         return loc.Name;
     }
 

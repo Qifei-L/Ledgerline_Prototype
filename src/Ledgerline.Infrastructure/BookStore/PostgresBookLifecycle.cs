@@ -97,9 +97,9 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
         var other = same.FirstOrDefault(o => o.Id != excludeBookId);
         if (other.Code != null)
             throw new ConflictDomainException(
-                $"账套代码 {code} 和已有账套 {other.Code} 在数据库里是同一个存储区域（{schema}）：只有 - 和 _ 不同的代码不能同时使用，请换一个代码");
+                L.T("Book code {0} and the existing book {1} are the same storage area in the database ({2}): codes that differ only in - and _ cannot be used together; use another code", code, other.Code, schema));
         if (same.Count == 0 && db.SchemaExists(schema))
-            throw new ConflictDomainException($"数据库里已有一个没有账套认领的存储区域 {schema}，不能直接用 {code} 新建账套，请换一个代码");
+            throw new ConflictDomainException(L.T("The database already has a storage area {0} that no book claims; a new book cannot be created directly with {1}; use another code", schema, code));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -108,8 +108,8 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
 
     public void CopyModuleData(int sourceBookId, int targetBookId, bool includeTransactions)
     {
-        var src = _books.SchemaOf(sourceBookId) ?? throw new NotFoundDomainException($"源账套不存在：#{sourceBookId}");
-        var dst = _books.SchemaOf(targetBookId) ?? throw new NotFoundDomainException($"账套不存在：#{targetBookId}");
+        var src = _books.SchemaOf(sourceBookId) ?? throw new NotFoundDomainException(L.T("Source book does not exist: #{0}", sourceBookId));
+        var dst = _books.SchemaOf(targetBookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", targetBookId));
         db.EnsureBookSchema(src);
         db.EnsureBookSchema(dst);
 
@@ -134,7 +134,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
 
     public void ClearModuleData(int bookId)
     {
-        var schema = _books.SchemaOf(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var schema = _books.SchemaOf(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         db.EnsureBookSchema(schema);
         List<string> keys;
         using (var conn = db.Source.OpenConnection())
@@ -156,7 +156,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
     /// 备份内容（gzip）：魔数、源账套号、表数；每张表：表名、列数、COPY BINARY 的原始字节。一个可重复读的事务里读完，所以是一致的一刻。
     public byte[]? ExportModuleData(int bookId)
     {
-        var schema = _books.SchemaOf(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var schema = _books.SchemaOf(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         db.EnsureBookSchema(schema);
         using var conn = db.Source.OpenConnection();
         using var tx = conn.BeginTransaction(IsolationLevel.RepeatableRead);
@@ -186,7 +186,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
 
     public void ImportModuleData(int bookId, byte[] data)
     {
-        var dst = _books.SchemaOf(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var dst = _books.SchemaOf(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         db.EnsureBookSchema(dst);
 
         int sourceBookId;
@@ -195,7 +195,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
         using (var gz = new GZipStream(ms, CompressionMode.Decompress))
         using (var r = new BinaryReader(gz, Encoding.UTF8))
         {
-            if (r.ReadString() != Magic) throw new ArgumentException("备份里的模块数据格式不认识");
+            if (r.ReadString() != Magic) throw new ArgumentException(L.T("The module data format in the backup is not recognized"));
             sourceBookId = r.ReadInt32();
             var count = r.ReadInt32();
             for (var i = 0; i < count; i++)
@@ -205,7 +205,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
                 var len = r.ReadInt64();
                 var bytes = r.ReadBytes((int)len);
                 if (!db.BookCatalog.Tables.TryGetValue(name, out var info) || info.Columns.Length != cols)
-                    throw new ArgumentException($"备份里的表 {name} 和现在的表结构对不上（备份是用旧版本建的）");
+                    throw new ArgumentException(L.T("Table {0} in the backup does not match the current table structure (the backup was made by an older version)", name));
                 loaded.Add((name, bytes));
             }
         }
@@ -250,7 +250,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
                 cmd.Parameters.Add(new NpgsqlParameter { Value = newCode });
                 cmd.Parameters.Add(new NpgsqlParameter { Value = DateTime.UtcNow });
                 cmd.Parameters.Add(new NpgsqlParameter { Value = bookId });
-                if (cmd.ExecuteNonQuery() == 0) throw new NotFoundDomainException($"账套不存在：#{bookId}");
+                if (cmd.ExecuteNonQuery() == 0) throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
             }
             using (var cmd = new NpgsqlCommand("update mgmt.app_setting set value = $1 where key = $2 and lower(value) = lower($3)", conn, tx))
             {
@@ -266,7 +266,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
 
     public void DeleteBook(int bookId)
     {
-        var schema = _books.SchemaOf(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var schema = _books.SchemaOf(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         var keys = new List<string>();
         using (var conn = db.Source.OpenConnection())
         using (var tx = conn.BeginTransaction())
@@ -330,7 +330,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
             while (ordered.Count < all.Count)
             {
                 var next = all.Where(n => !done.Contains(n) && parents[n].All(p => done.Contains(p) || !parents.ContainsKey(p))).ToList();
-                if (next.Count == 0) throw new InvalidOperationException("业务模块表的外键成环");
+                if (next.Count == 0) throw new InvalidOperationException(L.T("The foreign keys of the business module tables form a cycle"));
                 foreach (var n in next) { ordered.Add(n); done.Add(n); }
             }
             return _modules = ordered;

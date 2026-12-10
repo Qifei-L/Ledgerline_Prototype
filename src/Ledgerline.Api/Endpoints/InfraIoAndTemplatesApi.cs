@@ -85,7 +85,7 @@ public static class InfraIoAndTemplatesApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                var scenario = ParseEnum<EmailScenario>(req.Scenario, "邮件场景");
+                var scenario = ParseEnum<EmailScenario>(req.Scenario, L.T("Mail scenario"));
                 return io.UpsertMailScenario(uid, bookId, new UpsertEmailScenarioReq(
                     scenario,
                     req.AccountCode,
@@ -103,7 +103,7 @@ public static class InfraIoAndTemplatesApi
             RunAsync(async () =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                var scenario = ParseEnum<EmailScenario>(req.Scenario, "邮件场景");
+                var scenario = ParseEnum<EmailScenario>(req.Scenario, L.T("Mail scenario"));
                 List<EmailAttachment>? attachments = null;
                 if (req.Attachments is { Count: > 0 })
                 {
@@ -144,7 +144,7 @@ public static class InfraIoAndTemplatesApi
             PlatformHttp.Run(() =>
             {
                 var uid = PlatformHttp.RequireUserId(http);
-                var entityKind = ParseEnum<ImportEntityKind>(kind, "导入实体类型");
+                var entityKind = ParseEnum<ImportEntityKind>(kind, L.T("Import entity type"));
                 return io.Import(new Caller(uid, bookId, ActorChannel.Api, PlatformHttp.ClientIp(http)), entityKind, req.Content, req.DryRun);
             }));
 
@@ -196,14 +196,14 @@ public static class InfraIoAndTemplatesApi
     static TEnum ParseEnum<TEnum>(string? raw, string label) where TEnum : struct, Enum
     {
         if (string.IsNullOrWhiteSpace(raw))
-            throw new ArgumentException($"{label}不能为空");
+            throw new ArgumentException(L.T("{0} cannot be empty", label));
 
         var compact = raw.Trim().Replace("-", "").Replace("_", "").Replace(" ", "");
         if (Enum.TryParse<TEnum>(compact, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
             return parsed;
 
         var allowed = string.Join(" / ", Enum.GetNames<TEnum>());
-        throw new ArgumentException($"未知{label}：{raw}（可选：{allowed}）");
+        throw new ArgumentException(L.T("Unknown {0}: {1} (available: {2})", label, raw, allowed));
     }
 
     static async Task<IResult> RunAsync(Func<Task<object?>> action, int successStatus = StatusCodes.Status200OK)

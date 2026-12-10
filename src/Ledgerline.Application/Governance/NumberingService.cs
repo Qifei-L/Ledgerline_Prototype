@@ -47,27 +47,26 @@ public sealed class NumberingService(INoSeriesStore store, IBookClock? clock = n
     readonly object _seedLock = new();
     readonly HashSet<int> _seededBooks = [];
 
-    static readonly (string Code, string Name, string Prefix, bool ManualNos)[] DefaultSeriesTemplates =
-    [
-        ("SI", "销售发票", "SI-", true),
-        ("PI", "采购发票", "PI-", true),
-        ("JV", "记账凭证", "JV-", false),
-        ("RCP", "收款单", "RCP-", true),
-        ("PMT", "付款单", "PMT-", true),
-        ("PO", "采购订单", "PO-", true),
-        ("SO", "销售订单", "SO-", true),
-        ("FA", "固定资产", "FA-", true),
-        ("TRF", "库存调拨单", "TRF-", true),
-        ("MO", "生产工单", "MO-", true),
-        ("SVC", "服务工单", "SVC-", true),
-        ("PRJ", "项目编号", "PRJ-", true)
-    ];
+    static (string Code, string Name, string Prefix, bool ManualNos)[] DefaultSeriesTemplates => L.Cached<(string Code, string Name, string Prefix, bool ManualNos)[]>(() => [
+        ("SI", L.T("Sales invoice"), "SI-", true),
+        ("PI", L.T("Purchase invoice"), "PI-", true),
+        ("JV", L.T("General journal"), "JV-", false),
+        ("RCP", L.T("Receipt document"), "RCP-", true),
+        ("PMT", L.T("Payment document"), "PMT-", true),
+        ("PO", L.T("Purchase order"), "PO-", true),
+        ("SO", L.T("Sales order"), "SO-", true),
+        ("FA", L.T("Fixed asset"), "FA-", true),
+        ("TRF", L.T("Inventory transfer order"), "TRF-", true),
+        ("MO", L.T("Production order"), "MO-", true),
+        ("SVC", L.T("Service order"), "SVC-", true),
+        ("PRJ", L.T("Project no."), "PRJ-", true)
+    ]);
 
     /// Lazily seeds the 12 standard ERP number series the first time a book is accessed.
     public void EnsureDefaultSeries(int bookId)
     {
         if (bookId <= 0)
-            throw new ArgumentException("账套 ID 无效");
+            throw new ArgumentException(L.T("Invalid book ID"));
 
         lock (_seedLock)
         {
@@ -122,7 +121,7 @@ public sealed class NumberingService(INoSeriesStore store, IBookClock? clock = n
         EnsureDefaultSeries(bookId);
         var normalized = NoSeriesEngine.NormalizeSeriesCode(code);
         return store.FindByCode(bookId, normalized)
-            ?? throw new NotFoundDomainException($"编号系列不存在：{normalized}");
+            ?? throw new NotFoundDomainException(L.T("Number series does not exist: {0}", normalized));
     }
 
     public NoSeries Create(int bookId, CreateNoSeriesReq req)
@@ -130,7 +129,7 @@ public sealed class NumberingService(INoSeriesStore store, IBookClock? clock = n
         EnsureDefaultSeries(bookId);
         var code = NoSeriesEngine.NormalizeSeriesCode(req.Code);
         if (store.FindByCode(bookId, code) != null)
-            throw new ConflictDomainException($"编号系列代码已存在：{code}");
+            throw new ConflictDomainException(L.T("The number series code already exists: {0}", code));
 
         var lines = req.Lines is { Count: > 0 }
             ? req.Lines.Select(ToNewLine).ToList()
@@ -200,7 +199,7 @@ public sealed class NumberingService(INoSeriesStore store, IBookClock? clock = n
         EnsureDefaultSeries(bookId);
         var normalized = NoSeriesEngine.NormalizeSeriesCode(code);
         if (!store.Delete(bookId, normalized))
-            throw new NotFoundDomainException($"编号系列不存在：{normalized}");
+            throw new NotFoundDomainException(L.T("Number series does not exist: {0}", normalized));
     }
 
     public NoSeries AddLine(int bookId, string code, NoSeriesLineReq req)
@@ -216,7 +215,7 @@ public sealed class NumberingService(INoSeriesStore store, IBookClock? clock = n
     {
         var series = Get(bookId, code);
         var line = series.Lines.FirstOrDefault(l => l.Id == lineId)
-            ?? throw new NotFoundDomainException($"编号行不存在：#{lineId}");
+            ?? throw new NotFoundDomainException(L.T("Number series line does not exist: #{0}", lineId));
         ApplyLineRequest(line, req);
         NoSeriesEngine.ValidateLine(line);
         return store.Update(series);
@@ -227,7 +226,7 @@ public sealed class NumberingService(INoSeriesStore store, IBookClock? clock = n
         var series = Get(bookId, code);
         var removed = series.Lines.RemoveAll(l => l.Id == lineId);
         if (removed == 0)
-            throw new NotFoundDomainException($"编号行不存在：#{lineId}");
+            throw new NotFoundDomainException(L.T("Number series line does not exist: #{0}", lineId));
         return store.Update(series);
     }
 

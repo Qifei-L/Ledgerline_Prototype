@@ -19,11 +19,11 @@ public sealed class JwtTokenService : IJwtTokenService
     {
         _options = options.Value;
         var key = string.IsNullOrWhiteSpace(_options.SigningKey)
-            ? throw new InvalidOperationException("Jwt:SigningKey 未配置")
+            ? throw new InvalidOperationException(L.T("Jwt:SigningKey is not configured"))
             : _options.SigningKey;
         _keyBytes = Encoding.UTF8.GetBytes(key);
         if (_keyBytes.Length < 32)
-            throw new InvalidOperationException("Jwt:SigningKey 长度至少需要 32 字节");
+            throw new InvalidOperationException(L.T("Jwt:SigningKey must be at least 32 bytes long"));
     }
 
     public TimeSpan RefreshTokenLifetime => TimeSpan.FromDays(Math.Max(1, _options.RefreshTokenDays));

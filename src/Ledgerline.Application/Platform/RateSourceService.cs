@@ -11,7 +11,7 @@ public sealed class RateSourceService
     readonly MultiBookManager _books;
     readonly BookCommandExecutor _exec;
 
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只写汇率，不过账");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Writes exchange rates only; nothing is posted")));
 
     public RateSourceService(
         IEnumerable<IRateSourceProvider> providers,
@@ -51,7 +51,7 @@ public sealed class RateSourceService
 
     /// 汇率存在哪个来源名下：来源名，带上是哪家公布的（如 Frankfurter（NBC））。
     static string ProviderLabel(IRateSourceProvider provider, FetchedExchangeRate r) =>
-        r.Publisher == "" ? provider.Info.Name : $"{provider.Info.Name}（{r.Publisher}）";
+        r.Publisher == "" ? provider.Info.Name : L.T("{0} ({1})", provider.Info.Name, r.Publisher);
 
     public async Task<RateSyncResult> SyncIntoBookAsync(
         Caller c,
@@ -63,7 +63,7 @@ public sealed class RateSourceService
         _exec.Read(c, Permissions.SettingsManage, _ => 0);
 
         var rec = _books.FindRecord(c.BookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{c.BookId}");
+            ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", c.BookId));
 
         var provider = ResolveProvider(sourceCode);
         var effectiveDate = date == default ? DateTime.UtcNow.Date : date.Date;
@@ -71,7 +71,7 @@ public sealed class RateSourceService
         var fetched = await provider.FetchRatesAsync(query, ct);
 
         if (fetched.Count == 0)
-            throw new ArgumentException($"汇率源 {provider.Info.Code} 在 {effectiveDate:yyyy-MM-dd} 未返回任何汇率数据");
+            throw new ArgumentException(L.T("Rate source {0} returned no exchange rate data on {1:yyyy-MM-dd}", provider.Info.Code, effectiveDate));
 
         var (bookCurrency, rateDate, currenciesAdded, ratesRecorded, syncedCurrencies) = _exec.Write(
             c, Permissions.SettingsManage, NoPosting, AuditAction.RatesSynced,
@@ -97,9 +97,9 @@ public sealed class RateSourceService
         var provider = ResolveProvider(sourceCode);
         var query = _exec.Read(c, Permissions.SettingsManage, gl => BookQuery(gl, date.Date,
             gl.M.Currencies.Select(x => x.Code).Where(x => !x.Equals(gl.M.Company.Currency, StringComparison.OrdinalIgnoreCase)).ToList()));
-        if (query.Currencies.Count == 0) throw new ArgumentException("账套里还没有外币");
+        if (query.Currencies.Count == 0) throw new ArgumentException(L.T("The book has no foreign currency yet"));
         var fetched = await provider.FetchRatesAsync(query, ct);
-        if (fetched.Count == 0) throw new RateFetchException($"{provider.Info.Name} 在 {date:yyyy-MM-dd} 及之前两周没有这些币种的汇率：{string.Join("、", query.Currencies)}");
+        if (fetched.Count == 0) throw new RateFetchException(L.T("{0} has no exchange rates for these currencies on {1:yyyy-MM-dd} or the two weeks before: {2}", provider.Info.Name, date, string.Join(L.T(" · "), query.Currencies)));
         return _exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.RatesSynced, gl =>
         {
             var lcy = gl.M.Company.Currency.Trim().ToUpperInvariant();
@@ -112,7 +112,7 @@ public sealed class RateSourceService
                 var rateDate = r.Date.Date;
                 var row = FinanceOps.PutRates(gl.M, cur, [BookRate(r)], RateSource.Download, ProviderLabel(provider, r))
                     .First(x => x.StartingDate == rateDate);
-                saved.Add(r.Publisher == "" ? $"{cur}（{rateDate:yyyy-MM-dd}）" : $"{cur}（{r.Publisher} {rateDate:yyyy-MM-dd}）");
+                saved.Add(r.Publisher == "" ? L.T("{0} ({1:yyyy-MM-dd})", cur, rateDate) : L.T("{0} ({1} {2:yyyy-MM-dd})", cur, r.Publisher, rateDate));
                 if (row.Hand != null) kept.Add(cur);
             }
             return new RatePullResult(provider.Info.Name, fetched.Max(r => r.Date).Date, saved, kept, missing);
@@ -126,15 +126,15 @@ public sealed class RateSourceService
     public async Task<RateRangePullResult> PullRangeIntoBookAsync(Caller c, string sourceCode, DateTime from, DateTime to, string? only = null,
         CancellationToken ct = default)
     {
-        if (from.Date > to.Date) throw new ArgumentException("开始日期不能晚于结束日期");
+        if (from.Date > to.Date) throw new ArgumentException(L.T("The start date cannot be later than the end date"));
         var provider = ResolveProvider(sourceCode);
         bool Want(GlBook gl, string x) => !x.Equals(gl.M.Company.Currency, StringComparison.OrdinalIgnoreCase)
             && (only == null || x.Equals(only, StringComparison.OrdinalIgnoreCase));
         var query = _exec.Read(c, Permissions.SettingsManage, gl => BookQuery(gl, to.Date,
             gl.M.Currencies.Select(x => x.Code).Where(x => Want(gl, x)).ToList()) with { From = from.Date });
-        if (query.Currencies.Count == 0) throw new ArgumentException("账套里还没有外币");
+        if (query.Currencies.Count == 0) throw new ArgumentException(L.T("The book has no foreign currency yet"));
         var fetched = await provider.FetchRatesAsync(query, ct);
-        if (fetched.Count == 0) throw new RateFetchException($"{provider.Info.Name} 在 {from:yyyy-MM-dd} ~ {to:yyyy-MM-dd} 没有这些币种的汇率：{string.Join("、", query.Currencies)}");
+        if (fetched.Count == 0) throw new RateFetchException(L.T("{0} has no exchange rates for these currencies from {1:yyyy-MM-dd} to {2:yyyy-MM-dd}: {3}", provider.Info.Name, from, to, string.Join(L.T(" · "), query.Currencies)));
         return _exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.RatesSynced, gl =>
         {
             var lcy = gl.M.Company.Currency.Trim().ToUpperInvariant();
@@ -208,11 +208,11 @@ public sealed class RateSourceService
     IRateSourceProvider ResolveProvider(string sourceCode)
     {
         if (string.IsNullOrWhiteSpace(sourceCode))
-            throw new ArgumentException($"请指定汇率源（可用：{string.Join(" / ", _providers.Keys.OrderBy(k => k))}）");
+            throw new ArgumentException(L.T("Specify a rate source (available: {0})", string.Join(" / ", _providers.Keys.OrderBy(k => k))));
 
         var key = sourceCode.Trim().ToUpperInvariant();
         if (!_providers.TryGetValue(key, out var provider))
-            throw new NotFoundDomainException($"未知汇率源：{sourceCode}（可用：{string.Join(" / ", _providers.Keys.OrderBy(k => k))}）");
+            throw new NotFoundDomainException(L.T("Unknown rate source: {0} (available: {1})", sourceCode, string.Join(" / ", _providers.Keys.OrderBy(k => k))));
 
         return provider;
     }

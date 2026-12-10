@@ -90,7 +90,7 @@ public sealed class PostgresBookStore : IBookStore
             if (snap.M.Accounts.Count == 0) return false;
             if (snap.Format < GlSnapshot.CurrentFormat)
             {
-                Console.WriteLine($"{schema} 用的是旧的快照格式；按初始数据重建。");
+                Console.WriteLine(L.T("{0} uses an old snapshot format; rebuilt from the initial data.", schema));
                 return false;
             }
 
@@ -173,7 +173,7 @@ public sealed class PostgresBookStore : IBookStore
         var seen = new HashSet<string>();
         foreach (var r in rows)
             if (!seen.Add(info.KeyOf(r)))
-                throw new InvalidOperationException($"表 {info.Name} 主键重复：{info.KeyOf(r).Replace('\u001f', '/')}");
+                throw new InvalidOperationException(L.T("Duplicate primary key in table {0}: {1}", info.Name, info.KeyOf(r).Replace('\u001f', '/')));
     }
 
     /// 删掉一个公司的整个 schema（目前没有页面或接口调它；删账套流程出现时用）。

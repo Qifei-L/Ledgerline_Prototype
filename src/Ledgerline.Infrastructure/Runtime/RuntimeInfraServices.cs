@@ -60,7 +60,7 @@ public sealed class ChainedSecretProvider : ISecretProvider
     {
         var canonical = NormalizeKey(key);
         if (string.IsNullOrEmpty(value))
-            throw new ArgumentException("密钥值不能为空");
+            throw new ArgumentException(L.T("The secret value cannot be empty"));
 
         var now = DateTime.UtcNow;
         var encrypted = Encrypt(canonical, value, now);
@@ -150,9 +150,9 @@ public sealed class ChainedSecretProvider : ISecretProvider
     {
         var trimmed = key?.Trim() ?? "";
         if (trimmed.Length == 0)
-            throw new ArgumentException("密钥名称不能为空");
+            throw new ArgumentException(L.T("The secret name cannot be empty"));
         if (trimmed.Length > 128 || !Regex.IsMatch(trimmed, @"^[A-Za-z0-9_.\-:]+$"))
-            throw new ArgumentException("密钥名称仅允许 1-128 位字母、数字及 _ . - :");
+            throw new ArgumentException(L.T("The secret name only allows 1-128 letters, digits and _ . - :"));
         return trimmed.ToUpperInvariant();
     }
 
@@ -235,19 +235,18 @@ public sealed class BookTimeZoneClock : IBookClock
         ["UTC"] = "UTC"
     };
 
-    static readonly (string Id, string DisplayName)[] CommonZones =
-    [
-        ("Asia/Shanghai", "中国标准时间 (Asia/Shanghai)"),
-        ("Asia/Phnom_Penh", "柬埔寨金边时间 (Asia/Phnom_Penh)"),
-        ("Asia/Bangkok", "泰国曼谷时间 (Asia/Bangkok)"),
-        ("Asia/Ho_Chi_Minh", "越南胡志明时间 (Asia/Ho_Chi_Minh)"),
-        ("Asia/Singapore", "新加坡时间 (Asia/Singapore)"),
-        ("Asia/Tokyo", "日本东京时间 (Asia/Tokyo)"),
-        ("America/New_York", "美国东部时间 (America/New_York)"),
-        ("Europe/London", "英国伦敦时间 (Europe/London)"),
-        ("Europe/Berlin", "欧洲中部时间 (Europe/Berlin)"),
-        ("UTC", "协调世界时 (UTC)")
-    ];
+    static (string Id, string DisplayName)[] CommonZones => L.Cached<(string Id, string DisplayName)[]>(() => [
+        ("Asia/Shanghai", L.T("China Standard Time (Asia/Shanghai)")),
+        ("Asia/Phnom_Penh", L.T("Cambodia Phnom Penh time (Asia/Phnom_Penh)")),
+        ("Asia/Bangkok", L.T("Thailand Bangkok time (Asia/Bangkok)")),
+        ("Asia/Ho_Chi_Minh", L.T("Vietnam Ho Chi Minh time (Asia/Ho_Chi_Minh)")),
+        ("Asia/Singapore", L.T("Singapore time (Asia/Singapore)")),
+        ("Asia/Tokyo", L.T("Japan Tokyo time (Asia/Tokyo)")),
+        ("America/New_York", L.T("US Eastern time (America/New_York)")),
+        ("Europe/London", L.T("UK London time (Europe/London)")),
+        ("Europe/Berlin", L.T("Central European time (Europe/Berlin)")),
+        ("UTC", L.T("Coordinated Universal Time (UTC)"))
+    ]);
 
     readonly IBookRegistryStore _registry;
     readonly string _defaultTimeZone;
@@ -313,7 +312,7 @@ public sealed class BookTimeZoneClock : IBookClock
     (string TimeZoneId, TimeZoneInfo Info) ResolveBookTimeZone(int bookId)
     {
         var book = _registry.FindById(bookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+            ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
 
         var tzId = string.IsNullOrWhiteSpace(book.TimeZone) ? _defaultTimeZone : book.TimeZone.Trim();
         return (tzId, ResolveTimeZoneInfo(tzId));
@@ -389,19 +388,19 @@ public sealed class LocalEmbeddedPgManager : IEmbeddedDatabaseManager
         string message;
         if (!installed)
         {
-            message = $"未检测到内嵌 PostgreSQL 二进制文件（查找目录：{_binDir}，可通过环境变量 {BinDirEnv} 指定）。";
+            message = L.T("No embedded PostgreSQL binaries were found (searched directory: {0}; can be set with the environment variable {1}).", _binDir, BinDirEnv);
         }
         else if (running)
         {
-            message = $"内嵌 PostgreSQL 运行中（端口 {_port}）。";
+            message = L.T("Embedded PostgreSQL is running (port {0}).", _port);
         }
         else if (Directory.Exists(_dataDir) && File.Exists(Path.Combine(_dataDir, "PG_VERSION")))
         {
-            message = "内嵌 PostgreSQL 已安装且数据目录已初始化，当前未运行。";
+            message = L.T("Embedded PostgreSQL is installed and the data directory is initialized; it is not running.");
         }
         else
         {
-            message = "内嵌 PostgreSQL 已安装，尚未初始化数据目录。";
+            message = L.T("Embedded PostgreSQL is installed; the data directory is not initialized yet.");
         }
 
         return new EmbeddedPgStatus(
@@ -432,7 +431,7 @@ public sealed class LocalEmbeddedPgManager : IEmbeddedDatabaseManager
             {
                 var initRes = await RunProcessAsync(initDb, $"-D \"{_dataDir}\" -U postgres --encoding=UTF8 --no-locale", ct);
                 if (!initRes.Ok)
-                    return GetStatus() with { Message = $"initdb 初始化失败：{initRes.Output}" };
+                    return GetStatus() with { Message = L.T("initdb failed: {0}", initRes.Output) };
             }
 
             var logFile = Path.Combine(_dataDir, "postgres.log");
@@ -440,11 +439,11 @@ public sealed class LocalEmbeddedPgManager : IEmbeddedDatabaseManager
             var updated = GetStatus();
             return startRes.Ok
                 ? updated
-                : updated with { Message = $"pg_ctl 启动失败：{startRes.Output}" };
+                : updated with { Message = L.T("pg_ctl start failed: {0}", startRes.Output) };
         }
         catch (Exception ex) when (ex is IOException or Win32Exception or InvalidOperationException)
         {
-            return GetStatus() with { Message = $"启动内嵌 PostgreSQL 异常：{ex.Message}" };
+            return GetStatus() with { Message = L.T("Error starting embedded PostgreSQL: {0}", ex.Message) };
         }
     }
 
@@ -464,11 +463,11 @@ public sealed class LocalEmbeddedPgManager : IEmbeddedDatabaseManager
             var updated = GetStatus();
             return stopRes.Ok
                 ? updated
-                : updated with { Message = $"pg_ctl 停止失败：{stopRes.Output}" };
+                : updated with { Message = L.T("pg_ctl stop failed: {0}", stopRes.Output) };
         }
         catch (Exception ex) when (ex is IOException or Win32Exception or InvalidOperationException)
         {
-            return GetStatus() with { Message = $"停止内嵌 PostgreSQL 异常：{ex.Message}" };
+            return GetStatus() with { Message = L.T("Error stopping embedded PostgreSQL: {0}", ex.Message) };
         }
     }
 
@@ -625,24 +624,24 @@ public sealed class LocalDiskBlobStorage : IBlobStorage
     string ResolveSafePath(string key)
     {
         if (string.IsNullOrWhiteSpace(key))
-            throw new ArgumentException("存储键（StorageKey）不能为空");
+            throw new ArgumentException(L.T("The storage key (StorageKey) cannot be empty"));
 
         if (key.Contains('\0') || key.Contains(':'))
-            throw new ArgumentException("存储键包含非法字符");
+            throw new ArgumentException(L.T("The storage key contains illegal characters"));
 
         var normalized = key.Trim().Replace('\\', '/');
         if (normalized.StartsWith('/') || Path.IsPathRooted(normalized))
-            throw new ArgumentException("存储键不允许使用绝对路径");
+            throw new ArgumentException(L.T("The storage key cannot be an absolute path"));
 
         var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segments.Length == 0 || segments.Any(s => s is "." or ".."))
-            throw new ArgumentException("存储键不允许包含路径穿越片段（. 或 ..）");
+            throw new ArgumentException(L.T("The storage key cannot contain path traversal segments (. or ..)"));
 
         var combined = Path.Combine(_rootDir, Path.Combine(segments));
         var fullPath = Path.GetFullPath(combined);
 
         if (!fullPath.StartsWith(_rootDirWithSeparator, PathComparison))
-            throw new ArgumentException("非法存储路径（检测到路径穿越）");
+            throw new ArgumentException(L.T("Illegal storage path (path traversal detected)"));
 
         return fullPath;
     }

@@ -32,9 +32,9 @@ public sealed class FeatureSwitchApp(
         exec.Read(c, Permissions.SettingsRead, gl => Trade(gl, f => ext.TradeFeatureUse(c.BookId, f)));
 
     public TradeFeaturesView SetTradeFeatures(Caller c, FeaturesReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupTradeFeaturesChanged, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupTradeFeaturesChanged, gl =>
         {
-            var want = FeatureSwitches.Want<TradeFeature>(r.Level, r.Feature, r.On, TradeFeatureText.On, TradeFeatureText.Text, "往来与购销");
+            var want = FeatureSwitches.Want<TradeFeature>(r.Level, r.Feature, r.On, TradeFeatureText.On, TradeFeatureText.Text, L.T("Customers/vendors and sales/purchases"));
             gl.SetTradeFeatures(want, f => ext.TradeFeatureUse(c.BookId, f));
             return Trade(gl, f => ext.TradeFeatureUse(c.BookId, f));
         }, _ => r.Level ?? $"{r.Feature} {(r.On == true ? "on" : "off")}");
@@ -50,9 +50,9 @@ public sealed class FeatureSwitchApp(
         exec.Read(c, Permissions.SettingsRead, gl => Modules(gl, f => ModuleUse(c.BookId, f)));
 
     public ModuleFeaturesView SetModuleFeatures(Caller c, FeaturesReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupModuleFeaturesChanged, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupModuleFeaturesChanged, gl =>
         {
-            var want = FeatureSwitches.Want<ModuleFeature>(r.Level, r.Feature, r.On, ModuleFeatureText.On, ModuleFeatureText.Text, "模块");
+            var want = FeatureSwitches.Want<ModuleFeature>(r.Level, r.Feature, r.On, ModuleFeatureText.On, ModuleFeatureText.Text, L.T("Module"));
             gl.SetModuleFeatures(want, f => ModuleUse(c.BookId, f));
             return Modules(gl, f => ModuleUse(c.BookId, f));
         }, _ => r.Level ?? $"{r.Feature} {(r.On == true ? "on" : "off")}");
@@ -76,7 +76,7 @@ public sealed class FeatureSwitchApp(
             var today = DateTime.UtcNow.Date;
             rows.AddRange(FeatureSwitches.Few(approvals.ListDelegates(bookId)
                 .Where(d => d.Active && d.ToDate.Date >= today)
-                .Select(d => $"代理审批（到 {d.ToDate:yyyy-MM-dd}）")));
+                .Select(d => L.T("Delegated approval (until {0:yyyy-MM-dd})", d.ToDate))));
         }
         return rows;
     }

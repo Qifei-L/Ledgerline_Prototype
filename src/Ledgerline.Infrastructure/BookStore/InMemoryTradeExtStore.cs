@@ -65,7 +65,7 @@ public sealed class InMemoryTradeExtStore : ITradeExtStore
             var copy = order.Clone();
             copy.No = Key(copy.No);
             if (_blanketOrders.Values.Any(b => b.BookId == copy.BookId && b.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"一揽子订单编号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The blanket order no. already exists: {0}", copy.No));
 
             copy.Id = copy.Id > 0 && !_blanketOrders.ContainsKey(copy.Id) ? copy.Id : _nextBlanketId++;
             if (copy.Id >= _nextBlanketId) _nextBlanketId = copy.Id + 1;
@@ -79,7 +79,7 @@ public sealed class InMemoryTradeExtStore : ITradeExtStore
         lock (_lock)
         {
             if (!_blanketOrders.TryGetValue(order.Id, out var existing) || existing.BookId != order.BookId)
-                throw new NotFoundDomainException($"一揽子订单不存在：#{order.Id}");
+                throw new NotFoundDomainException(L.T("Blanket order does not exist: #{0}", order.Id));
 
             var copy = order.Clone();
             copy.No = existing.No;
@@ -130,7 +130,7 @@ public sealed class InMemoryTradeExtStore : ITradeExtStore
             var copy = requisition.Clone();
             copy.No = Key(copy.No);
             if (_requisitions.Values.Any(r => r.BookId == copy.BookId && r.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"采购申请单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The purchase requisition no. already exists: {0}", copy.No));
 
             copy.Id = copy.Id > 0 && !_requisitions.ContainsKey(copy.Id) ? copy.Id : _nextRequisitionId++;
             if (copy.Id >= _nextRequisitionId) _nextRequisitionId = copy.Id + 1;
@@ -144,7 +144,7 @@ public sealed class InMemoryTradeExtStore : ITradeExtStore
         lock (_lock)
         {
             if (!_requisitions.TryGetValue(requisition.Id, out var existing) || existing.BookId != requisition.BookId)
-                throw new NotFoundDomainException($"采购申请单不存在：#{requisition.Id}");
+                throw new NotFoundDomainException(L.T("Purchase requisition does not exist: #{0}", requisition.Id));
 
             var copy = requisition.Clone();
             copy.No = existing.No;
@@ -194,7 +194,7 @@ public sealed class InMemoryTradeExtStore : ITradeExtStore
         lock (_lock)
         {
             if (!_dropShipments.TryGetValue(link.Id, out var existing) || existing.BookId != link.BookId)
-                throw new NotFoundDomainException($"直发关联记录不存在：#{link.Id}");
+                throw new NotFoundDomainException(L.T("Drop shipment link does not exist: #{0}", link.Id));
 
             var copy = link.Clone();
             _dropShipments[copy.Id] = copy;
@@ -244,7 +244,7 @@ public sealed class InMemoryTradeExtStore : ITradeExtStore
         lock (_lock)
         {
             if (!_priceRules.TryGetValue(rule.Id, out var existing) || existing.BookId != rule.BookId)
-                throw new NotFoundDomainException($"阶梯价规则不存在：#{rule.Id}");
+                throw new NotFoundDomainException(L.T("Tiered price rule does not exist: #{0}", rule.Id));
 
             var copy = rule.Clone();
             _priceRules[copy.Id] = copy;

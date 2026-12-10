@@ -41,7 +41,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
         Node = ctx.Books.Node<T>(table);
         _kidTables = Node.KidTables().ToArray();
         _posIdx = Info.Index("pos");
-        if (Info.KeyColumns.Length != 1) throw new InvalidOperationException($"表 {table} 的主键不是单列，行表不支持");
+        if (Info.KeyColumns.Length != 1) throw new InvalidOperationException(L.T("The primary key of table {0} is not a single column; row tables do not support it", table));
         _keyIdx = Info.KeyIdx[0];
         ctx.Add(this);
     }

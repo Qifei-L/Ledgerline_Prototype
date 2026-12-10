@@ -129,7 +129,7 @@ public sealed class PostgresManufacturingStore : IManufacturingStore
                 b.BookId == copy.BookId &&
                 b.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase) &&
                 b.Version.Equals(copy.Version, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"生产 BOM 已存在：{copy.Code} ({copy.Version})");
+                throw new ConflictDomainException(L.T("Production BOM already exists: {0} ({1})", copy.Code, copy.Version));
 
             copy.Id = _books.AllocateId(s, "production_bom", copy.Id);
             _boms.Insert(s, copy);
@@ -144,7 +144,7 @@ public sealed class PostgresManufacturingStore : IManufacturingStore
         {
             using var s = _books.Write(bom.BookId);
             if (_boms.One(s, bom.Id) is not { } existing || existing.BookId != bom.BookId)
-                throw new NotFoundDomainException($"生产 BOM 不存在：#{bom.Id}");
+                throw new NotFoundDomainException(L.T("Production BOM does not exist: #{0}", bom.Id));
 
             var copy = bom.Clone();
             copy.Code = existing.Code;
@@ -206,7 +206,7 @@ public sealed class PostgresManufacturingStore : IManufacturingStore
             copy.Code = Key(copy.Code);
             using var s = _books.Write(copy.BookId);
             if (_workCenters.Select(s, "book_id = $1", copy.BookId).Any(w => w.BookId == copy.BookId && w.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"工作中心编号已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("Work center no. already exists: {0}", copy.Code));
 
             copy.Id = _books.AllocateId(s, "work_center", copy.Id);
             _workCenters.Insert(s, copy);
@@ -221,7 +221,7 @@ public sealed class PostgresManufacturingStore : IManufacturingStore
         {
             using var s = _books.Write(workCenter.BookId);
             if (_workCenters.One(s, workCenter.Id) is not { } existing || existing.BookId != workCenter.BookId)
-                throw new NotFoundDomainException($"工作中心不存在：#{workCenter.Id}");
+                throw new NotFoundDomainException(L.T("Work center does not exist: #{0}", workCenter.Id));
 
             var copy = workCenter.Clone();
             copy.Code = existing.Code;
@@ -298,7 +298,7 @@ public sealed class PostgresManufacturingStore : IManufacturingStore
                 r.BookId == copy.BookId &&
                 r.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase) &&
                 r.Version.Equals(copy.Version, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"工艺路线已存在：{copy.Code} ({copy.Version})");
+                throw new ConflictDomainException(L.T("Routing already exists: {0} ({1})", copy.Code, copy.Version));
 
             copy.Id = _books.AllocateId(s, "routing", copy.Id);
             _routings.Insert(s, copy);
@@ -313,7 +313,7 @@ public sealed class PostgresManufacturingStore : IManufacturingStore
         {
             using var s = _books.Write(routing.BookId);
             if (_routings.One(s, routing.Id) is not { } existing || existing.BookId != routing.BookId)
-                throw new NotFoundDomainException($"工艺路线不存在：#{routing.Id}");
+                throw new NotFoundDomainException(L.T("Routing does not exist: #{0}", routing.Id));
 
             var copy = routing.Clone();
             copy.Code = existing.Code;
@@ -363,7 +363,7 @@ public sealed class PostgresManufacturingStore : IManufacturingStore
             copy.No = Key(copy.No);
             using var s = _books.Write(copy.BookId);
             if (_orders.Select(s, "book_id = $1", copy.BookId).Any(o => o.BookId == copy.BookId && o.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"生产订单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("Production order no. already exists: {0}", copy.No));
 
             copy.Id = _books.AllocateId(s, "production_order", copy.Id);
             _orders.Insert(s, copy);
@@ -378,7 +378,7 @@ public sealed class PostgresManufacturingStore : IManufacturingStore
         {
             using var s = _books.Write(order.BookId);
             if (_orders.One(s, order.Id) is not { } existing || existing.BookId != order.BookId)
-                throw new NotFoundDomainException($"生产订单不存在：#{order.Id}");
+                throw new NotFoundDomainException(L.T("Production order does not exist: #{0}", order.Id));
 
             var copy = order.Clone();
             copy.No = existing.No;
@@ -427,7 +427,7 @@ public sealed class PostgresManufacturingStore : IManufacturingStore
             copy.No = Key(copy.No);
             using var s = _books.Write(copy.BookId);
             if (_subcontracts.Select(s, "book_id = $1", copy.BookId).Any(x => x.BookId == copy.BookId && x.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"委外加工单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("Subcontracting order no. already exists: {0}", copy.No));
 
             copy.Id = _books.AllocateId(s, "subcontract_order", copy.Id);
             _subcontracts.Insert(s, copy);
@@ -442,7 +442,7 @@ public sealed class PostgresManufacturingStore : IManufacturingStore
         {
             using var s = _books.Write(order.BookId);
             if (_subcontracts.One(s, order.Id) is not { } existing || existing.BookId != order.BookId)
-                throw new NotFoundDomainException($"委外加工单不存在：#{order.Id}");
+                throw new NotFoundDomainException(L.T("Subcontracting order does not exist: #{0}", order.Id));
 
             var copy = order.Clone();
             copy.No = existing.No;
@@ -527,7 +527,7 @@ public sealed class PostgresServiceManagementStore : IServiceManagementStore
             copy.Code = Key(copy.Code);
             using var s = _books.Write(copy.BookId);
             if (_items.Select(s, "book_id = $1", copy.BookId).Any(i => i.BookId == copy.BookId && i.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"服务设备编号已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("The service item no. already exists: {0}", copy.Code));
 
             copy.Id = _books.AllocateId(s, "service_item", copy.Id);
             _items.Insert(s, copy);
@@ -542,7 +542,7 @@ public sealed class PostgresServiceManagementStore : IServiceManagementStore
         {
             using var s = _books.Write(item.BookId);
             if (_items.One(s, item.Id) is not { } existing || existing.BookId != item.BookId)
-                throw new NotFoundDomainException($"服务设备不存在：#{item.Id}");
+                throw new NotFoundDomainException(L.T("Service item does not exist: #{0}", item.Id));
 
             var copy = item.Clone();
             copy.Code = existing.Code;
@@ -601,7 +601,7 @@ public sealed class PostgresServiceManagementStore : IServiceManagementStore
             copy.Code = Key(copy.Code);
             using var s = _books.Write(copy.BookId);
             if (_loaners.Select(s, "book_id = $1", copy.BookId).Any(l => l.BookId == copy.BookId && l.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"备用机编号已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("The loaner no. already exists: {0}", copy.Code));
 
             copy.Id = _books.AllocateId(s, "loaner_item", copy.Id);
             _loaners.Insert(s, copy);
@@ -616,7 +616,7 @@ public sealed class PostgresServiceManagementStore : IServiceManagementStore
         {
             using var s = _books.Write(loaner.BookId);
             if (_loaners.One(s, loaner.Id) is not { } existing || existing.BookId != loaner.BookId)
-                throw new NotFoundDomainException($"备用机不存在：#{loaner.Id}");
+                throw new NotFoundDomainException(L.T("Loaner does not exist: #{0}", loaner.Id));
 
             var copy = loaner.Clone();
             copy.Code = existing.Code;
@@ -668,7 +668,7 @@ public sealed class PostgresServiceManagementStore : IServiceManagementStore
             copy.No = Key(copy.No);
             using var s = _books.Write(copy.BookId);
             if (_contracts.Select(s, "book_id = $1", copy.BookId).Any(c => c.BookId == copy.BookId && c.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"服务合同号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The service contract no. already exists: {0}", copy.No));
 
             copy.Id = _books.AllocateId(s, "service_contract", copy.Id);
             _contracts.Insert(s, copy);
@@ -683,7 +683,7 @@ public sealed class PostgresServiceManagementStore : IServiceManagementStore
         {
             using var s = _books.Write(contract.BookId);
             if (_contracts.One(s, contract.Id) is not { } existing || existing.BookId != contract.BookId)
-                throw new NotFoundDomainException($"服务合同不存在：#{contract.Id}");
+                throw new NotFoundDomainException(L.T("Service contract does not exist: #{0}", contract.Id));
 
             var copy = contract.Clone();
             copy.No = existing.No;
@@ -735,7 +735,7 @@ public sealed class PostgresServiceManagementStore : IServiceManagementStore
             copy.No = Key(copy.No);
             using var s = _books.Write(copy.BookId);
             if (_orders.Select(s, "book_id = $1", copy.BookId).Any(o => o.BookId == copy.BookId && o.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"服务单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The service order no. already exists: {0}", copy.No));
 
             copy.Id = _books.AllocateId(s, "service_order", copy.Id);
             _orders.Insert(s, copy);
@@ -750,7 +750,7 @@ public sealed class PostgresServiceManagementStore : IServiceManagementStore
         {
             using var s = _books.Write(order.BookId);
             if (_orders.One(s, order.Id) is not { } existing || existing.BookId != order.BookId)
-                throw new NotFoundDomainException($"服务单不存在：#{order.Id}");
+                throw new NotFoundDomainException(L.T("Service order does not exist: #{0}", order.Id));
 
             var copy = order.Clone();
             copy.No = existing.No;

@@ -91,7 +91,7 @@ public static class BankFormatParsers
             "mt940" or "swift" or "sta" or "940" => BankStatementFormat.Mt940,
             "ofx" or "qfx" => BankStatementFormat.Ofx,
             "camt053" or "camt.053" or "iso20022" or "xml" => BankStatementFormat.Camt053,
-            _ => throw new ArgumentException($"不支持的银行对账单格式：{format}（支持 auto / csv / mt940 / ofx / camt053）")
+            _ => throw new ArgumentException(L.T("Unsupported bank statement format: {0} (supported: auto / csv / mt940 / ofx / camt053)", format))
         };
     }
 
@@ -99,7 +99,7 @@ public static class BankFormatParsers
     public static ParsedBankStatement Parse(string content, BankStatementFormat format, string? defaultCurrency = null)
     {
         if (string.IsNullOrWhiteSpace(content))
-            throw new ArgumentException("对账单内容不能为空");
+            throw new ArgumentException(L.T("The statement content cannot be empty"));
 
         var parsed = format switch
         {
@@ -107,7 +107,7 @@ public static class BankFormatParsers
             BankStatementFormat.Ofx => ParseOfx(content),
             BankStatementFormat.Camt053 => ParseCamt053(content),
             BankStatementFormat.Csv => ParseCsv(content),
-            _ => throw new ArgumentException($"不支持的银行对账单格式：{format}")
+            _ => throw new ArgumentException(L.T("Unsupported bank statement format: {0}", format))
         };
 
         var fallbackCcy = !string.IsNullOrWhiteSpace(parsed.Currency)
@@ -173,7 +173,7 @@ public static class BankFormatParsers
     {
         var fields = SplitMt940Fields(input);
         if (fields.Count == 0)
-            throw new ArgumentException("MT940 解析失败：未找到有效的 SWIFT 标签字段");
+            throw new ArgumentException(L.T("MT940 parse failed: no valid SWIFT tag field found"));
 
         var stmt = new ParsedBankStatement { Format = BankStatementFormat.Mt940 };
 
@@ -228,7 +228,7 @@ public static class BankFormatParsers
         }
 
         if (stmt.OpeningBalance == null && stmt.ClosingBalance == null && stmt.Lines.Count == 0)
-            throw new ArgumentException("MT940 解析失败：未找到期初/期末余额或 :61: 交易行");
+            throw new ArgumentException(L.T("MT940 parse failed: no opening/closing balance or :61: transaction line found"));
 
         stmt.StatementDate ??= stmt.Lines.Count > 0 ? stmt.Lines.Max(l => l.BookingDate) : null;
         return stmt;
@@ -277,23 +277,23 @@ public static class BankFormatParsers
     {
         var s = val.Trim();
         if (s.Length < 11)
-            throw new ArgumentException($"MT940 第 {lineNum} 行余额字段格式过短：{s}");
+            throw new ArgumentException(L.T("MT940 line {0}: the balance field format is too short: {1}", lineNum, s));
 
         var sign = s[0] switch
         {
             'C' or 'c' => 1m,
             'D' or 'd' => -1m,
-            _ => throw new ArgumentException($"MT940 第 {lineNum} 行无效借贷标识 '{s[0]}'")
+            _ => throw new ArgumentException(L.T("MT940 line {0}: invalid debit/credit mark '{1}'", lineNum, s[0]))
         };
 
         var dateRaw = s[1..7];
         var date = ParseYyMmDd(dateRaw)
-            ?? throw new ArgumentException($"MT940 第 {lineNum} 行无效余额日期 '{dateRaw}'");
+            ?? throw new ArgumentException(L.T("MT940 line {0}: invalid balance date '{1}'", lineNum, dateRaw));
 
         var ccy = s[7..10].Trim().ToUpperInvariant();
         var amtRaw = s[10..];
         var mag = ParseMt940Amount(amtRaw)
-            ?? throw new ArgumentException($"MT940 第 {lineNum} 行无效余额金额 '{amtRaw}'");
+            ?? throw new ArgumentException(L.T("MT940 line {0}: invalid balance amount '{1}'", lineNum, amtRaw));
 
         return new Mt940Balance(date, ccy, mag * sign);
     }
@@ -315,11 +315,11 @@ public static class BankFormatParsers
         var supp = split.Length > 1 ? split[1].Trim() : "";
 
         if (first.Length < 8)
-            throw new ArgumentException($"MT940 第 {lineNum} 行 :61: 字段过短：{first}");
+            throw new ArgumentException(L.T("MT940 line {0}: the :61: field is too short: {1}", lineNum, first));
 
         var valRaw = first[..6];
         var valueDate = ParseYyMmDd(valRaw)
-            ?? throw new ArgumentException($"MT940 第 {lineNum} 行无效 :61: 起息日 '{valRaw}'");
+            ?? throw new ArgumentException(L.T("MT940 line {0}: invalid :61: value date '{1}'", lineNum, valRaw));
 
         var rest = first[6..];
         DateTime bookingDate;
@@ -327,7 +327,7 @@ public static class BankFormatParsers
         {
             var mmdd = rest[..4];
             bookingDate = ResolveEntryDate(valueDate, mmdd)
-                ?? throw new ArgumentException($"MT940 第 {lineNum} 行无效 :61: 记账日期 '{mmdd}'");
+                ?? throw new ArgumentException(L.T("MT940 line {0}: invalid :61: booking date '{1}'", lineNum, mmdd));
             rest = rest[4..];
         }
         else
@@ -336,7 +336,7 @@ public static class BankFormatParsers
         }
 
         if (!TryParseMt940DcMark(rest, out var sign, out var afterDc))
-            throw new ArgumentException($"MT940 第 {lineNum} 行无效 :61: 借贷标识 '{first}'");
+            throw new ArgumentException(L.T("MT940 line {0}: invalid :61: debit/credit mark '{1}'", lineNum, first));
 
         var amtEnd = 0;
         while (amtEnd < afterDc.Length && (char.IsAsciiDigit(afterDc[amtEnd]) || afterDc[amtEnd] is ',' or '.'))
@@ -344,7 +344,7 @@ public static class BankFormatParsers
 
         var amtRaw = afterDc[..amtEnd];
         var mag = ParseMt940Amount(amtRaw)
-            ?? throw new ArgumentException($"MT940 第 {lineNum} 行无效 :61: 金额 '{amtRaw}'");
+            ?? throw new ArgumentException(L.T("MT940 line {0}: invalid :61: amount '{1}'", lineNum, amtRaw));
         var signedAmount = mag * sign;
 
         var tail = afterDc[amtEnd..];
@@ -513,7 +513,7 @@ public static class BankFormatParsers
         var body = StripBom(input);
         var ofxStart = body.IndexOf("<OFX>", StringComparison.OrdinalIgnoreCase);
         if (ofxStart < 0)
-            throw new ArgumentException("OFX 解析失败：缺少 <OFX> 根节点");
+            throw new ArgumentException(L.T("OFX parse failed: the <OFX> root node is missing"));
 
         var ofx = body[ofxStart..];
         var stmtBlock = OfxFindBlock(ofx, "STMTRS")
@@ -528,14 +528,14 @@ public static class BankFormatParsers
         {
             var lineNo = lines.Count + 1;
             var dtRaw = OfxLeaf(trn, "DTPOSTED")
-                ?? throw new ArgumentException($"OFX 第 {lineNo} 笔 <STMTTRN> 缺少 <DTPOSTED>");
+                ?? throw new ArgumentException(L.T("OFX transaction {0}: <DTPOSTED> is missing from <STMTTRN>", lineNo));
             var bookingDate = ParseYyyyMmDdPrefix(dtRaw)
-                ?? throw new ArgumentException($"OFX 第 {lineNo} 笔无效 <DTPOSTED> '{dtRaw}'");
+                ?? throw new ArgumentException(L.T("OFX transaction {0}: invalid <DTPOSTED> '{1}'", lineNo, dtRaw));
 
             var amtRaw = OfxLeaf(trn, "TRNAMT")
-                ?? throw new ArgumentException($"OFX 第 {lineNo} 笔 <STMTTRN> 缺少 <TRNAMT>");
+                ?? throw new ArgumentException(L.T("OFX transaction {0}: <TRNAMT> is missing from <STMTTRN>", lineNo));
             var amount = ParseDecimalAmount(amtRaw)
-                ?? throw new ArgumentException($"OFX 第 {lineNo} 笔无效 <TRNAMT> '{amtRaw}'");
+                ?? throw new ArgumentException(L.T("OFX transaction {0}: invalid <TRNAMT> '{1}'", lineNo, amtRaw));
 
             var fitid = OfxLeaf(trn, "FITID") ?? "";
             var name = OfxLeaf(trn, "NAME") ?? "";
@@ -575,7 +575,7 @@ public static class BankFormatParsers
             if (!string.IsNullOrEmpty(balAmtRaw))
             {
                 closingBalance = ParseDecimalAmount(balAmtRaw)
-                    ?? throw new ArgumentException($"OFX 无效 <BALAMT> '{balAmtRaw}'");
+                    ?? throw new ArgumentException(L.T("OFX: invalid <BALAMT> '{0}'", balAmtRaw));
             }
             var dtAsOf = OfxLeaf(ledgerBal, "DTASOF");
             if (!string.IsNullOrEmpty(dtAsOf))
@@ -583,7 +583,7 @@ public static class BankFormatParsers
         }
 
         if (closingBalance == null && lines.Count == 0)
-            throw new ArgumentException("OFX 解析失败：未找到 <STMTTRN> 交易记录或 <LEDGERBAL> 余额");
+            throw new ArgumentException(L.T("OFX parse failed: no <STMTTRN> transaction records or <LEDGERBAL> balance found"));
 
         var linesSum = lines.Sum(l => l.Amount);
         decimal? openingBalance = closingBalance is decimal end ? end - linesSum : null;
@@ -686,16 +686,16 @@ public static class BankFormatParsers
         }
         catch (Exception ex)
         {
-            throw new ArgumentException($"CAMT.053 XML 解析失败：{ex.Message}");
+            throw new ArgumentException(L.T("CAMT.053 XML parse failed: {0}", ex.Message));
         }
 
-        var root = doc.Root ?? throw new ArgumentException("CAMT.053 XML 缺少根元素");
+        var root = doc.Root ?? throw new ArgumentException(L.T("The CAMT.053 XML has no root element"));
         var stmtElems = DescendantsLocal(root, "Stmt").ToList();
         if (stmtElems.Count == 0)
         {
             // Support direct <Ntry> fragment if wrapped in custom root
             if (!DescendantsLocal(root, "Ntry").Any())
-                throw new ArgumentException("CAMT.053 解析失败：未找到 <Stmt> 元素");
+                throw new ArgumentException(L.T("CAMT.053 parse failed: no <Stmt> element found"));
             stmtElems = [root];
         }
 
@@ -752,7 +752,7 @@ public static class BankFormatParsers
                 var bookingDate = DirectChild(ntryElem, "BookgDt") is { } bdt ? ParseCamtDateBlock(bdt) : null;
                 var valueDate = DirectChild(ntryElem, "ValDt") is { } vdt ? ParseCamtDateBlock(vdt) : null;
                 var effectiveDate = bookingDate ?? valueDate ?? closingDate ?? creDt
-                    ?? throw new ArgumentException($"CAMT.053 第 {lineNo} 条 <Ntry> 缺少 <BookgDt> 或 <ValDt>");
+                    ?? throw new ArgumentException(L.T("CAMT.053 <Ntry> {0}: <BookgDt> or <ValDt> is missing", lineNo));
 
                 var acctSvcrRef = DirectChildValue(ntryElem, "AcctSvcrRef");
                 var ntryRef = DirectChildValue(ntryElem, "NtryRef");
@@ -804,10 +804,10 @@ public static class BankFormatParsers
     static (decimal SignedAmount, string? Currency) ParseCamtSignedAmount(XElement container, int lineNo)
     {
         var amtElem = DirectChild(container, "Amt") ?? DescendantsLocal(container, "Amt").FirstOrDefault()
-            ?? throw new ArgumentException($"CAMT.053{(lineNo > 0 ? $" 第 {lineNo} 条" : "")} 缺少 <Amt> 元素");
+            ?? throw new ArgumentException(L.T("CAMT.053{0}: the <Amt> element is missing", (lineNo > 0 ? L.T(" entry {0}", lineNo) : "")));
 
         var mag = ParseDecimalAmount(amtElem.Value)
-            ?? throw new ArgumentException($"CAMT.053{(lineNo > 0 ? $" 第 {lineNo} 条" : "")} 无效 <Amt> '{amtElem.Value.Trim()}'");
+            ?? throw new ArgumentException(L.T("CAMT.053{0}: invalid <Amt> '{1}'", (lineNo > 0 ? L.T(" entry {0}", lineNo) : ""), amtElem.Value.Trim()));
 
         var ccyAttr = amtElem.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals("Ccy", StringComparison.OrdinalIgnoreCase));
         var ccy = string.IsNullOrWhiteSpace(ccyAttr?.Value) ? null : ccyAttr!.Value.Trim().ToUpperInvariant();
@@ -817,7 +817,7 @@ public static class BankFormatParsers
         {
             "CRDT" => Math.Abs(mag),
             "DBIT" => -Math.Abs(mag),
-            _ => throw new ArgumentException($"CAMT.053{(lineNo > 0 ? $" 第 {lineNo} 条" : "")} 无效 <CdtDbtInd> '{ind}'（应为 CRDT 或 DBIT）")
+            _ => throw new ArgumentException(L.T("CAMT.053{0}: invalid <CdtDbtInd> '{1}' (should be CRDT or DBIT)", (lineNo > 0 ? L.T(" entry {0}", lineNo) : ""), ind))
         };
 
         return (signed, ccy);
@@ -879,29 +879,29 @@ public static class BankFormatParsers
             .ToList();
 
         if (rawLines.Count < 2)
-            throw new ArgumentException("CSV 对账单至少需要包含表头行和一行交易数据");
+            throw new ArgumentException(L.T("A CSV statement needs at least a header row and one transaction row"));
 
         var sep = DetectCsvDelimiter(rawLines[0]);
         var headers = SplitCsvLine(rawLines[0], sep)
             .Select(NormalizeHeader)
             .ToList();
 
-        var dateCol = FindHeader(headers, "date", "bookingdate", "transactiondate", "postingdate", "txdate", "日期", "交易日期", "记账日期", "入账日期");
-        var valueDateCol = FindHeader(headers, "valuedate", "起息日", "起息日期");
-        var amountCol = FindHeader(headers, "amount", "signedamount", "amt", "金额", "发生额", "交易金额");
-        var debitCol = FindHeader(headers, "debit", "withdrawal", "outflow", "dr", "借方", "支出", "付出", "支出金额", "借方金额");
-        var creditCol = FindHeader(headers, "credit", "deposit", "inflow", "cr", "贷方", "收入", "存入", "收入金额", "贷方金额");
-        var currencyCol = FindHeader(headers, "currency", "ccy", "curr", "币种", "货币");
-        var refCol = FindHeader(headers, "reference", "ref", "docno", "checknum", "参考号", "凭证号", "回单号", "交易参考号");
-        var extIdCol = FindHeader(headers, "externalid", "fitid", "txid", "transactionid", "流水号", "银行流水号", "交易流水号");
-        var partyCol = FindHeader(headers, "counterparty", "name", "party", "payee", "payer", "relatedparty", "对方户名", "对方名称", "往来方", "交易对手", "户名");
-        var descCol = FindHeader(headers, "description", "memo", "narrative", "details", "remark", "remarks", "摘要", "用途", "备注", "附言", "交易摘要");
-        var balCol = FindHeader(headers, "balance", "runningbalance", "endingbalance", "余额", "账户余额");
+        var dateCol = FindHeader(headers, "date", "bookingdate", "transactiondate", "postingdate", "txdate", L.InChinese("Date"), L.InChinese("Transaction date"), L.InChinese("Booking date"), L.InChinese("Credit date"));
+        var valueDateCol = FindHeader(headers, "valuedate", L.InChinese("Value date"), L.InChinese("Valuation date"));
+        var amountCol = FindHeader(headers, "amount", "signedamount", "amt", L.InChinese("Amount"), L.InChinese("Amount incurred"), L.InChinese("Transaction amount"));
+        var debitCol = FindHeader(headers, "debit", "withdrawal", "outflow", "dr", L.InChinese("Debit"), L.InChinese("Expenditure"), L.InChinese("Paid out"), L.InChinese("Expenditure amount"), L.InChinese("Debit amount"));
+        var creditCol = FindHeader(headers, "credit", "deposit", "inflow", "cr", L.InChinese("Credit"), L.InChinese("Income"), L.InChinese("Deposited"), L.InChinese("Income amount"), L.InChinese("Credit amount"));
+        var currencyCol = FindHeader(headers, "currency", "ccy", "curr", L.InChinese("Currency"), L.InChinese("Currency (alternative name)"));
+        var refCol = FindHeader(headers, "reference", "ref", "docno", "checknum", L.InChinese("Reference no."), L.InChinese("Voucher no."), L.InChinese("Receipt slip no."), L.InChinese("Transaction reference no."));
+        var extIdCol = FindHeader(headers, "externalid", "fitid", "txid", "transactionid", L.InChinese("Sequence no."), L.InChinese("Bank sequence no."), L.InChinese("Transaction sequence no."));
+        var partyCol = FindHeader(headers, "counterparty", "name", "party", "payee", "payer", "relatedparty", L.InChinese("Counterparty account name"), L.InChinese("Counterparty name"), L.InChinese("Customer/vendor"), L.InChinese("Counterparty"), L.InChinese("Account holder name"));
+        var descCol = FindHeader(headers, "description", "memo", "narrative", "details", "remark", "remarks", L.InChinese("Summary"), L.InChinese("Purpose"), L.InChinese("Remark"), L.InChinese("Postscript"), L.InChinese("Transaction summary"));
+        var balCol = FindHeader(headers, "balance", "runningbalance", "endingbalance", L.InChinese("Balance"), L.InChinese("Account balance"));
 
         if (dateCol < 0)
-            throw new ArgumentException("CSV 表头缺少日期列（如 Date / 日期 / 交易日期）");
+            throw new ArgumentException(L.T("The CSV header has no date column (e.g. Date / Transaction date)"));
         if (amountCol < 0 && debitCol < 0 && creditCol < 0)
-            throw new ArgumentException("CSV 表头缺少金额列（如 Amount / 金额，或 Debit + Credit / 支出 + 收入）");
+            throw new ArgumentException(L.T("The CSV header has no amount column (e.g. Amount, or Debit + Credit)"));
 
         var lines = new List<ParsedBankLine>();
         string? statementCurrency = null;
@@ -916,7 +916,7 @@ public static class BankFormatParsers
 
             var dateRaw = CellAt(cells, dateCol);
             var bookingDate = ParseFlexibleDate(dateRaw)
-                ?? throw new ArgumentException($"CSV 第 {lineNum} 行无效日期 '{dateRaw}'");
+                ?? throw new ArgumentException(L.T("CSV line {0}: invalid date '{1}'", lineNum, dateRaw));
 
             DateTime? valueDate = null;
             if (valueDateCol >= 0)
@@ -931,16 +931,16 @@ public static class BankFormatParsers
             {
                 var amtRaw = CellAt(cells, amountCol);
                 signedAmount = ParseDecimalAmount(amtRaw)
-                    ?? throw new ArgumentException($"CSV 第 {lineNum} 行无效金额 '{amtRaw}'");
+                    ?? throw new ArgumentException(L.T("CSV line {0}: invalid amount '{1}'", lineNum, amtRaw));
             }
             else
             {
                 var debitRaw = CellAt(cells, debitCol);
                 var creditRaw = CellAt(cells, creditCol);
                 var debit = ParseDecimalAmount(debitRaw)
-                    ?? throw new ArgumentException($"CSV 第 {lineNum} 行无效借方/支出金额 '{debitRaw}'");
+                    ?? throw new ArgumentException(L.T("CSV line {0}: invalid debit/expenditure amount '{1}'", lineNum, debitRaw));
                 var credit = ParseDecimalAmount(creditRaw)
-                    ?? throw new ArgumentException($"CSV 第 {lineNum} 行无效贷方/收入金额 '{creditRaw}'");
+                    ?? throw new ArgumentException(L.T("CSV line {0}: invalid credit/income amount '{1}'", lineNum, creditRaw));
                 // Standard bank statement convention: credit = inflow (+), debit = outflow (-)
                 signedAmount = Math.Abs(credit) - Math.Abs(debit);
             }
@@ -955,7 +955,7 @@ public static class BankFormatParsers
                 if (!string.IsNullOrWhiteSpace(balRaw))
                 {
                     var bal = ParseDecimalAmount(balRaw)
-                        ?? throw new ArgumentException($"CSV 第 {lineNum} 行无效余额 '{balRaw}'");
+                        ?? throw new ArgumentException(L.T("CSV line {0}: invalid balance '{1}'", lineNum, balRaw));
                     firstBalance ??= (bal, signedAmount);
                     lastBalance = bal;
                 }

@@ -61,7 +61,7 @@ public sealed class InMemorySnapshotBackupService : IBackupService
     public BookBackupRecord CreateBackup(int bookId, bool automatic = false, string? notes = null)
     {
         var rec = _registry.FindById(bookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+            ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
 
         byte[] payloadBytes = null!;
         byte[]? moduleData = null;
@@ -86,7 +86,7 @@ public sealed class InMemorySnapshotBackupService : IBackupService
             SizeBytes: payloadBytes.LongLength + (moduleData?.LongLength ?? 0),
             Sha256: sha256,
             IsAutomatic: automatic,
-            Notes: notes?.Trim() ?? (automatic ? "自动定时快照备份" : "手动快照备份"));
+            Notes: notes?.Trim() ?? (automatic ? L.T("Automatic scheduled snapshot backup") : L.T("Manual snapshot backup")));
 
         lock (_lock)
         {
@@ -119,16 +119,16 @@ public sealed class InMemorySnapshotBackupService : IBackupService
         lock (_lock)
         {
             entry = _backups.Find(backupId?.Trim() ?? "")
-                ?? throw new NotFoundDomainException($"备份不存在：{backupId}");
+                ?? throw new NotFoundDomainException(L.T("Backup does not exist: {0}", backupId));
         }
 
         // Verify payload integrity before mutating any registry state
         var actualHash = Convert.ToHexString(SHA256.HashData(entry.SnapshotUtf8)).ToLowerInvariant();
         if (!actualHash.Equals(entry.Meta.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException($"备份 {entry.Meta.BackupId} 校验失败（SHA-256 不匹配）");
+            throw new ArgumentException(L.T("Backup {0} failed verification (SHA-256 mismatch)", entry.Meta.BackupId));
 
         var snapshot = JsonSerializer.Deserialize<GlSnapshot>(entry.SnapshotUtf8, JsonOpts)
-            ?? throw new ArgumentException($"备份 {entry.Meta.BackupId} 快照内容无法反序列化");
+            ?? throw new ArgumentException(L.T("The snapshot content of backup {0} cannot be deserialized", entry.Meta.BackupId));
 
         if (_upgradeRunner != null && snapshot.Format < GlSnapshot.CurrentFormat)
             _upgradeRunner.Upgrade(snapshot, dryRun: false);
@@ -161,15 +161,14 @@ public sealed class InMemorySnapshotBackupService : IBackupService
 /// auto-deriving sensible regional defaults from each book's country code.
 public sealed class InMemoryDataResidencyService : IDataResidencyService
 {
-    static readonly IReadOnlyList<DataRegionDef> BuiltInRegions =
-    [
-        new("cn-east", "中国华东（上海）", "CN", "PRC-PIPL", "pg://cn-east.ledgerline.internal:5432/ledgerline_cn", true),
-        new("ap-southeast-sg", "亚太东南（新加坡）", "SG", "SG-PDPA", "pg://ap-sg.ledgerline.internal:5432/ledgerline_sg", true),
-        new("kh-phnompenh", "柬埔寨（金边）", "KH", "KH-GDT", "pg://kh-pnh.ledgerline.internal:5432/ledgerline_kh", true),
-        new("th-bangkok", "泰国（曼谷）", "TH", "TH-PDPA", "pg://th-bkk.ledgerline.internal:5432/ledgerline_th", true),
-        new("vn-hcmc", "越南（胡志明市）", "VN", "VN-PDPD", "pg://vn-sgn.ledgerline.internal:5432/ledgerline_vn", true),
-        new("eu-central", "欧洲中部（法兰克福）", "DE", "EU-GDPR", "pg://eu-fra.ledgerline.internal:5432/ledgerline_eu", true)
-    ];
+    static IReadOnlyList<DataRegionDef> BuiltInRegions => L.Cached<IReadOnlyList<DataRegionDef>>(() => [
+        new("cn-east", L.T("China East (Shanghai)"), "CN", "PRC-PIPL", "pg://cn-east.ledgerline.internal:5432/ledgerline_cn", true),
+        new("ap-southeast-sg", L.T("Asia Pacific Southeast (Singapore)"), "SG", "SG-PDPA", "pg://ap-sg.ledgerline.internal:5432/ledgerline_sg", true),
+        new("kh-phnompenh", L.T("Cambodia (Phnom Penh)"), "KH", "KH-GDT", "pg://kh-pnh.ledgerline.internal:5432/ledgerline_kh", true),
+        new("th-bangkok", L.T("Thailand (Bangkok)"), "TH", "TH-PDPA", "pg://th-bkk.ledgerline.internal:5432/ledgerline_th", true),
+        new("vn-hcmc", L.T("Vietnam (Ho Chi Minh City)"), "VN", "VN-PDPD", "pg://vn-sgn.ledgerline.internal:5432/ledgerline_vn", true),
+        new("eu-central", L.T("Central Europe (Frankfurt)"), "DE", "EU-GDPR", "pg://eu-fra.ledgerline.internal:5432/ledgerline_eu", true)
+    ]);
 
     readonly object _lock = new();
     /// 管理员明确分配过的区域：默认在内存里（json 模式）；postgres 模式换成管理库的表。
@@ -188,7 +187,7 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
     public BookResidencyAssignment GetAssignment(int bookId)
     {
         var book = _registry.FindById(bookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+            ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
 
         lock (_lock)
         {
@@ -222,14 +221,14 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
         string? notes = null)
     {
         var book = _registry.FindById(bookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+            ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
 
-        var code = AccessControlService.NormalizeRequired(regionCode, "数据驻留区域代码").ToLowerInvariant();
+        var code = AccessControlService.NormalizeRequired(regionCode, L.T("Data residency region code")).ToLowerInvariant();
         var region = BuiltInRegions.FirstOrDefault(r => r.Code.Equals(code, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException($"未知数据驻留区域：{code}（可选：{string.Join(" / ", BuiltInRegions.Select(r => r.Code))}）");
+            ?? throw new ArgumentException(L.T("Unknown data residency region: {0} (available: {1})", code, string.Join(" / ", BuiltInRegions.Select(r => r.Code))));
 
         if (!region.Active)
-            throw new ArgumentException($"数据驻留区域已停用：{region.Code}");
+            throw new ArgumentException(L.T("The data residency region is deactivated: {0}", region.Code));
 
         var effectiveShard = string.IsNullOrWhiteSpace(shard) ? $"{region.Code}-shard-01" : shard.Trim();
         var assignment = new BookResidencyAssignment(
@@ -239,7 +238,7 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
             DatabaseShard: effectiveShard,
             EncryptionAtRest: true,
             AssignedAtUtc: DateTime.UtcNow,
-            Notes: notes?.Trim() ?? $"管理员分配至 {region.Name}");
+            Notes: notes?.Trim() ?? L.T("Assigned by an administrator to {0}", region.Name));
 
         lock (_lock)
         {
@@ -269,7 +268,7 @@ public sealed class InMemoryDataResidencyService : IDataResidencyService
             DatabaseShard: $"{regionCode}-shard-01",
             EncryptionAtRest: true,
             AssignedAtUtc: book.CreatedAtUtc,
-            Notes: $"按账套所属国家（{book.Country}）自动推导默认驻留区域");
+            Notes: L.T("Default residency region derived from the book's country ({0})", book.Country));
     }
 }
 

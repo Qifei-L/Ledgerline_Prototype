@@ -83,7 +83,7 @@ public sealed record NamesView(IReadOnlyDictionary<int, string> AccountLabels, I
     IReadOnlyDictionary<int, string> TaxCodes, IReadOnlyDictionary<int, string> TaxNames)
 {
     /// 科目的「代码 名称」；没有这个科目时是「（未设）」。
-    public string Acc(int id) => AccountLabels.GetValueOrDefault(id) ?? "（未设）";
+    public string Acc(int id) => AccountLabels.GetValueOrDefault(id) ?? L.T("(Not set)");
     public string? Contact(int id) => Contacts.GetValueOrDefault(id);
     /// 仓库名称；没有时为空。
     public string Loc(int id) => Locations.GetValueOrDefault(id) ?? "";

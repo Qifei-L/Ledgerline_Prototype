@@ -30,7 +30,7 @@ public sealed record ApprovalRequirement : PreWriteContext
     public static ApprovalRequirement Exempt(string reason)
     {
         if (string.IsNullOrWhiteSpace(reason))
-            throw new ArgumentException("必须注明豁免审批的业务原因", nameof(reason));
+            throw new ArgumentException(L.T("The business reason for the approval exemption must be stated"), nameof(reason));
         return new(null, reason.Trim());
     }
 }

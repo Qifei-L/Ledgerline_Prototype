@@ -8,11 +8,11 @@ public sealed class OutputAuditApp(AccessControlService access)
 {
     /// 导出了一份报表或清单（文件名一起记下）。
     public void Exported(Caller c, string what, string file) =>
-        Record(c, AuditAction.ReportExported, what, $"导出 {what}（{file}）");
+        Record(c, AuditAction.ReportExported, what, L.T("Export {0} ({1})", what, file));
 
     /// 打印了一份报表或单据。
     public void Printed(Caller c, string what) =>
-        Record(c, AuditAction.ReportPrinted, what, $"打印 {what}");
+        Record(c, AuditAction.ReportPrinted, what, L.T("Print {0}", what));
 
     void Record(Caller c, AuditAction action, string target, string detail) =>
         access.Log(access.FindUser(c.UserId), c.BookId, action, target, detail, true, c.Ip);

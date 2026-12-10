@@ -14,13 +14,21 @@ public sealed class PlatformSeeder(
     IPasswordHasher passwordHasher,
     ICompanyCatalog companies,
     MultiBookManager bookManager,
-    OrgAndTokenService orgService)
+    OrgAndTokenService orgService,
+    Microsoft.Extensions.Configuration.IConfiguration? config = null)
 {
     int _seeded;
 
     public void EnsureSeeded()
     {
         if (Interlocked.Exchange(ref _seeded, 1) == 1) return;
+        // starter data (books, demo names) is written in the seed language: Ledgerline:SeedLanguage ("zh" / "en"), default the current language
+        var lang = config?["Ledgerline:SeedLanguage"] is { Length: > 0 } c ? c : L.Language;
+        L.In(lang, () => { Seed(); return 0; });
+    }
+
+    void Seed()
+    {
 
         // 1. Seed built-in RBAC roles
         foreach (var role in Permissions.CreateBuiltInRoles())
@@ -45,9 +53,9 @@ public sealed class PlatformSeeder(
         var acctRole = roles.FindByCode("accountant")!;
         var viewerRole = roles.FindByCode("viewer")!;
 
-        var admin = EnsureUser("admin", "admin@ledgerline.local", "系统管理员", "Admin123!", isSuperAdmin: true);
-        var accountant = EnsureUser("accountant", "acct@ledgerline.local", "张会计（会计主管）", "Acct123!", isSuperAdmin: false);
-        var viewer = EnsureUser("viewer", "viewer@ledgerline.local", "审计只读账号", "View123!", isSuperAdmin: false);
+        var admin = EnsureUser("admin", "admin@ledgerline.local", L.T("System administrator"), "Admin123!", isSuperAdmin: true);
+        var accountant = EnsureUser("accountant", "acct@ledgerline.local", L.T("Zhang (accounting manager)"), "Acct123!", isSuperAdmin: false);
+        var viewer = EnsureUser("viewer", "viewer@ledgerline.local", L.T("Read-only audit account"), "View123!", isSuperAdmin: false);
 
         // 4. Book memberships
         foreach (var (code, book) in seededBooks)

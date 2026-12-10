@@ -66,7 +66,7 @@ public sealed class FileCenterService(
     AccessControlService access,
     BookCommandExecutor exec)
 {
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只存附件，不过账");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Stores the attachment only; nothing is posted")));
 
     public const int MaxFileSizeBytes = 25 * 1024 * 1024; // 25 MiB
 
@@ -97,7 +97,7 @@ public sealed class FileCenterService(
     public StoredAttachment Upload(Caller caller, UploadFileReq req)
     {
         if (string.IsNullOrWhiteSpace(req.ContentBase64))
-            throw new ArgumentException("文件内容 (contentBase64) 不能为空");
+            throw new ArgumentException(L.T("The file content (contentBase64) cannot be empty"));
 
         var raw = req.ContentBase64.Trim();
         var commaIdx = raw.IndexOf(',');
@@ -111,7 +111,7 @@ public sealed class FileCenterService(
         }
         catch (FormatException)
         {
-            throw new ArgumentException("contentBase64 不是有效的 Base64 编码");
+            throw new ArgumentException(L.T("contentBase64 is not valid Base64"));
         }
 
         return UploadBytes(
@@ -139,13 +139,13 @@ public sealed class FileCenterService(
         var bookId = caller.BookId;
         var safeName = NormalizeFileName(fileName);
         if (content.Length == 0)
-            throw new ArgumentException("上传文件不能为空");
+            throw new ArgumentException(L.T("The uploaded file cannot be empty"));
         if (content.Length > MaxFileSizeBytes)
-            throw new ArgumentException($"文件大小超过上限（最大 {MaxFileSizeBytes / (1024 * 1024)} MB）");
+            throw new ArgumentException(L.T("The file exceeds the size limit (maximum {0} MB)", MaxFileSizeBytes / (1024 * 1024)));
 
         var mime = ResolveContentType(safeName, contentType);
         if (BlockedContentTypes.Contains(mime))
-            throw new ArgumentException($"出于安全策略，不允许上传该文件类型：{mime}");
+            throw new ArgumentException(L.T("For security reasons this file type cannot be uploaded: {0}", mime));
 
         var sha256 = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
         var storageKey = $"book-{bookId}/{sha256}";
@@ -178,10 +178,10 @@ public sealed class FileCenterService(
         {
             var att = store.FindById(attachmentId);
             if (att == null || att.BookId != caller.BookId)
-                throw new NotFoundDomainException($"附件不存在：#{attachmentId}");
+                throw new NotFoundDomainException(L.T("Attachment does not exist: #{0}", attachmentId));
 
             var data = blobs.Get(att.StorageKey)
-                ?? throw new NotFoundDomainException($"附件内容对象缺失：{att.StorageKey}");
+                ?? throw new NotFoundDomainException(L.T("The attachment content object is missing: {0}", att.StorageKey));
 
             return (att, data);
         });
@@ -191,9 +191,9 @@ public sealed class FileCenterService(
         {
             var att = store.FindById(attachmentId);
             if (att == null || att.BookId != caller.BookId)
-                throw new NotFoundDomainException($"附件不存在：#{attachmentId}");
+                throw new NotFoundDomainException(L.T("Attachment does not exist: #{0}", attachmentId));
             if (DocLocked(gl, att.EntityType, att.EntityCode))
-                throw new ArgumentException($"{att.EntityCode} 已过账，它的附件不能改挂到别处（留作审计依据）");
+                throw new ArgumentException(L.T("{0} is posted; its attachments cannot be moved elsewhere (kept as audit evidence)", att.EntityCode));
 
             att.EntityType = NormalizeOptionalCode(req.EntityType);
             att.EntityId = req.EntityId;
@@ -209,9 +209,9 @@ public sealed class FileCenterService(
         {
             var att = store.FindById(attachmentId);
             if (att == null || att.BookId != caller.BookId)
-                throw new NotFoundDomainException($"附件不存在：#{attachmentId}");
+                throw new NotFoundDomainException(L.T("Attachment does not exist: #{0}", attachmentId));
             if (DocLocked(gl, att.EntityType, att.EntityCode))
-                throw new ArgumentException($"{att.EntityCode} 已过账，它的附件不能删除（留作审计依据）");
+                throw new ArgumentException(L.T("{0} is posted; its attachments cannot be deleted (kept as audit evidence)", att.EntityCode));
 
             store.Delete(attachmentId);
 
@@ -233,7 +233,7 @@ public sealed class FileCenterService(
         {
             var normalizedType = NormalizeOptionalCode(entityType);
             if (normalizedType == "")
-                throw new ArgumentException("entityType 不能为空");
+                throw new ArgumentException(L.T("entityType cannot be empty"));
             return store.ListByEntity(caller.BookId, normalizedType, entityId, entityCode?.Trim());
         });
 
@@ -266,7 +266,7 @@ public sealed class FileCenterService(
     {
         var type = NormalizeDocKind(kind);
         no = no?.Trim() ?? "";
-        exec.Read(caller, Permissions.BooksRead, gl => DocExists(gl, type, no) ? 0 : throw new NotFoundDomainException($"找不到单据：{no}"));
+        exec.Read(caller, Permissions.BooksRead, gl => DocExists(gl, type, no) ? 0 : throw new NotFoundDomainException(L.T("Document not found: {0}", no)));
         return UploadBytes(caller, fileName, contentType, content, type, null, no);
     }
 
@@ -282,7 +282,7 @@ public sealed class FileCenterService(
     static string NormalizeDocKind(string kind)
     {
         var t = NormalizeOptionalCode(kind);
-        return DocFileKinds.All.Contains(t) ? t : throw new ArgumentException($"不认识的单据类型：{kind}");
+        return DocFileKinds.All.Contains(t) ? t : throw new ArgumentException(L.T("Unknown document type: {0}", kind));
     }
 
     static bool DocExists(GlBook gl, string type, string no)
@@ -343,39 +343,39 @@ public sealed class FileCenterService(
         if (PostedDocOps.CorrectionOf(gl.M, no)?.CorrectsNo is not { } orig) yield break;
         if (type == DocFileKinds.Application)
         {
-            yield return (DocFileKinds.Application, orig, $"原单 {orig}");
+            yield return (DocFileKinds.Application, orig, L.T("Original document {0}", orig));
             yield break;
         }
-        yield return (DocFileKinds.Posted, orig, $"原单 {orig}");
+        yield return (DocFileKinds.Posted, orig, L.T("Original document {0}", orig));
         foreach (var (t, code, label) in Sources(gl.M, orig))
-            if (!(t == type && code == no)) yield return (t, code, $"{label}（原单 {orig}）");
+            if (!(t == type && code == no)) yield return (t, code, L.T("{0} (original document {1})", label, orig));
     }
 
     /// 过出这张已过账单据的草稿、订单（按草稿上记的过账单号找）。
     static IEnumerable<(string Type, string Code, string Label)> Sources(BcMaster m, string docNo)
     {
         foreach (var x in m.Vouchers.OfPostedDocNo(docNo))
-            yield return (DocFileKinds.Voucher, x.No, $"凭证单 {x.No}");
+            yield return (DocFileKinds.Voucher, x.No, L.T("Voucher document {0}", x.No));
         foreach (var x in m.InvoiceDrafts.OfPostedDocNo(docNo))
-            yield return (DocFileKinds.Invoice, x.No, $"{(x.Side == OrderSide.Sales ? "销售发票" : "采购发票")} {x.No}");
+            yield return (DocFileKinds.Invoice, x.No, $"{(x.Side == OrderSide.Sales ? L.T("Sales invoice") : L.T("Purchase invoice"))} {x.No}");
         foreach (var x in m.Orders.OfPostedDocNo(docNo))
-            yield return (DocFileKinds.Order, x.No, $"{(x.Side == OrderSide.Sales ? "销售订单" : "采购订单")} {x.No}");
+            yield return (DocFileKinds.Order, x.No, $"{(x.Side == OrderSide.Sales ? L.T("Sales order") : L.T("Purchase order"))} {x.No}");
         foreach (var x in m.NoteDrafts.OfPostedDocNo(docNo))
             yield return (DocFileKinds.Note, x.No, $"{x.Kind.Text()} {x.No}");
         foreach (var x in m.ReturnOrders.OfPostedDocNo(docNo))
-            yield return (DocFileKinds.ReturnOrder, x.No, $"退货订单 {x.No}");
+            yield return (DocFileKinds.ReturnOrder, x.No, L.T("Return order {0}", x.No));
         foreach (var x in m.PaymentDocs.OfPostedDocNo(docNo))
-            yield return (DocFileKinds.BankDoc, x.No, $"{(x.Direction == PaymentDirection.Receipt ? "收款单" : "付款单")} {x.No}");
+            yield return (DocFileKinds.BankDoc, x.No, $"{(x.Direction == PaymentDirection.Receipt ? L.T("Receipt document") : L.T("Payment document"))} {x.No}");
         foreach (var x in m.TransferDocs.OfPostedDocNo(docNo))
-            yield return (DocFileKinds.BankTransfer, x.No, $"转账单 {x.No}");
+            yield return (DocFileKinds.BankTransfer, x.No, L.T("Transfer voucher {0}", x.No));
         foreach (var x in m.InvDocs.OfPostedDocNo(docNo))
             yield return (DocFileKinds.InvDoc, x.No, $"{x.Kind.KindText()} {x.No}");
         foreach (var x in m.Transfers.OfShipOrReceiveDocNo(docNo))
-            yield return (DocFileKinds.Transfer, x.No, $"调拨单 {x.No}");
+            yield return (DocFileKinds.Transfer, x.No, L.T("Transfer order {0}", x.No));
         foreach (var x in m.PhysCounts.OfPostedDocNo(docNo))
-            yield return (DocFileKinds.PhysCount, x.No, $"实物盘点 {x.No}");
+            yield return (DocFileKinds.PhysCount, x.No, L.T("Physical count {0}", x.No));
         foreach (var x in m.RevalDrafts.OfPostedDocNo(docNo))
-            yield return (DocFileKinds.Revaluation, x.No, $"存货重估 {x.No}");
+            yield return (DocFileKinds.Revaluation, x.No, L.T("Inventory revaluation {0}", x.No));
     }
 
     /// 上传、关联、删除文件：先要能看这本账，再要有任一写权限（过账、往来、银行、存货、购销、税务、设置、账套管理）。
@@ -384,14 +384,14 @@ public sealed class FileCenterService(
     {
         access.RequirePermission(c.UserId, c.BookId, Permissions.BooksRead);
         return WritePermissions.FirstOrDefault(p => access.HasPermission(c.UserId, c.BookId, p))
-            ?? throw new ForbiddenDomainException("当前角色仅有只读权限，无法上传、关联或删除文件", Permissions.GlPost);
+            ?? throw new ForbiddenDomainException(L.T("The current role is read-only and cannot upload, link or delete files"), Permissions.GlPost);
     }
 
     static string NormalizeFileName(string raw)
     {
         var t = raw?.Trim() ?? "";
         if (t.Length == 0 || t.Length > 250 || t.Any(c => char.IsControl(c) || c == '/' || c == '\\'))
-            throw new ArgumentException($"文件名不合法：{raw}");
+            throw new ArgumentException(L.T("Invalid file name: {0}", raw));
         return t;
     }
 
@@ -408,7 +408,7 @@ public sealed class FileCenterService(
             var t = raw?.Trim() ?? "";
             if (t.Length == 0) continue;
             if (t.Length > 50 || t.Any(char.IsControl))
-                throw new ArgumentException($"标签不合法：{raw}");
+                throw new ArgumentException(L.T("Invalid tag: {0}", raw));
             if (seen.Add(t))
                 list.Add(t);
         }
@@ -447,7 +447,7 @@ public sealed class DocumentHistoryService(
     AccessControlService access,
     BookCommandExecutor exec)
 {
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只存单据归档或字段变更记录，不过账");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Stores document archives or field change records only; nothing is posted")));
 
     static readonly string[] WritePermissions =
     [
@@ -467,10 +467,10 @@ public sealed class DocumentHistoryService(
     {
         var actor = access.RequireActiveUser(caller.UserId);
 
-        var normType = NormalizeIdentifier(req.DocType, "单据类型 (docType)");
+        var normType = NormalizeIdentifier(req.DocType, L.T("Document type (docType)"));
         var normNo = NormalizeDocNo(req.DocNo);
         if (string.IsNullOrWhiteSpace(req.SnapshotJson))
-            throw new ArgumentException("归档快照内容 (snapshotJson) 不能为空");
+            throw new ArgumentException(L.T("The archive snapshot content (snapshotJson) cannot be empty"));
 
         var version = new DocumentArchiveVersion
         {
@@ -486,7 +486,7 @@ public sealed class DocumentHistoryService(
         };
 
         return store.AddArchive(version);
-    }, v => $"{v.DocType} {v.DocNo} 第 {v.Version} 版");
+    }, v => L.T("{0} {1} version {2}", v.DocType, v.DocNo, v.Version));
 
     public IReadOnlyList<DocumentArchiveVersion> ListArchives(Caller caller, string? docType = null, string? docNo = null) =>
         exec.Read(caller, Permissions.BooksRead, gl =>
@@ -502,14 +502,14 @@ public sealed class DocumentHistoryService(
         access.RequireActiveUser(c.UserId);
         access.RequirePermission(c.UserId, c.BookId, Permissions.BooksRead);
         return WritePermissions.FirstOrDefault(p => access.HasPermission(c.UserId, c.BookId, p))
-            ?? throw new ForbiddenDomainException("当前角色仅有只读权限，无法写入归档", Permissions.GlPost);
+            ?? throw new ForbiddenDomainException(L.T("The current role is read-only and cannot write archives"), Permissions.GlPost);
     }
 
     static string NormalizeIdentifier(string raw, string label)
     {
         var t = raw?.Trim() ?? "";
         if (t.Length == 0 || t.Length > 64 || !t.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_'))
-            throw new ArgumentException($"{label}不合法（1-64位字母、数字、-、.、_）：{raw}");
+            throw new ArgumentException(L.T("{0} is not valid (1-64 letters, digits, -, ., _): {1}", label, raw));
         return t.ToUpperInvariant();
     }
 
@@ -517,7 +517,7 @@ public sealed class DocumentHistoryService(
     {
         var t = raw?.Trim() ?? "";
         if (t.Length == 0 || t.Length > 64)
-            throw new ArgumentException($"单据号 (docNo) 长度必须在 1-64 之间：{raw}");
+            throw new ArgumentException(L.T("The document no. (docNo) must be 1-64 characters long: {0}", raw));
         return t;
     }
 }

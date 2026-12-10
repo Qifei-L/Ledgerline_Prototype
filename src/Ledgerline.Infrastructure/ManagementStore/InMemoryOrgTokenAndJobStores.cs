@@ -51,7 +51,7 @@ public sealed class InMemoryOrgStore : IOrgStore
         lock (_lock)
         {
             if (!_byId.ContainsKey(org.Id))
-                throw new NotFoundDomainException($"组织不存在：#{org.Id}");
+                throw new NotFoundDomainException(L.T("Organization does not exist: #{0}", org.Id));
             var copy = org.Clone();
             _byId[copy.Id] = copy;
             return copy.Clone();
@@ -151,7 +151,7 @@ public sealed class InMemoryApiTokenStore : IApiTokenStore
         lock (_lock)
         {
             if (!_byId.TryGetValue(token.Id, out var existing))
-                throw new NotFoundDomainException($"API 令牌不存在：#{token.Id}");
+                throw new NotFoundDomainException(L.T("API token does not exist: #{0}", token.Id));
 
             if (!string.Equals(existing.TokenHash, token.TokenHash, StringComparison.Ordinal))
             {
@@ -223,7 +223,7 @@ public sealed class InMemorySyncDeviceStore : ISyncDeviceStore
         lock (_lock)
         {
             if (!_byId.ContainsKey(device.Id))
-                throw new NotFoundDomainException($"同步设备不存在：#{device.Id}");
+                throw new NotFoundDomainException(L.T("Sync device does not exist: #{0}", device.Id));
             var copy = device.Clone();
             _byId[copy.Id] = copy;
             return copy.Clone();
@@ -261,7 +261,7 @@ public sealed class InMemoryJobQueueStore : IJobQueueStore
         lock (_lock)
         {
             if (!_byId.ContainsKey(job.Id))
-                throw new NotFoundDomainException($"后台任务不存在：#{job.Id}");
+                throw new NotFoundDomainException(L.T("Background job does not exist: #{0}", job.Id));
             var copy = job.Clone();
             _byId[copy.Id] = copy;
             return copy.Clone();

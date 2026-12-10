@@ -220,8 +220,8 @@ public sealed class ProjectAndResourceService(
 {
     readonly object _opLock = new();
 
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改资源、项目或任务记录，不过账");
-    static readonly ApprovalRequirement ProjectPosting = ApprovalRequirement.Exempt("资源、项目消耗与开票、WIP 凭证，沿用原来不走审批");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Changes resource, project or task records only; nothing is posted")));
+    static ApprovalRequirement ProjectPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Resource and project consumption, invoicing and WIP vouchers keep the original no-approval behavior")));
 
     // ---------- Resource Master CRUD ----------
 
@@ -242,7 +242,7 @@ public sealed class ProjectAndResourceService(
 
     public ResourceMaster GetResource(Caller caller, int resourceId) =>
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindResourceById(caller.BookId, resourceId)
-            ?? throw new NotFoundDomainException($"资源不存在：#{resourceId}")));
+            ?? throw new NotFoundDomainException(L.T("Resource does not exist: #{0}", resourceId))));
 
     public ResourceMaster CreateResource(Caller caller, CreateResourceReq req) =>
         exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ResourceCreated, gl =>
@@ -250,11 +250,11 @@ public sealed class ProjectAndResourceService(
         gl.M.RequireModuleFeature(ModuleFeature.Resources);
         var bookId = caller.BookId;
 
-        var name = AccessControlService.NormalizeRequired(req.Name, "资源名称");
+        var name = AccessControlService.NormalizeRequired(req.Name, L.T("Resource name"));
         var resType = string.IsNullOrWhiteSpace(req.Type) ? ResourceType.Person : ParseResourceType(req.Type);
         var baseUom = string.IsNullOrWhiteSpace(req.BaseUom)
             ? "HOUR"
-            : NormalizeCode(req.BaseUom, "基本计量单位");
+            : NormalizeCode(req.BaseUom, L.T("Base unit of measure (alias)"));
 
         var (directCost, indirectPct, unitCost) = ComputeResourceCosts(
             req.DirectUnitCost,
@@ -262,17 +262,17 @@ public sealed class ProjectAndResourceService(
             req.UnitCost);
         var unitPrice = req.UnitPrice ?? 0m;
         if (unitPrice < 0m)
-            throw new ArgumentException("资源单价不能为负数");
+            throw new ArgumentException(L.T("The resource unit price cannot be negative"));
 
         ResourceMaster created;
         lock (_opLock)
         {
             var code = string.IsNullOrWhiteSpace(req.Code)
                 ? GenerateNextResourceCode(bookId)
-                : NormalizeCode(req.Code, "资源编号");
+                : NormalizeCode(req.Code, L.T("Resource no."));
 
             if (store.ResourceCodeExists(bookId, code))
-                throw new ConflictDomainException($"资源编号已存在：{code}");
+                throw new ConflictDomainException(L.T("The resource no. already exists: {0}", code));
 
             created = store.AddResource(new ResourceMaster
             {
@@ -301,11 +301,11 @@ public sealed class ProjectAndResourceService(
         lock (_opLock)
         {
             var res = store.FindResourceById(bookId, resourceId)
-                ?? throw new NotFoundDomainException($"资源不存在：#{resourceId}");
+                ?? throw new NotFoundDomainException(L.T("Resource does not exist: #{0}", resourceId));
 
-            if (req.Name != null) res.Name = AccessControlService.NormalizeRequired(req.Name, "资源名称");
+            if (req.Name != null) res.Name = AccessControlService.NormalizeRequired(req.Name, L.T("Resource name"));
             if (req.Type != null) res.Type = ParseResourceType(req.Type);
-            if (req.BaseUom != null) res.BaseUom = NormalizeCode(req.BaseUom, "基本计量单位");
+            if (req.BaseUom != null) res.BaseUom = NormalizeCode(req.BaseUom, L.T("Base unit of measure (alias)"));
             if (req.Blocked is bool blk) res.Blocked = blk;
 
             if (req.DirectUnitCost.HasValue || req.IndirectCostPct.HasValue || req.UnitCost.HasValue)
@@ -320,7 +320,7 @@ public sealed class ProjectAndResourceService(
 
             if (req.UnitPrice is decimal up)
             {
-                if (up < 0m) throw new ArgumentException("资源单价不能为负数");
+                if (up < 0m) throw new ArgumentException(L.T("The resource unit price cannot be negative"));
                 res.UnitPrice = up;
             }
 
@@ -335,13 +335,13 @@ public sealed class ProjectAndResourceService(
         exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ResourceRenamed, gl =>
     {
         var bookId = caller.BookId;
-        var normalized = NormalizeCode(newCode, "资源编号");
+        var normalized = NormalizeCode(newCode, L.T("Resource no."));
         string oldCode;
         ResourceMaster renamed;
         lock (_opLock)
         {
             var existing = store.FindResourceById(bookId, resourceId)
-                ?? throw new NotFoundDomainException($"资源不存在：#{resourceId}");
+                ?? throw new NotFoundDomainException(L.T("Resource does not exist: #{0}", resourceId));
             oldCode = existing.Code;
             renamed = store.RenameResourceCode(bookId, resourceId, normalized);
         }
@@ -359,7 +359,7 @@ public sealed class ProjectAndResourceService(
         var bookId = caller.BookId;
 
         if (req.Quantity == 0m)
-            throw new ArgumentException("资源数量不能为 0");
+            throw new ArgumentException(L.T("The resource quantity cannot be 0"));
 
         var entryType = string.IsNullOrWhiteSpace(req.EntryType)
             ? ResourceEntryType.Usage
@@ -373,40 +373,40 @@ public sealed class ProjectAndResourceService(
         lock (_opLock)
         {
             var resource = store.FindResourceById(bookId, resourceId)
-                ?? throw new NotFoundDomainException($"资源不存在：#{resourceId}");
+                ?? throw new NotFoundDomainException(L.T("Resource does not exist: #{0}", resourceId));
             if (resource.Blocked)
-                throw new ArgumentException($"资源 {resource.Code} 已冻结，无法过账");
+                throw new ArgumentException(L.T("Resource {0} is blocked and cannot be posted", resource.Code));
             resourceCode = resource.Code;
 
             var unitCost = req.UnitCost ?? resource.UnitCost;
             var unitPrice = req.UnitPrice ?? resource.UnitPrice;
-            if (unitCost < 0m) throw new ArgumentException("单位成本不能为负数");
-            if (unitPrice < 0m) throw new ArgumentException("单位价格不能为负数");
+            if (unitCost < 0m) throw new ArgumentException(L.T("The unit cost cannot be negative"));
+            if (unitPrice < 0m) throw new ArgumentException(L.T("The unit price cannot be negative"));
 
             ProjectMaster? project = null;
             string? resolvedTaskCode = null;
             if (req.ProjectId is int pid && pid > 0)
             {
                 project = store.FindProjectById(bookId, pid)
-                    ?? throw new NotFoundDomainException($"项目不存在：#{pid}");
+                    ?? throw new NotFoundDomainException(L.T("Project does not exist: #{0}", pid));
             }
             else if (!string.IsNullOrWhiteSpace(req.ProjectCode))
             {
                 project = store.FindProjectByCode(bookId, req.ProjectCode)
-                    ?? throw new NotFoundDomainException($"项目不存在：{req.ProjectCode}");
+                    ?? throw new NotFoundDomainException(L.T("Project does not exist: {0}", req.ProjectCode));
             }
 
             if (project != null)
             {
                 if (entryType == ResourceEntryType.Usage && project.Status != ProjectStatus.Open)
-                    throw new ArgumentException($"项目 {project.Code} 状态为 {project.Status}，仅 Open 状态可登记资源消耗");
+                    throw new ArgumentException(L.T("Project {0} has status {1}; resource usage can only be registered when it is Open", project.Code, project.Status));
                 if (entryType == ResourceEntryType.Sale && project.Status is ProjectStatus.Planning or ProjectStatus.Quote)
-                    throw new ArgumentException($"项目 {project.Code} 状态为 {project.Status}，无法登记销售分录");
+                    throw new ArgumentException(L.T("Project {0} has status {1}; a sales entry cannot be registered", project.Code, project.Status));
                 resolvedTaskCode = ResolveTaskCode(project, req.TaskCode);
             }
             else if (!string.IsNullOrWhiteSpace(req.TaskCode))
             {
-                resolvedTaskCode = NormalizeCode(req.TaskCode, "任务编号");
+                resolvedTaskCode = NormalizeCode(req.TaskCode, L.T("Task no."));
             }
 
             var precision = GetAmountDecimals(gl);
@@ -423,7 +423,7 @@ public sealed class ProjectAndResourceService(
                 {
                     var absCost = Math.Abs(totalCost);
                     var costAcc = ResolveCostAccount(gl, FirstNonEmpty(req.CostAccountCode, project?.WipCostAccountCode));
-                    var offsetAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, "资源成本对方科目", costAcc, "2241", "2202", "100201", "1001");
+                    var offsetAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, L.T("Resource cost offset account"), costAcc, "2241", "2202", "100201", "1001");
                     var lines = totalCost > 0m
                         ? new List<LineReq>
                         {
@@ -483,7 +483,7 @@ public sealed class ProjectAndResourceService(
         }
 
         return (Result: Snapshot.Copy(new PostResourceUsageResult(resEntry, projEntry, glDocNo)), ResourceCode: resourceCode);
-    }, r => $"{r.ResourceCode} {r.Result.ResourceEntry.EntryType} {req.Quantity} → {r.Result.GlDocNo ?? "无凭证"}").Result;
+    }, r => $"{r.ResourceCode} {r.Result.ResourceEntry.EntryType} {req.Quantity} → {r.Result.GlDocNo ?? L.T("No voucher")}").Result;
 
     public IReadOnlyList<ResourceLedgerEntry> ListResourceLedger(
         Caller caller,
@@ -494,7 +494,7 @@ public sealed class ProjectAndResourceService(
         exec.Read(caller, Permissions.GlRead, gl =>
     {
         if (from.HasValue && to.HasValue && from.Value.Date > to.Value.Date)
-            throw new ArgumentException("起始日期不能晚于结束日期");
+            throw new ArgumentException(L.T("The from date cannot be later than the end date"));
         return Snapshot.CopyAll(store.ListResourceLedgerEntries(caller.BookId, resourceId, projectId, from, to));
     });
 
@@ -504,7 +504,7 @@ public sealed class ProjectAndResourceService(
         var bookId = caller.BookId;
         var precision = GetAmountDecimals(gl);
         if (from.HasValue && to.HasValue && from.Value.Date > to.Value.Date)
-            throw new ArgumentException("起始日期不能晚于结束日期");
+            throw new ArgumentException(L.T("The from date cannot be later than the end date"));
 
         var resources = store.ListResources(bookId);
         var entries = store.ListResourceLedgerEntries(bookId, from: from, to: to);
@@ -611,18 +611,18 @@ public sealed class ProjectAndResourceService(
 
     public ProjectMaster GetProject(Caller caller, int projectId) =>
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindProjectById(caller.BookId, projectId)
-            ?? throw new NotFoundDomainException($"项目不存在：#{projectId}")));
+            ?? throw new NotFoundDomainException(L.T("Project does not exist: #{0}", projectId))));
 
     public ProjectMaster CreateProject(Caller caller, CreateProjectReq req) =>
         exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ProjectCreated, gl =>
     {
         var bookId = caller.BookId;
-        var name = AccessControlService.NormalizeRequired(req.Name, "项目名称");
+        var name = AccessControlService.NormalizeRequired(req.Name, L.T("Project name"));
         var status = string.IsNullOrWhiteSpace(req.Status) ? ProjectStatus.Open : ParseProjectStatus(req.Status);
         var wipMethod = string.IsNullOrWhiteSpace(req.WipMethod) ? WipMethod.PercentageOfCompletion : ParseWipMethod(req.WipMethod);
 
         if (req.StartingDate.HasValue && req.EndingDate.HasValue && req.StartingDate.Value.Date > req.EndingDate.Value.Date)
-            throw new ArgumentException("项目开始日期不能晚于结束日期");
+            throw new ArgumentException(L.T("The project start date cannot be later than the end date"));
 
         var initialTasks = new List<ProjectTask>();
         if (req.Tasks is { Count: > 0 })
@@ -638,21 +638,21 @@ public sealed class ProjectAndResourceService(
             {
                 assetAcc = string.IsNullOrWhiteSpace(req.WipAssetAccountCode)
                     ? ""
-                    : ValidatePostingAccount(gl, req.WipAssetAccountCode, "在建工程 WIP 资产");
+                    : ValidatePostingAccount(gl, req.WipAssetAccountCode, L.T("Construction in progress (WIP) asset"));
                 costAcc = string.IsNullOrWhiteSpace(req.WipCostAccountCode)
                     ? ""
-                    : ValidatePostingAccount(gl, req.WipCostAccountCode, "项目成本");
+                    : ValidatePostingAccount(gl, req.WipCostAccountCode, L.T("Project cost"));
                 salesAcc = string.IsNullOrWhiteSpace(req.WipSalesAccountCode)
                     ? ""
-                    : ValidatePostingAccount(gl, req.WipSalesAccountCode, "项目收入");
+                    : ValidatePostingAccount(gl, req.WipSalesAccountCode, L.T("Project revenue"));
             }
 
             var code = string.IsNullOrWhiteSpace(req.Code)
                 ? GenerateNextProjectCode(bookId)
-                : NormalizeCode(req.Code, "项目编号");
+                : NormalizeCode(req.Code, L.T("Project no."));
 
             if (store.ProjectCodeExists(bookId, code))
-                throw new ConflictDomainException($"项目编号已存在：{code}");
+                throw new ConflictDomainException(L.T("The project no. already exists: {0}", code));
 
             created = store.AddProject(new ProjectMaster
             {
@@ -683,9 +683,9 @@ public sealed class ProjectAndResourceService(
         lock (_opLock)
         {
             var project = store.FindProjectById(bookId, projectId)
-                ?? throw new NotFoundDomainException($"项目不存在：#{projectId}");
+                ?? throw new NotFoundDomainException(L.T("Project does not exist: #{0}", projectId));
 
-            if (req.Name != null) project.Name = AccessControlService.NormalizeRequired(req.Name, "项目名称");
+            if (req.Name != null) project.Name = AccessControlService.NormalizeRequired(req.Name, L.T("Project name"));
             if (req.CustomerCode != null) project.CustomerCode = req.CustomerCode.Trim();
             if (req.Status != null) project.Status = ParseProjectStatus(req.Status);
             if (req.WipMethod != null) project.WipMethod = ParseWipMethod(req.WipMethod);
@@ -693,21 +693,21 @@ public sealed class ProjectAndResourceService(
             if (req.EndingDate.HasValue) project.EndingDate = req.EndingDate.Value.Date;
 
             if (project.StartingDate.HasValue && project.EndingDate.HasValue && project.StartingDate.Value > project.EndingDate.Value)
-                throw new ArgumentException("项目开始日期不能晚于结束日期");
+                throw new ArgumentException(L.T("The project start date cannot be later than the end date"));
 
             {
                 if (req.WipAssetAccountCode != null)
                     project.WipAssetAccountCode = req.WipAssetAccountCode.Trim() == ""
                         ? ""
-                        : ValidatePostingAccount(gl, req.WipAssetAccountCode, "在建工程 WIP 资产");
+                        : ValidatePostingAccount(gl, req.WipAssetAccountCode, L.T("Construction in progress (WIP) asset"));
                 if (req.WipCostAccountCode != null)
                     project.WipCostAccountCode = req.WipCostAccountCode.Trim() == ""
                         ? ""
-                        : ValidatePostingAccount(gl, req.WipCostAccountCode, "项目成本");
+                        : ValidatePostingAccount(gl, req.WipCostAccountCode, L.T("Project cost"));
                 if (req.WipSalesAccountCode != null)
                     project.WipSalesAccountCode = req.WipSalesAccountCode.Trim() == ""
                         ? ""
-                        : ValidatePostingAccount(gl, req.WipSalesAccountCode, "项目收入");
+                        : ValidatePostingAccount(gl, req.WipSalesAccountCode, L.T("Project revenue"));
             }
 
             saved = store.UpdateProject(project);
@@ -721,13 +721,13 @@ public sealed class ProjectAndResourceService(
         exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.ProjectRenamed, gl =>
     {
         var bookId = caller.BookId;
-        var normalized = NormalizeCode(newCode, "项目编号");
+        var normalized = NormalizeCode(newCode, L.T("Project no."));
         string oldCode;
         ProjectMaster renamed;
         lock (_opLock)
         {
             var existing = store.FindProjectById(bookId, projectId)
-                ?? throw new NotFoundDomainException($"项目不存在：#{projectId}");
+                ?? throw new NotFoundDomainException(L.T("Project does not exist: #{0}", projectId));
             oldCode = existing.Code;
             renamed = store.RenameProjectCode(bookId, projectId, normalized);
         }
@@ -745,7 +745,7 @@ public sealed class ProjectAndResourceService(
         lock (_opLock)
         {
             var project = store.FindProjectById(bookId, projectId)
-                ?? throw new NotFoundDomainException($"项目不存在：#{projectId}");
+                ?? throw new NotFoundDomainException(L.T("Project does not exist: #{0}", projectId));
 
             taskCode = ApplyUpsertTask(project.Tasks, req);
             saved = store.UpdateProject(project);
@@ -762,11 +762,11 @@ public sealed class ProjectAndResourceService(
     {
         var bookId = caller.BookId;
         if (req.Quantity <= 0m)
-            throw new ArgumentException("项目消耗数量必须大于 0");
+            throw new ArgumentException(L.T("The project consumption quantity must be greater than 0"));
 
         var sourceKind = NormalizeSourceKind(req.SourceKind);
-        if (sourceKind == "Resource") gl.M.RequireModuleFeature(ModuleFeature.Resources, "项目消耗不能用资源");
-        var sourceCodeRaw = AccessControlService.NormalizeRequired(req.SourceCode, "来源代码");
+        if (sourceKind == "Resource") gl.M.RequireModuleFeature(ModuleFeature.Resources, L.T("Project consumption cannot use a resource"));
+        var sourceCodeRaw = AccessControlService.NormalizeRequired(req.SourceCode, L.T("Source code"));
 
         ProjectLedgerEntry projEntry;
         ResourceLedgerEntry? resEntry = null;
@@ -776,9 +776,9 @@ public sealed class ProjectAndResourceService(
         lock (_opLock)
         {
             var project = store.FindProjectById(bookId, projectId)
-                ?? throw new NotFoundDomainException($"项目不存在：#{projectId}");
+                ?? throw new NotFoundDomainException(L.T("Project does not exist: #{0}", projectId));
             if (project.Status != ProjectStatus.Open)
-                throw new ArgumentException($"项目 {project.Code} 状态为 {project.Status}，仅 Open 状态可过账项目消耗");
+                throw new ArgumentException(L.T("Project {0} has status {1}; project consumption can only be posted when it is Open", project.Code, project.Status));
             projectCode = project.Code;
 
             var taskCode = ResolveTaskCode(project, req.TaskCode);
@@ -793,9 +793,9 @@ public sealed class ProjectAndResourceService(
             {
                 resource = store.FindResourceByCode(bookId, sourceCodeRaw)
                     ?? (int.TryParse(sourceCodeRaw, out var rid) ? store.FindResourceById(bookId, rid) : null)
-                    ?? throw new NotFoundDomainException($"资源不存在：{sourceCodeRaw}");
+                    ?? throw new NotFoundDomainException(L.T("Resource does not exist: {0}", sourceCodeRaw));
                 if (resource.Blocked)
-                    throw new ArgumentException($"资源 {resource.Code} 已冻结，无法过账");
+                    throw new ArgumentException(L.T("Resource {0} is blocked and cannot be posted", resource.Code));
                 sourceCode = resource.Code;
                 unitCost = req.UnitCost ?? resource.UnitCost;
                 unitPrice = req.UnitPrice ?? resource.UnitPrice;
@@ -816,13 +816,13 @@ public sealed class ProjectAndResourceService(
                 unitPrice = req.UnitPrice ?? 0m;
             }
 
-            if (unitCost < 0m) throw new ArgumentException("单位成本不能为负数");
-            if (unitPrice < 0m) throw new ArgumentException("单位价格不能为负数");
+            if (unitCost < 0m) throw new ArgumentException(L.T("The unit cost cannot be negative"));
+            if (unitPrice < 0m) throw new ArgumentException(L.T("The unit price cannot be negative"));
 
             var totalCost = Round(req.Quantity * unitCost, precision);
             var totalPrice = Round(req.Quantity * unitPrice, precision);
             var description = string.IsNullOrWhiteSpace(req.Description)
-                ? $"项目 {project.Code} {(taskCode == "" ? "" : taskCode + " ")}{sourceKind} 消耗：{sourceCode}"
+                ? L.T("Project {0} {1}{2} consumption: {3}", project.Code, (taskCode == "" ? "" : taskCode + " "), sourceKind, sourceCode)
                 : req.Description.Trim();
 
             if (req.PostToGl && totalCost > 0m)
@@ -840,7 +840,7 @@ public sealed class ProjectAndResourceService(
                     var offsetFallbacks = sourceKind == "Item"
                         ? new[] { "1405", "1403", "1406", "2241", "2202", "100201" }
                         : new[] { "2241", "2202", "100201", "1001" };
-                    var offsetAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, "项目成本对方科目", costAcc, offsetFallbacks);
+                    var offsetAcc = ResolveOffsetAccount(gl, req.OffsetAccountCode, L.T("Project cost offset account"), costAcc, offsetFallbacks);
 
                     var lines = new List<LineReq>
                     {
@@ -893,7 +893,7 @@ public sealed class ProjectAndResourceService(
         }
 
         return (Result: Snapshot.Copy(new PostProjectUsageResult(projEntry, resEntry, glDocNo)), ProjectCode: projectCode);
-    }, r => $"{r.ProjectCode} {r.Result.ProjectEntry.SourceKind} {r.Result.ProjectEntry.SourceCode} → {r.Result.GlDocNo ?? "无凭证"}").Result;
+    }, r => $"{r.ProjectCode} {r.Result.ProjectEntry.SourceKind} {r.Result.ProjectEntry.SourceCode} → {r.Result.GlDocNo ?? L.T("No voucher")}").Result;
 
     /// Marks billable project usage entries as invoiced, records Project Sale ledger entries,
     /// and posts a balanced revenue voucher (Dr Receivable / Cr Project Revenue) via GlOps.Post.
@@ -902,7 +902,7 @@ public sealed class ProjectAndResourceService(
     {
         var bookId = caller.BookId;
         if (req.DirectAmount is decimal da && da < 0m)
-            throw new ArgumentException("直接开票金额不能为负数");
+            throw new ArgumentException(L.T("The direct invoice amount cannot be negative"));
 
         ProjectMaster project;
         string glDocNo;
@@ -915,9 +915,9 @@ public sealed class ProjectAndResourceService(
         lock (_opLock)
         {
             project = store.FindProjectById(bookId, projectId)
-                ?? throw new NotFoundDomainException($"项目不存在：#{projectId}");
+                ?? throw new NotFoundDomainException(L.T("Project does not exist: #{0}", projectId));
             if (project.Status is ProjectStatus.Planning or ProjectStatus.Quote)
-                throw new ArgumentException($"项目 {project.Code} 状态为 {project.Status}，尚未启动，无法开票");
+                throw new ArgumentException(L.T("Project {0} has status {1} and has not started; it cannot be invoiced", project.Code, project.Status));
 
             var precision = GetAmountDecimals(gl);
             var selectedUsage = new List<ProjectLedgerEntry>();
@@ -927,21 +927,21 @@ public sealed class ProjectAndResourceService(
                 foreach (var entryId in req.UsageEntryIds.Distinct())
                 {
                     var e = store.FindProjectLedgerEntryById(bookId, entryId)
-                        ?? throw new NotFoundDomainException($"项目分录不存在：#{entryId}");
+                        ?? throw new NotFoundDomainException(L.T("Project entry does not exist: #{0}", entryId));
                     if (e.ProjectId != projectId)
-                        throw new ArgumentException($"项目分录 #{entryId} 不属于项目 {project.Code}");
+                        throw new ArgumentException(L.T("Project entry #{0} does not belong to project {1}", entryId, project.Code));
                     if (e.EntryType != ProjectEntryType.Usage)
-                        throw new ArgumentException($"项目分录 #{entryId} 不是消耗分录，无法开票");
+                        throw new ArgumentException(L.T("Project entry #{0} is not a consumption entry and cannot be invoiced", entryId));
                     if (!e.Billable)
-                        throw new ArgumentException($"项目分录 #{entryId} 标记为不可计费，无法开票");
+                        throw new ArgumentException(L.T("Project entry #{0} is marked non-billable and cannot be invoiced", entryId));
                     if (e.Invoiced)
-                        throw new ConflictDomainException($"项目分录 #{entryId} 已开票，不能重复开票");
+                        throw new ConflictDomainException(L.T("Project entry #{0} is already invoiced and cannot be invoiced again", entryId));
                     selectedUsage.Add(e);
                 }
             }
             else if (!req.DirectAmount.HasValue || req.DirectAmount.Value <= 0m)
             {
-                var normTask = string.IsNullOrWhiteSpace(req.TaskCode) ? null : NormalizeCode(req.TaskCode, "任务编号");
+                var normTask = string.IsNullOrWhiteSpace(req.TaskCode) ? null : NormalizeCode(req.TaskCode, L.T("Task no."));
                 selectedUsage = store.ListProjectLedgerEntries(bookId, projectId, normTask)
                     .Where(e => e.EntryType == ProjectEntryType.Usage && e.Billable && !e.Invoiced)
                     .ToList();
@@ -953,17 +953,17 @@ public sealed class ProjectAndResourceService(
             invoicedUsageCount = selectedUsage.Count;
 
             if (totalAmount <= 0m)
-                throw new ArgumentException("没有可开票的计费项目分录或正数开票金额");
+                throw new ArgumentException(L.T("There is no billable project entry or positive invoice amount to invoice"));
 
             var description = string.IsNullOrWhiteSpace(req.Description)
-                ? $"项目 {project.Code} 结算开票（{project.Name}）"
+                ? L.T("Project {0} settlement invoice ({1})", project.Code, project.Name)
                 : req.Description.Trim();
 
             {
                 var recvAcc = ResolveReceivableAccount(gl, req.ReceivableAccountCode, project.CustomerCode);
                 var revAcc = ResolveSalesAccount(gl, FirstNonEmpty(req.RevenueAccountCode, project.WipSalesAccountCode));
                 if (recvAcc.Equals(revAcc, StringComparison.OrdinalIgnoreCase))
-                    throw new ArgumentException($"应收科目与收入科目不能相同：{recvAcc}");
+                    throw new ArgumentException(L.T("The receivable account and the revenue account cannot be the same: {0}", recvAcc));
 
                 var lines = new List<LineReq>
                 {
@@ -1086,7 +1086,7 @@ public sealed class ProjectAndResourceService(
         lock (_opLock)
         {
             var project = store.FindProjectById(bookId, projectId)
-                ?? throw new NotFoundDomainException($"项目不存在：#{projectId}");
+                ?? throw new NotFoundDomainException(L.T("Project does not exist: #{0}", projectId));
 
             var calc = ComputeWipSnapshot(bookId, project, asOfDate.Date, methodOverride ?? project.WipMethod, precision);
             store.RemoveUnpostedWipEntries(bookId, projectId);
@@ -1112,12 +1112,12 @@ public sealed class ProjectAndResourceService(
         lock (_opLock)
         {
             var project = store.FindProjectById(bookId, projectId)
-                ?? throw new NotFoundDomainException($"项目不存在：#{projectId}");
+                ?? throw new NotFoundDomainException(L.T("Project does not exist: #{0}", projectId));
             projectCode = project.Code;
 
             var prior = store.FindLatestPostedWipEntry(bookId, projectId);
             if (prior != null && asOfDate.Date < prior.AsOfDate.Date)
-                throw new ArgumentException($"WIP 过账日期 {asOfDate:yyyy-MM-dd} 不能早于上次 WIP 过账日期 {prior.AsOfDate:yyyy-MM-dd}");
+                throw new ArgumentException(L.T("The WIP posting date {0:yyyy-MM-dd} cannot be earlier than the last WIP posting date {1:yyyy-MM-dd}", asOfDate, prior.AsOfDate));
 
             var precision = GetAmountDecimals(gl);
             var method = methodOverride ?? project.WipMethod;
@@ -1130,10 +1130,10 @@ public sealed class ProjectAndResourceService(
             var newSalesWip = calc.WipSalesBalance;
 
             if (prior == null && newCostWip == 0m && newSalesWip == 0m)
-                throw new ArgumentException($"项目 {project.Code} 当前在建工程(WIP)调整金额为 0，无需过账");
+                throw new ArgumentException(L.T("The current work-in-process (WIP) adjustment of project {0} is 0; nothing to post", project.Code));
 
             if (prior != null && prevCostWip == newCostWip && prevSalesWip == newSalesWip)
-                throw new ArgumentException($"项目 {project.Code} 当前 WIP 余额与上次过账一致（无净变动），无需重复过账");
+                throw new ArgumentException(L.T("The current WIP balance of project {0} equals the last posting (no net change); no need to post again", project.Code));
 
             string glDocNo;
             {
@@ -1143,17 +1143,17 @@ public sealed class ProjectAndResourceService(
 
                 if (wipAssetAcc.Equals(wipCostAcc, StringComparison.OrdinalIgnoreCase) ||
                     wipAssetAcc.Equals(wipSalesAcc, StringComparison.OrdinalIgnoreCase))
-                    throw new ArgumentException($"WIP 资产科目 ({wipAssetAcc}) 不能与项目成本/收入科目相同");
+                    throw new ArgumentException(L.T("The WIP asset account ({0}) cannot be the same as the project cost/revenue account", wipAssetAcc));
 
                 var lines = new List<LineReq>();
                 var memo = string.IsNullOrWhiteSpace(req?.Description)
-                    ? $"项目 {project.Code} WIP 确认 ({method}, 截止 {asOfDate:yyyy-MM-dd})"
+                    ? L.T("Project {0} WIP recognition ({1}, up to {2:yyyy-MM-dd})", project.Code, method, asOfDate)
                     : req.Description.Trim();
 
                 // Step 1: Reverse previously posted open WIP balances (matches Rust post_project_wip_to_gl)
                 if (prior != null)
                 {
-                    var revMemo = $"冲销前期 WIP 余额 ({project.Code}, {prior.AsOfDate:yyyy-MM-dd})";
+                    var revMemo = L.T("Reversal of prior WIP balance ({0}, {1:yyyy-MM-dd})", project.Code, prior.AsOfDate);
                     AppendWipSnapshotLines(lines, wipAssetAcc, wipCostAcc, wipSalesAcc, prevCostWip, prevSalesWip, reverse: true, revMemo, req?.Dept, project.Code);
                 }
 
@@ -1161,7 +1161,7 @@ public sealed class ProjectAndResourceService(
                 AppendWipSnapshotLines(lines, wipAssetAcc, wipCostAcc, wipSalesAcc, newCostWip, newSalesWip, reverse: false, memo, req?.Dept, project.Code);
 
                 if (lines.Count == 0)
-                    throw new ArgumentException($"项目 {project.Code} 没有可过账的 WIP 凭证行");
+                    throw new ArgumentException(L.T("Project {0} has no WIP voucher lines to post", project.Code));
 
                 glDocNo = PostGlVoucher(gl, asOfDate.Date, lines, req?.Dept, project.Code).No;
             }
@@ -1197,7 +1197,7 @@ public sealed class ProjectAndResourceService(
         var effectiveAsOf = (asOfDate ?? exec.TodayInBook(bookId)).Date;
 
         var project = store.FindProjectById(bookId, projectId)
-            ?? throw new NotFoundDomainException($"项目不存在：#{projectId}");
+            ?? throw new NotFoundDomainException(L.T("Project does not exist: #{0}", projectId));
 
         var entries = store.ListProjectLedgerEntries(bookId, projectId, asOfDate: effectiveAsOf);
         var wipCalc = ComputeWipSnapshot(bookId, project, effectiveAsOf, project.WipMethod, precision);
@@ -1361,7 +1361,7 @@ public sealed class ProjectAndResourceService(
                 }
 
                 default:
-                    throw new ArgumentException($"不支持的 WIP 确认方法：{method}");
+                    throw new ArgumentException(L.T("Unsupported WIP recognition method: {0}", method));
             }
         }
 
@@ -1458,11 +1458,11 @@ public sealed class ProjectAndResourceService(
     {
         var trimmed = code.Trim();
         if (trimmed == "")
-            throw new ArgumentException($"缺少{roleLabel} G/L 科目代码");
+            throw new ArgumentException(L.T("The {0} G/L account code is missing", roleLabel));
         var acc = gl.M.Accounts.FirstOrDefault(a => a.Code.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException($"{roleLabel} G/L 科目不存在：{trimmed}");
+            ?? throw new ArgumentException(L.T("The {0} G/L account does not exist: {1}", roleLabel, trimmed));
         if (gl.InfoOf(acc.Id).Type != AccType.Posting)
-            throw new ArgumentException($"{roleLabel} G/L 科目 {acc.Code}（{acc.Name}）不是过账科目");
+            throw new ArgumentException(L.T("The {0} G/L account {1} ({2}) is not a posting account", roleLabel, acc.Code, acc.Name));
         return acc.Code;
     }
 
@@ -1494,34 +1494,34 @@ public sealed class ProjectAndResourceService(
     static string ResolveWipAssetAccount(GlBook gl, string? requested)
     {
         if (!string.IsNullOrWhiteSpace(requested))
-            return ValidatePostingAccount(gl, requested, "在建工程 WIP 资产");
+            return ValidatePostingAccount(gl, requested, L.T("Construction in progress (WIP) asset"));
         return TryFindPostingAccount(gl, null, "1406", "1405", "1401", "1122")
             ?? TryFindFirstPostingByPrefix(gl, '1')
-            ?? throw new ArgumentException("找不到可用的 WIP 资产过账科目，请在项目卡片或请求中指定 WipAssetAccountCode");
+            ?? throw new ArgumentException(L.T("No usable WIP asset posting account was found; give WipAssetAccountCode on the project card or in the request"));
     }
 
     static string ResolveCostAccount(GlBook gl, string? requested)
     {
         if (!string.IsNullOrWhiteSpace(requested))
-            return ValidatePostingAccount(gl, requested, "项目成本");
+            return ValidatePostingAccount(gl, requested, L.T("Project cost"));
         return TryFindPostingAccount(gl, null, "640101", "640103", "6602", "6601")
             ?? TryFindFirstPostingByPrefix(gl, '6')
-            ?? throw new ArgumentException("找不到可用的项目成本过账科目，请显式指定 CostAccountCode");
+            ?? throw new ArgumentException(L.T("No usable project cost posting account was found; give CostAccountCode explicitly"));
     }
 
     static string ResolveSalesAccount(GlBook gl, string? requested)
     {
         if (!string.IsNullOrWhiteSpace(requested))
-            return ValidatePostingAccount(gl, requested, "项目收入");
+            return ValidatePostingAccount(gl, requested, L.T("Project revenue"));
         return TryFindPostingAccount(gl, null, "600101", "600103", "600102", "6301")
             ?? TryFindFirstPostingByPrefix(gl, '6')
-            ?? throw new ArgumentException("找不到可用的项目收入过账科目，请显式指定 RevenueAccountCode");
+            ?? throw new ArgumentException(L.T("No usable project revenue posting account was found; give RevenueAccountCode explicitly"));
     }
 
     static string ResolveReceivableAccount(GlBook gl, string? requested, string customerCode)
     {
         if (!string.IsNullOrWhiteSpace(requested))
-            return ValidatePostingAccount(gl, requested, "项目应收");
+            return ValidatePostingAccount(gl, requested, L.T("Project receivable"));
 
         if (!string.IsNullOrWhiteSpace(customerCode))
         {
@@ -1535,14 +1535,14 @@ public sealed class ProjectAndResourceService(
                 {
                     var code = gl.M.Code(grp.AccountId);
                     if (!string.IsNullOrWhiteSpace(code))
-                        return ValidatePostingAccount(gl, code, "客户应收");
+                        return ValidatePostingAccount(gl, code, L.T("Customer receivable"));
                 }
             }
         }
 
         return TryFindPostingAccount(gl, null, "1122", "100201", "1001")
             ?? TryFindFirstPostingByPrefix(gl, '1')
-            ?? throw new ArgumentException("找不到可用的应收过账科目，请显式指定 ReceivableAccountCode");
+            ?? throw new ArgumentException(L.T("No usable receivable posting account was found; give ReceivableAccountCode explicitly"));
     }
 
     static string ResolveOffsetAccount(GlBook gl, string? requested, string roleLabel, string excludeCode, params string[] fallbacks)
@@ -1551,14 +1551,14 @@ public sealed class ProjectAndResourceService(
         {
             var acc = ValidatePostingAccount(gl, requested, roleLabel);
             if (acc.Equals(excludeCode, StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException($"{roleLabel} ({acc}) 不能与借方科目相同");
+                throw new ArgumentException(L.T("{0} ({1}) cannot be the same as the debit account", roleLabel, acc));
             return acc;
         }
 
         return TryFindPostingAccount(gl, excludeCode, fallbacks)
             ?? TryFindFirstPostingByPrefix(gl, '2', excludeCode)
             ?? TryFindFirstPostingByPrefix(gl, '1', excludeCode)
-            ?? throw new ArgumentException($"找不到可用的{roleLabel}，请显式指定 OffsetAccountCode");
+            ?? throw new ArgumentException(L.T("No usable {0} was found; give OffsetAccountCode explicitly", roleLabel));
     }
 
     // ---------- Validation, Task Hierarchy & Helper Methods ----------
@@ -1571,11 +1571,11 @@ public sealed class ProjectAndResourceService(
         decimal? unitCost)
     {
         if (indirectPct < 0m)
-            throw new ArgumentException("间接成本百分比不能为负数");
+            throw new ArgumentException(L.T("The indirect cost percentage cannot be negative"));
         if (directCost is decimal dc && dc < 0m)
-            throw new ArgumentException("直接单位成本不能为负数");
+            throw new ArgumentException(L.T("The direct unit cost cannot be negative"));
         if (unitCost is decimal uc && uc < 0m)
-            throw new ArgumentException("单位成本不能为负数");
+            throw new ArgumentException(L.T("The unit cost cannot be negative"));
 
         var factor = 1m + indirectPct / 100m;
         if (directCost.HasValue && !unitCost.HasValue)
@@ -1595,18 +1595,18 @@ public sealed class ProjectAndResourceService(
 
     static string ApplyUpsertTask(List<ProjectTask> tasks, UpsertProjectTaskReq req)
     {
-        var taskCode = NormalizeCode(req.TaskCode, "任务编号");
+        var taskCode = NormalizeCode(req.TaskCode, L.T("Task no."));
         var parentCode = string.IsNullOrWhiteSpace(req.ParentTaskCode)
             ? null
-            : NormalizeCode(req.ParentTaskCode, "上级任务编号");
+            : NormalizeCode(req.ParentTaskCode, L.T("Parent task no."));
 
-        if (req.BudgetCost < 0m) throw new ArgumentException("任务预算成本不能为负数");
-        if (req.BudgetBillable < 0m) throw new ArgumentException("任务预算计费金额不能为负数");
+        if (req.BudgetCost < 0m) throw new ArgumentException(L.T("The task budget cost cannot be negative"));
+        if (req.BudgetBillable < 0m) throw new ArgumentException(L.T("The task budget billable amount cannot be negative"));
         if (parentCode != null && parentCode.Equals(taskCode, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException($"任务 {taskCode} 的上级任务不能是其自身");
+            throw new ArgumentException(L.T("The parent task of task {0} cannot be itself", taskCode));
 
         if (parentCode != null && !tasks.Any(t => t.TaskCode.Equals(parentCode, StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException($"找不到上级任务：{parentCode}");
+            throw new ArgumentException(L.T("Parent task not found: {0}", parentCode));
 
         // Check for circular parent references
         var cursor = parentCode;
@@ -1616,7 +1616,7 @@ public sealed class ProjectAndResourceService(
             var p = tasks.FirstOrDefault(t => t.TaskCode.Equals(cursor, StringComparison.OrdinalIgnoreCase));
             if (p == null) break;
             if (p.ParentTaskCode != null && p.ParentTaskCode.Equals(taskCode, StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException($"任务层级存在循环引用：{taskCode} -> {parentCode}");
+                throw new ArgumentException(L.T("Circular reference in the task hierarchy: {0} -> {1}", taskCode, parentCode));
             cursor = p.ParentTaskCode;
         }
 
@@ -1655,14 +1655,14 @@ public sealed class ProjectAndResourceService(
         {
             if (project.Tasks.Count == 0) return "";
             if (project.Tasks.Count == 1) return project.Tasks[0].TaskCode;
-            throw new ArgumentException($"项目 {project.Code} 包含多个 WBS 任务，请指定 TaskCode");
+            throw new ArgumentException(L.T("Project {0} has several WBS tasks; give TaskCode", project.Code));
         }
 
-        var norm = NormalizeCode(requestedTaskCode, "任务编号");
+        var norm = NormalizeCode(requestedTaskCode, L.T("Task no."));
         var task = project.Tasks.FirstOrDefault(t => t.TaskCode.Equals(norm, StringComparison.OrdinalIgnoreCase))
-            ?? throw new NotFoundDomainException($"项目 {project.Code} 中不存在 WBS 任务：{norm}");
+            ?? throw new NotFoundDomainException(L.T("Project {0} has no WBS task: {1}", project.Code, norm));
         if (task.Status.Equals("Closed", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException($"项目任务 {norm} 已关闭，无法继续过账");
+            throw new ArgumentException(L.T("Project task {0} is closed and can no longer be posted", norm));
         return task.TaskCode;
     }
 
@@ -1730,7 +1730,7 @@ public sealed class ProjectAndResourceService(
     {
         var code = AccessControlService.NormalizeRequired(raw, label).ToUpperInvariant();
         if (code.Length > 32 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.')))
-            throw new ArgumentException($"{label}仅允许 1-32 位字母、数字、连字符、下划线或点号");
+            throw new ArgumentException(L.T("{0} only allows 1-32 letters, digits, hyphens, underscores or dots", label));
         return code;
     }
 
@@ -1741,14 +1741,14 @@ public sealed class ProjectAndResourceService(
     {
         "person" or "staff" or "human" or "人员" => ResourceType.Person,
         "machine" or "equipment" or "机器" or "设备" => ResourceType.Machine,
-        _ => throw new ArgumentException($"不支持的资源类型：{raw}（可选：Person / Machine）")
+        _ => throw new ArgumentException(L.T("Unsupported resource type: {0} (available: Person / Machine)", raw))
     };
 
     static ResourceEntryType ParseResourceEntryType(string raw) => raw.Trim().ToLowerInvariant() switch
     {
         "usage" or "消耗" or "工时" => ResourceEntryType.Usage,
         "sale" or "销售" or "计费" => ResourceEntryType.Sale,
-        _ => throw new ArgumentException($"不支持的资源分录类型：{raw}（可选：Usage / Sale）")
+        _ => throw new ArgumentException(L.T("Unsupported resource entry type: {0} (available: Usage / Sale)", raw))
     };
 
     static ProjectStatus ParseProjectStatus(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1757,7 +1757,7 @@ public sealed class ProjectAndResourceService(
         "quote" or "报价" => ProjectStatus.Quote,
         "open" or "进行中" or "开启" => ProjectStatus.Open,
         "completed" or "已完成" or "完工" => ProjectStatus.Completed,
-        _ => throw new ArgumentException($"不支持的项目状态：{raw}（可选：Planning / Quote / Open / Completed）")
+        _ => throw new ArgumentException(L.T("Unsupported project status: {0} (available: Planning / Quote / Open / Completed)", raw))
     };
 
     public static WipMethod ParseWipMethod(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1766,7 +1766,7 @@ public sealed class ProjectAndResourceService(
         "salesvalue" or "sales_value" or "sales-value" or "销售价值法" => WipMethod.SalesValue,
         "percentageofcompletion" or "percentage_of_completion" or "poc" or "完工百分比法" => WipMethod.PercentageOfCompletion,
         "completedcontract" or "completed_contract" or "completed-contract" or "完工合同法" => WipMethod.CompletedContract,
-        _ => throw new ArgumentException($"不支持的 WIP 方法：{raw}（可选：CostValue / SalesValue / PercentageOfCompletion / CompletedContract）")
+        _ => throw new ArgumentException(L.T("Unsupported WIP method: {0} (available: CostValue / SalesValue / PercentageOfCompletion / CompletedContract)", raw))
     };
 
     static string NormalizeSourceKind(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1774,7 +1774,7 @@ public sealed class ProjectAndResourceService(
         "resource" or "资源" => "Resource",
         "item" or "存货" or "商品" or "物料" => "Item",
         "glexpense" or "gl_expense" or "gl-expense" or "gl" or "glaccount" or "gl_account" or "expense" or "费用" => "GlExpense",
-        _ => throw new ArgumentException($"不支持的项目消耗来源类型：{raw}（可选：Resource / Item / GlExpense）")
+        _ => throw new ArgumentException(L.T("Unsupported project consumption source type: {0} (available: Resource / Item / GlExpense)", raw))
     };
 
     /// What this service holds that still uses a 模块功能: resources, WIP entries of projects not yet completed.
@@ -1783,11 +1783,11 @@ public sealed class ProjectAndResourceService(
         switch (f)
         {
             case ModuleFeature.Resources:
-                return FeatureSwitches.Few(store.ListResources(bookId).Select(r => $"资源 {r.Code}"));
+                return FeatureSwitches.Few(store.ListResources(bookId).Select(r => L.T("Resource {0}", r.Code)));
             case ModuleFeature.Wip:
                 var open = store.ListProjects(bookId).Where(p => p.Status != ProjectStatus.Completed).ToDictionary(p => p.Id, p => p.Code);
                 return FeatureSwitches.Few(store.ListProjectWipEntries(bookId).Where(w => open.ContainsKey(w.ProjectId))
-                    .Select(w => open[w.ProjectId]).Distinct().Select(c => $"未完工项目 {c} 有在制分录"));
+                    .Select(w => open[w.ProjectId]).Distinct().Select(c => L.T("Unfinished project {0} has work-in-process entries", c)));
             default:
                 return [];
         }

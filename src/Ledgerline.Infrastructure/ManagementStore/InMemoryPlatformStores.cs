@@ -57,7 +57,7 @@ public sealed class InMemoryBookRegistryStore : IBookRegistryStore
         lock (_lock)
         {
             if (!_byId.ContainsKey(book.Id))
-                throw new NotFoundDomainException($"账套不存在：#{book.Id}");
+                throw new NotFoundDomainException(L.T("Book does not exist: #{0}", book.Id));
             var copy = book.Clone();
             _byId[copy.Id] = copy;
             return copy.Clone();
@@ -118,7 +118,7 @@ public sealed class InMemoryUserStore : IUserStore
         lock (_lock)
         {
             if (!_byId.ContainsKey(user.Id))
-                throw new NotFoundDomainException($"用户不存在：#{user.Id}");
+                throw new NotFoundDomainException(L.T("User does not exist: #{0}", user.Id));
             var copy = user.Clone();
             _byId[copy.Id] = copy;
             return copy.Clone();
@@ -178,7 +178,7 @@ public sealed class InMemoryRoleStore : IRoleStore
         lock (_lock)
         {
             if (!_byId.ContainsKey(role.Id))
-                throw new NotFoundDomainException($"角色不存在：#{role.Id}");
+                throw new NotFoundDomainException(L.T("Role does not exist: #{0}", role.Id));
             var copy = role.Clone();
             _byId[copy.Id] = copy;
             return copy.Clone();

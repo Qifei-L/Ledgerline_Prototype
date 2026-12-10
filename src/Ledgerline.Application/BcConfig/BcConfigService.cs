@@ -171,7 +171,7 @@ public sealed class BcConfigService(
 
     BookCommandExecutor exec => lazyExec.Value;
 
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改设置，不过账");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Changes settings only; nothing is posted")));
 
     // ============================================================
     // IUserPostingWindowProvider
@@ -236,7 +236,7 @@ public sealed class BcConfigService(
                 if (item == null || item.Type != ItemType.Inventory) continue;
                 bool has;
                 lock (state.Sync) has = state.ItemVariants.Any(v => !v.Blocked && (v.ItemId.Value == item.Id || v.ItemCode.Equals(item.No, StringComparison.OrdinalIgnoreCase)));
-                if (has) throw new ValidationDomainException($"存货设置开了「有变体必须选变体」：{item.Name} 有变体，要选一个变体后再过账");
+                if (has) throw new ValidationDomainException(L.T("Inventory setup has \"Variant required when item has variants\" on: {0} has variants; select one before posting", item.Name));
             }
         }
 
@@ -253,8 +253,8 @@ public sealed class BcConfigService(
                         && (b.Value == null || b.Value.Equals(v, StringComparison.OrdinalIgnoreCase) || string.Equals(b.Name, v, StringComparison.OrdinalIgnoreCase)));
                     if (hit.Dim == null) continue;
                     throw new ValidationDomainException(hit.Value == null
-                        ? $"维度「{hit.Dim}」已冻结，禁止过账使用"
-                        : $"维度「{hit.Dim}」的维度值「{hit.Value}（{hit.Name}）」已冻结，禁止过账使用");
+                        ? L.T("Dimension \"{0}\" is blocked and cannot be used in posting", hit.Dim)
+                        : L.T("Dimension value \"{1} ({2})\" of dimension \"{0}\" is blocked and cannot be used in posting", hit.Dim, hit.Value, hit.Name));
                 }
             }
         }
@@ -315,9 +315,9 @@ public sealed class BcConfigService(
 
     static string Show<T>(T v) => v switch
     {
-        bool b => b ? "是" : "否",
+        bool b => b ? L.T("Yes") : L.T("No"),
         VatRoundingType t => t.Text(),
-        DefaultQtyMode q => q == DefaultQtyMode.Blank ? "空白" : "剩余数量",
+        DefaultQtyMode q => q == DefaultQtyMode.Blank ? L.T("Blank") : L.T("Remaining quantity"),
         _ => v?.ToString() ?? ""
     };
 
@@ -339,7 +339,7 @@ public sealed class BcConfigService(
         exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigGlSetupUpdated, gl =>
     {
         if (req.InvoiceRoundingPrecision is { } prec && prec <= 0m)
-            throw new ValidationDomainException("发票舍入精度（InvoiceRoundingPrecision）必须大于 0");
+            throw new ValidationDomainException(L.T("The invoice rounding precision (InvoiceRoundingPrecision) must be greater than 0"));
 
         {
             var m = gl.M;
@@ -348,7 +348,7 @@ public sealed class BcConfigService(
             var nextFrom = req.AllowPostingFrom?.Date ?? gl.AllowFrom;
             var nextTo = req.AllowPostingTo?.Date ?? gl.AllowTo;
             if (nextFrom > nextTo)
-                throw new ValidationDomainException($"允许过账起始日（{nextFrom:yyyy-MM-dd}）不能晚于截止日（{nextTo:yyyy-MM-dd}）");
+                throw new ValidationDomainException(L.T("The allowed posting start date ({0:yyyy-MM-dd}) cannot be later than the end date ({1:yyyy-MM-dd})", nextFrom, nextTo));
 
             // 本位币 is 公司信息's currency: it can change only while the book has no entries.
             if (!string.IsNullOrWhiteSpace(req.LocalCurrencyCode))
@@ -357,24 +357,24 @@ public sealed class BcConfigService(
                 if (lcy != m.Company.Currency)
                 {
                     if (gl.Entries.Count > 0)
-                        throw new ValidationDomainException($"账套已有分录，本位币 {m.Company.Currency} 不能改成 {lcy}");
-                    m.Log("公司信息", "公司信息", "本位币", m.Company.Currency, lcy);
+                        throw new ValidationDomainException(L.T("The book already has entries; the local currency {0} cannot be changed to {1}", m.Company.Currency, lcy));
+                    m.Log(L.T("Company information"), L.T("Company information"), L.T("Local currency"), m.Company.Currency, lcy);
                     m.Company.Currency = lcy;
                 }
             }
 
-            Put(m, T, "登记时间", req.RegisterTime, () => s.RegisterTime, v => s.RegisterTime = v);
-            Put(m, T, "检查科目使用情况", req.CheckGlAccountUsage, () => s.CheckGlAccountUsage, v => s.CheckGlAccountUsage = v);
-            Put(m, T, "发票舍入精度", req.InvoiceRoundingPrecision, () => s.InvoiceRoundingPrecision, v => s.InvoiceRoundingPrecision = v);
-            Put(m, T, "发票舍入方式", req.InvRoundingType, () => s.InvRoundingType, v => s.InvRoundingType = v);
-            Put(m, T, "允许未实现增值税", req.UnrealizedVatEnabled, () => s.UnrealizedVatEnabled, v => s.UnrealizedVatEnabled = v);
-            Put(m, T, "增值税舍入方式", req.VatRoundingType, () => s.VatRoundingType, v => s.VatRoundingType = v);
+            Put(m, T, L.T("Registration time"), req.RegisterTime, () => s.RegisterTime, v => s.RegisterTime = v);
+            Put(m, T, L.T("Check account usage"), req.CheckGlAccountUsage, () => s.CheckGlAccountUsage, v => s.CheckGlAccountUsage = v);
+            Put(m, T, L.T("Invoice rounding precision"), req.InvoiceRoundingPrecision, () => s.InvoiceRoundingPrecision, v => s.InvoiceRoundingPrecision = v);
+            Put(m, T, L.T("Invoice rounding method"), req.InvRoundingType, () => s.InvRoundingType, v => s.InvRoundingType = v);
+            Put(m, T, L.T("Allow unrealized VAT"), req.UnrealizedVatEnabled, () => s.UnrealizedVatEnabled, v => s.UnrealizedVatEnabled = v);
+            Put(m, T, L.T("VAT rounding method"), req.VatRoundingType, () => s.VatRoundingType, v => s.VatRoundingType = v);
             s.UpdatedAtUtc = DateTime.UtcNow;
             if (req.AllowPostingFrom.HasValue || req.AllowPostingTo.HasValue)
                 GlOps.SetPeriod(gl, new PeriodReq(req.AllowPostingFrom?.Date, req.AllowPostingTo?.Date));
             return GlSetupOf(gl, caller.BookId);
         }
-    }, s => $"允许过账 {s.AllowPostingFrom:yyyy-MM-dd} ~ {s.AllowPostingTo:yyyy-MM-dd}，舍入精度 {s.InvoiceRoundingPrecision}，VAT 舍入 {s.VatRoundingType}");
+    }, s => L.T("Allowed posting {0:yyyy-MM-dd} ~ {1:yyyy-MM-dd}, rounding precision {2}, VAT rounding {3}", s.AllowPostingFrom, s.AllowPostingTo, s.InvoiceRoundingPrecision, s.VatRoundingType));
 
     public SalesReceivablesSetup GetSalesSetup(Caller caller) =>
         exec.Read(caller, Permissions.SettingsRead, gl =>
@@ -391,26 +391,26 @@ public sealed class BcConfigService(
             var m = gl.M;
             var s = m.SalesSetup;
             const string T = "销售与应收设置";
-            Put(m, T, "强制精确成本回冲", req.ExactCostReversingMandatory, () => s.ExactCostReversingMandatory, v => s.ExactCostReversingMandatory = v);
-            Put(m, T, "信用额度提醒", req.CreditLimitWarning, () => s.CreditLimitWarning, v => s.CreditLimitWarning = v);
-            Put(m, T, "超信用额度禁止过账", req.BlockOverCreditLimit, () => s.BlockOverCreditLimit, v => s.BlockOverCreditLimit = v);
-            Put(m, T, "发票舍入", req.InvoiceRounding, () => s.InvoiceRounding, v => s.InvoiceRounding = v);
-            Put(m, T, "开票时默认自动发货", req.DefaultShipmentOnInvoice, () => s.DefaultShipmentOnInvoice, v => s.DefaultShipmentOnInvoice = v);
-            Put(m, T, "允许独立贷项通知单", req.AllowDirectCreditMemo, () => s.AllowDirectCreditMemo, v => s.AllowDirectCreditMemo = v);
-            Put(m, T, "允许独立借项通知单", req.AllowDirectDebitNote, () => s.AllowDirectDebitNote, v => s.AllowDirectDebitNote = v);
-            Put(m, T, "订单备注带到发票", req.CopyCommentsToInvoice, () => s.CopyCommentsToInvoice, v => s.CopyCommentsToInvoice = v);
-            Put(m, T, "逾期余额提醒", req.OverdueWarning, () => s.OverdueWarning, v => s.OverdueWarning = v);
-            Put(m, T, "缺货提醒", req.StockoutWarning, () => s.StockoutWarning, v => s.StockoutWarning = v);
-            Put(m, T, "贷项通知单时自动退货收货", req.ReturnReceiptOnCreditMemo, () => s.ReturnReceiptOnCreditMemo, v => s.ReturnReceiptOnCreditMemo = v);
-            Put(m, T, "外部单据号必填", req.ExtDocNoMandatory, () => s.ExtDocNoMandatory, v => s.ExtDocNoMandatory = v);
-            Put(m, T, "过账时检查预付款", req.CheckPrepmtWhenPosting, () => s.CheckPrepmtWhenPosting, v => s.CheckPrepmtWhenPosting = v);
-            Put(m, T, "默认发货数量", req.DefaultQtyToShip, () => s.DefaultQtyToShip, v => s.DefaultQtyToShip = v);
+            Put(m, T, L.T("Force exact cost reversal"), req.ExactCostReversingMandatory, () => s.ExactCostReversingMandatory, v => s.ExactCostReversingMandatory = v);
+            Put(m, T, L.T("Credit limit warning"), req.CreditLimitWarning, () => s.CreditLimitWarning, v => s.CreditLimitWarning = v);
+            Put(m, T, L.T("Block posting over credit limit"), req.BlockOverCreditLimit, () => s.BlockOverCreditLimit, v => s.BlockOverCreditLimit = v);
+            Put(m, T, L.T("Invoice rounding"), req.InvoiceRounding, () => s.InvoiceRounding, v => s.InvoiceRounding = v);
+            Put(m, T, L.T("Ship automatically when invoicing"), req.DefaultShipmentOnInvoice, () => s.DefaultShipmentOnInvoice, v => s.DefaultShipmentOnInvoice = v);
+            Put(m, T, L.T("Allow standalone credit memos"), req.AllowDirectCreditMemo, () => s.AllowDirectCreditMemo, v => s.AllowDirectCreditMemo = v);
+            Put(m, T, L.T("Allow standalone debit memos"), req.AllowDirectDebitNote, () => s.AllowDirectDebitNote, v => s.AllowDirectDebitNote = v);
+            Put(m, T, L.T("Carry order notes to the invoice"), req.CopyCommentsToInvoice, () => s.CopyCommentsToInvoice, v => s.CopyCommentsToInvoice = v);
+            Put(m, T, L.T("Overdue balance warning"), req.OverdueWarning, () => s.OverdueWarning, v => s.OverdueWarning = v);
+            Put(m, T, L.T("Out-of-stock warning"), req.StockoutWarning, () => s.StockoutWarning, v => s.StockoutWarning = v);
+            Put(m, T, L.T("Receive returns automatically on credit memos"), req.ReturnReceiptOnCreditMemo, () => s.ReturnReceiptOnCreditMemo, v => s.ReturnReceiptOnCreditMemo = v);
+            Put(m, T, L.T("External document no. required"), req.ExtDocNoMandatory, () => s.ExtDocNoMandatory, v => s.ExtDocNoMandatory = v);
+            Put(m, T, L.T("Check prepayment when posting"), req.CheckPrepmtWhenPosting, () => s.CheckPrepmtWhenPosting, v => s.CheckPrepmtWhenPosting = v);
+            Put(m, T, L.T("Default shipment quantity"), req.DefaultQtyToShip, () => s.DefaultQtyToShip, v => s.DefaultQtyToShip = v);
             s.UpdatedAtUtc = DateTime.UtcNow;
             var snapshot = s.Clone();
             snapshot.BookId = BookId.From(caller.BookId);
             return snapshot;
         }
-    }, s => $"精确成本回冲={s.ExactCostReversingMandatory}，超信用额度禁止过账={s.BlockOverCreditLimit}");
+    }, s => L.T("Force exact cost reversal={0}, block posting over credit limit={1}", s.ExactCostReversingMandatory, s.BlockOverCreditLimit));
 
     public PurchasesPayablesSetup GetPurchaseSetup(Caller caller) =>
         exec.Read(caller, Permissions.SettingsRead, gl =>
@@ -427,23 +427,23 @@ public sealed class BcConfigService(
             var m = gl.M;
             var s = m.PurchaseSetup;
             const string T = "采购与应付设置";
-            Put(m, T, "强制精确成本回冲", req.ExactCostReversingMandatory, () => s.ExactCostReversingMandatory, v => s.ExactCostReversingMandatory = v);
-            Put(m, T, "外部单据号必填", req.ExtDocNoMandatory, () => s.ExtDocNoMandatory, v => s.ExtDocNoMandatory = v);
-            Put(m, T, "开票时默认自动收货", req.ReceiptOnInvoice, () => s.ReceiptOnInvoice, v => s.ReceiptOnInvoice = v);
-            Put(m, T, "允许独立贷项通知单", req.AllowDirectCreditMemo, () => s.AllowDirectCreditMemo, v => s.AllowDirectCreditMemo = v);
-            Put(m, T, "允许独立借项通知单", req.AllowDirectDebitNote, () => s.AllowDirectDebitNote, v => s.AllowDirectDebitNote = v);
-            Put(m, T, "严格采购定价校验", req.StrictPurchasePricing, () => s.StrictPurchasePricing, v => s.StrictPurchasePricing = v);
-            Put(m, T, "发票舍入", req.InvoiceRounding, () => s.InvoiceRounding, v => s.InvoiceRounding = v);
-            Put(m, T, "贷项通知单时自动退货发货", req.ReturnShipmentOnCreditMemo, () => s.ReturnShipmentOnCreditMemo, v => s.ReturnShipmentOnCreditMemo = v);
-            Put(m, T, "订单备注带到发票", req.CopyCommentsToInvoice, () => s.CopyCommentsToInvoice, v => s.CopyCommentsToInvoice = v);
-            Put(m, T, "过账时检查预付款", req.CheckPrepmtWhenPosting, () => s.CheckPrepmtWhenPosting, v => s.CheckPrepmtWhenPosting = v);
-            Put(m, T, "默认收货数量", req.DefaultQtyToReceive, () => s.DefaultQtyToReceive, v => s.DefaultQtyToReceive = v);
+            Put(m, T, L.T("Force exact cost reversal"), req.ExactCostReversingMandatory, () => s.ExactCostReversingMandatory, v => s.ExactCostReversingMandatory = v);
+            Put(m, T, L.T("External document no. required"), req.ExtDocNoMandatory, () => s.ExtDocNoMandatory, v => s.ExtDocNoMandatory = v);
+            Put(m, T, L.T("Receive automatically when invoicing"), req.ReceiptOnInvoice, () => s.ReceiptOnInvoice, v => s.ReceiptOnInvoice = v);
+            Put(m, T, L.T("Allow standalone credit memos"), req.AllowDirectCreditMemo, () => s.AllowDirectCreditMemo, v => s.AllowDirectCreditMemo = v);
+            Put(m, T, L.T("Allow standalone debit memos"), req.AllowDirectDebitNote, () => s.AllowDirectDebitNote, v => s.AllowDirectDebitNote = v);
+            Put(m, T, L.T("Strict purchase price check"), req.StrictPurchasePricing, () => s.StrictPurchasePricing, v => s.StrictPurchasePricing = v);
+            Put(m, T, L.T("Invoice rounding"), req.InvoiceRounding, () => s.InvoiceRounding, v => s.InvoiceRounding = v);
+            Put(m, T, L.T("Ship returns automatically on credit memos"), req.ReturnShipmentOnCreditMemo, () => s.ReturnShipmentOnCreditMemo, v => s.ReturnShipmentOnCreditMemo = v);
+            Put(m, T, L.T("Carry order notes to the invoice"), req.CopyCommentsToInvoice, () => s.CopyCommentsToInvoice, v => s.CopyCommentsToInvoice = v);
+            Put(m, T, L.T("Check prepayment when posting"), req.CheckPrepmtWhenPosting, () => s.CheckPrepmtWhenPosting, v => s.CheckPrepmtWhenPosting = v);
+            Put(m, T, L.T("Default receipt quantity"), req.DefaultQtyToReceive, () => s.DefaultQtyToReceive, v => s.DefaultQtyToReceive = v);
             s.UpdatedAtUtc = DateTime.UtcNow;
             var snapshot = s.Clone();
             snapshot.BookId = BookId.From(caller.BookId);
             return snapshot;
         }
-    }, s => $"外部单据号必填={s.ExtDocNoMandatory}，严格采购定价校验={s.StrictPurchasePricing}");
+    }, s => L.T("External document no. required={0}, strict purchase price check={1}", s.ExtDocNoMandatory, s.StrictPurchasePricing));
 
     // ============================================================
     // 2. User Posting Setups (BC Table 91)
@@ -467,16 +467,16 @@ public sealed class BcConfigService(
     {
         var bookId = caller.BookId;
         if (req.UserId.IsNone)
-            throw new ValidationDomainException("用户 ID 无效");
+            throw new ValidationDomainException(L.T("Invalid user ID"));
 
         var targetUser = access.FindUser(req.UserId.Value)
-            ?? throw new NotFoundDomainException($"用户不存在：#{req.UserId.Value}");
+            ?? throw new NotFoundDomainException(L.T("User does not exist: #{0}", req.UserId.Value));
 
         var from = req.AllowPostingFrom?.Date;
         var to = req.AllowPostingTo?.Date;
         if (from.HasValue && to.HasValue && from.Value > to.Value)
             throw new ValidationDomainException(
-                $"用户 {targetUser.Username} 的允许过账起始日（{from.Value:yyyy-MM-dd}）不能晚于截止日（{to.Value:yyyy-MM-dd}）");
+                L.T("The allowed posting start date ({1:yyyy-MM-dd}) of user {0} cannot be later than the end date ({2:yyyy-MM-dd})", targetUser.Username, from.Value, to.Value));
 
         var state = GetOrSeedState(bookId);
         lock (state.Sync)
@@ -498,7 +498,7 @@ public sealed class BcConfigService(
             _bc.PutUserSetup(bookId, entry);
             return entry.Clone();
         }
-    }, s => $"{s.Username}：{s.AllowPostingFrom?.ToString("yyyy-MM-dd") ?? "不限"} ~ {s.AllowPostingTo?.ToString("yyyy-MM-dd") ?? "不限"}");
+    }, s => L.T("{0}: {1} ~ {2}", s.Username, s.AllowPostingFrom?.ToString("yyyy-MM-dd") ?? L.T("Unlimited"), s.AllowPostingTo?.ToString("yyyy-MM-dd") ?? L.T("Unlimited")));
 
     public void DeleteUserSetup(Caller caller, int targetUserId) =>
         exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigUserSetupDeleted, gl =>
@@ -509,12 +509,12 @@ public sealed class BcConfigService(
         {
             var uid = UserId.From(targetUserId);
             if (!state.UserSetups.TryGetValue(uid, out var existing))
-                throw new NotFoundDomainException($"账套 #{bookId} 不存在用户 #{targetUserId} 的过账窗口设置");
+                throw new NotFoundDomainException(L.T("Book #{0} has no posting window setting for user #{1}", bookId, targetUserId));
             state.UserSetups.Remove(uid);
             _bc.RemoveUserSetup(bookId, uid);
             return existing;
         }
-    }, removed => $"用户 #{targetUserId}（{removed.Username}）");
+    }, removed => L.T("User #{0} ({1})", targetUserId, removed.Username));
 
     // ============================================================
     // 3. Dimensions, Default Dimensions & Dimension Combinations
@@ -553,10 +553,10 @@ public sealed class BcConfigService(
         exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigDimensionUpserted, gl =>
     {
         var bookId = caller.BookId;
-        var code = NormalizeCode(req.Code, "维度代码");
-        var name = NormalizeRequired(req.Name, "维度名称");
+        var code = NormalizeCode(req.Code, L.T("Dimension code"));
+        var name = NormalizeRequired(req.Name, L.T("Dimension name"));
         if (req.IsGlobal1 && req.IsGlobal2)
-            throw new ValidationDomainException($"维度「{code}」不能同时设为全局维度 1 和全局维度 2");
+            throw new ValidationDomainException(L.T("Dimension \"{0}\" cannot be both global dimension 1 and global dimension 2", code));
 
         var state = GetOrSeedState(bookId);
         lock (state.Sync)
@@ -585,7 +585,7 @@ public sealed class BcConfigService(
             }
 
             dim.Name = name;
-            dim.CodeCaption = string.IsNullOrWhiteSpace(req.CodeCaption) ? $"{name}代码" : req.CodeCaption.Trim();
+            dim.CodeCaption = string.IsNullOrWhiteSpace(req.CodeCaption) ? L.T("{0} code", name) : req.CodeCaption.Trim();
             dim.Blocked = req.Blocked;
             dim.IsGlobal1 = req.IsGlobal1;
             dim.IsGlobal2 = req.IsGlobal2;
@@ -596,9 +596,9 @@ public sealed class BcConfigService(
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var v in req.Values)
                 {
-                    var vCode = NormalizeCode(v.Code, "维度值代码");
+                    var vCode = NormalizeCode(v.Code, L.T("Dimension value code"));
                     if (!seen.Add(vCode))
-                        throw new ValidationDomainException($"维度「{code}」中存在重复的维度值代码「{vCode}」");
+                        throw new ValidationDomainException(L.T("Dimension \"{0}\" has a duplicate dimension value code \"{1}\"", code, vCode));
                     var vName = string.IsNullOrWhiteSpace(v.Name) ? vCode : v.Name.Trim();
                     nextValues.Add(new DimensionValueDef
                     {
@@ -614,20 +614,20 @@ public sealed class BcConfigService(
             _bc.ReplaceDimensions(bookId, state.Dimensions.Values.ToList());
             return dim.Clone();
         }
-    }, d => $"{d.Code}（{d.Name}，值数量={d.Values.Count}，Global1={d.IsGlobal1}，Global2={d.IsGlobal2}）");
+    }, d => L.T("{0} ({1}, values={2}, Global1={3}, Global2={4})", d.Code, d.Name, d.Values.Count, d.IsGlobal1, d.IsGlobal2));
 
     public DimensionValueDef UpsertDimensionValue(Caller caller, string dimensionCode, UpsertDimensionValueReq req) =>
         exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigDimensionValueUpserted, gl =>
     {
-        var dimCode = NormalizeCode(dimensionCode, "维度代码");
-        var valCode = NormalizeCode(req.Code, "维度值代码");
+        var dimCode = NormalizeCode(dimensionCode, L.T("Dimension code"));
+        var valCode = NormalizeCode(req.Code, L.T("Dimension value code"));
         var valName = string.IsNullOrWhiteSpace(req.Name) ? valCode : req.Name.Trim();
 
         var state = GetOrSeedState(caller.BookId);
         lock (state.Sync)
         {
             if (!state.Dimensions.TryGetValue(dimCode, out var dim))
-                throw new NotFoundDomainException($"维度不存在：{dimCode}");
+                throw new NotFoundDomainException(L.T("Dimension does not exist: {0}", dimCode));
 
             var existing = dim.Values.FirstOrDefault(v => v.Code.Equals(valCode, StringComparison.OrdinalIgnoreCase));
             if (existing == null)
@@ -651,7 +651,7 @@ public sealed class BcConfigService(
             _bc.ReplaceDimensions(caller.BookId, state.Dimensions.Values.ToList());
             return (Dim: dimCode, Value: existing.Clone());
         }
-    }, r => $"{r.Dim}={r.Value.Code}（{r.Value.Name}，类型={r.Value.ValueType}，冻结={r.Value.Blocked}）").Value;
+    }, r => L.T("{0}={1} ({2}, type={3}, blocked={4})", r.Dim, r.Value.Code, r.Value.Name, r.Value.ValueType, r.Value.Blocked)).Value;
 
     public IReadOnlyList<DefaultDimensionRule> ListDefaultDimensions(Caller caller, string? entityType = null, string? entityCode = null) =>
         exec.Read(caller, Permissions.SettingsRead, gl =>
@@ -662,7 +662,7 @@ public sealed class BcConfigService(
         if (!string.IsNullOrWhiteSpace(entityType))
         {
             if (!Enum.TryParse<DefaultDimEntityType>(entityType.Trim(), ignoreCase: true, out var t))
-                throw new ValidationDomainException($"无效的默认维度实体类型：{entityType}（可选：Account / Item / Customer / Vendor / Bank）");
+                throw new ValidationDomainException(L.T("Invalid default dimension entity type: {0} (available: Account / Item / Customer / Vendor / Bank)", entityType));
             parsedType = t;
         }
 
@@ -686,14 +686,14 @@ public sealed class BcConfigService(
         gl.M.RequireModuleFeature(ModuleFeature.DimensionRules);
         var bookId = caller.BookId;
 
-        var entityCode = NormalizeRequired(req.EntityCode, "实体代码");
-        var dimCode = NormalizeCode(req.DimensionCode, "维度代码");
+        var entityCode = NormalizeRequired(req.EntityCode, L.T("Entity code"));
+        var dimCode = NormalizeCode(req.DimensionCode, L.T("Dimension code"));
         var rawDimValue = string.IsNullOrWhiteSpace(req.DimensionValueCode) ? null : req.DimensionValueCode.Trim();
 
         if (req.ValuePosting == DimensionValuePosting.SameCode && rawDimValue == null)
-            throw new ValidationDomainException("默认维度过账规则为 SameCode（代码相同）时，必须指定默认维度值代码");
+            throw new ValidationDomainException(L.T("When the default dimension posting rule is SameCode, a default dimension value code must be given"));
         if (req.ValuePosting == DimensionValuePosting.NoCode && rawDimValue != null)
-            throw new ValidationDomainException("默认维度过账规则为 NoCode（不能有代码）时，不可指定默认维度值代码");
+            throw new ValidationDomainException(L.T("When the default dimension posting rule is NoCode, no default dimension value code may be given"));
 
         var state = GetOrSeedState(bookId);
 
@@ -728,13 +728,13 @@ public sealed class BcConfigService(
         lock (state.Sync)
         {
             if (!state.Dimensions.TryGetValue(dimCode, out var dim))
-                throw new NotFoundDomainException($"维度不存在：{dimCode}");
+                throw new NotFoundDomainException(L.T("Dimension does not exist: {0}", dimCode));
 
             string? canonicalValCode = null;
             if (rawDimValue != null)
             {
                 var foundVal = FindDimensionValue(dim, rawDimValue)
-                    ?? throw new ValidationDomainException($"维度「{dimCode}」中不存在维度值「{rawDimValue}」");
+                    ?? throw new ValidationDomainException(L.T("Dimension \"{0}\" has no dimension value \"{1}\"", dimCode, rawDimValue));
                 canonicalValCode = foundVal.Code;
             }
 
@@ -742,7 +742,7 @@ public sealed class BcConfigService(
             if (req.Id is > 0)
             {
                 existing = state.DefaultDimensions.FirstOrDefault(r => r.Id == req.Id.Value)
-                    ?? throw new NotFoundDomainException($"默认维度规则不存在：#{req.Id.Value}");
+                    ?? throw new NotFoundDomainException(L.T("Default dimension rule does not exist: #{0}", req.Id.Value));
             }
             else
             {
@@ -775,7 +775,7 @@ public sealed class BcConfigService(
             _bc.PutDefaultDimension(bookId, existing, state.NextDefaultDimId);
             return existing.Clone();
         }
-    }, r => $"#{r.Id} {r.EntityType}:{r.EntityCode}:{r.DimensionCode}（值={r.DimensionValueCode ?? "空"}，约束={r.ValuePosting}）");
+    }, r => L.T("#{0} {1}:{2}:{3} (value={4}, constraint={5})", r.Id, r.EntityType, r.EntityCode, r.DimensionCode, r.DimensionValueCode ?? L.T("Empty"), r.ValuePosting));
 
     public void DeleteDefaultDimension(Caller caller, int id) =>
         exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigDefaultDimensionDeleted, gl =>
@@ -785,7 +785,7 @@ public sealed class BcConfigService(
         {
             var idx = state.DefaultDimensions.FindIndex(r => r.Id == id);
             if (idx < 0)
-                throw new NotFoundDomainException($"默认维度规则不存在：#{id}");
+                throw new NotFoundDomainException(L.T("Default dimension rule does not exist: #{0}", id));
             var removed = state.DefaultDimensions[idx];
             state.DefaultDimensions.RemoveAt(idx);
             _bc.RemoveDefaultDimension(caller.BookId, id);
@@ -812,18 +812,18 @@ public sealed class BcConfigService(
         gl.M.RequireModuleFeature(ModuleFeature.DimensionRules);
         var bookId = caller.BookId;
 
-        var dim1Code = NormalizeCode(req.Dimension1Code, "维度 1 代码");
-        var dim2Code = NormalizeCode(req.Dimension2Code, "维度 2 代码");
+        var dim1Code = NormalizeCode(req.Dimension1Code, L.T("Dimension 1 code"));
+        var dim2Code = NormalizeCode(req.Dimension2Code, L.T("Dimension 2 code"));
         if (dim1Code.Equals(dim2Code, StringComparison.OrdinalIgnoreCase))
-            throw new ValidationDomainException("维度组合规则中的两个维度代码不能相同");
+            throw new ValidationDomainException(L.T("The two dimension codes of a dimension combination rule cannot be the same"));
 
         var state = GetOrSeedState(bookId);
         lock (state.Sync)
         {
             if (!state.Dimensions.TryGetValue(dim1Code, out var dim1))
-                throw new NotFoundDomainException($"维度不存在：{dim1Code}");
+                throw new NotFoundDomainException(L.T("Dimension does not exist: {0}", dim1Code));
             if (!state.Dimensions.TryGetValue(dim2Code, out var dim2))
-                throw new NotFoundDomainException($"维度不存在：{dim2Code}");
+                throw new NotFoundDomainException(L.T("Dimension does not exist: {0}", dim2Code));
 
             var normalizedPairs = new List<DimValuePair>();
             if (req.RuleType == DimensionCombinationRuleType.Limited)
@@ -831,8 +831,8 @@ public sealed class BcConfigService(
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var p in req.BlockedPairs ?? [])
                 {
-                    var raw1 = NormalizeRequired(p.Dim1Value, $"{dim1Code} 维度值");
-                    var raw2 = NormalizeRequired(p.Dim2Value, $"{dim2Code} 维度值");
+                    var raw1 = NormalizeRequired(p.Dim1Value, L.T("{0} dimension values", dim1Code));
+                    var raw2 = NormalizeRequired(p.Dim2Value, L.T("{0} dimension values", dim2Code));
                     var v1 = FindDimensionValue(dim1, raw1)?.Code ?? raw1;
                     var v2 = FindDimensionValue(dim2, raw2)?.Code ?? raw2;
                     var key = $"{v1}\u001f{v2}";
@@ -845,7 +845,7 @@ public sealed class BcConfigService(
             if (req.Id is > 0)
             {
                 existing = state.DimensionCombinations.FirstOrDefault(r => r.Id == req.Id.Value)
-                    ?? throw new NotFoundDomainException($"维度组合规则不存在：#{req.Id.Value}");
+                    ?? throw new NotFoundDomainException(L.T("Dimension combination rule does not exist: #{0}", req.Id.Value));
             }
             else
             {
@@ -874,7 +874,7 @@ public sealed class BcConfigService(
             _bc.PutCombination(bookId, existing, state.NextCombinationId);
             return existing.Clone();
         }
-    }, r => $"#{r.Id} {r.Dimension1Code}×{r.Dimension2Code}（类型={r.RuleType}，受限值对={r.BlockedPairs.Count}）");
+    }, r => L.T("#{0} {1}×{2} (type={3}, restricted value pairs={4})", r.Id, r.Dimension1Code, r.Dimension2Code, r.RuleType, r.BlockedPairs.Count));
 
     public void DeleteDimensionCombination(Caller caller, int id) =>
         exec.Write(caller, Permissions.SettingsManage, NoPosting, AuditAction.BcConfigDimensionCombinationDeleted, gl =>
@@ -884,7 +884,7 @@ public sealed class BcConfigService(
         {
             var idx = state.DimensionCombinations.FindIndex(r => r.Id == id);
             if (idx < 0)
-                throw new NotFoundDomainException($"维度组合规则不存在：#{id}");
+                throw new NotFoundDomainException(L.T("Dimension combination rule does not exist: #{0}", id));
             var removed = state.DimensionCombinations[idx];
             state.DimensionCombinations.RemoveAt(idx);
             _bc.RemoveCombination(caller.BookId, id);
@@ -917,7 +917,7 @@ public sealed class BcConfigService(
         string? bankCode = null)
     {
         if (bookId <= 0)
-            throw new ValidationDomainException("账套 ID 无效");
+            throw new ValidationDomainException(L.T("Invalid book ID"));
         ArgumentNullException.ThrowIfNull(dimValues);
 
         var state = GetOrSeedState(bookId);
@@ -951,24 +951,24 @@ public sealed class BcConfigService(
                     continue;
 
                 if (!state.Dimensions.TryGetValue(dimCode, out var dim))
-                    throw new ValidationDomainException($"维度「{dimCode}」未在账套中定义，禁止过账");
+                    throw new ValidationDomainException(L.T("Dimension \"{0}\" is not defined in the book; posting is not allowed", dimCode));
 
                 var trimmedVal = rawVal?.Trim();
                 if (string.IsNullOrEmpty(trimmedVal))
                     continue;
 
                 if (dim.Blocked)
-                    throw new ValidationDomainException($"维度「{dim.Code}（{dim.Name}）」已冻结，禁止过账使用");
+                    throw new ValidationDomainException(L.T("Dimension \"{0} ({1})\" is blocked and cannot be used in posting", dim.Code, dim.Name));
 
                 var valDef = FindDimensionValue(dim, trimmedVal)
-                    ?? throw new ValidationDomainException($"维度「{dim.Code}（{dim.Name}）」不存在维度值「{trimmedVal}」");
+                    ?? throw new ValidationDomainException(L.T("Dimension \"{0} ({1})\" has no dimension value \"{2}\"", dim.Code, dim.Name, trimmedVal));
 
                 if (valDef.Blocked)
-                    throw new ValidationDomainException($"维度「{dim.Code}」的维度值「{valDef.Code}（{valDef.Name}）」已冻结，禁止过账使用");
+                    throw new ValidationDomainException(L.T("Dimension value \"{1} ({2})\" of dimension \"{0}\" is blocked and cannot be used in posting", dim.Code, valDef.Code, valDef.Name));
 
                 if (valDef.ValueType != DimensionValueType.Standard)
                     throw new ValidationDomainException(
-                        $"维度「{dim.Code}」的维度值「{valDef.Code}（{valDef.Name}）」类型为 {valDef.ValueType}（非 Standard 明细值），禁止直接过账");
+                        L.T("Dimension value \"{1} ({2})\" of dimension \"{0}\" has type {3} (not a Standard detail value); direct posting is not allowed", dim.Code, valDef.Code, valDef.Name, valDef.ValueType));
 
                 resolved[dim.Code] = valDef.Code;
             }
@@ -989,19 +989,19 @@ public sealed class BcConfigService(
                     case DimensionValuePosting.CodeMandatory:
                         if (!hasValue)
                             throw new ValidationDomainException(
-                                $"{entityLabel}「{rule.EntityCode}」要求必须填写维度「{rule.DimensionCode}」的值（规则：CodeMandatory）");
+                                L.T("{0} \"{1}\" requires a value for dimension \"{2}\" (rule: CodeMandatory)", entityLabel, rule.EntityCode, rule.DimensionCode));
                         break;
 
                     case DimensionValuePosting.SameCode:
                         if (!hasValue || !string.Equals(actualVal, rule.DimensionValueCode, StringComparison.OrdinalIgnoreCase))
                             throw new ValidationDomainException(
-                                $"{entityLabel}「{rule.EntityCode}」要求维度「{rule.DimensionCode}」必须使用指定值「{rule.DimensionValueCode}」，当前为「{(hasValue ? actualVal : "空")}」（规则：SameCode）");
+                                L.T("{0} \"{1}\" requires dimension \"{2}\" to use the specified value \"{3}\", currently \"{4}\" (rule: SameCode)", entityLabel, rule.EntityCode, rule.DimensionCode, rule.DimensionValueCode, (hasValue ? actualVal : L.T("Empty"))));
                         break;
 
                     case DimensionValuePosting.NoCode:
                         if (hasValue)
                             throw new ValidationDomainException(
-                                $"{entityLabel}「{rule.EntityCode}」禁止填写维度「{rule.DimensionCode}」，当前填写了「{actualVal}」（规则：NoCode）");
+                                L.T("{0} \"{1}\" does not allow dimension \"{2}\" to be filled in; currently \"{3}\" (rule: NoCode)", entityLabel, rule.EntityCode, rule.DimensionCode, actualVal));
                         break;
                 }
             }
@@ -1016,7 +1016,7 @@ public sealed class BcConfigService(
                 if (combo.RuleType == DimensionCombinationRuleType.Blocked)
                 {
                     throw new ValidationDomainException(
-                        $"维度组合被禁止：维度「{combo.Dimension1Code}」与维度「{combo.Dimension2Code}」不可同时使用（当前：{combo.Dimension1Code}={val1}，{combo.Dimension2Code}={val2}）");
+                        L.T("Dimension combination is blocked: dimension \"{0}\" and dimension \"{1}\" cannot be used together (current: {2}={3}, {4}={5})", combo.Dimension1Code, combo.Dimension2Code, combo.Dimension1Code, val1, combo.Dimension2Code, val2));
                 }
 
                 if (combo.RuleType == DimensionCombinationRuleType.Limited)
@@ -1028,7 +1028,7 @@ public sealed class BcConfigService(
                     if (blocked)
                     {
                         throw new ValidationDomainException(
-                            $"维度组合受限：禁止「{combo.Dimension1Code}={val1}」与「{combo.Dimension2Code}={val2}」同时过账");
+                            L.T("Dimension combination is restricted: \"{0}={1}\" and \"{2}={3}\" cannot be posted together", combo.Dimension1Code, val1, combo.Dimension2Code, val2));
                     }
                 }
             }
@@ -1037,7 +1037,7 @@ public sealed class BcConfigService(
                 Valid: true,
                 ResolvedDimensions: resolved,
                 CheckedRuleCount: checkedRules,
-                Message: $"维度校验通过（已核验 {resolved.Count} 个维度值、{checkedRules} 条规则）");
+                Message: L.T("Dimension validation passed ({0} dimension values and {1} rules checked)", resolved.Count, checkedRules));
         }
     }
 
@@ -1053,11 +1053,11 @@ public sealed class BcConfigService(
         {
             var rows = f switch
             {
-                InvFeature.Variants => state.ItemVariants.Select(v => $"商品 {v.ItemCode} 的变体 {v.Code}").ToList(),
-                InvFeature.MultiUom => state.ItemUoms.Where(u => !u.IsBase).Select(u => $"商品 {u.ItemCode} 的计量单位 {u.Code}").ToList(),
+                InvFeature.Variants => state.ItemVariants.Select(v => L.T("Variant {1} of item {0}", v.ItemCode, v.Code)).ToList(),
+                InvFeature.MultiUom => state.ItemUoms.Where(u => !u.IsBase).Select(u => L.T("Unit of measure {1} of item {0}", u.ItemCode, u.Code)).ToList(),
                 _ => []
             };
-            return rows.Count > 5 ? [.. rows.Take(5), $"等 {rows.Count} 个"] : rows;
+            return rows.Count > 5 ? [.. rows.Take(5), L.T(" and {0} others", rows.Count)] : rows;
         }
     }
 
@@ -1067,8 +1067,8 @@ public sealed class BcConfigService(
         if (f != ModuleFeature.DimensionRules) return [];
         var state = GetOrSeedState(bookId);
         lock (state.Sync)
-            return FeatureSwitches.Few(state.DefaultDimensions.Select(d => $"默认维度规则 {d.EntityCode} · {d.DimensionCode}")
-                .Concat(state.DimensionCombinations.Select(c => $"维度组合规则 {c.Dimension1Code} × {c.Dimension2Code}")));
+            return FeatureSwitches.Few(state.DefaultDimensions.Select(d => L.T("Default dimension rule {0} · {1}", d.EntityCode, d.DimensionCode))
+                .Concat(state.DimensionCombinations.Select(c => L.T("Dimension combination rule {0} × {1}", c.Dimension1Code, c.Dimension2Code))));
     }
 
     public IReadOnlyList<ItemUom> ListItemUoms(Caller caller, string? itemCode = null) =>
@@ -1095,14 +1095,14 @@ public sealed class BcConfigService(
         exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, AuditAction.BcConfigItemUomUpserted, gl =>
     {
         var bookId = caller.BookId;
-        var rawItemCode = NormalizeRequired(req.ItemCode, "商品编码");
-        var uomCode = NormalizeCode(req.Code, "计量单位代码");
+        var rawItemCode = NormalizeRequired(req.ItemCode, L.T("Item code"));
+        var uomCode = NormalizeCode(req.Code, L.T("Unit of measure code"));
         if (req.QtyPerUnitOfMeasure <= 0m)
-            throw new ValidationDomainException("单位换算系数（QtyPerUnitOfMeasure）必须大于 0");
+            throw new ValidationDomainException(L.T("The conversion factor (QtyPerUnitOfMeasure) must be greater than 0"));
         if (req.IsBase && req.QtyPerUnitOfMeasure != 1m)
-            throw new ValidationDomainException("基本计量单位（IsBase=true）的换算系数必须为 1");
+            throw new ValidationDomainException(L.T("The conversion factor of the base unit of measure (IsBase=true) must be 1"));
         if (req.Length < 0m || req.Width < 0m || req.Height < 0m || req.Weight < 0m)
-            throw new ValidationDomainException("计量单位的长、宽、高和重量不能为负数");
+            throw new ValidationDomainException(L.T("Length, width, height and weight of a unit of measure cannot be negative"));
 
         // 多计量单位 off: only the item's base unit.
         if (!req.IsBase) gl.M.RequireInvFeature(InvFeature.MultiUom);
@@ -1115,7 +1115,7 @@ public sealed class BcConfigService(
             if (req.Id is > 0)
             {
                 existing = state.ItemUoms.FirstOrDefault(u => u.Id == req.Id.Value)
-                    ?? throw new NotFoundDomainException($"商品计量单位不存在：#{req.Id.Value}");
+                    ?? throw new NotFoundDomainException(L.T("Item unit of measure does not exist: #{0}", req.Id.Value));
             }
             else
             {
@@ -1162,7 +1162,7 @@ public sealed class BcConfigService(
             _bc.PutItemUoms(bookId, touched, state.NextUomId);
             return existing.Clone();
         }
-    }, u => $"{u.ItemCode}:{u.Code}（换算={u.QtyPerUnitOfMeasure}，基本单位={u.IsBase}）");
+    }, u => L.T("{0}:{1} (conversion={2}, base unit={3})", u.ItemCode, u.Code, u.QtyPerUnitOfMeasure, u.IsBase));
 
     public void DeleteItemUom(Caller caller, int id) =>
         exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, AuditAction.BcConfigItemUomDeleted, gl =>
@@ -1172,11 +1172,11 @@ public sealed class BcConfigService(
         {
             var idx = state.ItemUoms.FindIndex(u => u.Id == id);
             if (idx < 0)
-                throw new NotFoundDomainException($"商品计量单位不存在：#{id}");
+                throw new NotFoundDomainException(L.T("Item unit of measure does not exist: #{0}", id));
 
             var removed = state.ItemUoms[idx];
             if (removed.IsBase && state.ItemUoms.Count(u => u.ItemCode.Equals(removed.ItemCode, StringComparison.OrdinalIgnoreCase)) > 1)
-                throw new ValidationDomainException($"商品「{removed.ItemCode}」的基本计量单位「{removed.Code}」在存在其他换算单位时不可直接删除");
+                throw new ValidationDomainException(L.T("The base unit of measure \"{1}\" of item \"{0}\" cannot be deleted directly while other conversion units exist", removed.ItemCode, removed.Code));
 
             state.ItemUoms.RemoveAt(idx);
             _bc.RemoveItemUom(caller.BookId, id);
@@ -1191,9 +1191,9 @@ public sealed class BcConfigService(
     UomConversionResult ConvertToBaseQtyCore(GlBook gl, int bookId, string itemCode, string uomCode, decimal qty)
     {
         if (bookId <= 0)
-            throw new ValidationDomainException("账套 ID 无效");
-        var rawItem = NormalizeRequired(itemCode, "商品编码");
-        var rawUom = NormalizeCode(uomCode, "计量单位代码");
+            throw new ValidationDomainException(L.T("Invalid book ID"));
+        var rawItem = NormalizeRequired(itemCode, L.T("Item code"));
+        var rawUom = NormalizeCode(uomCode, L.T("Unit of measure code"));
 
         var (itemId, canonicalItemCode, fallbackBaseUnit) = ResolveItemIdentityWithBaseUnit(gl, rawItem);
         var state = GetOrSeedState(bookId);
@@ -1235,7 +1235,7 @@ public sealed class BcConfigService(
                     qty);
             }
 
-            throw new ValidationDomainException($"商品「{canonicalItemCode}」未配置计量单位「{rawUom}」，无法换算为基本单位数量");
+            throw new ValidationDomainException(L.T("Item \"{0}\" has no unit of measure \"{1}\" set up; it cannot be converted to the base unit quantity", canonicalItemCode, rawUom));
         }
     }
 
@@ -1268,8 +1268,8 @@ public sealed class BcConfigService(
         gl.M.RequireInvFeature(InvFeature.Variants);
         var bookId = caller.BookId;
 
-        var rawItemCode = NormalizeRequired(req.ItemCode, "商品编码");
-        var variantCode = NormalizeCode(req.Code, "变体代码");
+        var rawItemCode = NormalizeRequired(req.ItemCode, L.T("Item code"));
+        var variantCode = NormalizeCode(req.Code, L.T("Variant code"));
         var (itemId, canonicalItemCode) = ResolveItemIdentity(gl, rawItemCode);
         var state = GetOrSeedState(bookId);
 
@@ -1279,7 +1279,7 @@ public sealed class BcConfigService(
             if (req.Id is > 0)
             {
                 existing = state.ItemVariants.FirstOrDefault(v => v.Id == req.Id.Value)
-                    ?? throw new NotFoundDomainException($"商品变体不存在：#{req.Id.Value}");
+                    ?? throw new NotFoundDomainException(L.T("Item variant does not exist: #{0}", req.Id.Value));
             }
             else
             {
@@ -1307,7 +1307,7 @@ public sealed class BcConfigService(
             _bc.PutItemVariant(bookId, existing, state.NextVariantId);
             return existing.Clone();
         }
-    }, v => $"{v.ItemCode}:{v.Code}（{v.Description}，冻结={v.Blocked}）");
+    }, v => L.T("{0}:{1} ({2}, blocked={3})", v.ItemCode, v.Code, v.Description, v.Blocked));
 
     public void DeleteItemVariant(Caller caller, int id) =>
         exec.Write(caller, SettingsOrInventoryWrite(caller), NoPosting, AuditAction.BcConfigItemVariantDeleted, gl =>
@@ -1317,7 +1317,7 @@ public sealed class BcConfigService(
         {
             var idx = state.ItemVariants.FindIndex(v => v.Id == id);
             if (idx < 0)
-                throw new NotFoundDomainException($"商品变体不存在：#{id}");
+                throw new NotFoundDomainException(L.T("Item variant does not exist: #{0}", id));
             var removed = state.ItemVariants[idx];
             state.ItemVariants.RemoveAt(idx);
             _bc.RemoveItemVariant(caller.BookId, id);
@@ -1330,8 +1330,8 @@ public sealed class BcConfigService(
     ItemVariant? ValidateVariant(GlBook gl, int bookId, string itemCode, string? variantCode)
     {
         if (bookId <= 0)
-            throw new ValidationDomainException("账套 ID 无效");
-        var rawItem = NormalizeRequired(itemCode, "商品编码");
+            throw new ValidationDomainException(L.T("Invalid book ID"));
+        var rawItem = NormalizeRequired(itemCode, L.T("Item code"));
         if (string.IsNullOrWhiteSpace(variantCode))
             return null;
 
@@ -1347,9 +1347,9 @@ public sealed class BcConfigService(
                 && v.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
 
             if (variant == null)
-                throw new ValidationDomainException($"商品「{canonicalItemCode}」不存在变体代码「{code}」");
+                throw new ValidationDomainException(L.T("Item \"{0}\" has no variant code \"{1}\"", canonicalItemCode, code));
             if (variant.Blocked)
-                throw new ValidationDomainException($"商品「{canonicalItemCode}」的变体「{variant.Code}（{variant.Description}）」已冻结，禁止过账使用");
+                throw new ValidationDomainException(L.T("Variant \"{1} ({2})\" of item \"{0}\" is blocked and cannot be used in posting", canonicalItemCode, variant.Code, variant.Description));
 
             return variant.Clone();
         }
@@ -1381,7 +1381,7 @@ public sealed class BcConfigService(
         var user = access.RequireActiveUser(userId);
 
         var bookRec = books.FindRecord(bookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+            ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
 
         var state = GetOrSeedState(bookId);
         var today = exec.TodayInBook(bookId);
@@ -1398,7 +1398,7 @@ public sealed class BcConfigService(
         lock (state.Sync)
         {
             if (!state.RoleCenters.TryGetValue(targetRoleCode, out var template))
-                throw new ValidationDomainException($"未知的角色中心：{targetRoleCode}");
+                throw new ValidationDomainException(L.T("Unknown role center: {0}", targetRoleCode));
             profile = template.Clone();
             userSetupCount = state.UserSetups.Count;
             dimensionCount = state.Dimensions.Count;
@@ -1503,7 +1503,7 @@ public sealed class BcConfigService(
     BookBcConfigState GetOrSeedState(int bookId)
     {
         if (bookId <= 0)
-            throw new ValidationDomainException("账套 ID 无效");
+            throw new ValidationDomainException(L.T("Invalid book ID"));
 
         var key = BookId.From(bookId);
         if (_states.TryGetValue(key, out var cached)) return cached;
@@ -1611,17 +1611,17 @@ public sealed class BcConfigService(
         {
             BookId = bid,
             Code = "DEPT",
-            Name = "部门",
-            CodeCaption = "部门代码",
+            Name = L.T("Department"),
+            CodeCaption = L.T("Department code"),
             IsGlobal1 = true,
             IsGlobal2 = false,
             Values =
             [
-                new DimensionValueDef { Code = "SALES", Name = "销售部", ValueType = DimensionValueType.Standard },
-                new DimensionValueDef { Code = "ADMIN", Name = "管理部", ValueType = DimensionValueType.Standard },
-                new DimensionValueDef { Code = "FIN", Name = "财务部", ValueType = DimensionValueType.Standard },
-                new DimensionValueDef { Code = "OPS", Name = "运营部", ValueType = DimensionValueType.Standard },
-                new DimensionValueDef { Code = "PROD", Name = "生产部", ValueType = DimensionValueType.Standard }
+                new DimensionValueDef { Code = "SALES", Name = L.T("Sales department"), ValueType = DimensionValueType.Standard },
+                new DimensionValueDef { Code = "ADMIN", Name = L.T("Administration department"), ValueType = DimensionValueType.Standard },
+                new DimensionValueDef { Code = "FIN", Name = L.T("Finance department"), ValueType = DimensionValueType.Standard },
+                new DimensionValueDef { Code = "OPS", Name = L.T("Operations department"), ValueType = DimensionValueType.Standard },
+                new DimensionValueDef { Code = "PROD", Name = L.T("Production department"), ValueType = DimensionValueType.Standard }
             ]
         };
         foreach (var d in existingDepts)
@@ -1636,15 +1636,15 @@ public sealed class BcConfigService(
         {
             BookId = bid,
             Code = "PROJECT",
-            Name = "项目",
-            CodeCaption = "项目代码",
+            Name = L.T("Project"),
+            CodeCaption = L.T("Project code"),
             IsGlobal1 = false,
             IsGlobal2 = true,
             Values =
             [
-                new DimensionValueDef { Code = "PRJ-CORE", Name = "核心产品研发", ValueType = DimensionValueType.Standard },
-                new DimensionValueDef { Code = "PRJ-EXP", Name = "市场拓展项目", ValueType = DimensionValueType.Standard },
-                new DimensionValueDef { Code = "PRJ-OPS", Name = "运营数字化项目", ValueType = DimensionValueType.Standard }
+                new DimensionValueDef { Code = "PRJ-CORE", Name = L.T("Core product development"), ValueType = DimensionValueType.Standard },
+                new DimensionValueDef { Code = "PRJ-EXP", Name = L.T("Market expansion project"), ValueType = DimensionValueType.Standard },
+                new DimensionValueDef { Code = "PRJ-OPS", Name = L.T("Operations digitalization project"), ValueType = DimensionValueType.Standard }
             ]
         };
         foreach (var p in existingProjects)
@@ -1682,143 +1682,143 @@ public sealed class BcConfigService(
         new RoleCenterProfile
         {
             RoleCode = RoleCenterCodes.Admin,
-            Title = "系统与账套管理中心",
-            Subtitle = "全局配置、用户过账窗口、维度控制与审批治理",
+            Title = L.T("System and book administration center"),
+            Subtitle = L.T("Global configuration, user posting windows, dimension control and approval governance"),
             DefaultRoute = "/settings/bc-config",
-            PinnedMenus = ["多账套管理", "BC 参数设置", "用户与权限", "维度管理", "审批流", "安全审计"],
+            PinnedMenus = [L.T("Multi-book management"), L.T("BC parameter settings"), L.T("Users and permissions"), L.T("Dimension management"), L.T("Approval workflows"), L.T("Security audit")],
             QuickActions =
             [
-                new RoleQuickAction { Id = "gl-setup", Label = "总账与过账窗口设置", Route = "/settings/bc-config", Icon = "sliders", RequiredPermission = Permissions.SettingsManage },
-                new RoleQuickAction { Id = "user-setups", Label = "用户过账窗口", Route = "/settings/bc-config?tab=users", Icon = "user-check", RequiredPermission = Permissions.SettingsManage },
-                new RoleQuickAction { Id = "dimensions", Label = "维度与组合规则", Route = "/settings/bc-config?tab=dimensions", Icon = "grid", RequiredPermission = Permissions.SettingsManage },
-                new RoleQuickAction { Id = "audit", Label = "安全与变更审计", Route = "/admin/audit", Icon = "shield", RequiredPermission = Permissions.AuditRead }
+                new RoleQuickAction { Id = "gl-setup", Label = L.T("General ledger and posting window setup"), Route = "/settings/bc-config", Icon = "sliders", RequiredPermission = Permissions.SettingsManage },
+                new RoleQuickAction { Id = "user-setups", Label = L.T("User posting windows"), Route = "/settings/bc-config?tab=users", Icon = "user-check", RequiredPermission = Permissions.SettingsManage },
+                new RoleQuickAction { Id = "dimensions", Label = L.T("Dimensions and combination rules"), Route = "/settings/bc-config?tab=dimensions", Icon = "grid", RequiredPermission = Permissions.SettingsManage },
+                new RoleQuickAction { Id = "audit", Label = L.T("Security and change audit"), Route = "/admin/audit", Icon = "shield", RequiredPermission = Permissions.AuditRead }
             ],
             Cues =
             [
-                new RoleCueDef { Key = "book_members", Label = "账套成员", Route = "/admin/members", Tone = "info", Unit = "人" },
-                new RoleCueDef { Key = "user_posting_setups", Label = "用户过账窗口", Route = "/settings/bc-config?tab=users", Tone = "default", Unit = "条" },
-                new RoleCueDef { Key = "dimensions_count", Label = "启用维度", Route = "/settings/bc-config?tab=dimensions", Tone = "info", Unit = "个" },
-                new RoleCueDef { Key = "all_pending_approvals", Label = "全账套待审批", Route = "/governance/approvals", Tone = "warning", Unit = "笔" },
-                new RoleCueDef { Key = "overdue_approvals", Label = "超时审批", Route = "/governance/approvals?tab=overdue", Tone = "danger", Unit = "笔" },
-                new RoleCueDef { Key = "closed_months", Label = "已关账月份", Route = "/gl/periods", Tone = "success", Unit = "月" }
+                new RoleCueDef { Key = "book_members", Label = L.T("Book members"), Route = "/admin/members", Tone = "info", Unit = L.T("people") },
+                new RoleCueDef { Key = "user_posting_setups", Label = L.T("User posting windows"), Route = "/settings/bc-config?tab=users", Tone = "default", Unit = L.T("records") },
+                new RoleCueDef { Key = "dimensions_count", Label = L.T("Active dimensions"), Route = "/settings/bc-config?tab=dimensions", Tone = "info", Unit = L.T("items") },
+                new RoleCueDef { Key = "all_pending_approvals", Label = L.T("Pending approvals in all books"), Route = "/governance/approvals", Tone = "warning", Unit = L.T("transactions") },
+                new RoleCueDef { Key = "overdue_approvals", Label = L.T("Overdue approvals"), Route = "/governance/approvals?tab=overdue", Tone = "danger", Unit = L.T("transactions") },
+                new RoleCueDef { Key = "closed_months", Label = L.T("Closed months"), Route = "/gl/periods", Tone = "success", Unit = L.T("months") }
             ]
         },
         new RoleCenterProfile
         {
             RoleCode = RoleCenterCodes.Accountant,
-            Title = "会计主管工作台",
-            Subtitle = "总账过账、往来核销、税务申报、银行对账与期末结账",
+            Title = L.T("Accounting manager workbench"),
+            Subtitle = L.T("G/L posting, application of customer/vendor entries, tax returns, bank reconciliation and period close"),
             DefaultRoute = "/gl/documents",
-            PinnedMenus = ["科目表", "凭证与单据", "应收/应付", "银行对账", "增值税申报", "财务报表"],
+            PinnedMenus = [L.T("Chart of accounts"), L.T("Vouchers and documents"), L.T("Receivables / payables"), L.T("Bank reconciliation"), L.T("VAT return"), L.T("Financial reports")],
             QuickActions =
             [
-                new RoleQuickAction { Id = "new-journal", Label = "录入普通凭证", Route = "/gl/journal/new", Icon = "file-plus", RequiredPermission = Permissions.GlPost },
-                new RoleQuickAction { Id = "bank-rec", Label = "银行余额调节表", Route = "/banking/reconciliation", Icon = "landmark", RequiredPermission = Permissions.BankReconcile },
-                new RoleQuickAction { Id = "vat-return", Label = "增值税申报", Route = "/tax/returns", Icon = "receipt", RequiredPermission = Permissions.TaxReturn },
-                new RoleQuickAction { Id = "adjust-cost", Label = "调整存货成本", Route = "/inventory/costing", Icon = "calculator", RequiredPermission = Permissions.InventoryCost }
+                new RoleQuickAction { Id = "new-journal", Label = L.T("Enter ordinary voucher"), Route = "/gl/journal/new", Icon = "file-plus", RequiredPermission = Permissions.GlPost },
+                new RoleQuickAction { Id = "bank-rec", Label = L.T("Bank reconciliation statement"), Route = "/banking/reconciliation", Icon = "landmark", RequiredPermission = Permissions.BankReconcile },
+                new RoleQuickAction { Id = "vat-return", Label = L.T("VAT return"), Route = "/tax/returns", Icon = "receipt", RequiredPermission = Permissions.TaxReturn },
+                new RoleQuickAction { Id = "adjust-cost", Label = L.T("Adjust inventory cost"), Route = "/inventory/costing", Icon = "calculator", RequiredPermission = Permissions.InventoryCost }
             ],
             Cues =
             [
-                new RoleCueDef { Key = "unposted_drafts", Label = "未过账草稿单据", Route = "/gl/documents?posted=false", Tone = "warning", Unit = "笔" },
-                new RoleCueDef { Key = "pending_approvals_me", Label = "待我审批", Route = "/governance/approvals?tab=pending", Tone = "warning", Unit = "笔" },
-                new RoleCueDef { Key = "open_vat_returns", Label = "待提交税务申报", Route = "/tax/returns", Tone = "info", Unit = "期" },
-                new RoleCueDef { Key = "unposted_bank_recs", Label = "待过账银行对账", Route = "/banking/reconciliation", Tone = "info", Unit = "张" },
-                new RoleCueDef { Key = "overdue_ar", Label = "逾期应收发票", Route = "/ar/ledger?overdue=true", Tone = "danger", Unit = "笔" },
-                new RoleCueDef { Key = "overdue_ap", Label = "逾期应付账单", Route = "/ap/ledger?overdue=true", Tone = "danger", Unit = "笔" }
+                new RoleCueDef { Key = "unposted_drafts", Label = L.T("Unposted draft documents"), Route = "/gl/documents?posted=false", Tone = "warning", Unit = L.T("transactions") },
+                new RoleCueDef { Key = "pending_approvals_me", Label = L.T("Awaiting my approval"), Route = "/governance/approvals?tab=pending", Tone = "warning", Unit = L.T("transactions") },
+                new RoleCueDef { Key = "open_vat_returns", Label = L.T("Tax returns to submit"), Route = "/tax/returns", Tone = "info", Unit = L.T("periods") },
+                new RoleCueDef { Key = "unposted_bank_recs", Label = L.T("Bank reconciliations to post"), Route = "/banking/reconciliation", Tone = "info", Unit = L.T("documents") },
+                new RoleCueDef { Key = "overdue_ar", Label = L.T("Overdue receivable invoices"), Route = "/ar/ledger?overdue=true", Tone = "danger", Unit = L.T("transactions") },
+                new RoleCueDef { Key = "overdue_ap", Label = L.T("Overdue payable bills"), Route = "/ap/ledger?overdue=true", Tone = "danger", Unit = L.T("transactions") }
             ]
         },
         new RoleCenterProfile
         {
             RoleCode = RoleCenterCodes.SalesClerk,
-            Title = "销售订单处理中心",
-            Subtitle = "客户报价、销售订单发货、开票与逾期应收跟进",
+            Title = L.T("Sales order processing center"),
+            Subtitle = L.T("Customer quotes, sales order shipping, invoicing and overdue receivable follow-up"),
             DefaultRoute = "/trade/sales-orders",
-            PinnedMenus = ["销售订单", "客户档案", "销售开票", "发货待开票(SNI)", "应收账龄"],
+            PinnedMenus = [L.T("Sales order"), L.T("Customer records"), L.T("Sales invoicing"), L.T("Shipped, not invoiced (SNI)"), L.T("Receivables aging")],
             QuickActions =
             [
-                new RoleQuickAction { Id = "new-so", Label = "新建销售订单", Route = "/trade/sales-orders/new", Icon = "shopping-cart", RequiredPermission = Permissions.TradeWrite },
-                new RoleQuickAction { Id = "new-si", Label = "直接销售开票", Route = "/ar/invoices/new", Icon = "file-text", RequiredPermission = Permissions.ArWrite },
-                new RoleQuickAction { Id = "new-cust", Label = "维护客户卡片", Route = "/ar/customers", Icon = "users", RequiredPermission = Permissions.ArWrite },
-                new RoleQuickAction { Id = "price-quote", Label = "阶梯价询价", Route = "/trade/pricing", Icon = "tag", RequiredPermission = Permissions.TradeRead }
+                new RoleQuickAction { Id = "new-so", Label = L.T("New sales order"), Route = "/trade/sales-orders/new", Icon = "shopping-cart", RequiredPermission = Permissions.TradeWrite },
+                new RoleQuickAction { Id = "new-si", Label = L.T("Direct sales invoicing"), Route = "/ar/invoices/new", Icon = "file-text", RequiredPermission = Permissions.ArWrite },
+                new RoleQuickAction { Id = "new-cust", Label = L.T("Maintain customer cards"), Route = "/ar/customers", Icon = "users", RequiredPermission = Permissions.ArWrite },
+                new RoleQuickAction { Id = "price-quote", Label = L.T("Tiered price inquiry"), Route = "/trade/pricing", Icon = "tag", RequiredPermission = Permissions.TradeRead }
             ],
             Cues =
             [
-                new RoleCueDef { Key = "open_sales_orders", Label = "未完成销售订单", Route = "/trade/sales-orders?status=open", Tone = "info", Unit = "单" },
-                new RoleCueDef { Key = "sni_lines", Label = "已发货未开票 (SNI)", Route = "/trade/sales-orders?filter=sni", Tone = "warning", Unit = "行" },
-                new RoleCueDef { Key = "overdue_ar", Label = "客户逾期应收", Route = "/ar/ledger?overdue=true", Tone = "danger", Unit = "笔" },
-                new RoleCueDef { Key = "unposted_returns", Label = "未过账退货/贷项", Route = "/gl/documents?kind=credit-memo", Tone = "warning", Unit = "笔" },
-                new RoleCueDef { Key = "pending_approvals_me", Label = "待我审批", Route = "/governance/approvals?tab=pending", Tone = "default", Unit = "笔" }
+                new RoleCueDef { Key = "open_sales_orders", Label = L.T("Open sales orders"), Route = "/trade/sales-orders?status=open", Tone = "info", Unit = L.T("orders") },
+                new RoleCueDef { Key = "sni_lines", Label = L.T("Shipped not invoiced (SNI)"), Route = "/trade/sales-orders?filter=sni", Tone = "warning", Unit = L.T("Lines") },
+                new RoleCueDef { Key = "overdue_ar", Label = L.T("Customer overdue receivables"), Route = "/ar/ledger?overdue=true", Tone = "danger", Unit = L.T("transactions") },
+                new RoleCueDef { Key = "unposted_returns", Label = L.T("Unposted returns/credit memos"), Route = "/gl/documents?kind=credit-memo", Tone = "warning", Unit = L.T("transactions") },
+                new RoleCueDef { Key = "pending_approvals_me", Label = L.T("Awaiting my approval"), Route = "/governance/approvals?tab=pending", Tone = "default", Unit = L.T("transactions") }
             ]
         },
         new RoleCenterProfile
         {
             RoleCode = RoleCenterCodes.PurchasingAgent,
-            Title = "采购与应付工作台",
-            Subtitle = "采购请购、采购订单收货、暂估核票(RNI)与供应商结算",
+            Title = L.T("Purchasing and payables workbench"),
+            Subtitle = L.T("Purchase requisitions, purchase order receipts, provisional invoice matching (RNI) and vendor settlement"),
             DefaultRoute = "/trade/purchase-orders",
-            PinnedMenus = ["采购订单", "采购请购", "供应商档案", "收货待开票(RNI)", "应付账龄"],
+            PinnedMenus = [L.T("Purchase order"), L.T("Purchase requisition"), L.T("Vendor records"), L.T("Received, not invoiced (RNI)"), L.T("Payables aging")],
             QuickActions =
             [
-                new RoleQuickAction { Id = "new-po", Label = "新建采购订单", Route = "/trade/purchase-orders/new", Icon = "shopping-bag", RequiredPermission = Permissions.TradeWrite },
-                new RoleQuickAction { Id = "new-req", Label = "新建采购请购单", Route = "/trade/requisitions/new", Icon = "clipboard-list", RequiredPermission = Permissions.TradeWrite },
-                new RoleQuickAction { Id = "new-pi", Label = "录入采购发票", Route = "/ap/invoices/new", Icon = "file-text", RequiredPermission = Permissions.ApWrite },
-                new RoleQuickAction { Id = "vendors", Label = "供应商主数据", Route = "/ap/vendors", Icon = "truck", RequiredPermission = Permissions.ApRead }
+                new RoleQuickAction { Id = "new-po", Label = L.T("New purchase order"), Route = "/trade/purchase-orders/new", Icon = "shopping-bag", RequiredPermission = Permissions.TradeWrite },
+                new RoleQuickAction { Id = "new-req", Label = L.T("New purchase requisition"), Route = "/trade/requisitions/new", Icon = "clipboard-list", RequiredPermission = Permissions.TradeWrite },
+                new RoleQuickAction { Id = "new-pi", Label = L.T("Enter purchase invoice"), Route = "/ap/invoices/new", Icon = "file-text", RequiredPermission = Permissions.ApWrite },
+                new RoleQuickAction { Id = "vendors", Label = L.T("Vendor master data"), Route = "/ap/vendors", Icon = "truck", RequiredPermission = Permissions.ApRead }
             ],
             Cues =
             [
-                new RoleCueDef { Key = "open_purchase_orders", Label = "未完成采购订单", Route = "/trade/purchase-orders?status=open", Tone = "info", Unit = "单" },
-                new RoleCueDef { Key = "rni_lines", Label = "已收货未开票 (RNI)", Route = "/trade/purchase-orders?filter=rni", Tone = "warning", Unit = "行" },
-                new RoleCueDef { Key = "overdue_ap", Label = "逾期应付账单", Route = "/ap/ledger?overdue=true", Tone = "danger", Unit = "笔" },
-                new RoleCueDef { Key = "unposted_returns", Label = "未过账退货/贷项", Route = "/gl/documents?kind=credit-memo", Tone = "warning", Unit = "笔" },
-                new RoleCueDef { Key = "pending_approvals_me", Label = "待我审批", Route = "/governance/approvals?tab=pending", Tone = "default", Unit = "笔" }
+                new RoleCueDef { Key = "open_purchase_orders", Label = L.T("Open purchase orders"), Route = "/trade/purchase-orders?status=open", Tone = "info", Unit = L.T("orders") },
+                new RoleCueDef { Key = "rni_lines", Label = L.T("Received not invoiced (RNI)"), Route = "/trade/purchase-orders?filter=rni", Tone = "warning", Unit = L.T("Lines") },
+                new RoleCueDef { Key = "overdue_ap", Label = L.T("Overdue payable bills"), Route = "/ap/ledger?overdue=true", Tone = "danger", Unit = L.T("transactions") },
+                new RoleCueDef { Key = "unposted_returns", Label = L.T("Unposted returns/credit memos"), Route = "/gl/documents?kind=credit-memo", Tone = "warning", Unit = L.T("transactions") },
+                new RoleCueDef { Key = "pending_approvals_me", Label = L.T("Awaiting my approval"), Route = "/governance/approvals?tab=pending", Tone = "default", Unit = L.T("transactions") }
             ]
         },
         new RoleCenterProfile
         {
             RoleCode = RoleCenterCodes.WarehouseManager,
-            Title = "仓储与物流主管工作台",
-            Subtitle = "入库上架、拣货发货、库位调拨、多计量单位与变体管理",
+            Title = L.T("Warehouse and logistics manager workbench"),
+            Subtitle = L.T("Put-away, pick and ship, bin transfers, multiple units of measure and variant management"),
             DefaultRoute = "/wms/activities",
-            PinnedMenus = ["仓库作业(上架/拣货)", "调拨单", "库位库存", "商品与变体", "多计量单位"],
+            PinnedMenus = [L.T("Warehouse operations (put-away/pick)"), L.T("Transfer order"), L.T("Bin stock"), L.T("Items and variants"), L.T("Multiple units of measure")],
             QuickActions =
             [
-                new RoleQuickAction { Id = "wms-act", Label = "仓库上架/拣货作业", Route = "/wms/activities", Icon = "package", RequiredPermission = Permissions.InventoryWrite },
-                new RoleQuickAction { Id = "transfer", Label = "两步仓库调拨单", Route = "/wms/transfers", Icon = "repeat", RequiredPermission = Permissions.InventoryWrite },
-                new RoleQuickAction { Id = "uoms", Label = "商品多计量单位", Route = "/settings/bc-config?tab=uoms", Icon = "ruler", RequiredPermission = Permissions.InventoryRead },
-                new RoleQuickAction { Id = "variants", Label = "商品变体管理", Route = "/settings/bc-config?tab=variants", Icon = "layers", RequiredPermission = Permissions.InventoryRead }
+                new RoleQuickAction { Id = "wms-act", Label = L.T("Warehouse put-away/pick operations"), Route = "/wms/activities", Icon = "package", RequiredPermission = Permissions.InventoryWrite },
+                new RoleQuickAction { Id = "transfer", Label = L.T("Two-step warehouse transfer order"), Route = "/wms/transfers", Icon = "repeat", RequiredPermission = Permissions.InventoryWrite },
+                new RoleQuickAction { Id = "uoms", Label = L.T("Item units of measure"), Route = "/settings/bc-config?tab=uoms", Icon = "ruler", RequiredPermission = Permissions.InventoryRead },
+                new RoleQuickAction { Id = "variants", Label = L.T("Item variant management"), Route = "/settings/bc-config?tab=variants", Icon = "layers", RequiredPermission = Permissions.InventoryRead }
             ],
             Cues =
             [
-                new RoleCueDef { Key = "to_receive_orders", Label = "待收货采购单", Route = "/trade/purchase-orders?status=open", Tone = "info", Unit = "单" },
-                new RoleCueDef { Key = "to_ship_orders", Label = "待发货销售单", Route = "/trade/sales-orders?status=open", Tone = "warning", Unit = "单" },
-                new RoleCueDef { Key = "rni_lines", Label = "已收未票 (RNI)", Route = "/trade/purchase-orders?filter=rni", Tone = "default", Unit = "行" },
-                new RoleCueDef { Key = "sni_lines", Label = "已发未票 (SNI)", Route = "/trade/sales-orders?filter=sni", Tone = "default", Unit = "行" },
-                new RoleCueDef { Key = "total_items", Label = "商品档案总数", Route = "/inventory/items", Tone = "success", Unit = "种" },
-                new RoleCueDef { Key = "blocked_items", Label = "冻结商品数", Route = "/inventory/items?blocked=true", Tone = "danger", Unit = "种" }
+                new RoleCueDef { Key = "to_receive_orders", Label = L.T("Purchase orders awaiting receipt"), Route = "/trade/purchase-orders?status=open", Tone = "info", Unit = L.T("orders") },
+                new RoleCueDef { Key = "to_ship_orders", Label = L.T("Sales orders awaiting shipment"), Route = "/trade/sales-orders?status=open", Tone = "warning", Unit = L.T("orders") },
+                new RoleCueDef { Key = "rni_lines", Label = L.T("Received, not invoiced"), Route = "/trade/purchase-orders?filter=rni", Tone = "default", Unit = L.T("Lines") },
+                new RoleCueDef { Key = "sni_lines", Label = L.T("Shipped, not invoiced"), Route = "/trade/sales-orders?filter=sni", Tone = "default", Unit = L.T("Lines") },
+                new RoleCueDef { Key = "total_items", Label = L.T("Total item records"), Route = "/inventory/items", Tone = "success", Unit = L.T("kinds") },
+                new RoleCueDef { Key = "blocked_items", Label = L.T("Blocked items"), Route = "/inventory/items?blocked=true", Tone = "danger", Unit = L.T("kinds") }
             ]
         },
         new RoleCenterProfile
         {
             RoleCode = RoleCenterCodes.CFO,
-            Title = "CFO 财务洞察中心",
-            Subtitle = "现金头寸、应收应付风险、大额审批与经营报表总览",
+            Title = L.T("CFO financial insights center"),
+            Subtitle = L.T("Cash position, receivable/payable risk, large approvals and operating report overview"),
             DefaultRoute = "/reports/financial",
-            PinnedMenus = ["财务报表", "资金现金流", "应收账龄", "应付账龄", "审批中心", "税务概览"],
+            PinnedMenus = [L.T("Financial reports"), L.T("Funds and cash flow"), L.T("Receivables aging"), L.T("Payables aging"), L.T("Approval center"), L.T("Tax overview")],
             QuickActions =
             [
-                new RoleQuickAction { Id = "fin-reports", Label = "利润表 / 资产负债表", Route = "/reports/financial", Icon = "bar-chart", RequiredPermission = Permissions.ReportsRead },
-                new RoleQuickAction { Id = "approvals", Label = "审批待办中心", Route = "/governance/approvals?tab=pending", Icon = "check-circle", RequiredPermission = Permissions.BooksRead },
-                new RoleQuickAction { Id = "cash", Label = "银行账户资金", Route = "/banking/accounts", Icon = "wallet", RequiredPermission = Permissions.BankRead },
-                new RoleQuickAction { Id = "trial-balance", Label = "试算平衡表", Route = "/reports/trial-balance", Icon = "scale", RequiredPermission = Permissions.ReportsRead }
+                new RoleQuickAction { Id = "fin-reports", Label = L.T("Income statement / balance sheet"), Route = "/reports/financial", Icon = "bar-chart", RequiredPermission = Permissions.ReportsRead },
+                new RoleQuickAction { Id = "approvals", Label = L.T("Approval to-do center"), Route = "/governance/approvals?tab=pending", Icon = "check-circle", RequiredPermission = Permissions.BooksRead },
+                new RoleQuickAction { Id = "cash", Label = L.T("Bank account funds"), Route = "/banking/accounts", Icon = "wallet", RequiredPermission = Permissions.BankRead },
+                new RoleQuickAction { Id = "trial-balance", Label = L.T("Trial balance"), Route = "/reports/trial-balance", Icon = "scale", RequiredPermission = Permissions.ReportsRead }
             ],
             Cues =
             [
-                new RoleCueDef { Key = "cash_balance", Label = "银行资金余额", Route = "/banking/accounts", Tone = "success", Unit = "元" },
-                new RoleCueDef { Key = "open_ar_balance", Label = "未结应收总额", Route = "/ar/ledger", Tone = "info", Unit = "元" },
-                new RoleCueDef { Key = "open_ap_balance", Label = "未结应付总额", Route = "/ap/ledger", Tone = "warning", Unit = "元" },
-                new RoleCueDef { Key = "overdue_ar", Label = "逾期应收风险", Route = "/ar/ledger?overdue=true", Tone = "danger", Unit = "笔" },
-                new RoleCueDef { Key = "pending_approvals_me", Label = "待我批准单据", Route = "/governance/approvals?tab=pending", Tone = "warning", Unit = "笔" },
-                new RoleCueDef { Key = "overdue_approvals", Label = "全账套超时审批", Route = "/governance/approvals?tab=overdue", Tone = "danger", Unit = "笔" }
+                new RoleCueDef { Key = "cash_balance", Label = L.T("Bank fund balance"), Route = "/banking/accounts", Tone = "success", Unit = L.T("CNY") },
+                new RoleCueDef { Key = "open_ar_balance", Label = L.T("Total open receivables"), Route = "/ar/ledger", Tone = "info", Unit = L.T("CNY") },
+                new RoleCueDef { Key = "open_ap_balance", Label = L.T("Total open payables"), Route = "/ap/ledger", Tone = "warning", Unit = L.T("CNY") },
+                new RoleCueDef { Key = "overdue_ar", Label = L.T("Overdue receivable risk"), Route = "/ar/ledger?overdue=true", Tone = "danger", Unit = L.T("transactions") },
+                new RoleCueDef { Key = "pending_approvals_me", Label = L.T("Documents awaiting my approval"), Route = "/governance/approvals?tab=pending", Tone = "warning", Unit = L.T("transactions") },
+                new RoleCueDef { Key = "overdue_approvals", Label = L.T("Overdue approvals in all books"), Route = "/governance/approvals?tab=overdue", Tone = "danger", Unit = L.T("transactions") }
             ]
         }
     ];
@@ -1830,107 +1830,107 @@ public sealed class BcConfigService(
             case "open_sales_orders":
                 cue.Count = m.OpenSalesOrders;
                 cue.Amount = m.OpenSalesAmount;
-                cue.Description = $"未开票金额 {m.OpenSalesAmount:N2}";
+                cue.Description = L.T("Uninvoiced amount {0:N2}", m.OpenSalesAmount);
                 break;
             case "open_purchase_orders":
                 cue.Count = m.OpenPurchaseOrders;
                 cue.Amount = m.OpenPurchaseAmount;
-                cue.Description = $"未开票金额 {m.OpenPurchaseAmount:N2}";
+                cue.Description = L.T("Uninvoiced amount {0:N2}", m.OpenPurchaseAmount);
                 break;
             case "rni_lines":
                 cue.Count = m.RniCount;
                 cue.Amount = m.RniAmount;
-                cue.Description = $"暂估金额 {m.RniAmount:N2}";
+                cue.Description = L.T("Provisional amount {0:N2}", m.RniAmount);
                 break;
             case "sni_lines":
                 cue.Count = m.SniCount;
                 cue.Amount = m.SniAmount;
-                cue.Description = $"待开票金额 {m.SniAmount:N2}";
+                cue.Description = L.T("Amount to invoice {0:N2}", m.SniAmount);
                 break;
             case "overdue_ar":
                 cue.Count = m.OverdueArCount;
                 cue.Amount = m.OverdueArAmount;
-                cue.Description = $"逾期本位币金额 {m.OverdueArAmount:N2}";
+                cue.Description = L.T("Overdue amount in local currency {0:N2}", m.OverdueArAmount);
                 break;
             case "overdue_ap":
                 cue.Count = m.OverdueApCount;
                 cue.Amount = m.OverdueApAmount;
-                cue.Description = $"逾期本位币金额 {m.OverdueApAmount:N2}";
+                cue.Description = L.T("Overdue amount in local currency {0:N2}", m.OverdueApAmount);
                 break;
             case "open_ar_balance":
                 cue.Count = m.OverdueArCount;
                 cue.Amount = m.OpenArAmount;
-                cue.Description = $"当前未结应收 {m.OpenArAmount:N2}（其中逾期 {m.OverdueArCount} 笔）";
+                cue.Description = L.T("Currently open receivables {0:N2} (of which {1} overdue)", m.OpenArAmount, m.OverdueArCount);
                 break;
             case "open_ap_balance":
                 cue.Count = m.OverdueApCount;
                 cue.Amount = m.OpenApAmount;
-                cue.Description = $"当前未结应付 {m.OpenApAmount:N2}（其中逾期 {m.OverdueApCount} 笔）";
+                cue.Description = L.T("Currently open payables {0:N2} (of which {1} overdue)", m.OpenApAmount, m.OverdueApCount);
                 break;
             case "cash_balance":
                 cue.Count = 0;
                 cue.Amount = m.CashBalance;
-                cue.Description = $"各银行账户折合本位币余额 {m.CashBalance:N2}";
+                cue.Description = L.T("Bank account balances converted to local currency {0:N2}", m.CashBalance);
                 break;
             case "unposted_drafts":
                 cue.Count = m.UnpostedDrafts;
-                cue.Description = "尚未过账的凭证与业务草稿";
+                cue.Description = L.T("Vouchers and business drafts not yet posted");
                 break;
             case "unposted_returns":
                 cue.Count = m.UnpostedReturns;
-                cue.Description = "尚未过账的销售/采购贷项退货单";
+                cue.Description = L.T("Sales/purchase credit and return documents not yet posted");
                 break;
             case "open_vat_returns":
                 cue.Count = m.OpenVatReturns;
-                cue.Description = "处于未结或已发布状态的增值税申报表";
+                cue.Description = L.T("VAT returns that are open or released");
                 break;
             case "unposted_bank_recs":
                 cue.Count = m.UnpostedBankRecs;
-                cue.Description = "尚未过账的银行余额调节表";
+                cue.Description = L.T("Bank reconciliation statements not yet posted");
                 break;
             case "pending_approvals_me":
                 cue.Count = m.PendingApprovalsForMe;
-                cue.Description = "需要当前用户处理的审批申请";
+                cue.Description = L.T("Approval requests that need the current user");
                 break;
             case "all_pending_approvals":
                 cue.Count = m.AllPendingApprovals;
-                cue.Description = "账套内全部审批中申请";
+                cue.Description = L.T("All approval requests in progress in the book");
                 break;
             case "overdue_approvals":
                 cue.Count = m.OverdueApprovals;
-                cue.Description = "已超过 SLA 截止时间的待审批步骤";
+                cue.Description = L.T("Approval steps past their SLA deadline");
                 break;
             case "to_receive_orders":
                 cue.Count = m.ToReceiveOrders;
-                cue.Description = "存在未收货余额的采购订单";
+                cue.Description = L.T("Purchase orders with a quantity still to receive");
                 break;
             case "to_ship_orders":
                 cue.Count = m.ToShipOrders;
-                cue.Description = "存在未发货余额的销售订单";
+                cue.Description = L.T("Sales orders with a quantity still to ship");
                 break;
             case "total_items":
                 cue.Count = m.TotalItems;
-                cue.Description = "账套商品主数据总数";
+                cue.Description = L.T("Total item master records in the book");
                 break;
             case "blocked_items":
                 cue.Count = m.BlockedItems;
-                cue.Description = "全部冻结或禁止销售/采购的商品数";
+                cue.Description = L.T("Items that are blocked or blocked for sales/purchases");
                 break;
             case "closed_months":
                 cue.Count = m.ClosedMonths;
-                cue.Description = "已执行关账锁定的会计月份";
+                cue.Description = L.T("Accounting months locked by period close");
                 break;
             case "book_members":
                 cue.Count = m.BookMembers;
-                cue.Description = "拥有当前账套访问权限的成员";
+                cue.Description = L.T("Members with access to the current book");
                 break;
             case "user_posting_setups":
                 cue.Count = m.UserPostingSetups;
-                cue.Description = "已配置独立过账时间窗口的用户数";
+                cue.Description = L.T("Users with their own posting time window configured");
                 break;
             case "dimensions_count":
                 cue.Count = m.DimensionsCount;
-                cue.Description = "已定义的核算维度数";
+                cue.Description = L.T("Number of dimensions defined");
                 break;
         }
     }
@@ -1942,7 +1942,7 @@ public sealed class BcConfigService(
             var matched = MatchRoleCenterAlias(overrideRole.Trim());
             if (matched != null) return matched;
             throw new ValidationDomainException(
-                $"无效的角色中心代码：{overrideRole}（可选：{string.Join(" / ", RoleCenterCodes.All)}）");
+                L.T("Invalid role center code: {0} (available: {1})", overrideRole, string.Join(" / ", RoleCenterCodes.All)));
         }
 
         var fromAssigned = MatchRoleCenterAlias(assignedBookRole);
@@ -2080,19 +2080,19 @@ public sealed class BcConfigService(
 
     static string EntityTypeLabel(DefaultDimEntityType t) => t switch
     {
-        DefaultDimEntityType.Account => "总账科目",
-        DefaultDimEntityType.Item => "商品",
-        DefaultDimEntityType.Customer => "客户",
-        DefaultDimEntityType.Vendor => "供应商",
-        DefaultDimEntityType.Bank => "银行账户",
-        _ => "实体"
+        DefaultDimEntityType.Account => L.T("G/L account"),
+        DefaultDimEntityType.Item => L.T("Item"),
+        DefaultDimEntityType.Customer => L.T("Customer"),
+        DefaultDimEntityType.Vendor => L.T("Vendor"),
+        DefaultDimEntityType.Bank => L.T("Bank account"),
+        _ => L.T("Entity")
     };
 
     static string NormalizeRequired(string? value, string label)
     {
         var v = value?.Trim() ?? "";
         if (v.Length == 0)
-            throw new ValidationDomainException($"{label}不能为空");
+            throw new ValidationDomainException(L.T("{0} cannot be empty", label));
         return v;
     }
 

@@ -96,7 +96,7 @@ public sealed class BookCommandExecutor(
         var userWindow = userPostingWindows?.GetWindow(bookId, actorUserId);
         // 交给账本的操作人：有人点的写当时的名称；后台任务记「系统」加任务名。
         var bookActor = channel == ActorChannel.Job
-            ? new BookActor(null, string.IsNullOrWhiteSpace(jobName) ? "系统" : $"系统 · {jobName}", channel)
+            ? new BookActor(null, string.IsNullOrWhiteSpace(jobName) ? L.T("System") : L.T("System · {0}", jobName), channel)
             : new BookActor(actor.Id, actor.DisplayName != "" ? actor.DisplayName : actor.Username, channel);
 
         // 一次写 = 一本账上的一个单元：json / postgres 模式是活账本加锁；直连模式是一个数据库事务（见 MultiBookManager.Write）。
@@ -145,7 +145,7 @@ public sealed class BookCommandExecutor(
     public T Write<T>(Caller c, string requiredPermission, PreWriteContext context, AuditAction auditAction,
         Func<GlBook, T> command, Func<T, string>? target = null)
     {
-        if (auditAction == AuditAction.None) throw new ArgumentException("写操作要给审计动作", nameof(auditAction));
+        if (auditAction == AuditAction.None) throw new ArgumentException(L.T("A write operation needs an audit action"), nameof(auditAction));
         var result = Write(c.UserId, c.BookId, requiredPermission, context, c.Channel, command, null, null, c.Ip, c.JobName);
         var actor = access.RequireActiveUser(c.UserId);
         var what = target?.Invoke(result) ?? "";

@@ -51,7 +51,7 @@ public sealed class InfraGovernanceApp(
     IWebhookService webhooks,
     ITelemetryCollector telemetry)
 {
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改 Webhook 订阅，不过账");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Changes webhook subscriptions only; nothing is posted")));
 
     // ---------- 我的通知（只看自己的） ----------
 
@@ -81,7 +81,7 @@ public sealed class InfraGovernanceApp(
         if (!string.IsNullOrWhiteSpace(r.Severity))
         {
             if (!Enum.TryParse<NotificationSeverityLevel>(r.Severity.Trim(), ignoreCase: true, out severity))
-                throw new ArgumentException($"无效的通知级别：{r.Severity}（可选：Info / Success / Warning / Error）");
+                throw new ArgumentException(L.T("Invalid notification level: {0} (available: Info / Success / Warning / Error)", r.Severity));
         }
 
         return notifications.Send(
@@ -111,7 +111,7 @@ public sealed class InfraGovernanceApp(
     {
         access.RequireActiveUser(userId);
         if (!notifications.Dismiss(userId, id))
-            throw new NotFoundDomainException($"通知不存在：#{id}");
+            throw new NotFoundDomainException(L.T("Notification does not exist: #{0}", id));
     }
 
     public IReadOnlyList<MyNotificationSetting> NotificationSettings(int userId)
@@ -141,7 +141,7 @@ public sealed class InfraGovernanceApp(
         if (string.IsNullOrWhiteSpace(r.Target)
             || !Enum.TryParse<RetentionTarget>(r.Target.Trim(), ignoreCase: true, out var target))
         {
-            throw new ArgumentException($"无效的保留目标：{r.Target}（可选：AuthAudit / RuntimeLogs / Notifications / BackgroundJobs / OutboxEmails / Backups）");
+            throw new ArgumentException(L.T("Invalid retention target: {0} (available: AuthAudit / RuntimeLogs / Notifications / BackgroundJobs / OutboxEmails / Backups)", r.Target));
         }
 
         return retention.UpsertPolicy(userId, target, r.RetentionDays, r.Enabled, r.BookId);
@@ -178,7 +178,7 @@ public sealed class InfraGovernanceApp(
         exec.Write(c, Permissions.SettingsManage, NoPosting, AuditAction.WebhookDeleted, _ =>
         {
             if (!webhooks.DeleteSubscription(c.BookId, id))
-                throw new NotFoundDomainException($"Webhook 订阅不存在：#{id}");
+                throw new NotFoundDomainException(L.T("Webhook subscription does not exist: #{0}", id));
             return id;
         }, x => $"#{x}");
 

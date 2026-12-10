@@ -124,7 +124,7 @@ public sealed class InMemoryManufacturingStore : IManufacturingStore
                 b.BookId == copy.BookId &&
                 b.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase) &&
                 b.Version.Equals(copy.Version, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"生产 BOM 已存在：{copy.Code} ({copy.Version})");
+                throw new ConflictDomainException(L.T("Production BOM already exists: {0} ({1})", copy.Code, copy.Version));
 
             copy.Id = copy.Id > 0 && !_boms.ContainsKey(copy.Id) ? copy.Id : _nextBomId++;
             if (copy.Id >= _nextBomId) _nextBomId = copy.Id + 1;
@@ -138,7 +138,7 @@ public sealed class InMemoryManufacturingStore : IManufacturingStore
         lock (_lock)
         {
             if (!_boms.TryGetValue(bom.Id, out var existing) || existing.BookId != bom.BookId)
-                throw new NotFoundDomainException($"生产 BOM 不存在：#{bom.Id}");
+                throw new NotFoundDomainException(L.T("Production BOM does not exist: #{0}", bom.Id));
 
             var copy = bom.Clone();
             copy.Code = existing.Code;
@@ -202,7 +202,7 @@ public sealed class InMemoryManufacturingStore : IManufacturingStore
             var copy = workCenter.Clone();
             copy.Code = Key(copy.Code);
             if (_workCenters.Values.Any(w => w.BookId == copy.BookId && w.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"工作中心编号已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("Work center no. already exists: {0}", copy.Code));
 
             copy.Id = copy.Id > 0 && !_workCenters.ContainsKey(copy.Id) ? copy.Id : _nextWorkCenterId++;
             if (copy.Id >= _nextWorkCenterId) _nextWorkCenterId = copy.Id + 1;
@@ -216,7 +216,7 @@ public sealed class InMemoryManufacturingStore : IManufacturingStore
         lock (_lock)
         {
             if (!_workCenters.TryGetValue(workCenter.Id, out var existing) || existing.BookId != workCenter.BookId)
-                throw new NotFoundDomainException($"工作中心不存在：#{workCenter.Id}");
+                throw new NotFoundDomainException(L.T("Work center does not exist: #{0}", workCenter.Id));
 
             var copy = workCenter.Clone();
             copy.Code = existing.Code;
@@ -296,7 +296,7 @@ public sealed class InMemoryManufacturingStore : IManufacturingStore
                 r.BookId == copy.BookId &&
                 r.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase) &&
                 r.Version.Equals(copy.Version, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"工艺路线已存在：{copy.Code} ({copy.Version})");
+                throw new ConflictDomainException(L.T("Routing already exists: {0} ({1})", copy.Code, copy.Version));
 
             copy.Id = copy.Id > 0 && !_routings.ContainsKey(copy.Id) ? copy.Id : _nextRoutingId++;
             if (copy.Id >= _nextRoutingId) _nextRoutingId = copy.Id + 1;
@@ -310,7 +310,7 @@ public sealed class InMemoryManufacturingStore : IManufacturingStore
         lock (_lock)
         {
             if (!_routings.TryGetValue(routing.Id, out var existing) || existing.BookId != routing.BookId)
-                throw new NotFoundDomainException($"工艺路线不存在：#{routing.Id}");
+                throw new NotFoundDomainException(L.T("Routing does not exist: #{0}", routing.Id));
 
             var copy = routing.Clone();
             copy.Code = existing.Code;
@@ -362,7 +362,7 @@ public sealed class InMemoryManufacturingStore : IManufacturingStore
             var copy = order.Clone();
             copy.No = Key(copy.No);
             if (_orders.Values.Any(o => o.BookId == copy.BookId && o.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"生产订单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("Production order no. already exists: {0}", copy.No));
 
             copy.Id = copy.Id > 0 && !_orders.ContainsKey(copy.Id) ? copy.Id : _nextOrderId++;
             if (copy.Id >= _nextOrderId) _nextOrderId = copy.Id + 1;
@@ -376,7 +376,7 @@ public sealed class InMemoryManufacturingStore : IManufacturingStore
         lock (_lock)
         {
             if (!_orders.TryGetValue(order.Id, out var existing) || existing.BookId != order.BookId)
-                throw new NotFoundDomainException($"生产订单不存在：#{order.Id}");
+                throw new NotFoundDomainException(L.T("Production order does not exist: #{0}", order.Id));
 
             var copy = order.Clone();
             copy.No = existing.No;
@@ -427,7 +427,7 @@ public sealed class InMemoryManufacturingStore : IManufacturingStore
             var copy = order.Clone();
             copy.No = Key(copy.No);
             if (_subcontracts.Values.Any(s => s.BookId == copy.BookId && s.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"委外加工单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("Subcontracting order no. already exists: {0}", copy.No));
 
             copy.Id = copy.Id > 0 && !_subcontracts.ContainsKey(copy.Id) ? copy.Id : _nextSubcontractId++;
             if (copy.Id >= _nextSubcontractId) _nextSubcontractId = copy.Id + 1;
@@ -441,7 +441,7 @@ public sealed class InMemoryManufacturingStore : IManufacturingStore
         lock (_lock)
         {
             if (!_subcontracts.TryGetValue(order.Id, out var existing) || existing.BookId != order.BookId)
-                throw new NotFoundDomainException($"委外加工单不存在：#{order.Id}");
+                throw new NotFoundDomainException(L.T("Subcontracting order does not exist: #{0}", order.Id));
 
             var copy = order.Clone();
             copy.No = existing.No;
@@ -522,7 +522,7 @@ public sealed class InMemoryServiceManagementStore : IServiceManagementStore
             var copy = item.Clone();
             copy.Code = Key(copy.Code);
             if (_items.Values.Any(i => i.BookId == copy.BookId && i.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"服务设备编号已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("The service item no. already exists: {0}", copy.Code));
 
             copy.Id = copy.Id > 0 && !_items.ContainsKey(copy.Id) ? copy.Id : _nextItemId++;
             if (copy.Id >= _nextItemId) _nextItemId = copy.Id + 1;
@@ -536,7 +536,7 @@ public sealed class InMemoryServiceManagementStore : IServiceManagementStore
         lock (_lock)
         {
             if (!_items.TryGetValue(item.Id, out var existing) || existing.BookId != item.BookId)
-                throw new NotFoundDomainException($"服务设备不存在：#{item.Id}");
+                throw new NotFoundDomainException(L.T("Service item does not exist: #{0}", item.Id));
 
             var copy = item.Clone();
             copy.Code = existing.Code;
@@ -597,7 +597,7 @@ public sealed class InMemoryServiceManagementStore : IServiceManagementStore
             var copy = loaner.Clone();
             copy.Code = Key(copy.Code);
             if (_loaners.Values.Any(l => l.BookId == copy.BookId && l.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"备用机编号已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("The loaner no. already exists: {0}", copy.Code));
 
             copy.Id = copy.Id > 0 && !_loaners.ContainsKey(copy.Id) ? copy.Id : _nextLoanerId++;
             if (copy.Id >= _nextLoanerId) _nextLoanerId = copy.Id + 1;
@@ -611,7 +611,7 @@ public sealed class InMemoryServiceManagementStore : IServiceManagementStore
         lock (_lock)
         {
             if (!_loaners.TryGetValue(loaner.Id, out var existing) || existing.BookId != loaner.BookId)
-                throw new NotFoundDomainException($"备用机不存在：#{loaner.Id}");
+                throw new NotFoundDomainException(L.T("Loaner does not exist: #{0}", loaner.Id));
 
             var copy = loaner.Clone();
             copy.Code = existing.Code;
@@ -665,7 +665,7 @@ public sealed class InMemoryServiceManagementStore : IServiceManagementStore
             var copy = contract.Clone();
             copy.No = Key(copy.No);
             if (_contracts.Values.Any(c => c.BookId == copy.BookId && c.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"服务合同号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The service contract no. already exists: {0}", copy.No));
 
             copy.Id = copy.Id > 0 && !_contracts.ContainsKey(copy.Id) ? copy.Id : _nextContractId++;
             if (copy.Id >= _nextContractId) _nextContractId = copy.Id + 1;
@@ -679,7 +679,7 @@ public sealed class InMemoryServiceManagementStore : IServiceManagementStore
         lock (_lock)
         {
             if (!_contracts.TryGetValue(contract.Id, out var existing) || existing.BookId != contract.BookId)
-                throw new NotFoundDomainException($"服务合同不存在：#{contract.Id}");
+                throw new NotFoundDomainException(L.T("Service contract does not exist: #{0}", contract.Id));
 
             var copy = contract.Clone();
             copy.No = existing.No;
@@ -733,7 +733,7 @@ public sealed class InMemoryServiceManagementStore : IServiceManagementStore
             var copy = order.Clone();
             copy.No = Key(copy.No);
             if (_orders.Values.Any(o => o.BookId == copy.BookId && o.No.Equals(copy.No, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"服务单号已存在：{copy.No}");
+                throw new ConflictDomainException(L.T("The service order no. already exists: {0}", copy.No));
 
             copy.Id = copy.Id > 0 && !_orders.ContainsKey(copy.Id) ? copy.Id : _nextOrderId++;
             if (copy.Id >= _nextOrderId) _nextOrderId = copy.Id + 1;
@@ -747,7 +747,7 @@ public sealed class InMemoryServiceManagementStore : IServiceManagementStore
         lock (_lock)
         {
             if (!_orders.TryGetValue(order.Id, out var existing) || existing.BookId != order.BookId)
-                throw new NotFoundDomainException($"服务单不存在：#{order.Id}");
+                throw new NotFoundDomainException(L.T("Service order does not exist: #{0}", order.Id));
 
             var copy = order.Clone();
             copy.No = existing.No;

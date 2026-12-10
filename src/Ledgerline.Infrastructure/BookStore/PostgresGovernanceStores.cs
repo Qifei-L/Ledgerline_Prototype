@@ -70,7 +70,7 @@ public sealed class PostgresNoSeriesStore : INoSeriesStore
         {
             using var c = _books.Open();
             var schema = _books.OwnerOf(c, "no_series", series.Id)
-                ?? throw new NotFoundDomainException($"编号系列不存在：#{series.Id}");
+                ?? throw new NotFoundDomainException(L.T("Number series does not exist: #{0}", series.Id));
 
             var copy = series.Clone();
             using var s = _books.OpenSchema(schema, write: true);
@@ -151,7 +151,7 @@ public sealed class PostgresNoSeriesStore : INoSeriesStore
                 cmd.ExecuteNonQuery();
 
             var series = FindByCodeUnlocked(s, bookId, seriesCode)
-                ?? throw new NotFoundDomainException($"编号系列不存在：{seriesCode}");
+                ?? throw new NotFoundDomainException(L.T("Number series does not exist: {0}", seriesCode));
 
             NoSeriesAllocationResult result;
             try
@@ -262,7 +262,7 @@ public sealed class PostgresApprovalStore : IApprovalStore
         {
             using var c = _books.Open();
             var schema = _books.OwnerOf(c, "approval_rule", rule.Id)
-                ?? throw new NotFoundDomainException($"审批规则不存在：#{rule.Id}");
+                ?? throw new NotFoundDomainException(L.T("Approval rule does not exist: #{0}", rule.Id));
             var copy = rule.Clone();
             using var s = _books.OpenSchema(schema, write: true);
             _rules.Put(s, copy);
@@ -382,7 +382,7 @@ public sealed class PostgresApprovalStore : IApprovalStore
         {
             using var c = _books.Open();
             var schema = _books.OwnerOf(c, "approval_request", request.Id)
-                ?? throw new NotFoundDomainException($"审批申请不存在：#{request.Id}");
+                ?? throw new NotFoundDomainException(L.T("Approval request does not exist: #{0}", request.Id));
             var copy = request.Clone();
             using var s = _books.OpenSchema(schema, write: true);
             _requests.Put(s, copy);

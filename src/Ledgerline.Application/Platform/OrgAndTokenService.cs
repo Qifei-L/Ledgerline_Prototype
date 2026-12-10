@@ -114,7 +114,7 @@ public sealed class OrgAndTokenService(
                 existing = orgs.Add(new Organization
                 {
                     Code = DefaultOrgCode,
-                    Name = "默认组织 (Default Organization)",
+                    Name = L.T("Default organization"),
                     Plan = "enterprise",
                     BillingEmail = "billing@ledgerline.local",
                     BookIds = starterBookIds,
@@ -178,10 +178,10 @@ public sealed class OrgAndTokenService(
         var actor = access.RequireActiveUser(actorUserId);
         EnsureDefaultOrgSeeded();
 
-        var org = orgs.FindById(orgId) ?? throw new NotFoundDomainException($"组织不存在：#{orgId}");
+        var org = orgs.FindById(orgId) ?? throw new NotFoundDomainException(L.T("Organization does not exist: #{0}", orgId));
         var mem = orgs.FindMembership(orgId, actorUserId);
         if (!actor.IsSuperAdmin && mem == null)
-            throw new ForbiddenDomainException($"无权查看组织 {org.Code}");
+            throw new ForbiddenDomainException(L.T("No permission to view organization {0}", org.Code));
 
         return ToOrgDetailView(org, mem?.Role ?? (actor.IsSuperAdmin ? OrgRole.Owner : null));
     }
@@ -193,7 +193,7 @@ public sealed class OrgAndTokenService(
         access.RequirePermission(actorUserId, null, Permissions.BooksManage);
 
         var code = NormalizeOrgCode(req.Code);
-        var name = AccessControlService.NormalizeRequired(req.Name, "组织名称");
+        var name = AccessControlService.NormalizeRequired(req.Name, L.T("Organization name"));
         var plan = NormalizePlan(req.Plan);
         var billingEmail = NormalizeOptionalEmail(req.BillingEmail);
 
@@ -201,7 +201,7 @@ public sealed class OrgAndTokenService(
         lock (_orgWriteLock)
         {
             if (orgs.CodeExists(code))
-                throw new ConflictDomainException($"组织代码已存在：{code}");
+                throw new ConflictDomainException(L.T("The organization code already exists: {0}", code));
 
             var now = DateTime.UtcNow;
             created = orgs.Add(new Organization
@@ -224,7 +224,7 @@ public sealed class OrgAndTokenService(
             });
         }
 
-        access.Log(actor, null, AuditAction.OrgCreated, created.Code, $"创建组织 #{created.Id} {created.Name}（套餐 {created.Plan}）", true, ip);
+        access.Log(actor, null, AuditAction.OrgCreated, created.Code, L.T("Created organization #{0} {1} (plan {2})", created.Id, created.Name, created.Plan), true, ip);
         PublishEvent("org.created", null, "Organization", created.Id.ToString(), actorUserId, new { created.Id, created.Code, created.Name, created.Plan });
 
         return ToOrgDetailView(created, OrgRole.Owner);
@@ -239,11 +239,11 @@ public sealed class OrgAndTokenService(
         OrgRole? myRole;
         lock (_orgWriteLock)
         {
-            var org = orgs.FindById(orgId) ?? throw new NotFoundDomainException($"组织不存在：#{orgId}");
+            var org = orgs.FindById(orgId) ?? throw new NotFoundDomainException(L.T("Organization does not exist: #{0}", orgId));
             myRole = RequireOrgAdmin(actor, orgId);
 
             if (req.Name != null)
-                org.Name = AccessControlService.NormalizeRequired(req.Name, "组织名称");
+                org.Name = AccessControlService.NormalizeRequired(req.Name, L.T("Organization name"));
             if (req.Plan != null)
                 org.Plan = NormalizePlan(req.Plan);
             if (req.BillingEmail != null)
@@ -253,7 +253,7 @@ public sealed class OrgAndTokenService(
             saved = orgs.Update(org);
         }
 
-        access.Log(actor, null, AuditAction.OrgUpdated, saved.Code, $"更新组织 #{saved.Id} {saved.Name}（套餐 {saved.Plan}）", true, ip);
+        access.Log(actor, null, AuditAction.OrgUpdated, saved.Code, L.T("Updated organization #{0} {1} (plan {2})", saved.Id, saved.Name, saved.Plan), true, ip);
         PublishEvent("org.updated", null, "Organization", saved.Id.ToString(), actorUserId, new { saved.Id, saved.Code, saved.Name, saved.Plan });
 
         return ToOrgDetailView(saved, myRole);
@@ -264,13 +264,13 @@ public sealed class OrgAndTokenService(
         var actor = access.RequireActiveUser(actorUserId);
         EnsureDefaultOrgSeeded();
 
-        var book = books.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var book = books.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
 
         Organization saved;
         OrgRole? myRole;
         lock (_orgWriteLock)
         {
-            var org = orgs.FindById(orgId) ?? throw new NotFoundDomainException($"组织不存在：#{orgId}");
+            var org = orgs.FindById(orgId) ?? throw new NotFoundDomainException(L.T("Organization does not exist: #{0}", orgId));
             myRole = RequireOrgAdmin(actor, orgId);
 
             // Detach from any previous organization so a book belongs to at most one organization cleanly
@@ -294,7 +294,7 @@ public sealed class OrgAndTokenService(
             }
         }
 
-        access.Log(actor, bookId, AuditAction.OrgBookAttached, $"{saved.Code}:{book.Code}", $"将账套 #{book.Id} ({book.Code}) 归属到组织 {saved.Code}", true, ip);
+        access.Log(actor, bookId, AuditAction.OrgBookAttached, $"{saved.Code}:{book.Code}", L.T("Assigned book #{0} ({1}) to organization {2}", book.Id, book.Code, saved.Code), true, ip);
         PublishEvent("org.book_attached", bookId, "Organization", saved.Id.ToString(), actorUserId, new { orgId = saved.Id, orgCode = saved.Code, bookId, bookCode = book.Code });
 
         return ToOrgDetailView(saved, myRole);
@@ -309,17 +309,17 @@ public sealed class OrgAndTokenService(
         OrgRole? myRole;
         lock (_orgWriteLock)
         {
-            var org = orgs.FindById(orgId) ?? throw new NotFoundDomainException($"组织不存在：#{orgId}");
+            var org = orgs.FindById(orgId) ?? throw new NotFoundDomainException(L.T("Organization does not exist: #{0}", orgId));
             myRole = RequireOrgAdmin(actor, orgId);
 
             if (!org.BookIds.Remove(bookId))
-                throw new NotFoundDomainException($"组织 {org.Code} 未关联账套 #{bookId}");
+                throw new NotFoundDomainException(L.T("Organization {0} is not linked to book #{1}", org.Code, bookId));
 
             org.UpdatedAtUtc = DateTime.UtcNow;
             saved = orgs.Update(org);
         }
 
-        access.Log(actor, bookId, AuditAction.OrgBookDetached, $"{saved.Code}:#{bookId}", $"从组织 {saved.Code} 解绑账套 #{bookId}", true, ip);
+        access.Log(actor, bookId, AuditAction.OrgBookDetached, $"{saved.Code}:#{bookId}", L.T("Unlinked book #{1} from organization {0}", saved.Code, bookId), true, ip);
         PublishEvent("org.book_detached", bookId, "Organization", saved.Id.ToString(), actorUserId, new { orgId = saved.Id, orgCode = saved.Code, bookId });
 
         return ToOrgDetailView(saved, myRole);
@@ -330,9 +330,9 @@ public sealed class OrgAndTokenService(
         var actor = access.RequireActiveUser(actorUserId);
         EnsureDefaultOrgSeeded();
 
-        var org = orgs.FindById(orgId) ?? throw new NotFoundDomainException($"组织不存在：#{orgId}");
+        var org = orgs.FindById(orgId) ?? throw new NotFoundDomainException(L.T("Organization does not exist: #{0}", orgId));
         if (!actor.IsSuperAdmin && orgs.FindMembership(orgId, actorUserId) == null)
-            throw new ForbiddenDomainException($"无权查看组织 {org.Code} 的成员列表");
+            throw new ForbiddenDomainException(L.T("No permission to view the member list of organization {0}", org.Code));
 
         var result = new List<OrgMemberView>();
         foreach (var m in orgs.ListMembers(orgId))
@@ -351,28 +351,28 @@ public sealed class OrgAndTokenService(
         var actor = access.RequireActiveUser(actorUserId);
         EnsureDefaultOrgSeeded();
 
-        var target = users.FindById(req.UserId) ?? throw new NotFoundDomainException($"用户不存在：#{req.UserId}");
+        var target = users.FindById(req.UserId) ?? throw new NotFoundDomainException(L.T("User does not exist: #{0}", req.UserId));
         if (!Enum.IsDefined(req.Role))
-            throw new ArgumentException($"无效的组织角色：{req.Role}");
+            throw new ArgumentException(L.T("Invalid organization role: {0}", req.Role));
 
         OrgMembership saved;
         Organization org;
         lock (_orgWriteLock)
         {
-            org = orgs.FindById(orgId) ?? throw new NotFoundDomainException($"组织不存在：#{orgId}");
+            org = orgs.FindById(orgId) ?? throw new NotFoundDomainException(L.T("Organization does not exist: #{0}", orgId));
             var actorRole = RequireOrgAdmin(actor, orgId);
             var existing = orgs.FindMembership(orgId, target.Id);
 
             // Only SuperAdmin or Org Owner can promote to Owner or demote an existing Owner
             var touchesOwner = req.Role == OrgRole.Owner || existing?.Role == OrgRole.Owner;
             if (touchesOwner && !actor.IsSuperAdmin && actorRole != OrgRole.Owner)
-                throw new ForbiddenDomainException("只有组织所有者（Owner）或超级管理员可以授予或调整 Owner 角色");
+                throw new ForbiddenDomainException(L.T("Only the organization owner (Owner) or a super administrator can grant or change the Owner role"));
 
             if (existing?.Role == OrgRole.Owner && req.Role != OrgRole.Owner)
             {
                 var ownerCount = orgs.ListMembers(orgId).Count(m => m.Role == OrgRole.Owner);
                 if (ownerCount <= 1)
-                    throw new ArgumentException($"组织 {org.Code} 至少需要保留一名 Owner");
+                    throw new ArgumentException(L.T("Organization {0} must keep at least one Owner", org.Code));
             }
 
             saved = orgs.UpsertMembership(new OrgMembership
@@ -384,7 +384,7 @@ public sealed class OrgAndTokenService(
             });
         }
 
-        access.Log(actor, null, AuditAction.OrgMemberUpdated, $"{org.Code}:{target.Username}", $"设置组织成员角色为 {saved.Role}", true, ip);
+        access.Log(actor, null, AuditAction.OrgMemberUpdated, $"{org.Code}:{target.Username}", L.T("Set the organization member role to {0}", saved.Role), true, ip);
         PublishEvent("org.member_updated", null, "Organization", org.Id.ToString(), actorUserId, new { orgId, userId = target.Id, role = saved.Role.ToString() });
 
         return new OrgMemberView(
@@ -396,29 +396,29 @@ public sealed class OrgAndTokenService(
         var actor = access.RequireActiveUser(actorUserId);
         EnsureDefaultOrgSeeded();
 
-        var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException($"用户不存在：#{targetUserId}");
+        var target = users.FindById(targetUserId) ?? throw new NotFoundDomainException(L.T("User does not exist: #{0}", targetUserId));
         Organization org;
         lock (_orgWriteLock)
         {
-            org = orgs.FindById(orgId) ?? throw new NotFoundDomainException($"组织不存在：#{orgId}");
+            org = orgs.FindById(orgId) ?? throw new NotFoundDomainException(L.T("Organization does not exist: #{0}", orgId));
             var actorRole = RequireOrgAdmin(actor, orgId);
             var existing = orgs.FindMembership(orgId, targetUserId)
-                ?? throw new NotFoundDomainException($"用户 {target.Username} 不是组织 {org.Code} 的成员");
+                ?? throw new NotFoundDomainException(L.T("User {0} is not a member of organization {1}", target.Username, org.Code));
 
             if (existing.Role == OrgRole.Owner)
             {
                 if (!actor.IsSuperAdmin && actorRole != OrgRole.Owner)
-                    throw new ForbiddenDomainException("只有组织所有者（Owner）或超级管理员可以移除 Owner 成员");
+                    throw new ForbiddenDomainException(L.T("Only the organization owner (Owner) or a super administrator can remove an Owner member"));
 
                 var ownerCount = orgs.ListMembers(orgId).Count(m => m.Role == OrgRole.Owner);
                 if (ownerCount <= 1)
-                    throw new ArgumentException($"组织 {org.Code} 至少需要保留一名 Owner");
+                    throw new ArgumentException(L.T("Organization {0} must keep at least one Owner", org.Code));
             }
 
             orgs.RemoveMembership(orgId, targetUserId);
         }
 
-        access.Log(actor, null, AuditAction.OrgMemberRemoved, $"{org.Code}:{target.Username}", "移出组织成员", true, ip);
+        access.Log(actor, null, AuditAction.OrgMemberRemoved, $"{org.Code}:{target.Username}", L.T("Removed from organization members"), true, ip);
         PublishEvent("org.member_removed", null, "Organization", org.Id.ToString(), actorUserId, new { orgId, userId = targetUserId });
     }
 
@@ -429,20 +429,20 @@ public sealed class OrgAndTokenService(
     public CreatedApiTokenView CreateToken(int userId, CreateApiTokenReq req, string? ip = null)
     {
         var actor = access.RequireActiveUser(userId);
-        var name = AccessControlService.NormalizeRequired(req.Name, "令牌名称");
+        var name = AccessControlService.NormalizeRequired(req.Name, L.T("Token name"));
         if (name.Length > 120)
-            throw new ArgumentException("令牌名称长度不能超过 120 个字符");
+            throw new ArgumentException(L.T("The token name cannot be longer than 120 characters"));
 
         var now = DateTime.UtcNow;
         var activeCount = tokens.ListByUser(userId).Count(t => t.RevokedAtUtc == null && (!t.ExpiresAtUtc.HasValue || t.ExpiresAtUtc.Value > now));
         if (activeCount >= MaxActiveTokensPerUser)
-            throw new ConflictDomainException($"每个用户最多只能保留 {MaxActiveTokensPerUser} 个有效个人 API 令牌");
+            throw new ConflictDomainException(L.T("Each user can keep at most {0} active personal API tokens", MaxActiveTokensPerUser));
 
         DateTime? expiresAtUtc = null;
         if (req.ExpiresInDays is int days)
         {
             if (days <= 0 || days > 3650)
-                throw new ArgumentException("令牌有效天数（ExpiresInDays）必须在 1 到 3650 天之间");
+                throw new ArgumentException(L.T("The token validity in days (ExpiresInDays) must be between 1 and 3650"));
             expiresAtUtc = now.AddDays(days);
         }
 
@@ -464,7 +464,7 @@ public sealed class OrgAndTokenService(
             CreatedAtUtc = now
         });
 
-        access.Log(actor, null, AuditAction.ApiTokenCreated, saved.Prefix, $"创建个人 API 令牌 #{saved.Id}（{saved.Name}，作用域 {string.Join(",", saved.Scopes)}）", true, ip);
+        access.Log(actor, null, AuditAction.ApiTokenCreated, saved.Prefix, L.T("Created personal API token #{0} ({1}, scope {2})", saved.Id, saved.Name, string.Join(",", saved.Scopes)), true, ip);
         PublishEvent("token.created", null, "PersonalApiToken", saved.Id.ToString(), userId, new { saved.Id, saved.Name, saved.Prefix, saved.Scopes, saved.ExpiresAtUtc });
 
         return new CreatedApiTokenView(saved, rawToken);
@@ -479,9 +479,9 @@ public sealed class OrgAndTokenService(
     public void RevokeToken(int userId, int tokenId, string? ip = null)
     {
         var actor = access.RequireActiveUser(userId);
-        var token = tokens.FindById(tokenId) ?? throw new NotFoundDomainException($"API 令牌不存在：#{tokenId}");
+        var token = tokens.FindById(tokenId) ?? throw new NotFoundDomainException(L.T("API token does not exist: #{0}", tokenId));
         if (token.UserId != userId && !actor.IsSuperAdmin)
-            throw new ForbiddenDomainException("无权吊销其他用户的 API 令牌");
+            throw new ForbiddenDomainException(L.T("No permission to revoke the API tokens of other users"));
 
         if (token.RevokedAtUtc == null)
         {
@@ -489,7 +489,7 @@ public sealed class OrgAndTokenService(
             tokens.Update(token);
         }
 
-        access.Log(actor, null, AuditAction.ApiTokenRevoked, token.Prefix, $"吊销个人 API 令牌 #{token.Id}（{token.Name}）", true, ip);
+        access.Log(actor, null, AuditAction.ApiTokenRevoked, token.Prefix, L.T("Revoked personal API token #{0} ({1})", token.Id, token.Name), true, ip);
         PublishEvent("token.revoked", null, "PersonalApiToken", token.Id.ToString(), userId, new { token.Id, token.Prefix, token.Name });
     }
 
@@ -523,19 +523,19 @@ public sealed class OrgAndTokenService(
     public SyncDevice RegisterOrHeartbeat(int userId, SyncDeviceReq req, string? ip = null)
     {
         var actor = access.RequireActiveUser(userId);
-        var deviceKey = AccessControlService.NormalizeRequired(req.DeviceKey, "设备标识（DeviceKey）");
-        var deviceName = AccessControlService.NormalizeRequired(req.DeviceName, "设备名称（DeviceName）");
+        var deviceKey = AccessControlService.NormalizeRequired(req.DeviceKey, L.T("Device identifier (DeviceKey)"));
+        var deviceName = AccessControlService.NormalizeRequired(req.DeviceName, L.T("Device name (DeviceName)"));
         if (deviceKey.Length > 128)
-            throw new ArgumentException("设备标识（DeviceKey）长度不能超过 128 个字符");
+            throw new ArgumentException(L.T("The device identifier (DeviceKey) cannot be longer than 128 characters"));
         if (deviceName.Length > 160)
-            throw new ArgumentException("设备名称（DeviceName）长度不能超过 160 个字符");
+            throw new ArgumentException(L.T("The device name (DeviceName) cannot be longer than 160 characters"));
 
         var now = DateTime.UtcNow;
         var existing = devices.FindByUserAndKey(userId, deviceKey);
         if (existing != null)
         {
             if (existing.Revoked)
-                throw new ForbiddenDomainException($"同步设备 {existing.DeviceName}（{existing.DeviceKey}）已被吊销，请重新注册新设备");
+                throw new ForbiddenDomainException(L.T("Sync device {0} ({1}) has been revoked; register a new device", existing.DeviceName, existing.DeviceKey));
 
             existing.DeviceName = deviceName;
             if (req.Platform != null) existing.Platform = req.Platform.Trim();
@@ -559,7 +559,7 @@ public sealed class OrgAndTokenService(
             CreatedAtUtc = now
         });
 
-        access.Log(actor, null, AuditAction.SyncDeviceRegistered, created.DeviceKey, $"注册同步设备 #{created.Id} {created.DeviceName}（{created.Platform} {created.AppVersion}）", true, ip);
+        access.Log(actor, null, AuditAction.SyncDeviceRegistered, created.DeviceKey, L.T("Registered sync device #{0} {1} ({2} {3})", created.Id, created.DeviceName, created.Platform, created.AppVersion), true, ip);
         PublishEvent("device.registered", null, "SyncDevice", created.Id.ToString(), userId, new { created.Id, created.DeviceKey, created.DeviceName, created.Platform, created.AppVersion });
 
         return created;
@@ -574,9 +574,9 @@ public sealed class OrgAndTokenService(
     public void RevokeDevice(int userId, int deviceId, string? ip = null)
     {
         var actor = access.RequireActiveUser(userId);
-        var device = devices.FindById(deviceId) ?? throw new NotFoundDomainException($"同步设备不存在：#{deviceId}");
+        var device = devices.FindById(deviceId) ?? throw new NotFoundDomainException(L.T("Sync device does not exist: #{0}", deviceId));
         if (device.UserId != userId && !actor.IsSuperAdmin)
-            throw new ForbiddenDomainException("无权吊销其他用户的同步设备");
+            throw new ForbiddenDomainException(L.T("No permission to revoke the sync devices of other users"));
 
         if (!device.Revoked)
         {
@@ -584,7 +584,7 @@ public sealed class OrgAndTokenService(
             devices.Update(device);
         }
 
-        access.Log(actor, null, AuditAction.SyncDeviceRevoked, device.DeviceKey, $"吊销同步设备 #{device.Id} {device.DeviceName}", true, ip);
+        access.Log(actor, null, AuditAction.SyncDeviceRevoked, device.DeviceKey, L.T("Revoked sync device #{0} {1}", device.Id, device.DeviceName), true, ip);
         PublishEvent("device.revoked", null, "SyncDevice", device.Id.ToString(), userId, new { device.Id, device.DeviceKey, device.DeviceName });
     }
 
@@ -597,7 +597,7 @@ public sealed class OrgAndTokenService(
         var mem = orgs.FindMembership(orgId, actor.Id);
         if (actor.IsSuperAdmin) return mem?.Role ?? OrgRole.Owner;
         if (mem == null || mem.Role is not (OrgRole.Owner or OrgRole.Admin))
-            throw new ForbiddenDomainException("需要组织管理员（Owner / Admin）权限才能执行此操作");
+            throw new ForbiddenDomainException(L.T("Organization administrator (Owner / Admin) permission is needed for this action"));
         return mem.Role;
     }
 
@@ -630,9 +630,9 @@ public sealed class OrgAndTokenService(
 
     static string NormalizeOrgCode(string? raw)
     {
-        var code = AccessControlService.NormalizeRequired(raw, "组织代码").ToUpperInvariant();
+        var code = AccessControlService.NormalizeRequired(raw, L.T("Organization code")).ToUpperInvariant();
         if (code.Length > 24 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_')))
-            throw new ArgumentException("组织代码仅允许 1-24 位字母、数字、连字符或下划线");
+            throw new ArgumentException(L.T("The organization code only allows 1-24 letters, digits, hyphens or underscores"));
         return code;
     }
 
@@ -640,7 +640,7 @@ public sealed class OrgAndTokenService(
     {
         var plan = string.IsNullOrWhiteSpace(raw) ? "standard" : raw.Trim().ToLowerInvariant();
         if (!ValidPlans.Contains(plan))
-            throw new ArgumentException($"未知的组织套餐：{plan}（可选：free / starter / standard / pro / enterprise）");
+            throw new ArgumentException(L.T("Unknown organization plan: {0} (available: free / starter / standard / pro / enterprise)", plan));
         return plan;
     }
 
@@ -648,7 +648,7 @@ public sealed class OrgAndTokenService(
     {
         var email = raw?.Trim().ToLowerInvariant() ?? "";
         if (email.Length > 0 && (!email.Contains('@') || email.Length > 200))
-            throw new ArgumentException($"账单邮箱格式无效：{raw}");
+            throw new ArgumentException(L.T("Invalid billing email format: {0}", raw));
         return email;
     }
 

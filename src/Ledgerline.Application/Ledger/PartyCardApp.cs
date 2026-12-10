@@ -40,7 +40,7 @@ public sealed class PartyCardApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.ArRead, gl => Card(gl, Named(gl, name)));
 
     public PartyCardView SetCard(Caller c, string name, PartyCardReq r) =>
-        exec.Write(c, r.Vendor != null && r.Customer == null ? Permissions.ApWrite : Permissions.ArWrite, ApprovalRequirement.Exempt("主数据维护"),
+        exec.Write(c, r.Vendor != null && r.Customer == null ? Permissions.ApWrite : Permissions.ArWrite, ApprovalRequirement.Exempt(L.T("Master data maintenance")),
             AuditAction.FinancePartyCardSaved, gl => Card(gl, PartyCardOps.SetCard(gl, Named(gl, name), r)), v => $"{v.Code} {v.Name}");
 
     public PartyLookupsView Lookups(Caller c) =>
@@ -55,11 +55,11 @@ public sealed class PartyCardApp(BookCommandExecutor exec)
 
     /// 新建或修改一行查找表；返回保存后的那一行（各表的行形状不同）。
     public object PutLookup(Caller c, string table, string code, LookupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinancePartyLookupSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinancePartyLookupSaved,
             gl => Snapshot.Copy(PartyCardOps.PutLookup(gl.M, table, code, r)), _ => $"{table} / {code}");
 
     static Contact Named(GlBook gl, string name) =>
-        gl.M.Contacts.ByName(name) ?? throw new ArgumentException($"找不到往来方：{name}");
+        gl.M.Contacts.ByName(name) ?? throw new ArgumentException(L.T("Customer/vendor not found: {0}", name));
 
     static CustomerSideView Customer(PartySide s) => new(
         s.No, N(s.Blocked.Text()), N(s.PersonCode), N(s.ResponsibilityCenter), N(s.ServiceZone), N(s.DocSendingProfile),
@@ -91,7 +91,7 @@ public sealed class PartyCardApp(BookCommandExecutor exec)
             c.CreditLimit, c.ApplyToOldest ? "apply-to-oldest" : "manual",
             c.IsCustomer ? Customer(c.Cust) : null, c.IsVendor ? Vendor(c.Vend) : null,
             Snapshot.CopyAll(c.People),
-            new[] { ("部门", dims.Dept), ("项目", dims.Project) }
+            new[] { (L.T("Department"), dims.Dept), (L.T("Project"), dims.Project) }
                 .Select(d => new DefaultDimensionView(d.Item1, d.Item2, N(c.DimRules.FirstOrDefault(r => r.Dimension == d.Item1)?.ValuePosting.Text() ?? "")))
                 .Where(d => d.Value != null || d.ValuePosting != null).ToList());
     }

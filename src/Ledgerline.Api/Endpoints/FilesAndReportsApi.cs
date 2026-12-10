@@ -107,7 +107,7 @@ public static class FilesAndReportsApi
                     "html" or "print" => Results.Content(
                         reports.ExportPrintHtml(report),
                         "text/html; charset=utf-8"),
-                    _ => throw new ArgumentException($"不支持的导出格式：{format}（支持：csv / excel / html）")
+                    _ => throw new ArgumentException(L.T("Unsupported export format: {0} (supported: csv / excel / html)", format))
                 };
                 if (fmt is "html" or "print") output.Printed(caller, report.Title);
                 else output.Exported(caller, report.Title, $"{report.Code}-{stamp}.{(fmt == "csv" ? "csv" : "xls")}");

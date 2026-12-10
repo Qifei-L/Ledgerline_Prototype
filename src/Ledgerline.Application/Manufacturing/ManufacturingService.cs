@@ -203,8 +203,8 @@ public sealed class ManufacturingService(
     const int MaxBomDepth = 50;
     readonly object _opLock = new();
 
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改生产记录，不过账");
-    static readonly ApprovalRequirement MfgPosting = ApprovalRequirement.Exempt("生产领料、工费、完工、委外结算凭证，沿用原来不走审批");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Changes production records only; nothing is posted")));
+    static ApprovalRequirement MfgPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Production consumption, labor, output and subcontracting settlement vouchers keep the original no-approval behavior")));
 
     // ---------- Production BOM CRUD & Certification ----------
 
@@ -215,9 +215,9 @@ public sealed class ManufacturingService(
         exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgBomCreated, gl =>
     {
         var bookId = caller.BookId;
-        var code = NormalizeCode(req.Code, "BOM 编号");
-        var version = string.IsNullOrWhiteSpace(req.Version) ? "V1" : NormalizeCode(req.Version, "BOM 版本");
-        var parentItem = NormalizeItemKey(req.ParentItemCode, "父项物料编码");
+        var code = NormalizeCode(req.Code, L.T("BOM no."));
+        var version = string.IsNullOrWhiteSpace(req.Version) ? "V1" : NormalizeCode(req.Version, L.T("BOM version"));
+        var parentItem = NormalizeItemKey(req.ParentItemCode, L.T("Parent item code"));
         var status = string.IsNullOrWhiteSpace(req.Status) ? BomStatus.New : ParseBomStatus(req.Status);
         var lines = NormalizeAndValidateBomLines(parentItem, req.Lines);
 
@@ -225,7 +225,7 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             if (store.FindBomByCodeVersion(bookId, code, version) != null)
-                throw new ConflictDomainException($"生产 BOM 已存在：{code} ({version})");
+                throw new ConflictDomainException(L.T("Production BOM already exists: {0} ({1})", code, version));
 
             var candidate = new ProductionBom
             {
@@ -255,13 +255,13 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             var existing = store.FindBomById(bookId, bomId)
-                ?? throw new NotFoundDomainException($"生产 BOM 不存在：#{bomId}");
+                ?? throw new NotFoundDomainException(L.T("Production BOM does not exist: #{0}", bomId));
 
             if (existing.Status == BomStatus.Closed && req.Status == null)
-                throw new ArgumentException($"生产 BOM {existing.Code} ({existing.Version}) 已关闭，无法修改");
+                throw new ArgumentException(L.T("Production BOM {0} ({1}) is closed and cannot be changed", existing.Code, existing.Version));
 
             if (req.ParentItemCode != null)
-                existing.ParentItemCode = NormalizeItemKey(req.ParentItemCode, "父项物料编码");
+                existing.ParentItemCode = NormalizeItemKey(req.ParentItemCode, L.T("Parent item code"));
             if (req.EffectiveFrom is DateTime eff)
                 existing.EffectiveFrom = eff.Date;
             if (req.Lines != null)
@@ -288,10 +288,10 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             var bom = store.FindBomById(bookId, bomId)
-                ?? throw new NotFoundDomainException($"生产 BOM 不存在：#{bomId}");
+                ?? throw new NotFoundDomainException(L.T("Production BOM does not exist: #{0}", bomId));
 
             if (bom.Status == BomStatus.Closed)
-                throw new ArgumentException($"生产 BOM {bom.Code} ({bom.Version}) 已关闭，不能认证");
+                throw new ArgumentException(L.T("Production BOM {0} ({1}) is closed and cannot be certified", bom.Code, bom.Version));
 
             ValidateBomLines(bom.ParentItemCode, bom.Lines);
             bom.Status = BomStatus.Certified;
@@ -309,7 +309,7 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             var bom = store.FindBomById(caller.BookId, bomId)
-                ?? throw new NotFoundDomainException($"生产 BOM 不存在：#{bomId}");
+                ?? throw new NotFoundDomainException(L.T("Production BOM does not exist: #{0}", bomId));
 
             bom.Status = BomStatus.Closed;
             saved = store.UpdateBom(bom);
@@ -329,15 +329,15 @@ public sealed class ManufacturingService(
         gl.M.RequireModuleFeature(ModuleFeature.Routings);
         var bookId = caller.BookId;
 
-        var code = NormalizeCode(req.Code, "工作中心编号");
-        var name = AccessControlService.NormalizeRequired(req.Name, "工作中心名称");
+        var code = NormalizeCode(req.Code, L.T("Work center no."));
+        var name = AccessControlService.NormalizeRequired(req.Name, L.T("Work center name"));
         ValidateWorkCenterRates(req.CapacityMinutesPerDay, req.DirectCostPerMinute, req.OverheadRatePct);
 
         WorkCenter created;
         lock (_opLock)
         {
             if (store.WorkCenterCodeExists(bookId, code))
-                throw new ConflictDomainException($"工作中心编号已存在：{code}");
+                throw new ConflictDomainException(L.T("Work center no. already exists: {0}", code));
 
             created = store.AddWorkCenter(new WorkCenter
             {
@@ -363,9 +363,9 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             var wc = store.FindWorkCenterById(caller.BookId, workCenterId)
-                ?? throw new NotFoundDomainException($"工作中心不存在：#{workCenterId}");
+                ?? throw new NotFoundDomainException(L.T("Work center does not exist: #{0}", workCenterId));
 
-            if (req.Name != null) wc.Name = AccessControlService.NormalizeRequired(req.Name, "工作中心名称");
+            if (req.Name != null) wc.Name = AccessControlService.NormalizeRequired(req.Name, L.T("Work center name"));
             if (req.CapacityMinutesPerDay is decimal cap) wc.CapacityMinutesPerDay = cap;
             if (req.DirectCostPerMinute is decimal direct) wc.DirectCostPerMinute = direct;
             if (req.OverheadRatePct is decimal ovhd) wc.OverheadRatePct = ovhd;
@@ -389,15 +389,15 @@ public sealed class ManufacturingService(
         gl.M.RequireModuleFeature(ModuleFeature.Routings);
         var bookId = caller.BookId;
 
-        var code = NormalizeCode(req.Code, "工艺路线编号");
-        var version = string.IsNullOrWhiteSpace(req.Version) ? "V1" : NormalizeCode(req.Version, "工艺路线版本");
+        var code = NormalizeCode(req.Code, L.T("Routing no."));
+        var version = string.IsNullOrWhiteSpace(req.Version) ? "V1" : NormalizeCode(req.Version, L.T("Routing version"));
         var status = string.IsNullOrWhiteSpace(req.Status) ? BomStatus.New : ParseBomStatus(req.Status);
 
         Routing created;
         lock (_opLock)
         {
             if (store.FindRoutingByCodeVersion(bookId, code, version) != null)
-                throw new ConflictDomainException($"工艺路线已存在：{code} ({version})");
+                throw new ConflictDomainException(L.T("Routing already exists: {0} ({1})", code, version));
 
             var ops = NormalizeAndValidateRoutingOps(bookId, req.Operations, requireUnblockedWorkCenters: status == BomStatus.Certified);
 
@@ -424,10 +424,10 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             var rtg = store.FindRoutingById(bookId, routingId)
-                ?? throw new NotFoundDomainException($"工艺路线不存在：#{routingId}");
+                ?? throw new NotFoundDomainException(L.T("Routing does not exist: #{0}", routingId));
 
             if (rtg.Status == BomStatus.Closed && req.Status == null)
-                throw new ArgumentException($"工艺路线 {rtg.Code} ({rtg.Version}) 已关闭，无法修改");
+                throw new ArgumentException(L.T("Routing {0} ({1}) is closed and cannot be changed", rtg.Code, rtg.Version));
 
             if (req.Status != null)
                 rtg.Status = ParseBomStatus(req.Status);
@@ -452,10 +452,10 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             var rtg = store.FindRoutingById(bookId, routingId)
-                ?? throw new NotFoundDomainException($"工艺路线不存在：#{routingId}");
+                ?? throw new NotFoundDomainException(L.T("Routing does not exist: #{0}", routingId));
 
             if (rtg.Status == BomStatus.Closed)
-                throw new ArgumentException($"工艺路线 {rtg.Code} ({rtg.Version}) 已关闭，不能认证");
+                throw new ArgumentException(L.T("Routing {0} ({1}) is closed and cannot be certified", rtg.Code, rtg.Version));
 
             ValidateExistingRoutingOps(bookId, rtg.Operations, requireUnblockedWorkCenters: true);
             rtg.Status = BomStatus.Certified;
@@ -484,14 +484,14 @@ public sealed class ManufacturingService(
         decimal lotSize,
         DateTime? asOfDate)
     {
-        if (!string.IsNullOrWhiteSpace(routingCode)) gl.M.RequireModuleFeature(ModuleFeature.Routings, "不能按工艺路线算成本");
+        if (!string.IsNullOrWhiteSpace(routingCode)) gl.M.RequireModuleFeature(ModuleFeature.Routings, L.T("Cannot calculate cost by routing"));
         if (string.IsNullOrWhiteSpace(bomCode))
-            throw new ArgumentException("BOM 编号（bomCode）不能为空");
+            throw new ArgumentException(L.T("The BOM no. (bomCode) cannot be empty"));
         if (lotSize <= 0m)
-            throw new ArgumentException("批量大小（lotSize）必须大于 0");
+            throw new ArgumentException(L.T("The lot size (lotSize) must be greater than 0"));
 
         var asOf = (asOfDate ?? exec.TodayInBook(bookId)).Date;
-        var normBomCode = NormalizeCode(bomCode, "BOM 编号");
+        var normBomCode = NormalizeCode(bomCode, L.T("BOM no."));
 
         int decimals;
         Dictionary<string, decimal> itemCostMap;
@@ -501,7 +501,7 @@ public sealed class ManufacturingService(
         }
 
         var bom = ResolveBomForUse(bookId, normBomCode, asOf, requireCertified: false)
-            ?? throw new NotFoundDomainException($"找不到生产 BOM：{normBomCode}");
+            ?? throw new NotFoundDomainException(L.T("Production BOM not found: {0}", normBomCode));
 
         var memo = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
         var visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { bom.ParentItemCode };
@@ -535,9 +535,9 @@ public sealed class ManufacturingService(
 
         if (!string.IsNullOrWhiteSpace(routingCode))
         {
-            var normRtgCode = NormalizeCode(routingCode, "工艺路线编号");
+            var normRtgCode = NormalizeCode(routingCode, L.T("Routing no."));
             var routing = ResolveRoutingForUse(bookId, normRtgCode, requireCertified: false)
-                ?? throw new NotFoundDomainException($"找不到工艺路线：{normRtgCode}");
+                ?? throw new NotFoundDomainException(L.T("Routing not found: {0}", normRtgCode));
 
             resolvedRtgCode = routing.Code;
             resolvedRtgVersion = routing.Version;
@@ -545,7 +545,7 @@ public sealed class ManufacturingService(
             foreach (var op in routing.Operations.OrderBy(o => o.OpNo))
             {
                 var wc = store.FindWorkCenterByCode(bookId, op.WorkCenterCode)
-                    ?? throw new NotFoundDomainException($"工序 {op.OpNo} 引用的工作中心不存在：{op.WorkCenterCode}");
+                    ?? throw new NotFoundDomainException(L.T("The work center referenced by operation {0} does not exist: {1}", op.OpNo, op.WorkCenterCode));
 
                 var minsPerUnit = Round6((op.SetupMinutes / lotSize) + op.RunMinutesPerUnit);
                 decimal opDirect = 0m;
@@ -628,7 +628,7 @@ public sealed class ManufacturingService(
         foreach (var d in manualDemands)
         {
             if (d.Quantity <= 0m)
-                throw new ArgumentException($"MRP 需求数量必须大于 0（物料：{d.ItemCode}）");
+                throw new ArgumentException(L.T("The MRP demand quantity must be greater than 0 (item: {0})", d.ItemCode));
         }
 
         var allBoms = store.ListBoms(bookId);
@@ -645,7 +645,7 @@ public sealed class ManufacturingService(
         foreach (var ord in allProdOrders) orderKeys.Add(ord.ItemCode);
 
         var manualKeySet = new HashSet<string>(
-            manualDemands.Select(d => NormalizeItemKey(d.ItemCode, "物料编码")),
+            manualDemands.Select(d => NormalizeItemKey(d.ItemCode, L.T("Material code"))),
             StringComparer.OrdinalIgnoreCase);
 
         var onHandByItem = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
@@ -716,7 +716,7 @@ public sealed class ManufacturingService(
 
         string CanonicalKey(string raw)
         {
-            var norm = NormalizeItemKey(raw, "物料编码");
+            var norm = NormalizeItemKey(raw, L.T("Material code"));
             return aliasToCanonical.TryGetValue(norm, out var mapped) ? mapped : norm;
         }
 
@@ -776,7 +776,7 @@ public sealed class ManufacturingService(
             {
                 var (itemCode, reqQty, dueDate, depth) = queue.Dequeue();
                 if (depth > MaxBomDepth)
-                    throw new ArgumentException($"MRP BOM 展开超过最大层级限制（{MaxBomDepth}）：{itemCode}");
+                    throw new ArgumentException(L.T("The MRP BOM explosion exceeds the maximum level ({0}): {1}", MaxBomDepth, itemCode));
 
                 if (reqQty > 0m)
                     grossDemand[itemCode] = grossDemand.GetValueOrDefault(itemCode) + reqQty;
@@ -873,46 +873,46 @@ public sealed class ManufacturingService(
 
     public ProductionOrder GetOrder(Caller caller, int orderId) =>
         exec.Read(caller, Permissions.GlRead, gl => Snapshot.Copy(store.FindProductionOrderById(caller.BookId, orderId)
-            ?? throw new NotFoundDomainException($"生产订单不存在：#{orderId}")));
+            ?? throw new NotFoundDomainException(L.T("Production order does not exist: #{0}", orderId))));
 
     public ProductionOrder CreateOrder(Caller caller, CreateProductionOrderReq req) =>
         exec.Write(caller, Permissions.GlPost, NoPosting, AuditAction.MfgOrderCreated, gl =>
     {
         var bookId = caller.BookId;
         if (req.Quantity <= 0m)
-            throw new ArgumentException("生产订单数量（Quantity）必须大于 0");
+            throw new ArgumentException(L.T("The production order quantity (Quantity) must be greater than 0"));
 
-        var itemCode = NormalizeItemKey(req.ItemCode, "产成品物料编码");
-        var bomCode = NormalizeCode(req.BomCode, "BOM 编号");
-        var routingCode = string.IsNullOrWhiteSpace(req.RoutingCode) ? null : NormalizeCode(req.RoutingCode, "工艺路线编号");
-        if (routingCode != null) gl.M.RequireModuleFeature(ModuleFeature.Routings, "生产订单不能带工艺路线");
+        var itemCode = NormalizeItemKey(req.ItemCode, L.T("Finished item code"));
+        var bomCode = NormalizeCode(req.BomCode, L.T("BOM no."));
+        var routingCode = string.IsNullOrWhiteSpace(req.RoutingCode) ? null : NormalizeCode(req.RoutingCode, L.T("Routing no."));
+        if (routingCode != null) gl.M.RequireModuleFeature(ModuleFeature.Routings, L.T("A production order cannot carry a routing"));
         var initialStatus = string.IsNullOrWhiteSpace(req.Status)
             ? ProductionOrderStatus.Planned
             : ParseOrderStatus(req.Status);
 
         if (initialStatus is ProductionOrderStatus.Released or ProductionOrderStatus.Finished or ProductionOrderStatus.Cancelled)
-            throw new ArgumentException("新建生产订单初始状态仅允许 Planned 或 FirmPlanned，请通过专门流程接口下达或完工");
+            throw new ArgumentException(L.T("A new production order can only start as Planned or FirmPlanned; release or finish it through the dedicated process"));
 
         ProductionOrder created;
         lock (_opLock)
         {
             var bom = ResolveBomForUse(bookId, bomCode, req.DueDate.Date, requireCertified: false)
-                ?? throw new NotFoundDomainException($"找不到生产 BOM：{bomCode}");
+                ?? throw new NotFoundDomainException(L.T("Production BOM not found: {0}", bomCode));
 
             if (routingCode != null && ResolveRoutingForUse(bookId, routingCode, requireCertified: false) == null)
-                throw new NotFoundDomainException($"找不到工艺路线：{routingCode}");
+                throw new NotFoundDomainException(L.T("Routing not found: {0}", routingCode));
 
             var no = string.IsNullOrWhiteSpace(req.No)
                 ? GenerateNextProductionOrderNo(bookId)
-                : NormalizeCode(req.No, "生产订单号");
+                : NormalizeCode(req.No, L.T("Production order no."));
 
             if (store.FindProductionOrderByNo(bookId, no) != null)
-                throw new ConflictDomainException($"生产订单号已存在：{no}");
+                throw new ConflictDomainException(L.T("Production order no. already exists: {0}", no));
 
             var locationCode = "";
             if (!string.IsNullOrWhiteSpace(req.LocationCode))
             {
-                var locId = gl.M.RequireLocationId(req.LocationCode, $"创建生产订单 {no}");
+                var locId = gl.M.RequireLocationId(req.LocationCode, L.T("Create production order {0}", no));
                 var loc = gl.M.LocationById(locId.Value);
                 locationCode = !string.IsNullOrWhiteSpace(loc?.Code) ? loc.Code : (loc?.Name ?? req.LocationCode.Trim());
             }
@@ -920,7 +920,7 @@ public sealed class ManufacturingService(
             decimal stdUnitCost;
             if (req.StandardUnitCostOverride is decimal ov)
             {
-                if (ov < 0m) throw new ArgumentException("标准单位成本不能为负数");
+                if (ov < 0m) throw new ArgumentException(L.T("The standard unit cost cannot be negative"));
                 stdUnitCost = ov;
             }
             else
@@ -963,19 +963,19 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             var order = store.FindProductionOrderById(bookId, orderId)
-                ?? throw new NotFoundDomainException($"生产订单不存在：#{orderId}");
+                ?? throw new NotFoundDomainException(L.T("Production order does not exist: #{0}", orderId));
 
             if (order.Status is not (ProductionOrderStatus.Planned or ProductionOrderStatus.FirmPlanned))
-                throw new ArgumentException($"生产订单 {order.No} 当前状态为 {order.Status}，只有 Planned / FirmPlanned 状态才能下达");
+                throw new ArgumentException(L.T("Production order {0} has status {1}; only Planned / FirmPlanned can be released", order.No, order.Status));
 
             var bom = store.FindLatestCertifiedBom(bookId, order.BomCode, order.DueDate)
                 ?? store.FindLatestCertifiedBom(bookId, order.BomCode, null)
-                ?? throw new ArgumentException($"生产 BOM {order.BomCode} 尚未认证（Certified），无法下达生产订单");
+                ?? throw new ArgumentException(L.T("Production BOM {0} is not certified (Certified); the production order cannot be released", order.BomCode));
 
             if (!string.IsNullOrWhiteSpace(order.RoutingCode))
             {
                 var rtg = store.FindLatestCertifiedRouting(bookId, order.RoutingCode)
-                    ?? throw new ArgumentException($"工艺路线 {order.RoutingCode} 尚未认证（Certified），无法下达生产订单");
+                    ?? throw new ArgumentException(L.T("Routing {0} is not certified (Certified); the production order cannot be released", order.RoutingCode));
                 ValidateExistingRoutingOps(bookId, rtg.Operations, requireUnblockedWorkCenters: true);
             }
 
@@ -998,9 +998,9 @@ public sealed class ManufacturingService(
     {
         var bookId = caller.BookId;
         if (req.GoodQty < 0m || req.ScrapQty < 0m || req.MaterialCost < 0m || req.SetupMinutes < 0m || req.RunMinutes < 0m)
-            throw new ArgumentException("报工数量、报废数量、材料成本与工时均不能为负数");
+            throw new ArgumentException(L.T("Output quantity, scrap quantity, material cost and hours cannot be negative"));
         if (req.CapacityCostOverride is < 0m)
-            throw new ArgumentException("产能成本覆盖值不能为负数");
+            throw new ArgumentException(L.T("The capacity cost override cannot be negative"));
 
         var hasConsumptions = req.Consumptions is { Count: > 0 };
         if (hasConsumptions)
@@ -1008,15 +1008,15 @@ public sealed class ManufacturingService(
             foreach (var c in req.Consumptions!)
             {
                 if (string.IsNullOrWhiteSpace(c.ItemCode))
-                    throw new ArgumentException("领料明细的物料编码（ItemCode）不能为空");
+                    throw new ArgumentException(L.T("The item code (ItemCode) of a consumption line cannot be empty"));
                 if (c.Qty <= 0m)
-                    throw new ArgumentException($"领料数量必须大于 0（物料：{c.ItemCode}）");
+                    throw new ArgumentException(L.T("The consumption quantity must be greater than 0 (item: {0})", c.ItemCode));
             }
         }
 
         if (req.GoodQty == 0m && req.ScrapQty == 0m && req.MaterialCost == 0m && req.SetupMinutes == 0m && req.RunMinutes == 0m
             && (req.CapacityCostOverride ?? 0m) == 0m && !hasConsumptions)
-            throw new ArgumentException("车间报工至少需提供一项正数产出、报废、领料、材料成本或工时");
+            throw new ArgumentException(L.T("Shop-floor reporting needs at least one positive output, scrap, consumption, material cost or hours"));
 
         ProductionOrder saved;
         decimal addedMaterial;
@@ -1025,10 +1025,10 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             var order = store.FindProductionOrderById(bookId, orderId)
-                ?? throw new NotFoundDomainException($"生产订单不存在：#{orderId}");
+                ?? throw new NotFoundDomainException(L.T("Production order does not exist: #{0}", orderId));
 
             if (order.Status != ProductionOrderStatus.Released)
-                throw new ArgumentException($"生产订单 {order.No} 当前状态为 {order.Status}，只有 Released 状态才能进行车间报工");
+                throw new ArgumentException(L.T("Production order {0} has status {1}; shop-floor reporting is only possible when it is Released", order.No, order.Status));
 
             // Resolve BOM & capacity inputs before acquiring gl lock
             ProductionBom? bomForAutoConsume = null;
@@ -1053,12 +1053,12 @@ public sealed class ManufacturingService(
                     }
 
                     if (string.IsNullOrWhiteSpace(wcCode))
-                        throw new ArgumentException("申报工时（SetupMinutes / RunMinutes）时必须指定 WorkCenterCode 或关联工艺路线的 OperationNo");
+                        throw new ArgumentException(L.T("When reporting hours (SetupMinutes / RunMinutes), WorkCenterCode or the OperationNo of the routing must be given"));
 
                     var wc = store.FindWorkCenterByCode(bookId, wcCode)
-                        ?? throw new NotFoundDomainException($"工作中心不存在：{wcCode}");
+                        ?? throw new NotFoundDomainException(L.T("Work center does not exist: {0}", wcCode));
                     if (wc.Blocked)
-                        throw new ArgumentException($"工作中心 {wc.Code} 已冻结，无法报工");
+                        throw new ArgumentException(L.T("Work center {0} is blocked and cannot be reported to", wc.Code));
 
                     var direct = totalMins * wc.DirectCostPerMinute;
                     var overhead = direct * (wc.OverheadRatePct / 100m);
@@ -1106,20 +1106,20 @@ public sealed class ManufacturingService(
                 if (consumeEntries.Count > 0 || addedCapacity > 0m)
                 {
                     var postingDate = ResolvePostingDate(gl, bookId, req.PostingDate);
-                    var wipAcc = ResolveAccount(gl, req.WipAccountCode, "生产成本/在产品(WIP)", ["1401", "1403", "1405"], '1');
+                    var wipAcc = ResolveAccount(gl, req.WipAccountCode, L.T("Production cost/work in process (WIP)"), ["1401", "1403", "1405"], '1');
 
                     string? locName = null;
                     if (consumeEntries.Count > 0)
                     {
                         var requestedLoc = string.IsNullOrWhiteSpace(req.LocationCode) ? order.LocationCode : req.LocationCode;
-                        var locId = gl.M.RequireLocationId(requestedLoc, $"生产领料 {order.No}");
+                        var locId = gl.M.RequireLocationId(requestedLoc, L.T("Production consumption {0}", order.No));
                         locName = gl.M.LocName(locId.Value);
                     }
 
                     string? capOffsetAcc = null;
                     if (addedCapacity > 0m)
                     {
-                        capOffsetAcc = ResolveAccount(gl, req.CapacityOffsetAccountCode, "生产工费分配/应付职工薪酬", ["2211", "6602", "2241"], '2');
+                        capOffsetAcc = ResolveAccount(gl, req.CapacityOffsetAccountCode, L.T("Production labor allocation/payroll payable"), ["2211", "6602", "2241"], '2');
                     }
 
                     gl.Atomic(() =>
@@ -1134,13 +1134,13 @@ public sealed class ManufacturingService(
                                 null,
                                 0m,
                                 0m,
-                                $"生产领料 {order.No}",
+                                L.T("Production consumption {0}", order.No),
                                 Lot: e.Lot,
                                 Serial: e.Serial,
                                 OffsetAccount: wipAcc)).ToList();
 
                             var conDoc = GlOps.Post(gl, new DocReq("prod-consume", postingDate, null, locName, null, consumeLines));
-                            conDoc.Origin = $"生产领料 {order.No}";
+                            conDoc.Origin = L.T("Production consumption {0}", order.No);
                             consumedDocNo = conDoc.No;
                             newIleNos.AddRange(conDoc.Lines.Select(l => l.IleNo).Where(n => n > 0).Distinct());
                             realMaterialCost = Round(
@@ -1152,14 +1152,14 @@ public sealed class ManufacturingService(
 
                         if (addedCapacity > 0m)
                         {
-                            var capMemo = $"生产工费归集：{order.No}（{order.ItemCode}，产能成本 {addedCapacity:N2}）";
+                            var capMemo = L.T("Production labor accumulation: {0} ({1}, capacity cost {2:N2})", order.No, order.ItemCode, addedCapacity);
                             using var sys = gl.SystemPosting();
                             var capDoc = GlOps.Post(gl, new DocReq("manual", postingDate, null, null, null,
                             [
                                 JLine(wipAcc, addedCapacity, 0m, capMemo),
                                 JLine(capOffsetAcc!, 0m, addedCapacity, capMemo)
                             ]));
-                            capDoc.Origin = $"生产工费归集 {order.No}";
+                            capDoc.Origin = L.T("Production labor accumulation {0}", order.No);
                         }
 
                         return 0;
@@ -1197,10 +1197,10 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             var order = store.FindProductionOrderById(bookId, orderId)
-                ?? throw new NotFoundDomainException($"生产订单不存在：#{orderId}");
+                ?? throw new NotFoundDomainException(L.T("Production order does not exist: #{0}", orderId));
 
             if (order.Status != ProductionOrderStatus.Released)
-                throw new ArgumentException($"生产订单 {order.No} 当前状态为 {order.Status}，只有 Released 状态才能完工结转");
+                throw new ArgumentException(L.T("Production order {0} has status {1}; it can only be finished when Released", order.No, order.Status));
 
             {
                 var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
@@ -1216,12 +1216,12 @@ public sealed class ManufacturingService(
                 {
                     var postingDate = ResolvePostingDate(gl, bookId, req?.PostingDate);
                     var requestedLoc = string.IsNullOrWhiteSpace(req?.LocationCode) ? order.LocationCode : req.LocationCode;
-                    var locId = gl.M.RequireLocationId(requestedLoc, $"生产完工 {order.No}");
+                    var locId = gl.M.RequireLocationId(requestedLoc, L.T("Production output {0}", order.No));
                     var locName = gl.M.LocName(locId.Value);
-                    var wipAcc = ResolveAccount(gl, req?.WipAccountCode, "生产成本/在产品(WIP)", ["1401", "1403", "1405"], '1');
+                    var wipAcc = ResolveAccount(gl, req?.WipAccountCode, L.T("Production cost/work in process (WIP)"), ["1401", "1403", "1405"], '1');
 
                     var memo = string.IsNullOrWhiteSpace(req?.Description)
-                        ? $"生产完工入库：{order.No}（{order.ItemCode} 完工 {order.QtyCompleted}，标准 {stdOutputValue:N2}，实际 {totalActual:N2}，差异 {variance:N2}）"
+                        ? L.T("Production output receipt: {0} ({1} finished {2}, standard {3:N2}, actual {4:N2}, variance {5:N2})", order.No, order.ItemCode, order.QtyCompleted, stdOutputValue, totalActual, variance)
                         : req.Description.Trim();
 
                     var outDoc = GlOps.Post(gl, new DocReq("prod-output", postingDate, null, locName, null,
@@ -1244,7 +1244,7 @@ public sealed class ManufacturingService(
                             SourceIleNos: order.ConsumedIleNos.Count > 0 ? order.ConsumedIleNos.ToList() : null,
                             OffsetAccount: wipAcc)
                     ], Dept: req?.Dept, Project: req?.Project));
-                    outDoc.Origin = $"生产完工 {order.No}";
+                    outDoc.Origin = L.T("Production output {0}", order.No);
 
                     var extraCost = Round(order.ActualCapacityCost + order.SubcontractCost, decimals);
                     var outIleNos = outDoc.Lines.Select(l => l.IleNo).Where(n => n > 0).Distinct().ToList();
@@ -1265,12 +1265,12 @@ public sealed class ManufacturingService(
                 else if (stdOutputValue > 0m || totalActual > 0m)
                 {
                     var postingDate = ResolvePostingDate(gl, bookId, req?.PostingDate);
-                    var fgAcc = ResolveAccount(gl, req?.FinishedGoodsAccountCode, "产成品存货", ["1405", "1403", "1401"], '1');
-                    var wipAcc = ResolveAccount(gl, req?.WipAccountCode, "生产成本/在产品(WIP)", ["1401", "1403", "1405"], '1');
-                    var varAcc = ResolveAccount(gl, req?.VarianceAccountCode, "生产成本差异", ["640101", "640103", "6602", "6711"], '6');
+                    var fgAcc = ResolveAccount(gl, req?.FinishedGoodsAccountCode, L.T("Finished goods inventory"), ["1405", "1403", "1401"], '1');
+                    var wipAcc = ResolveAccount(gl, req?.WipAccountCode, L.T("Production cost/work in process (WIP)"), ["1401", "1403", "1405"], '1');
+                    var varAcc = ResolveAccount(gl, req?.VarianceAccountCode, L.T("Production cost variance"), ["640101", "640103", "6602", "6711"], '6');
 
                     var memo = string.IsNullOrWhiteSpace(req?.Description)
-                        ? $"生产完工结转及差异：{order.No}（{order.ItemCode} 完工 {order.QtyCompleted}，标准 {stdOutputValue:N2}，实际 {totalActual:N2}，差异 {variance:N2}）"
+                        ? L.T("Production output carry-forward and variance: {0} ({1} finished {2}, standard {3:N2}, actual {4:N2}, variance {5:N2})", order.No, order.ItemCode, order.QtyCompleted, stdOutputValue, totalActual, variance)
                         : req.Description.Trim();
 
                     var lines = new List<LineReq>();
@@ -1278,9 +1278,9 @@ public sealed class ManufacturingService(
                         lines.Add(JLine(fgAcc, stdOutputValue, 0m, memo, req?.Dept, req?.Project));
 
                     if (variance > 0m)
-                        lines.Add(JLine(varAcc, variance, 0m, $"{memo} [不利差异]", req?.Dept, req?.Project));
+                        lines.Add(JLine(varAcc, variance, 0m, L.T("{0} [unfavorable variance]", memo), req?.Dept, req?.Project));
                     else if (variance < 0m)
-                        lines.Add(JLine(varAcc, 0m, Math.Abs(variance), $"{memo} [有利差异]", req?.Dept, req?.Project));
+                        lines.Add(JLine(varAcc, 0m, Math.Abs(variance), L.T("{0} [favorable variance]", memo), req?.Dept, req?.Project));
 
                     if (totalActual > 0m)
                         lines.Add(JLine(wipAcc, 0m, totalActual, memo, req?.Dept, req?.Project));
@@ -1298,7 +1298,7 @@ public sealed class ManufacturingService(
                 return Snapshot.Copy(new FinishProductionOrderResult(saved, stdOutputValue, totalActual, variance, glDocNo));
             }
         }
-    }, r => $"{r.Order.No} → {r.FinishedGlDocNo ?? "无凭证"}");
+    }, r => $"{r.Order.No} → {r.FinishedGlDocNo ?? L.T("No voucher")}");
 
     // ---------- Subcontracting ----------
 
@@ -1311,13 +1311,13 @@ public sealed class ManufacturingService(
         gl.M.RequireModuleFeature(ModuleFeature.Subcontracting);
         var bookId = caller.BookId;
 
-        var vendorCode = AccessControlService.NormalizeRequired(req.VendorCode, "委外供应商编码");
+        var vendorCode = AccessControlService.NormalizeRequired(req.VendorCode, L.T("Subcontractor code"));
         if (req.OperationNo <= 0)
-            throw new ArgumentException("委外工序号（OperationNo）必须大于 0");
+            throw new ArgumentException(L.T("The subcontracting operation no. (OperationNo) must be greater than 0"));
         if (req.QtySent <= 0m)
-            throw new ArgumentException("委外发出数量（QtySent）必须大于 0");
+            throw new ArgumentException(L.T("The subcontracting quantity sent (QtySent) must be greater than 0"));
         if (req.UnitFee < 0m)
-            throw new ArgumentException("委外加工单价（UnitFee）不能为负数");
+            throw new ArgumentException(L.T("The subcontracting unit fee (UnitFee) cannot be negative"));
 
         var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
 
@@ -1325,10 +1325,10 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             var prodOrder = store.FindProductionOrderById(bookId, req.ProductionOrderId)
-                ?? throw new NotFoundDomainException($"生产订单不存在：#{req.ProductionOrderId}");
+                ?? throw new NotFoundDomainException(L.T("Production order does not exist: #{0}", req.ProductionOrderId));
 
             if (prodOrder.Status is ProductionOrderStatus.Finished or ProductionOrderStatus.Cancelled)
-                throw new ArgumentException($"生产订单 {prodOrder.No} 当前状态为 {prodOrder.Status}，不能创建委外加工单");
+                throw new ArgumentException(L.T("Production order {0} has status {1}; a subcontracting order cannot be created", prodOrder.No, prodOrder.Status));
 
             var unitFee = req.UnitFee;
             if (unitFee == 0m && !string.IsNullOrWhiteSpace(prodOrder.RoutingCode))
@@ -1341,10 +1341,10 @@ public sealed class ManufacturingService(
 
             var no = string.IsNullOrWhiteSpace(req.No)
                 ? GenerateNextSubcontractNo(bookId)
-                : NormalizeCode(req.No, "委外单号");
+                : NormalizeCode(req.No, L.T("Subcontracting order no."));
 
             if (store.FindSubcontractOrderByNo(bookId, no) != null)
-                throw new ConflictDomainException($"委外加工单号已存在：{no}");
+                throw new ConflictDomainException(L.T("Subcontracting order no. already exists: {0}", no));
 
             created = store.AddSubcontractOrder(new SubcontractOrder
             {
@@ -1374,27 +1374,27 @@ public sealed class ManufacturingService(
         lock (_opLock)
         {
             var sub = store.FindSubcontractOrderById(bookId, subcontractId)
-                ?? throw new NotFoundDomainException($"委外加工单不存在：#{subcontractId}");
+                ?? throw new NotFoundDomainException(L.T("Subcontracting order does not exist: #{0}", subcontractId));
 
             if (sub.Status is SubcontractOrderStatus.Settled or SubcontractOrderStatus.Cancelled)
-                throw new ArgumentException($"委外加工单 {sub.No} 当前状态为 {sub.Status}，不能重复结算");
+                throw new ArgumentException(L.T("Subcontracting order {0} has status {1}; it cannot be settled again", sub.No, sub.Status));
 
             var prodOrder = store.FindProductionOrderById(bookId, sub.ProductionOrderId)
-                ?? throw new NotFoundDomainException($"关联生产订单不存在：#{sub.ProductionOrderId}");
+                ?? throw new NotFoundDomainException(L.T("The linked production order does not exist: #{0}", sub.ProductionOrderId));
 
             if (prodOrder.Status is ProductionOrderStatus.Finished or ProductionOrderStatus.Cancelled)
-                throw new ArgumentException($"关联生产订单 {prodOrder.No} 已处于 {prodOrder.Status} 状态，不能结算委外费用");
+                throw new ArgumentException(L.T("The linked production order {0} is already {1}; the subcontracting fee cannot be settled", prodOrder.No, prodOrder.Status));
 
             var remaining = sub.QtySent - sub.QtyReceived;
             var qtyReceived = req?.QtyReceived ?? remaining;
             if (qtyReceived <= 0m)
-                throw new ArgumentException("委外收货数量（QtyReceived）必须大于 0");
+                throw new ArgumentException(L.T("The subcontracting quantity received (QtyReceived) must be greater than 0"));
             if (qtyReceived > remaining)
-                throw new ArgumentException($"委外收货数量 {qtyReceived} 超过剩余未收数量 {remaining}");
+                throw new ArgumentException(L.T("The subcontracting quantity received {0} exceeds the remaining quantity {1}", qtyReceived, remaining));
 
             var unitFee = req?.UnitFeeOverride ?? sub.UnitFee;
             if (unitFee < 0m)
-                throw new ArgumentException("委外加工单价不能为负数");
+                throw new ArgumentException(L.T("The subcontracting unit fee cannot be negative"));
 
             {
                 var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
@@ -1404,11 +1404,11 @@ public sealed class ManufacturingService(
                 if (fee > 0m)
                 {
                     var postingDate = ResolvePostingDate(gl, bookId, req?.PostingDate);
-                    var wipAcc = ResolveAccount(gl, req?.WipAccountCode, "委外加工成本/WIP", ["1401", "640101", "1403", "1405"], '1');
-                    var apAcc = ResolveAccount(gl, req?.PayablesAccountCode, "应付委外加工费", ["2202", "2241"], '2');
+                    var wipAcc = ResolveAccount(gl, req?.WipAccountCode, L.T("Subcontracting cost/WIP"), ["1401", "640101", "1403", "1405"], '1');
+                    var apAcc = ResolveAccount(gl, req?.PayablesAccountCode, L.T("Subcontracting fee payable"), ["2202", "2241"], '2');
 
                     var memo = string.IsNullOrWhiteSpace(req?.Description)
-                        ? $"委外加工收货结算：{sub.No}（生产订单 {prodOrder.No} 工序 {sub.OperationNo}，供应商 {sub.VendorCode}，数量 {qtyReceived} × {unitFee:N2}）"
+                        ? L.T("Subcontracting receipt settlement: {0} (production order {1} operation {2}, vendor {3}, quantity {4} × {5:N2})", sub.No, prodOrder.No, sub.OperationNo, sub.VendorCode, qtyReceived, unitFee)
                         : req.Description.Trim();
 
                     var doc = PostGlVoucher(gl, postingDate,
@@ -1436,7 +1436,7 @@ public sealed class ManufacturingService(
                 return Snapshot.Copy(new SettleSubcontractResult(savedSub, savedOrder, fee, glDocNo));
             }
         }
-    }, r => $"{r.Subcontract.No} → {r.SettledGlDocNo ?? "无凭证"}");
+    }, r => $"{r.Subcontract.No} → {r.SettledGlDocNo ?? L.T("No voucher")}");
 
     // ---------- Internal Rollup, Graph Validation & G/L Helpers ----------
 
@@ -1454,7 +1454,7 @@ public sealed class ManufacturingService(
             return (cached, store.FindCertifiedBomForItem(bookId, componentItemCode, asOf) != null);
 
         if (depth > MaxBomDepth)
-            throw new ArgumentException($"BOM 标准成本卷算超过最大层级（{MaxBomDepth}）：{componentItemCode}");
+            throw new ArgumentException(L.T("The BOM standard cost roll-up exceeds the maximum level ({0}): {1}", MaxBomDepth, componentItemCode));
 
         var subBom = store.FindCertifiedBomForItem(bookId, componentItemCode, asOf);
         if (subBom == null)
@@ -1465,7 +1465,7 @@ public sealed class ManufacturingService(
         }
 
         if (!visiting.Add(componentItemCode))
-            throw new ArgumentException($"检测到循环 BOM 结构：{componentItemCode}");
+            throw new ArgumentException(L.T("Circular BOM structure detected: {0}", componentItemCode));
 
         decimal subTotal = 0m;
         foreach (var child in subBom.Lines)
@@ -1535,9 +1535,9 @@ public sealed class ManufacturingService(
         void Dfs(string node, int depth)
         {
             if (depth > MaxBomDepth)
-                throw new ArgumentException($"BOM 层级过深或存在循环引用：{node}");
+                throw new ArgumentException(L.T("The BOM level is too deep or has a circular reference: {0}", node));
             if (!visiting.Add(node))
-                throw new ArgumentException($"检测到循环 BOM 引用：{node}");
+                throw new ArgumentException(L.T("Circular BOM reference detected: {0}", node));
             if (adj.TryGetValue(node, out var children))
             {
                 foreach (var child in children)
@@ -1582,12 +1582,12 @@ public sealed class ManufacturingService(
     List<RoutingOperation> NormalizeAndValidateRoutingOps(int bookId, List<RoutingOperationReq>? reqOps, bool requireUnblockedWorkCenters)
     {
         if (reqOps == null || reqOps.Count == 0)
-            throw new ArgumentException("工艺路线至少需要包含一道工序（Operations）");
+            throw new ArgumentException(L.T("A routing needs at least one operation (Operations)"));
 
         var ops = reqOps.Select(o => new RoutingOperation
         {
             OpNo = o.OpNo,
-            WorkCenterCode = NormalizeCode(o.WorkCenterCode, "工作中心编号"),
+            WorkCenterCode = NormalizeCode(o.WorkCenterCode, L.T("Work center no.")),
             Description = o.Description?.Trim() ?? "",
             SetupMinutes = o.SetupMinutes,
             RunMinutesPerUnit = o.RunMinutesPerUnit,
@@ -1602,35 +1602,35 @@ public sealed class ManufacturingService(
     void ValidateExistingRoutingOps(int bookId, List<RoutingOperation> ops, bool requireUnblockedWorkCenters)
     {
         if (ops.Count == 0)
-            throw new ArgumentException("工艺路线至少需要包含一道工序");
+            throw new ArgumentException(L.T("A routing needs at least one operation"));
 
         var seen = new HashSet<int>();
         foreach (var op in ops)
         {
             if (op.OpNo <= 0)
-                throw new ArgumentException($"工序号（OpNo）必须大于 0：{op.OpNo}");
+                throw new ArgumentException(L.T("The operation no. (OpNo) must be greater than 0: {0}", op.OpNo));
             if (!seen.Add(op.OpNo))
-                throw new ArgumentException($"工艺路线包含重复工序号：{op.OpNo}");
+                throw new ArgumentException(L.T("The routing contains duplicate operation numbers: {0}", op.OpNo));
             if (op.SetupMinutes < 0m || op.RunMinutesPerUnit < 0m)
-                throw new ArgumentException($"工序 {op.OpNo} 的准备工时和单件运行工时不能为负数");
+                throw new ArgumentException(L.T("The setup time and run time per unit of operation {0} cannot be negative", op.OpNo));
             if (op.SubcontractUnitFee < 0m)
-                throw new ArgumentException($"工序 {op.OpNo} 的委外单价不能为负数");
+                throw new ArgumentException(L.T("The subcontracting unit price of operation {0} cannot be negative", op.OpNo));
 
             var wc = store.FindWorkCenterByCode(bookId, op.WorkCenterCode)
-                ?? throw new NotFoundDomainException($"工序 {op.OpNo} 引用的工作中心不存在：{op.WorkCenterCode}");
+                ?? throw new NotFoundDomainException(L.T("The work center referenced by operation {0} does not exist: {1}", op.OpNo, op.WorkCenterCode));
             if (requireUnblockedWorkCenters && wc.Blocked)
-                throw new ArgumentException($"工序 {op.OpNo} 引用的工作中心 {wc.Code} 已冻结");
+                throw new ArgumentException(L.T("The work center {1} referenced by operation {0} is blocked", op.OpNo, wc.Code));
         }
     }
 
     static List<ProductionBomLine> NormalizeAndValidateBomLines(string parentItemCode, List<BomLineReq>? reqLines)
     {
         if (reqLines == null || reqLines.Count == 0)
-            throw new ArgumentException("生产 BOM 至少需要一行子件明细（Lines）");
+            throw new ArgumentException(L.T("A production BOM needs at least one component line (Lines)"));
 
         var lines = reqLines.Select(l => new ProductionBomLine
         {
-            ComponentItemCode = NormalizeItemKey(l.ComponentItemCode, "子件物料编码"),
+            ComponentItemCode = NormalizeItemKey(l.ComponentItemCode, L.T("Component item code")),
             QtyPer = l.QtyPer,
             ScrapPct = l.ScrapPct
         }).ToList();
@@ -1642,27 +1642,27 @@ public sealed class ManufacturingService(
     static void ValidateBomLines(string parentItemCode, List<ProductionBomLine> lines)
     {
         if (lines.Count == 0)
-            throw new ArgumentException("生产 BOM 至少需要一行子件明细");
+            throw new ArgumentException(L.T("A production BOM needs at least one component line"));
 
         foreach (var l in lines)
         {
             if (l.ComponentItemCode.Equals(parentItemCode, StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException($"生产 BOM 禁止循环引用父项物料自身：{parentItemCode}");
+                throw new ArgumentException(L.T("A production BOM cannot reference its own parent item: {0}", parentItemCode));
             if (l.QtyPer <= 0m)
-                throw new ArgumentException($"子件 {l.ComponentItemCode} 的单位用量（QtyPer）必须大于 0");
+                throw new ArgumentException(L.T("The quantity per (QtyPer) of component {0} must be greater than 0", l.ComponentItemCode));
             if (l.ScrapPct < 0m || l.ScrapPct > 100m)
-                throw new ArgumentException($"子件 {l.ComponentItemCode} 的损耗率（ScrapPct）必须在 0 ~ 100 之间");
+                throw new ArgumentException(L.T("The scrap percentage (ScrapPct) of component {0} must be between 0 and 100", l.ComponentItemCode));
         }
     }
 
     static void ValidateWorkCenterRates(decimal capacityMinutesPerDay, decimal directCostPerMinute, decimal overheadRatePct)
     {
         if (capacityMinutesPerDay <= 0m)
-            throw new ArgumentException("日可用产能（CapacityMinutesPerDay）必须大于 0");
+            throw new ArgumentException(L.T("The available capacity per day (CapacityMinutesPerDay) must be greater than 0"));
         if (directCostPerMinute < 0m)
-            throw new ArgumentException("单位分钟直接成本（DirectCostPerMinute）不能为负数");
+            throw new ArgumentException(L.T("The direct cost per minute (DirectCostPerMinute) cannot be negative"));
         if (overheadRatePct < 0m)
-            throw new ArgumentException("制造费用分摊率（OverheadRatePct）不能为负数");
+            throw new ArgumentException(L.T("The overhead rate (OverheadRatePct) cannot be negative"));
     }
 
     string GenerateNextProductionOrderNo(int bookId)
@@ -1724,9 +1724,9 @@ public sealed class ManufacturingService(
         {
             var trimmed = requested.Trim();
             var acc = gl.M.Accounts.FirstOrDefault(a => a.Code.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
-                ?? throw new ArgumentException($"{roleLabel} G/L 科目不存在：{trimmed}");
+                ?? throw new ArgumentException(L.T("The {0} G/L account does not exist: {1}", roleLabel, trimmed));
             if (gl.InfoOf(acc.Id).Type != AccType.Posting)
-                throw new ArgumentException($"{roleLabel} G/L 科目 {acc.Code}（{acc.Name}）不是过账科目");
+                throw new ArgumentException(L.T("The {0} G/L account {1} ({2}) is not a posting account", roleLabel, acc.Code, acc.Name));
             return acc.Code;
         }
 
@@ -1743,7 +1743,7 @@ public sealed class ManufacturingService(
         if (byPrefix != null)
             return byPrefix.Code;
 
-        throw new ArgumentException($"找不到可用的{roleLabel}过账科目，请显式指定科目代码");
+        throw new ArgumentException(L.T("No usable posting account for {0} was found; give the account code explicitly", roleLabel));
     }
 
     // ---------- Normalization & Parsing Helpers ----------
@@ -1752,7 +1752,7 @@ public sealed class ManufacturingService(
     {
         var code = AccessControlService.NormalizeRequired(raw, label).ToUpperInvariant();
         if (code.Length > 32 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.')))
-            throw new ArgumentException($"{label}仅允许 1-32 位字母、数字、连字符、下划线或点号");
+            throw new ArgumentException(L.T("{0} only allows 1-32 letters, digits, hyphens, underscores or dots", label));
         return code;
     }
 
@@ -1770,7 +1770,7 @@ public sealed class ManufacturingService(
         "new" or "新建" or "草稿" => BomStatus.New,
         "certified" or "已认证" or "启用" => BomStatus.Certified,
         "closed" or "已关闭" => BomStatus.Closed,
-        _ => throw new ArgumentException($"不支持的状态：{raw}（可选：New / Certified / Closed）")
+        _ => throw new ArgumentException(L.T("Unsupported status: {0} (available: New / Certified / Closed)", raw))
     };
 
     static ProductionOrderStatus ParseOrderStatus(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1780,17 +1780,17 @@ public sealed class ManufacturingService(
         "released" or "已下达" => ProductionOrderStatus.Released,
         "finished" or "已完工" => ProductionOrderStatus.Finished,
         "cancelled" or "canceled" or "已取消" => ProductionOrderStatus.Cancelled,
-        _ => throw new ArgumentException($"不支持的生产订单状态：{raw}（可选：Planned / FirmPlanned / Released / Finished / Cancelled）")
+        _ => throw new ArgumentException(L.T("Unsupported production order status: {0} (available: Planned / FirmPlanned / Released / Finished / Cancelled)", raw))
     };
 
     /// What this service holds that still uses a 模块功能: routings and work centers, subcontract orders not settled or cancelled.
     public List<string> ModuleFeatureUse(int bookId, ModuleFeature f) => f switch
     {
-        ModuleFeature.Routings => FeatureSwitches.Few(store.ListRoutings(bookId).Select(r => $"工艺路线 {r.Code}")
-            .Concat(store.ListWorkCenters(bookId).Select(w => $"工作中心 {w.Code}"))),
+        ModuleFeature.Routings => FeatureSwitches.Few(store.ListRoutings(bookId).Select(r => L.T("Routing {0}", r.Code))
+            .Concat(store.ListWorkCenters(bookId).Select(w => L.T("Work center {0}", w.Code)))),
         ModuleFeature.Subcontracting => FeatureSwitches.Few(store.ListSubcontractOrders(bookId)
             .Where(s => s.Status is SubcontractOrderStatus.Open or SubcontractOrderStatus.Sent or SubcontractOrderStatus.Received)
-            .Select(s => $"未结算的委外单 {s.No}")),
+            .Select(s => L.T("Unsettled subcontracting order {0}", s.No))),
         _ => []
     };
 }

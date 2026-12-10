@@ -78,7 +78,7 @@ public sealed class PostgresFixedAssetStore : IFixedAssetStore
             copy.Code = Key(copy.Code);
             using var s = _books.Write(copy.BookId);
             if (_assets.Select(s, "book_id = $1", copy.BookId).Any(a => a.BookId == copy.BookId && a.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"固定资产编号已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("Fixed asset no. already exists: {0}", copy.Code));
 
             copy.Id = _books.AllocateId(s, "fa_asset", copy.Id);
             _assets.Insert(s, copy);
@@ -93,7 +93,7 @@ public sealed class PostgresFixedAssetStore : IFixedAssetStore
         {
             using var s = _books.Write(asset.BookId);
             if (_assets.One(s, asset.Id) is not { } existing || existing.BookId != asset.BookId)
-                throw new NotFoundDomainException($"固定资产不存在：#{asset.Id}");
+                throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", asset.Id));
 
             var copy = asset.Clone();
             copy.Code = existing.Code; // Code changes must go through RenameAssetCode
@@ -107,17 +107,17 @@ public sealed class PostgresFixedAssetStore : IFixedAssetStore
     {
         var norm = Key(newCode);
         if (string.IsNullOrWhiteSpace(norm))
-            throw new ArgumentException("固定资产编号不能为空");
+            throw new ArgumentException(L.T("The fixed asset no. cannot be empty"));
 
         lock (_lock)
         {
             using var s = _books.Write(bookId);
             if (_assets.One(s, assetId) is not { } existing || existing.BookId != bookId)
-                throw new NotFoundDomainException($"固定资产不存在：#{assetId}");
+                throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", assetId));
 
             if (!existing.Code.Equals(norm, StringComparison.OrdinalIgnoreCase) &&
                 _assets.Select(s, "book_id = $1", bookId).Any(a => a.BookId == bookId && a.Id != assetId && a.Code.Equals(norm, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"固定资产编号已被占用：{norm}");
+                throw new ConflictDomainException(L.T("The fixed asset no. is already taken: {0}", norm));
 
             existing.Code = norm;
             _assets.Put(s, existing);
@@ -219,7 +219,7 @@ public sealed class PostgresFixedAssetStore : IFixedAssetStore
             // 折旧账簿跟着固定资产卡走：资产在哪个账套，就存哪个账套的 schema（内存版不查资产，这里必须查才能定位）。
             using var c = _books.Open();
             var schema = _books.OwnerOf(c, "fa_asset", copy.AssetId)
-                ?? throw new NotFoundDomainException($"固定资产不存在：#{copy.AssetId}");
+                ?? throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", copy.AssetId));
             using var s = _books.OpenSchema(schema, write: true);
             _assetBooks.Put(s, copy);
             s.Commit();
@@ -266,7 +266,7 @@ public sealed class PostgresFixedAssetStore : IFixedAssetStore
         {
             using var s = _books.Write(entry.BookId);
             if (_entries.One(s, entry.Id) is not { } existing || existing.BookId != entry.BookId)
-                throw new NotFoundDomainException($"固定资产分录不存在：#{entry.Id}");
+                throw new NotFoundDomainException(L.T("Fixed asset entry does not exist: #{0}", entry.Id));
 
             var copy = entry.Clone();
             copy.BookCode = Key(copy.BookCode);
@@ -315,7 +315,7 @@ public sealed class PostgresFixedAssetStore : IFixedAssetStore
             copy.PolicyNo = Key(copy.PolicyNo);
             using var s = _books.Write(copy.BookId);
             if (_policies.Select(s, "book_id = $1", copy.BookId).Any(p => p.BookId == copy.BookId && p.PolicyNo.Equals(copy.PolicyNo, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"保险单号已存在：{copy.PolicyNo}");
+                throw new ConflictDomainException(L.T("Insurance policy no. already exists: {0}", copy.PolicyNo));
 
             copy.Id = _books.AllocateId(s, "fa_insurance_policy", copy.Id);
             _policies.Insert(s, copy);
@@ -330,13 +330,13 @@ public sealed class PostgresFixedAssetStore : IFixedAssetStore
         {
             using var s = _books.Write(policy.BookId);
             if (_policies.One(s, policy.Id) is not { } existing || existing.BookId != policy.BookId)
-                throw new NotFoundDomainException($"保险单不存在：#{policy.Id}");
+                throw new NotFoundDomainException(L.T("Insurance policy does not exist: #{0}", policy.Id));
 
             var copy = policy.Clone();
             copy.PolicyNo = Key(copy.PolicyNo);
             if (!existing.PolicyNo.Equals(copy.PolicyNo, StringComparison.OrdinalIgnoreCase) &&
                 _policies.Select(s, "book_id = $1", copy.BookId).Any(p => p.BookId == copy.BookId && p.Id != copy.Id && p.PolicyNo.Equals(copy.PolicyNo, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"保险单号已存在：{copy.PolicyNo}");
+                throw new ConflictDomainException(L.T("Insurance policy no. already exists: {0}", copy.PolicyNo));
 
             _policies.Put(s, copy);
             s.Commit();

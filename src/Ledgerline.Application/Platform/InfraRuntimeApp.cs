@@ -58,7 +58,7 @@ public sealed class InfraRuntimeApp(
             null,
             AuditAction.SecretUpdated,
             meta.Key,
-            $"更新运行时密钥 {meta.Key}（来源：{meta.Source}）",
+            L.T("Updated runtime secret {0} (source: {1})", meta.Key, meta.Source),
             true,
             ip);
         return meta;
@@ -75,7 +75,7 @@ public sealed class InfraRuntimeApp(
                 null,
                 AuditAction.SecretDeleted,
                 key.Trim().ToUpperInvariant(),
-                $"删除加密内存库密钥 {key.Trim().ToUpperInvariant()}",
+                L.T("Deleted encrypted in-memory secret {0}", key.Trim().ToUpperInvariant()),
                 true,
                 ip);
         }
@@ -86,7 +86,7 @@ public sealed class InfraRuntimeApp(
     {
         var user = access.RequireActiveUser(userId);
         if (!user.IsSuperAdmin && !access.HasPermission(userId, null, Permissions.SettingsManage))
-            throw new ForbiddenDomainException("访问或修改运行时密钥需要超级管理员或 settings:manage 权限", Permissions.SettingsManage);
+            throw new ForbiddenDomainException(L.T("Accessing or changing runtime secrets needs a super administrator or the settings:manage permission"), Permissions.SettingsManage);
         return user;
     }
 
@@ -130,7 +130,7 @@ public sealed class InfraRuntimeApp(
             meta.SourceBookId,
             AuditAction.BackupCreated,
             meta.BackupId,
-            $"创建账套 {meta.SourceBookCode} 快照备份（{meta.SizeBytes} bytes, automatic={meta.IsAutomatic}）",
+            L.T("Created snapshot backup of book {0} ({1} bytes, automatic={2})", meta.SourceBookCode, meta.SizeBytes, meta.IsAutomatic),
             true,
             ip);
         return meta;
@@ -158,7 +158,7 @@ public sealed class InfraRuntimeApp(
                 TimeZone: src.TimeZone,
                 Locale: src.Locale,
                 SeedDemoData: false,
-                Notes: $"从备份 {meta.BackupId} 恢复（源账套 {meta.SourceBookCode}）"),
+                Notes: L.T("Restored from backup {0} (source book {1})", meta.BackupId, meta.SourceBookCode)),
             ip);
 
         int postedDocs, entries;
@@ -182,8 +182,8 @@ public sealed class InfraRuntimeApp(
             targetGl.M.Actor = new BookActor(actor.Id, actor.DisplayName != "" ? actor.DisplayName : actor.Username, ActorChannel.Api);
             try
             {
-                targetGl.M.AppendChange("账套", created.Code, "从备份恢复", null,
-                    $"备份 {meta.BackupId}（源账套 {meta.SourceBookCode}，备份于 {meta.CreatedAtUtc:yyyy-MM-dd HH:mm} UTC）", "新增");
+                targetGl.M.AppendChange(L.T("Book"), created.Code, L.T("Restore from backup"), null,
+                    L.T("Backup {0} (source book {1}, backed up at {2:yyyy-MM-dd HH:mm} UTC)", meta.BackupId, meta.SourceBookCode, meta.CreatedAtUtc), L.T("Added"));
             }
             finally { targetGl.M.Actor = prevActor; }
             books.Save(created.Id, targetGl);
@@ -198,7 +198,7 @@ public sealed class InfraRuntimeApp(
             created.Id,
             AuditAction.BackupRestored,
             meta.BackupId,
-            $"将备份 {meta.BackupId} 恢复为新账套 #{created.Id} {created.Code}（{created.Name}）",
+            L.T("Restored backup {0} as new book #{1} {2} ({3})", meta.BackupId, created.Id, created.Code, created.Name),
             true,
             ip);
         }
@@ -226,19 +226,19 @@ public sealed class InfraRuntimeApp(
         if (meta == null)
         {
             access.RequirePermission(userId, null, Permissions.BooksManage);
-            throw new NotFoundDomainException($"备份不存在：{backupId}");
+            throw new NotFoundDomainException(L.T("Backup does not exist: {0}", backupId));
         }
 
         access.RequirePermission(userId, meta.SourceBookId, Permissions.BooksManage);
         if (!backups.DeleteBackup(meta.BackupId))
-            throw new NotFoundDomainException($"备份不存在：{backupId}");
+            throw new NotFoundDomainException(L.T("Backup does not exist: {0}", backupId));
 
         access.Log(
             actor,
             meta.SourceBookId,
             AuditAction.BackupDeleted,
             meta.BackupId,
-            $"删除账套 {meta.SourceBookCode} 备份 {meta.BackupId}",
+            L.T("Deleted backup {1} of book {0}", meta.SourceBookCode, meta.BackupId),
             true,
             ip);
         return new { ok = true, backupId };
@@ -270,7 +270,7 @@ public sealed class InfraRuntimeApp(
             a.BookId,
             AuditAction.ResidencyAssigned,
             a.BookCode,
-            $"变更账套 {a.BookCode} 数据驻留区域为 {a.RegionCode}（分片 {a.DatabaseShard}）",
+            L.T("Changed the data residency region of book {0} to {1} (shard {2})", a.BookCode, a.RegionCode, a.DatabaseShard),
             true,
             ip);
         return a;

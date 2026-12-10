@@ -76,7 +76,7 @@ public sealed class InMemoryProjectAndResourceStore : IProjectAndResourceStore
             var copy = resource.Clone();
             copy.Code = Key(copy.Code);
             if (_resources.Values.Any(r => r.BookId == copy.BookId && r.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"资源编号已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("The resource no. already exists: {0}", copy.Code));
 
             copy.Id = copy.Id > 0 && !_resources.ContainsKey(copy.Id) ? copy.Id : _nextResourceId++;
             if (copy.Id >= _nextResourceId) _nextResourceId = copy.Id + 1;
@@ -90,7 +90,7 @@ public sealed class InMemoryProjectAndResourceStore : IProjectAndResourceStore
         lock (_lock)
         {
             if (!_resources.TryGetValue(resource.Id, out var existing) || existing.BookId != resource.BookId)
-                throw new NotFoundDomainException($"资源不存在：#{resource.Id}");
+                throw new NotFoundDomainException(L.T("Resource does not exist: #{0}", resource.Id));
 
             var copy = resource.Clone();
             copy.Code = existing.Code; // Code changes must go through RenameResourceCode
@@ -103,16 +103,16 @@ public sealed class InMemoryProjectAndResourceStore : IProjectAndResourceStore
     {
         var norm = Key(newCode);
         if (string.IsNullOrWhiteSpace(norm))
-            throw new ArgumentException("资源编号不能为空");
+            throw new ArgumentException(L.T("The resource no. cannot be empty"));
 
         lock (_lock)
         {
             if (!_resources.TryGetValue(resourceId, out var existing) || existing.BookId != bookId)
-                throw new NotFoundDomainException($"资源不存在：#{resourceId}");
+                throw new NotFoundDomainException(L.T("Resource does not exist: #{0}", resourceId));
 
             if (!existing.Code.Equals(norm, StringComparison.OrdinalIgnoreCase) &&
                 _resources.Values.Any(r => r.BookId == bookId && r.Id != resourceId && r.Code.Equals(norm, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"资源编号已被占用：{norm}");
+                throw new ConflictDomainException(L.T("The resource no. is already taken: {0}", norm));
 
             existing.Code = norm;
             return existing.Clone();
@@ -212,7 +212,7 @@ public sealed class InMemoryProjectAndResourceStore : IProjectAndResourceStore
             var copy = project.Clone();
             copy.Code = Key(copy.Code);
             if (_projects.Values.Any(p => p.BookId == copy.BookId && p.Code.Equals(copy.Code, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"项目编号已存在：{copy.Code}");
+                throw new ConflictDomainException(L.T("The project no. already exists: {0}", copy.Code));
 
             copy.Id = copy.Id > 0 && !_projects.ContainsKey(copy.Id) ? copy.Id : _nextProjectId++;
             if (copy.Id >= _nextProjectId) _nextProjectId = copy.Id + 1;
@@ -226,7 +226,7 @@ public sealed class InMemoryProjectAndResourceStore : IProjectAndResourceStore
         lock (_lock)
         {
             if (!_projects.TryGetValue(project.Id, out var existing) || existing.BookId != project.BookId)
-                throw new NotFoundDomainException($"项目不存在：#{project.Id}");
+                throw new NotFoundDomainException(L.T("Project does not exist: #{0}", project.Id));
 
             var copy = project.Clone();
             copy.Code = existing.Code; // Code changes must go through RenameProjectCode
@@ -239,16 +239,16 @@ public sealed class InMemoryProjectAndResourceStore : IProjectAndResourceStore
     {
         var norm = Key(newCode);
         if (string.IsNullOrWhiteSpace(norm))
-            throw new ArgumentException("项目编号不能为空");
+            throw new ArgumentException(L.T("The project no. cannot be empty"));
 
         lock (_lock)
         {
             if (!_projects.TryGetValue(projectId, out var existing) || existing.BookId != bookId)
-                throw new NotFoundDomainException($"项目不存在：#{projectId}");
+                throw new NotFoundDomainException(L.T("Project does not exist: #{0}", projectId));
 
             if (!existing.Code.Equals(norm, StringComparison.OrdinalIgnoreCase) &&
                 _projects.Values.Any(p => p.BookId == bookId && p.Id != projectId && p.Code.Equals(norm, StringComparison.OrdinalIgnoreCase)))
-                throw new ConflictDomainException($"项目编号已被占用：{norm}");
+                throw new ConflictDomainException(L.T("The project no. is already taken: {0}", norm));
 
             existing.Code = norm;
             return existing.Clone();
@@ -307,7 +307,7 @@ public sealed class InMemoryProjectAndResourceStore : IProjectAndResourceStore
         {
             var idx = _projectEntries.FindIndex(e => e.Id == entry.Id && e.BookId == entry.BookId);
             if (idx < 0)
-                throw new NotFoundDomainException($"项目分类账分录不存在：#{entry.Id}");
+                throw new NotFoundDomainException(L.T("Project ledger entry does not exist: #{0}", entry.Id));
 
             var copy = entry.Clone();
             _projectEntries[idx] = copy;
@@ -362,7 +362,7 @@ public sealed class InMemoryProjectAndResourceStore : IProjectAndResourceStore
         {
             var idx = _wipEntries.FindIndex(w => w.Id == entry.Id && w.BookId == entry.BookId);
             if (idx < 0)
-                throw new NotFoundDomainException($"项目 WIP 分录不存在：#{entry.Id}");
+                throw new NotFoundDomainException(L.T("Project WIP entry does not exist: #{0}", entry.Id));
 
             var copy = entry.Clone();
             _wipEntries[idx] = copy;

@@ -155,7 +155,7 @@ public static class PlatformExtApi
                 if (!string.IsNullOrWhiteSpace(status))
                 {
                     if (!Enum.TryParse<JobStatus>(status.Trim(), ignoreCase: true, out var st))
-                        throw new ArgumentException($"无效的任务状态：{status}（可选：Queued / Running / Succeeded / Failed / DeadLetter / Cancelled）");
+                        throw new ArgumentException(L.T("Invalid job status: {0} (available: Queued / Running / Succeeded / Failed / DeadLetter / Cancelled)", status));
                     parsedStatus = st;
                 }
                 return svc.ListJobs(uid, bookId, parsedStatus, limit ?? 100);

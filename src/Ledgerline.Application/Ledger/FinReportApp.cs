@@ -78,12 +78,12 @@ public sealed class FinReportApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.ReportsRead, gl => ReportOf(Find(gl, name)));
 
     public FinReportView PutReport(Caller c, string name, FrReportReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportFinancialReportSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Report definition maintenance")), AuditAction.ReportFinancialReportSaved,
             gl => ReportOf(FinReports.PutReport(gl.M, name, r.Description, r.RowDefinition, r.ColumnDefinition, r.DateFilter, r.DeptFilter, r.ProjectFilter)),
             v => v.Name);
 
     public FinReportView CopyReport(Caller c, string name, FrCopyReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportFinancialReportCopied,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Report definition maintenance")), AuditAction.ReportFinancialReportCopied,
             gl => ReportOf(FinReports.CopyReport(gl.M, name, r.NewName, r.CopyDefinitions)), v => $"{name} → {v.Name}");
 
     public FrRunView Run(Caller c, string name, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project) =>
@@ -106,7 +106,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
             var rep = Find(gl, name);
             var calc = new FrCalc(gl, rep, Filters(gl, rep, from, to, closingDate, dept, project));
             var r = calc.Rows.Lines.FindIndex(l => l.RowNo == row); var k = calc.Cols.Lines.FindIndex(l => l.ColumnNo == column);
-            if (r < 0 || k < 0) throw new ArgumentException($"没有行 {row} 或列 {column}");
+            if (r < 0 || k < 0) throw new ArgumentException(L.T("No row {0} or column {1}", row, column));
             var d = calc.Drill(r, k);
             return new FrDrillView(d.Kind, d.Cell.Value, d.Cell.Error, d.Formula,
                 d.Filters.Select(f => new FrLabelValueView(f.Label, f.Value)).ToList(),
@@ -123,31 +123,31 @@ public sealed class FinReportApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.ReportsRead, gl => gl.M.FinRowDefs.Select(RowDefOf).ToList());
 
     public FrRowDefView PutRowDefinition(Caller c, string name, FrRowDefReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportRowDefinitionSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Report definition maintenance")), AuditAction.ReportRowDefinitionSaved,
             gl => RowDefOf(FinReports.PutRowDef(gl.M, name, r.Description, r.Lines.Select(Row).ToList())), v => v.Name);
 
     public string CopyRowDefinition(Caller c, string name, FrCopyReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportRowDefinitionCopied,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Report definition maintenance")), AuditAction.ReportRowDefinitionCopied,
             gl => FinReports.CopyRowDef(gl.M, name, r.NewName).Name, v => $"{name} → {v}");
 
     public IReadOnlyList<FrColDefView> ColumnDefinitions(Caller c) =>
         exec.Read(c, Permissions.ReportsRead, gl => gl.M.FinColDefs.Select(ColDefOf).ToList());
 
     public FrColDefView PutColumnDefinition(Caller c, string name, FrColDefReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportColumnDefinitionSaved, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Report definition maintenance")), AuditAction.ReportColumnDefinitionSaved, gl =>
         {
             var today = gl.Today();
             return ColDefOf(FinReports.PutColDef(gl.M, name, r.Description, r.Lines.Select(l => Col(l, today)).ToList()));
         }, v => v.Name);
 
     public string CopyColumnDefinition(Caller c, string name, FrCopyReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("报表定义维护"), AuditAction.ReportColumnDefinitionCopied,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Report definition maintenance")), AuditAction.ReportColumnDefinitionCopied,
             gl => FinReports.CopyColDef(gl.M, name, r.NewName).Name, v => $"{name} → {v}");
 
     // ---------- 读请求、抄出只读数据 ----------
 
     static FinancialReport Find(GlBook gl, string name) =>
-        gl.M.FinReports.FirstOrDefault(r => r.Name == name) ?? throw new ArgumentException($"没有财务报表：{name}");
+        gl.M.FinReports.FirstOrDefault(r => r.Name == name) ?? throw new ArgumentException(L.T("Financial report not found: {0}", name));
 
     static FrFilters Filters(GlBook gl, FinancialReport r, DateTime? from, DateTime? to, bool? closingDate, string? dept, string? project)
     {
@@ -182,7 +182,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
             if (c.ComparisonDateFormula != "") FrCalc.DateFormula(c.ComparisonDateFormula, today);
             if (c.ComparisonPeriodFormula != "") FrCalc.PeriodFormula(c.ComparisonPeriodFormula, today, today);
         }
-        catch (FrError e) { throw new ArgumentException($"列 {c.ColumnNo}：{e.Message}"); }
+        catch (FrError e) { throw new ArgumentException(L.T("Column {0}: {1}", c.ColumnNo, e.Message)); }
         return c;
     }
 
@@ -193,7 +193,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.ReportsRead, gl =>
         {
             var calc = FrCalc.For(gl, name, f);
-            if (row < 0 || row >= calc.Rows.Lines.Count || col < 0 || col >= calc.Cols.Lines.Count) throw new ArgumentException("没有这一格");
+            if (row < 0 || row >= calc.Rows.Lines.Count || col < 0 || col >= calc.Cols.Lines.Count) throw new ArgumentException(L.T("No such cell"));
             return new FrCellDrill(calc.Drill(row, col), calc.Cols.Lines[col].RoundingFactor, calc.Decimals);
         });
 
@@ -271,7 +271,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
                 else
                 {
                     if (balance ? e.Date > to : (e.Date < from || e.Date > to || e.Closing)) continue;
-                    key = (dim == "部门" ? e.Dept : e.Project) ?? "（空）";
+                    key = (dim == "部门" ? e.Dept : e.Project) ?? L.T("(empty)");
                 }
                 d[(e.AccountId, key)] = d.GetValueOrDefault((e.AccountId, key)) + e.Debit - e.Credit;
             }

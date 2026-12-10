@@ -109,7 +109,7 @@ public sealed class ApprovalService(
         ValidateBookId(bookId);
         var rule = store.FindRuleById(ruleId);
         if (rule == null || rule.BookId != bookId)
-            throw new NotFoundDomainException($"审批规则不存在：#{ruleId}");
+            throw new NotFoundDomainException(L.T("Approval rule does not exist: #{0}", ruleId));
 
         if (req.Name != null) rule.Name = req.Name.Trim();
         if (req.DocType.HasValue) rule.DocType = req.DocType.Value;
@@ -133,7 +133,7 @@ public sealed class ApprovalService(
     {
         ValidateBookId(bookId);
         if (!store.DeleteRule(bookId, ruleId))
-            throw new NotFoundDomainException($"审批规则不存在：#{ruleId}");
+            throw new NotFoundDomainException(L.T("Approval rule does not exist: #{0}", ruleId));
     }
 
     // ---------- Approval Delegates CRUD ----------
@@ -155,13 +155,13 @@ public sealed class ApprovalService(
     {
         ValidateBookId(bookId);
         if (req.UserId <= 0)
-            throw new ArgumentException("被代理审批人 UserId 无效");
+            throw new ArgumentException(L.T("The delegated approver UserId is invalid"));
         if (req.SubstituteUserId <= 0)
-            throw new ArgumentException("代理人 SubstituteUserId 无效");
+            throw new ArgumentException(L.T("The substitute UserId is invalid"));
         if (req.UserId == req.SubstituteUserId)
-            throw new ArgumentException("审批代理人不能与原审批人为同一用户");
+            throw new ArgumentException(L.T("The substitute approver cannot be the same user as the original approver"));
         if (req.ToDate.Date < req.FromDate.Date)
-            throw new ArgumentException($"代理结束日期（{req.ToDate:yyyy-MM-dd}）不能早于开始日期（{req.FromDate:yyyy-MM-dd}）");
+            throw new ArgumentException(L.T("The delegation end date ({0:yyyy-MM-dd}) cannot be earlier than the start date ({1:yyyy-MM-dd})", req.ToDate, req.FromDate));
 
         var approvalDelegate = new ApprovalDelegate
         {
@@ -179,7 +179,7 @@ public sealed class ApprovalService(
     {
         ValidateBookId(bookId);
         if (!store.DeleteDelegate(bookId, delegateId))
-            throw new NotFoundDomainException($"审批代理配置不存在：#{delegateId}");
+            throw new NotFoundDomainException(L.T("Approval delegation does not exist: #{0}", delegateId));
     }
 
     // ---------- Rule Evaluation & Delegation Resolution ----------
@@ -193,7 +193,7 @@ public sealed class ApprovalService(
     {
         ValidateBookId(bookId);
         if (amount < 0)
-            throw new ArgumentException("审批金额不能为负数");
+            throw new ArgumentException(L.T("The approval amount cannot be negative"));
 
         var matched = store.ListRules(bookId)
             .Where(r => r.Matches(docType, amount, currency))
@@ -250,9 +250,9 @@ public sealed class ApprovalService(
                 .FirstOrDefault();
             var approverLabel = pendingEntry != null
                 ? ResolveUserDisplayName(pendingEntry.EffectiveApproverUserId)
-                : "指定审批人";
+                : L.T("Designated approver");
             throw new ApprovalRequiredDomainException(
-                $"单据 {normalizedDocNo} 尚未完成审批（当前第 {latest.CurrentStep} 步，卡在审批人：{approverLabel}），禁止过账",
+                L.T("Document {0} has not completed approval (currently at step {1}, waiting for approver: {2}); posting is not allowed", normalizedDocNo, latest.CurrentStep, approverLabel),
                 normalizedDocNo,
                 approverLabel,
                 latest.CurrentStep);
@@ -261,9 +261,9 @@ public sealed class ApprovalService(
         if (latest != null && latest.Status == ApprovalStatus.Rejected)
         {
             var rejectedEntry = latest.Entries.LastOrDefault(e => e.Status == ApprovalStatus.Rejected);
-            var approverLabel = rejectedEntry?.DecidedByUserId is int uid ? ResolveUserDisplayName(uid) : "审批人";
+            var approverLabel = rejectedEntry?.DecidedByUserId is int uid ? ResolveUserDisplayName(uid) : L.T("Approver");
             throw new ApprovalRequiredDomainException(
-                $"单据 {normalizedDocNo} 的审批已被 {approverLabel} 驳回，禁止过账",
+                L.T("The approval of document {0} was rejected by {1}; posting is not allowed", normalizedDocNo, approverLabel),
                 normalizedDocNo,
                 approverLabel,
                 latest.CurrentStep);
@@ -273,7 +273,7 @@ public sealed class ApprovalService(
         var firstApproverId = ResolveEffectiveApprover(bookId, firstRule.ApproverUserId);
         var firstApproverName = ResolveUserDisplayName(firstApproverId);
         throw new ApprovalRequiredDomainException(
-            $"单据 {(string.IsNullOrEmpty(normalizedDocNo) ? docType.ToString() : normalizedDocNo)}（金额 {amount:N2} {cur}）命中审批规则「{firstRule.Name}」，须先提交审批并经 {firstApproverName}（第 {firstRule.Sequence} 步）批准后才能过账",
+            L.T("Document {0} (amount {1:N2} {2}) hits approval rule \"{3}\"; it must be submitted for approval and approved by {4} (step {5}) before posting", (string.IsNullOrEmpty(normalizedDocNo) ? docType.ToString() : normalizedDocNo), amount, cur, firstRule.Name, firstApproverName, firstRule.Sequence),
             normalizedDocNo,
             firstApproverName,
             firstRule.Sequence);
@@ -281,9 +281,9 @@ public sealed class ApprovalService(
 
     string ResolveUserDisplayName(int userId)
     {
-        if (access == null) return $"用户#{userId}";
+        if (access == null) return L.T("User #{0}", userId);
         var u = access.FindUser(userId);
-        return u == null ? $"用户#{userId}" : $"{u.DisplayName}({u.Username})";
+        return u == null ? L.T("User #{0}", userId) : $"{u.DisplayName}({u.Username})";
     }
 
     // ---------- Workflow Operations ----------
@@ -293,22 +293,22 @@ public sealed class ApprovalService(
     {
         ValidateBookId(bookId);
         if (actorUserId <= 0)
-            throw new ArgumentException("申请人用户 ID 无效");
+            throw new ArgumentException(L.T("Invalid requester user ID"));
 
         var docNo = req.DocNo?.Trim() ?? "";
         if (docNo.Length == 0)
-            throw new ArgumentException("单据编号不能为空");
+            throw new ArgumentException(L.T("The document no. cannot be empty"));
         if (req.Amount < 0)
-            throw new ArgumentException("审批金额不能为负数");
+            throw new ArgumentException(L.T("The approval amount cannot be negative"));
 
         var currency = string.IsNullOrWhiteSpace(req.Currency) ? "CNY" : req.Currency.Trim().ToUpperInvariant();
 
         if (store.FindActiveRequest(bookId, req.DocType, docNo) != null)
-            throw new ConflictDomainException($"单据 {req.DocType} {docNo} 已有待审批中的申请，请勿重复提交");
+            throw new ConflictDomainException(L.T("Document {0} {1} already has a pending approval request; do not submit it again", req.DocType, docNo));
 
         var evaluation = EvaluateRequired(bookId, req.DocType, req.Amount, currency);
         if (!evaluation.Required)
-            throw new ArgumentException($"未匹配到适用于 {req.DocType}（金额 {req.Amount} {currency}）的启用审批规则");
+            throw new ArgumentException(L.T("No enabled approval rule matches {0} (amount {1} {2})", req.DocType, req.Amount, currency));
 
         var now = DateTime.UtcNow;
         var activeDelegates = store.ListDelegates(bookId)
@@ -361,7 +361,7 @@ public sealed class ApprovalService(
         ValidateBookId(bookId);
         var request = RequireRequestInBook(bookId, requestId);
         if (request.Status != ApprovalStatus.Pending)
-            throw new ConflictDomainException($"审批申请 #{requestId} 当前状态为 {request.Status}，无法批准");
+            throw new ConflictDomainException(L.T("Approval request #{0} has status {1} and cannot be approved", requestId, request.Status));
 
         var now = DateTime.UtcNow;
         var rulesById = store.ListRules(bookId).ToDictionary(r => r.Id);
@@ -371,7 +371,7 @@ public sealed class ApprovalService(
             .ToList();
 
         var targetEntry = FindAuthorizedPendingEntry(request, actorUserId, bookId, rulesById, activeDelegates)
-            ?? throw new ForbiddenDomainException($"用户 #{actorUserId} 无权批准申请 #{requestId} 的第 {request.CurrentStep} 步");
+            ?? throw new ForbiddenDomainException(L.T("User #{0} is not allowed to approve step {2} of request #{1}", actorUserId, requestId, request.CurrentStep));
 
         var liveEffective = ResolveDelegateChain(targetEntry.ApproverUserId, activeDelegates);
         targetEntry.EffectiveApproverUserId = liveEffective;
@@ -414,7 +414,7 @@ public sealed class ApprovalService(
         ValidateBookId(bookId);
         var request = RequireRequestInBook(bookId, requestId);
         if (request.Status != ApprovalStatus.Pending)
-            throw new ConflictDomainException($"审批申请 #{requestId} 当前状态为 {request.Status}，无法驳回");
+            throw new ConflictDomainException(L.T("Approval request #{0} has status {1} and cannot be rejected", requestId, request.Status));
 
         var now = DateTime.UtcNow;
         var rulesById = store.ListRules(bookId).ToDictionary(r => r.Id);
@@ -424,7 +424,7 @@ public sealed class ApprovalService(
             .ToList();
 
         var targetEntry = FindAuthorizedPendingEntry(request, actorUserId, bookId, rulesById, activeDelegates)
-            ?? throw new ForbiddenDomainException($"用户 #{actorUserId} 无权驳回申请 #{requestId} 的第 {request.CurrentStep} 步");
+            ?? throw new ForbiddenDomainException(L.T("User #{0} is not allowed to reject step {2} of request #{1}", actorUserId, requestId, request.CurrentStep));
 
         var trimmedComment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
         targetEntry.EffectiveApproverUserId = ResolveDelegateChain(targetEntry.ApproverUserId, activeDelegates);
@@ -456,10 +456,10 @@ public sealed class ApprovalService(
         ValidateBookId(bookId);
         var request = RequireRequestInBook(bookId, requestId);
         if (request.Status != ApprovalStatus.Pending)
-            throw new ConflictDomainException($"审批申请 #{requestId} 当前状态为 {request.Status}，无法撤销");
+            throw new ConflictDomainException(L.T("Approval request #{0} has status {1} and cannot be cancelled", requestId, request.Status));
 
         if (request.RequesterUserId != actorUserId && !IsApprovalAdmin(actorUserId, bookId))
-            throw new ForbiddenDomainException($"用户 #{actorUserId} 无权撤销申请 #{requestId}（仅申请人或审批管理员可撤销）");
+            throw new ForbiddenDomainException(L.T("User #{0} is not allowed to cancel request #{1} (only the requester or an approval administrator can)", actorUserId, requestId));
 
         var now = DateTime.UtcNow;
         var trimmedComment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
@@ -582,7 +582,7 @@ public sealed class ApprovalService(
     {
         var req = store.FindRequestById(requestId);
         if (req == null || req.BookId != bookId)
-            throw new NotFoundDomainException($"审批申请不存在：#{requestId}");
+            throw new NotFoundDomainException(L.T("Approval request does not exist: #{0}", requestId));
         return req;
     }
 
@@ -643,7 +643,7 @@ public sealed class ApprovalService(
     static void ValidateBookId(int bookId)
     {
         if (bookId <= 0)
-            throw new ArgumentException("账套 ID 无效");
+            throw new ArgumentException(L.T("Invalid book ID"));
     }
 
     static string? NormalizeOptionalCurrency(string? currency) =>
@@ -652,23 +652,23 @@ public sealed class ApprovalService(
     static void ValidateRule(ApprovalRule rule)
     {
         if (string.IsNullOrWhiteSpace(rule.Name))
-            throw new ArgumentException("审批规则名称不能为空");
+            throw new ArgumentException(L.T("The approval rule name cannot be empty"));
         if (rule.MinAmount < 0)
-            throw new ArgumentException("最小审批金额不能为负数");
+            throw new ArgumentException(L.T("The minimum approval amount cannot be negative"));
         if (rule.MaxAmount.HasValue && rule.MaxAmount.Value < rule.MinAmount)
-            throw new ArgumentException($"最大审批金额（{rule.MaxAmount.Value}）不能小于最小审批金额（{rule.MinAmount}）");
+            throw new ArgumentException(L.T("The maximum approval amount ({0}) cannot be less than the minimum approval amount ({1})", rule.MaxAmount.Value, rule.MinAmount));
         if (rule.ApproverUserId <= 0)
-            throw new ArgumentException("审批人 ApproverUserId 无效");
+            throw new ArgumentException(L.T("Invalid approver ApproverUserId"));
         if (rule.SubstituteUserId.HasValue)
         {
             if (rule.SubstituteUserId.Value <= 0)
-                throw new ArgumentException("备用审批人 SubstituteUserId 无效");
+                throw new ArgumentException(L.T("Invalid substitute approver SubstituteUserId"));
             if (rule.SubstituteUserId.Value == rule.ApproverUserId)
-                throw new ArgumentException("备用审批人不能与主审批人相同");
+                throw new ArgumentException(L.T("The substitute approver cannot be the same as the primary approver"));
         }
         if (rule.DueHours < 0)
-            throw new ArgumentException("审批超时小时数（DueHours）不能为负数");
+            throw new ArgumentException(L.T("The approval timeout in hours (DueHours) cannot be negative"));
         if (rule.Sequence < 1)
-            throw new ArgumentException("审批顺序（Sequence）必须大于或等于 1");
+            throw new ArgumentException(L.T("The approval sequence (Sequence) must be greater than or equal to 1"));
     }
 }

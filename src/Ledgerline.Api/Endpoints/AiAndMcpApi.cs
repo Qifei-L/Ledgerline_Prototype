@@ -57,7 +57,7 @@ public static class AiAndMcpApi
             {
                 PlatformHttp.RequireUserId(http);
                 return skills.GetSkill(id)
-                    ?? throw new NotFoundDomainException($"未找到会计技能：{id}");
+                    ?? throw new NotFoundDomainException(L.T("Accounting skill not found: {0}", id));
             }));
 
         // ============================================================
@@ -75,7 +75,7 @@ public static class AiAndMcpApi
             {
                 var uid = PlatformHttp.RequireUserId(http);
                 if (string.IsNullOrWhiteSpace(req.Prompt))
-                    throw new ArgumentException("提示词 (prompt) 不能为空");
+                    throw new ArgumentException(L.T("The prompt cannot be empty"));
 
                 var systemBuilder = new StringBuilder();
                 var baseSystem = skills.GetSystemPrompt();
@@ -87,7 +87,7 @@ public static class AiAndMcpApi
                 if (!string.IsNullOrWhiteSpace(req.SkillId))
                 {
                     loadedSkill = skills.GetSkill(req.SkillId)
-                        ?? throw new NotFoundDomainException($"未找到会计技能：{req.SkillId}");
+                        ?? throw new NotFoundDomainException(L.T("Accounting skill not found: {0}", req.SkillId));
                     systemBuilder.AppendLine();
                     systemBuilder.AppendLine($"--- Loaded Skill: {loadedSkill.Id} ({loadedSkill.Title}) ---");
                     systemBuilder.AppendLine(loadedSkill.Content);
@@ -96,7 +96,7 @@ public static class AiAndMcpApi
                 if (req.BookId is int bid && bid > 0)
                 {
                     var rec = books.FindRecord(bid)
-                        ?? throw new NotFoundDomainException($"账套不存在：#{bid}");
+                        ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bid));
                     exec.Read(new Caller(uid, bid, ActorChannel.Ai, PlatformHttp.ClientIp(http)), Permissions.BooksRead, gl =>
                     {
                         systemBuilder.AppendLine();

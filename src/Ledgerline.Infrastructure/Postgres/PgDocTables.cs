@@ -13,7 +13,7 @@ public abstract class PgDocTable<T>(PgOpContext ctx, string table, object open, 
 {
     protected object OpenValue => Db("status", open)!;
 
-    string Posted() => postedCol ?? postedArrayCol ?? throw new NotSupportedException($"{typeof(T).Name} 没有过账凭证号");
+    string Posted() => postedCol ?? postedArrayCol ?? throw new NotSupportedException(L.T("{0} has no posted voucher no.", typeof(T).Name));
 
     public T? ByNo(string no, bool ignoreCase = false) =>
         ignoreCase ? QueryOne("where lower(no) = lower(@n)", "pos", ("n", no)) : QueryOne("where no = @n", "pos", ("n", no));
@@ -24,7 +24,7 @@ public abstract class PgDocTable<T>(PgOpContext ctx, string table, object open, 
     {
         // 这张表没有过账凭证号：内存实现遇到同号的行才会出错（空引用），没有同号的行就是 false。
         if (postedCol == null && postedArrayCol == null)
-            return Exists("where no = @n", ("n", no)) ? throw new NotSupportedException($"{typeof(T).Name} 没有过账凭证号") : false;
+            return Exists("where no = @n", ("n", no)) ? throw new NotSupportedException(L.T("{0} has no posted voucher no.", typeof(T).Name)) : false;
         return postedCol != null ? Exists("where no = @n", ("n", no)) : Exists($"where no = @n and cardinality(\"{postedArrayCol}\") > 0", ("n", no));
     }
 
@@ -42,7 +42,7 @@ public abstract class PgDocTable<T>(PgOpContext ctx, string table, object open, 
     string PostedEq() { var c = Posted(); return postedCol != null ? $"where \"{c}\" = @d" : $"where @d = any(\"{c}\")"; }
 
     public IReadOnlyList<T> Corrections() =>
-        Query($"where \"{correctsCol ?? throw new NotSupportedException($"{typeof(T).Name} 没有更正单")}\" is not null");
+        Query($"where \"{correctsCol ?? throw new NotSupportedException(L.T("{0} has no correction document", typeof(T).Name))}\" is not null");
 
     public int NextSeq(string prefix, bool ignoreCase = false) => NextSeqOf("no", prefix, ignoreCase);
 }

@@ -84,7 +84,7 @@ static class PgConv
         Type elem;
         if (core.IsArray) elem = core.GetElementType()!;
         else if (core.IsGenericType && core.GetGenericArguments().Length == 1) elem = core.GetGenericArguments()[0];
-        else throw new NotSupportedException($"数组列不支持属性类型 {clr}");
+        else throw new NotSupportedException(L.T("Array columns do not support the property type {0}", clr));
 
         var (elemTo, elemFrom) = ForScalar(elem);
         var dbElem = elem.IsEnum ? typeof(string) : typeof(ITypedIntId).IsAssignableFrom(elem) ? typeof(int) : elem;
@@ -178,7 +178,7 @@ public sealed class PgMap<T> where T : class
             _bind[idx] = new Bind { Prop = p.Name, Get = Getter(p), Set = Setter(p), To = to, From = from };
         }
         if (missing.Count > 0)
-            throw new InvalidOperationException($"表 {table.Name} 缺少 {typeof(T).Name} 的这些属性对应的列：{string.Join("、", missing)}");
+            throw new InvalidOperationException(L.T("Table {0} lacks the columns for these properties of {1}: {2}", table.Name, typeof(T).Name, string.Join(L.T(" · "), missing)));
     }
 
     static Func<T, object?> Getter(PropertyInfo p)
@@ -199,7 +199,7 @@ public sealed class PgMap<T> where T : class
     public object? ToDb(string column, object? value)
     {
         var i = Table.Index(column);
-        var b = _bind[i] ?? throw new InvalidOperationException($"表 {Table.Name} 的列 {column} 没有对应的属性");
+        var b = _bind[i] ?? throw new InvalidOperationException(L.T("Column {1} of table {0} has no matching property", Table.Name, column));
         return PgConv.ForWrite(b.To(value), Table.Columns[i]);
     }
 
@@ -226,7 +226,7 @@ public sealed class PgMap<T> where T : class
             try { b.Set(obj, b.From(row[i])); }
             catch (Exception e) when (e is InvalidCastException or FormatException or NullReferenceException or ArgumentException)
             {
-                throw new InvalidOperationException($"表 {Table.Name} 列 {Table.Columns[i].Name} 的值 {row[i]?.GetType().Name ?? "null"} 装不进 {typeof(T).Name}.{b.Prop}：{e.Message}", e);
+                throw new InvalidOperationException(L.T("The value {2} of column {1} in table {0} does not fit in {3}.{4}: {5}", Table.Name, Table.Columns[i].Name, row[i]?.GetType().Name ?? "null", typeof(T).Name, b.Prop, e.Message), e);
             }
         }
     }

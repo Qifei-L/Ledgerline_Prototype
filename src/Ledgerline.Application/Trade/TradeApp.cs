@@ -26,17 +26,17 @@ public sealed class TradeApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl => TradeViews.Order(gl, OrderOps.Order(gl.M, no)));
 
     public OrderView NewOrder(Caller c, OrderReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("订单草稿"), AuditAction.TradeOrderCreated,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Order draft")), AuditAction.TradeOrderCreated,
             gl => TradeViews.Order(gl, OrderOps.NewOrder(gl, r)), v => v.No);
 
     /// 订单草稿保存（页面边填边存）：no = null 新建；往来方、商品、数量可以先空着，收货 / 发货 / 开票时才查。
     public OrderView SaveOrder(Caller c, string? no, OrderDraftReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("订单草稿"), AuditAction.TradeOrderSaved,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Order draft")), AuditAction.TradeOrderSaved,
             gl => TradeViews.Order(gl, OrderOps.SaveOrder(gl, no, r)), v => v.No);
 
     /// 删除订单：只有还没过账任何东西的。
     public DeletedView<string> DeleteOrder(Caller c, string no) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("订单草稿"), AuditAction.TradeOrderDeleted,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Order draft")), AuditAction.TradeOrderDeleted,
             gl => new DeletedView<string>(OrderOps.DeleteOrder(gl.M, no).No), v => v.Deleted);
 
     /// 订单过账出的单据（按过账顺序），标出收货单 / 发货单上还有没有可撤销（没开票）的数量。
@@ -96,7 +96,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
     public IReadOnlyList<SourceLinePick> InvoiceSourceLines(Caller c, string side, string contact, string? draftNo) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
-            var ct = GlOps.Named(gl.M.Contacts.ScanAll(), x => x.Name, contact, "往来方");
+            var ct = GlOps.Named(gl.M.Contacts.ScanAll(), x => x.Name, contact, L.T("Customer/vendor"));
             return InvoiceDraftOps.OpenSourceLines(gl, OrderText.ParseSide(side), ct.Id, draftNo)
                 .Select(x => new SourceLinePick(x.Doc.No, x.LineNo, D(x.Doc.Date), gl.M.ItemById(x.Line.ItemId)?.Name ?? "",
                     x.Line.LotNo ?? x.Line.SerialNo, x.Open, x.Line.Price)).ToList();
@@ -180,19 +180,19 @@ public sealed class TradeApp(BookCommandExecutor exec)
             gl => Ref(gl.PostPrepaymentInvoice(no, r)), v => $"{no} → {v.No}");
 
     public DocRefView UndoReceipt(Caller c, string no, CancelReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeReceiptUndone,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.TradeReceiptUndone,
             gl => Ref(OrderOps.UndoReceipt(gl, no, r)), v => $"{no} → {v.No}");
 
     public DocRefView UndoReceiptLines(Caller c, string no, UndoLinesReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeReceiptLinesUndone,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.TradeReceiptLinesUndone,
             gl => Ref(OrderOps.UndoReceiptLines(gl, no, r)), v => $"{no} → {v.No}");
 
     public DocRefView UndoShipment(Caller c, string no, UndoLinesReq? r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeShipmentUndone,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.TradeShipmentUndone,
             gl => Ref(OrderOps.UndoShipment(gl, no, r)), v => $"{no} → {v.No}");
 
     public DocRefView PartialReturn(Caller c, string no, PartialReturnReq r) =>
-        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeDocumentPartiallyReturned,
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.TradeDocumentPartiallyReturned,
             gl => Ref(GlOps.PartialCreditMemo(gl, no, r)), v => $"{no} → {v.No}");
 
     // ---------- 发票草稿（销售发票 / 采购发票：草稿 → 过账） ----------
@@ -206,11 +206,11 @@ public sealed class TradeApp(BookCommandExecutor exec)
 
     /// no = null 新建；否则改这张未过账的草稿。往来方、行可以先不全，过账时才查。
     public InvoiceDraftView SaveInvoiceDraft(Caller c, string? no, InvoiceDraftReq r) =>
-        exec.Write(c, InvoiceWritePerm(r.Side), ApprovalRequirement.Exempt("发票草稿"), AuditAction.TradeInvoiceDraftSaved,
+        exec.Write(c, InvoiceWritePerm(r.Side), ApprovalRequirement.Exempt(L.T("Invoice draft")), AuditAction.TradeInvoiceDraftSaved,
             gl => TradeViews.InvoiceDraft(gl, InvoiceDraftOps.SaveDraft(gl, no, r)), v => v.No);
 
     public DeletedView<string> DeleteInvoiceDraft(Caller c, string no) =>
-        exec.Write(c, InvoiceWritePermByNo(no), ApprovalRequirement.Exempt("发票草稿"), AuditAction.TradeInvoiceDraftDeleted,
+        exec.Write(c, InvoiceWritePermByNo(no), ApprovalRequirement.Exempt(L.T("Invoice draft")), AuditAction.TradeInvoiceDraftDeleted,
             gl => new DeletedView<string>(InvoiceDraftOps.DeleteDraft(gl.M, no).No), v => v.Deleted);
 
     /// 过账：和直接过账发票同一条路——商品发票与 LedgerApp.Post（销售 / 采购发票）同一权限、同一审批检查（DocApproval）、
@@ -221,10 +221,10 @@ public sealed class TradeApp(BookCommandExecutor exec)
         var asBill = exec.Read(c, perm, gl => InvoiceDraftOps.PostRequest(gl.M, no).Bill != null);
         return asBill
             ? exec.Write(c, perm, ApprovalRequirement.Check(gl => BillApproval(gl, InvoiceDraftOps.PostRequest(gl.M, no).Bill
-                    ?? throw new ArgumentException($"{no} 刚被改过，请重新过账"))),
+                    ?? throw new ArgumentException(L.T("{0} was just changed; post again", no)))),
                 AuditAction.TradeBillPosted, gl => TradeViews.InvoiceDraft(gl, InvoiceDraftOps.PostDraft(gl, no, true)), v => $"{v.No} → {v.PostedDocument}")
             : exec.Write(c, perm, ApprovalRequirement.Check(gl => LedgerApp.DocApproval(gl, InvoiceDraftOps.PostRequest(gl.M, no).Doc
-                    ?? throw new ArgumentException($"{no} 刚被改过，请重新过账"))),
+                    ?? throw new ArgumentException(L.T("{0} was just changed; post again", no)))),
                 AuditAction.LedgerDocumentPosted, gl => TradeViews.InvoiceDraft(gl, InvoiceDraftOps.PostDraft(gl, no, false)), v => $"{v.No} → {v.PostedDocument}");
     }
 
@@ -246,15 +246,15 @@ public sealed class TradeApp(BookCommandExecutor exec)
             gl.M.Currencies.ToList(), gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id)));
 
     public PriceView AddPrice(Caller c, PriceLineReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.TradePriceCreated,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.TradePriceCreated,
             gl => Price(gl, OrderOps.AddPrice(gl.M, r)), v => $"#{v.Id} {v.Item}");
 
     public PriceView SetPrice(Caller c, int id, PriceLineReq r) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.TradePriceSaved,
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.TradePriceSaved,
             gl => Price(gl, OrderOps.SetPrice(gl.M, id, r)), v => $"#{v.Id} {v.Item}");
 
     public DeletedView<int> DeletePrice(Caller c, int id) =>
-        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.TradePriceDeleted, gl =>
+        exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.TradePriceDeleted, gl =>
         {
             OrderOps.DeletePrice(gl.M, id);
             return new DeletedView<int>(id);
@@ -265,7 +265,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
     public PrepaymentSetupView PrepaymentAccounts(Caller c) => exec.Read(c, Permissions.SettingsRead, Prep);
 
     public PrepaymentSetupView SetPrepaymentAccounts(Caller c, PrepaymentSetupReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.TradePrepaymentAccountsChanged, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.TradePrepaymentAccountsChanged, gl =>
         {
             gl.SetPrepaymentAccounts(r);
             return Prep(gl);
@@ -278,18 +278,18 @@ public sealed class TradeApp(BookCommandExecutor exec)
             AuditAction.TradeBillPosted, gl => Ref(gl.PostBill(r)), v => v.No);
 
     public DocRefView CancelBill(Caller c, string no, CancelReq? r) =>
-        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeBillCancelled,
+        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.TradeBillCancelled,
             gl => Ref(gl.CancelBill(no, r)), v => $"{no} → {v.No}");
 
     public CorrectView Correct(Caller c, string no, CancelReq? r) =>
-        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt("凭证冲销"), AuditAction.TradeDocumentCorrected, gl =>
+        exec.Write(c, Permissions.GlReverse, ApprovalRequirement.Exempt(L.T("Voucher reversal")), AuditAction.TradeDocumentCorrected, gl =>
         {
             var (cm, draft) = BillOps.Correct(gl, no, r);
             return new CorrectView(Ref(cm), draft);
         }, v => $"{no} → {v.CreditMemo.No}");
 
     public DocRefView UpdateDocument(Caller c, string no, UpdateDocReq r) =>
-        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt("单据元信息维护"), AuditAction.TradeDocumentUpdated,
+        exec.Write(c, Permissions.GlPost, ApprovalRequirement.Exempt(L.T("Document metadata maintenance")), AuditAction.TradeDocumentUpdated,
             gl => Ref(gl.UpdateDocument(no, r)), v => v.No);
 
     // ---------- 审批金额（过账前算） ----------
@@ -357,7 +357,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
 
     internal static DocRefView Ref(GlDoc d) => new(d.No, d.Kind == GlKind.Journal && d.Origin != "" ? d.Origin : d.Kind.Text(), D(d.Date));
 
-    static PriceView Price(GlBook gl, PriceLine p) => new(p.Id, p.Side == OrderSide.Sales ? "销售" : "采购", gl.M.ItemById(p.ItemId)!.Name,
+    static PriceView Price(GlBook gl, PriceLine p) => new(p.Id, p.Side == OrderSide.Sales ? L.T("Sales") : L.T("Purchases"), gl.M.ItemById(p.ItemId)!.Name,
         p.ContactId == 0 ? null : gl.M.ContactById(p.ContactId)?.Name, p.Currency == "" ? null : p.Currency, p.MinQty, p.UnitPrice, D(p.StartDate), D(p.EndDate));
 
     static PrepaymentSetupView Prep(GlBook gl) => new(

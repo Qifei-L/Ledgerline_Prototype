@@ -83,7 +83,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
         bool active = true)
     {
         ValidateBookId(bookId);
-        var normalizedName = NormalizeRequired(name, "Webhook 名称");
+        var normalizedName = NormalizeRequired(name, L.T("Webhook name"));
         var normalizedUrl = ValidateTargetUrl(targetUrl);
         var patterns = NormalizePatterns(eventPatterns);
         var resolvedSecret = string.IsNullOrWhiteSpace(secret)
@@ -122,13 +122,13 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
         lock (_lock)
         {
             if (_store.FindSubscription(subscriptionId) is not { } stored || stored.Model.BookId != bookId)
-                throw new NotFoundDomainException($"Webhook 订阅不存在：#{subscriptionId}");
+                throw new NotFoundDomainException(L.T("Webhook subscription does not exist: #{0}", subscriptionId));
 
             var model = stored.Model;
             var rawSecret = stored.RawSecret;
 
             if (name != null)
-                model.Name = NormalizeRequired(name, "Webhook 名称");
+                model.Name = NormalizeRequired(name, L.T("Webhook name"));
 
             if (targetUrl != null)
                 model.TargetUrl = ValidateTargetUrl(targetUrl);
@@ -140,7 +140,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
             {
                 var trimmed = secret.Trim();
                 if (trimmed.Length < 8)
-                    throw new ArgumentException("Webhook 签名密钥长度不能少于 8 位");
+                    throw new ArgumentException(L.T("The webhook signing secret must be at least 8 characters long"));
                 rawSecret = trimmed;
                 model.SecretMasked = MaskSecret(trimmed);
             }
@@ -204,7 +204,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
         lock (_lock)
         {
             if (_store.FindSubscription(subscriptionId) is not { } stored || stored.Model.BookId != bookId)
-                throw new NotFoundDomainException($"Webhook 订阅不存在：#{subscriptionId}");
+                throw new NotFoundDomainException(L.T("Webhook subscription does not exist: #{0}", subscriptionId));
 
             model = stored.Model;
             secret = stored.RawSecret;
@@ -355,11 +355,11 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            error = $"请求超时（超过 {DeliveryTimeout.TotalSeconds:0} 秒）";
+            error = L.T("Request timed out (more than {0:0} seconds)", DeliveryTimeout.TotalSeconds);
         }
         catch (HttpRequestException ex)
         {
-            error = $"网络请求失败：{ex.Message}";
+            error = L.T("Network request failed: {0}", ex.Message);
         }
         catch (Exception ex)
         {
@@ -446,38 +446,38 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
 
     public static string ValidateTargetUrl(string targetUrl)
     {
-        var raw = NormalizeRequired(targetUrl, "目标回调地址（TargetUrl）");
+        var raw = NormalizeRequired(targetUrl, L.T("Target callback address (TargetUrl)"));
         if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri))
-            throw new ArgumentException($"无效的 Webhook URL：{raw}");
+            throw new ArgumentException(L.T("Invalid webhook URL: {0}", raw));
 
         if (!uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
             && !uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException("Webhook URL 仅支持 http 或 https 协议");
+            throw new ArgumentException(L.T("The webhook URL only supports the http or https protocol"));
         }
 
         if (!string.IsNullOrEmpty(uri.UserInfo))
-            throw new ArgumentException("Webhook URL 不允许包含明文凭据（userinfo）");
+            throw new ArgumentException(L.T("The webhook URL cannot contain plain-text credentials (userinfo)"));
 
         var host = uri.DnsSafeHost.Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(host))
-            throw new ArgumentException("Webhook URL 缺少有效主机名");
+            throw new ArgumentException(L.T("The webhook URL has no valid host name"));
 
         // Block cloud metadata & link-local SSRF addresses while permitting localhost/dev endpoints
         if (host is "metadata.google.internal" or "metadata.azure.internal" or "169.254.169.254" or "0.0.0.0" or "::")
-            throw new ArgumentException($"出于安全策略，禁止向保留地址注册 Webhook：{host}");
+            throw new ArgumentException(L.T("For security reasons, webhooks cannot be registered for reserved addresses: {0}", host));
 
         if (IPAddress.TryParse(host, out var ip))
         {
             if (ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))
-                throw new ArgumentException($"出于安全策略，禁止向未指定地址注册 Webhook：{host}");
+                throw new ArgumentException(L.T("For security reasons, webhooks cannot be registered for unspecified addresses: {0}", host));
 
             if (ip.IsIPv6LinkLocal)
-                throw new ArgumentException($"出于安全策略，禁止向链路本地地址注册 Webhook：{host}");
+                throw new ArgumentException(L.T("For security reasons, webhooks cannot be registered for link-local addresses: {0}", host));
 
             var bytes = ip.GetAddressBytes();
             if (bytes.Length == 4 && bytes[0] == 169 && bytes[1] == 254)
-                throw new ArgumentException($"出于安全策略，禁止向链路本地/元数据地址注册 Webhook：{host}");
+                throw new ArgumentException(L.T("For security reasons, webhooks cannot be registered for link-local/metadata addresses: {0}", host));
         }
 
         return uri.ToString();
@@ -493,7 +493,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
             .ToList();
 
         if (normalized.Count == 0)
-            throw new ArgumentException("至少需要指定一个事件订阅模式（如 book.*、doc.posted、approval.* 或 *）");
+            throw new ArgumentException(L.T("At least one event subscription pattern is required (such as book.*, doc.posted, approval.* or *)"));
 
         return normalized;
     }
@@ -517,14 +517,14 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
     {
         var v = value?.Trim() ?? "";
         if (v.Length == 0)
-            throw new ArgumentException($"{label}不能为空");
+            throw new ArgumentException(L.T("{0} cannot be empty", label));
         return v;
     }
 
     static void ValidateBookId(int bookId)
     {
         if (bookId <= 0)
-            throw new ArgumentException("账套标识（BookId）必须为正整数");
+            throw new ArgumentException(L.T("The book identifier (BookId) must be a positive integer"));
     }
 }
 

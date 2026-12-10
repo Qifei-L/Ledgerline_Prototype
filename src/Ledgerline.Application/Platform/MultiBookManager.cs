@@ -78,7 +78,7 @@ public sealed class MultiBookManager(
         // 直连模式：存储只有一个当前公司代码，需要时才造。
         if (_direct && registry.FindById(bookId) is { } rec)
             return _stores.GetOrAdd(bookId, _ => storeFactory!.Create(rec.Code)!);
-        throw new NotFoundDomainException($"账套没有加载：#{bookId}");
+        throw new NotFoundDomainException(L.T("Book is not loaded: #{0}", bookId));
     }
 
     public BookRecord? FindRecord(int bookId) => registry.FindById(bookId);
@@ -88,12 +88,12 @@ public sealed class MultiBookManager(
     public BookRecord GetDefaultBookRecord() =>
         registry.FindByCode("DEMO")
         ?? registry.List(includeArchived: false).FirstOrDefault()
-        ?? throw new NotFoundDomainException("尚未初始化任何活动账套");
+        ?? throw new NotFoundDomainException(L.T("No active book has been initialized yet"));
 
     /// 活账本（json / postgres 模式）：按账套号找，第一次用时按模板建或从库里载入。直连模式没有活账本。
     GlBook GetLiveBook(int bookId)
     {
-        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         return _liveBooks.GetOrAdd(rec.Id, _ => BuildGlBook(rec, seedDemoData: true));
     }
 
@@ -115,11 +115,11 @@ public sealed class MultiBookManager(
         for (var fr = _frame.Value; fr != null; fr = fr.Parent)
         {
             if (fr.BookId != bookId) continue;
-            if (write && !fr.Write) throw new InvalidOperationException($"账套 #{bookId} 正在只读操作里，不能写");
+            if (write && !fr.Write) throw new InvalidOperationException(L.T("Book #{0} is in a read-only operation and cannot be written", bookId));
             return f(fr.Gl);
         }
 
-        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         EnsureReady(rec);
         var store = (IDirectBookStore)StoreOf(rec.Id);
         // 只读操作（含预览 / 试过账）：可重复读的事务里试过账会写行，别的写操作同时提交了同一批行就会冲突（40001 / 23505）。
@@ -146,7 +146,7 @@ public sealed class MultiBookManager(
         _frame.Value = frame;
         try
         {
-            if (!store.TryLoad(gl)) throw new InvalidOperationException($"账套 #{bookId} 的数据载入不了（库里没有，或是旧的快照格式）");
+            if (!store.TryLoad(gl)) throw new InvalidOperationException(L.T("The data of book #{0} cannot be loaded (it is not in the database, or has an old snapshot format)", bookId));
             var result = f(gl);
             if (write) op.Commit();
             return result;
@@ -187,9 +187,9 @@ public sealed class MultiBookManager(
     public BookRecord ResolveRecord(int? bookId, string? bookCode)
     {
         if (bookId is int id && id > 0)
-            return registry.FindById(id) ?? throw new NotFoundDomainException($"账套不存在：#{id}");
+            return registry.FindById(id) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", id));
         if (!string.IsNullOrWhiteSpace(bookCode))
-            return registry.FindByCode(bookCode.Trim()) ?? throw new NotFoundDomainException($"账套代码不存在：{bookCode}");
+            return registry.FindByCode(bookCode.Trim()) ?? throw new NotFoundDomainException(L.T("Book code does not exist: {0}", bookCode));
         return GetDefaultBookRecord();
     }
 
@@ -198,7 +198,7 @@ public sealed class MultiBookManager(
     public bool? ModuleOn(BookModule mod, int? routeBookId, int? bookId, string? bookCode)
     {
         int id;
-        try { id = routeBookId is { } rid ? (registry.FindById(rid) ?? throw new NotFoundDomainException($"账套不存在：#{rid}")).Id : ResolveRecord(bookId, bookCode).Id; }
+        try { id = routeBookId is { } rid ? (registry.FindById(rid) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", rid))).Id : ResolveRecord(bookId, bookCode).Id; }
         catch (Exception) { return null; }
         if (_direct && !InFrame(id))
         {
@@ -231,7 +231,7 @@ public sealed class MultiBookManager(
             else if (user.IsSuperAdmin)
             {
                 roleCode = "superadmin";
-                roleName = "超级管理员";
+                roleName = L.T("Super administrator");
             }
 
             result.Add(ToSummary(rec, roleCode, roleName));
@@ -243,7 +243,7 @@ public sealed class MultiBookManager(
     public BookSummaryView GetBookSummary(int actorUserId, int bookId)
     {
         access.RequirePermission(actorUserId, bookId, Permissions.BooksRead);
-        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         var mem = memberships.Find(actorUserId, bookId);
         var role = mem != null ? roles.FindById(mem.RoleId) : null;
         return ToSummary(rec, role?.Code, role?.Name);
@@ -254,22 +254,22 @@ public sealed class MultiBookManager(
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, null, Permissions.BooksManage);
 
-        var code = AccessControlService.NormalizeRequired(req.Code, "账套代码").ToUpperInvariant();
-        var name = AccessControlService.NormalizeRequired(req.Name, "账套名称");
+        var code = AccessControlService.NormalizeRequired(req.Code, L.T("Book code")).ToUpperInvariant();
+        var name = AccessControlService.NormalizeRequired(req.Name, L.T("Book name"));
         if (code.Length > 24 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_')))
-            throw new ArgumentException("账套代码仅允许 1-24 位字母、数字、连字符或下划线");
+            throw new ArgumentException(L.T("The book code only allows 1-24 letters, digits, hyphens or underscores"));
 
         BookRecord created;
         lock (_createLock)
         {
             if (registry.CodeExists(code))
-                throw new ConflictDomainException($"账套代码已存在：{code}");
+                throw new ConflictDomainException(L.T("The book code already exists: {0}", code));
             lifecycle?.CheckCodeFree(code);
 
             var tplCode = string.IsNullOrWhiteSpace(req.TemplateCode) ? "EMPTY" : req.TemplateCode.Trim().ToUpperInvariant();
             var tpl = tplCode == "EMPTY" ? null : FindTemplateOrNull(tplCode);
             if (tplCode != "EMPTY" && tpl == null)
-                throw new ArgumentException($"未知国家/账套模板：{tplCode}（可选：DEMO / TH / VN / KH / EMPTY）");
+                throw new ArgumentException(L.T("Unknown country/book template: {0} (available: DEMO / TH / VN / KH / EMPTY)", tplCode));
 
             var now = DateTime.UtcNow;
             var rec = new BookRecord
@@ -311,9 +311,9 @@ public sealed class MultiBookManager(
         }
 
         access.Log(actor, created.Id, AuditAction.BookCreated, created.Code,
-            $"创建账套 #{created.Id} {created.Name}（模板 {created.TemplateCode}，币种 {created.Currency}，预置演示数据={req.SeedDemoData}）", true, ip);
+            L.T("Created book #{0} {1} (template {2}, currency {3}, demo data preset={4})", created.Id, created.Name, created.TemplateCode, created.Currency, req.SeedDemoData), true, ip);
 
-        return ToSummary(created, "owner", ownerRole?.Name ?? "账套所有者");
+        return ToSummary(created, "owner", ownerRole?.Name ?? L.T("Book owner"));
     }
 
     public BookSummaryView UpdateBook(int actorUserId, int bookId, UpdateBookReq req, string? ip = null)
@@ -321,19 +321,19 @@ public sealed class MultiBookManager(
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.BooksManage);
 
-        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
-        if (req.Name != null) rec.Name = AccessControlService.NormalizeRequired(req.Name, "账套名称");
-        if (req.Country != null) rec.Country = AccessControlService.NormalizeRequired(req.Country, "国家").ToUpperInvariant();
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
+        if (req.Name != null) rec.Name = AccessControlService.NormalizeRequired(req.Name, L.T("Book name"));
+        if (req.Country != null) rec.Country = AccessControlService.NormalizeRequired(req.Country, L.T("Country (alias)")).ToUpperInvariant();
         if (req.VatDueDay is int day) rec.VatDueDay = Math.Clamp(day, 1, 28);
-        if (req.TimeZone != null) rec.TimeZone = AccessControlService.NormalizeRequired(req.TimeZone, "时区");
-        if (req.Locale != null) rec.Locale = AccessControlService.NormalizeRequired(req.Locale, "语言");
+        if (req.TimeZone != null) rec.TimeZone = AccessControlService.NormalizeRequired(req.TimeZone, L.T("Time zone"));
+        if (req.Locale != null) rec.Locale = AccessControlService.NormalizeRequired(req.Locale, L.T("Language"));
         if (req.Notes != null) rec.Notes = req.Notes.Trim();
         rec.UpdatedAtUtc = DateTime.UtcNow;
 
         var saved = registry.Update(rec);
         SyncCompanyInfo(saved);
 
-        access.Log(actor, saved.Id, AuditAction.BookUpdated, saved.Code, $"更新账套信息 {saved.Name}（时区 {saved.TimeZone}）", true, ip);
+        access.Log(actor, saved.Id, AuditAction.BookUpdated, saved.Code, L.T("Updated book information {0} (time zone {1})", saved.Name, saved.TimeZone), true, ip);
         return ToSummary(saved);
     }
 
@@ -342,24 +342,24 @@ public sealed class MultiBookManager(
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.BooksManage);
 
-        var code = AccessControlService.NormalizeRequired(newCode, "账套代码").ToUpperInvariant();
+        var code = AccessControlService.NormalizeRequired(newCode, L.T("Book code")).ToUpperInvariant();
         if (code.Length > 24 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_')))
-            throw new ArgumentException("账套代码仅允许 1-24 位字母、数字、连字符或下划线");
+            throw new ArgumentException(L.T("The book code only allows 1-24 letters, digits, hyphens or underscores"));
 
         BookRecord saved;
         string oldCode;
         lock (_createLock)
         {
-            var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+            var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
             if (registry.CodeExists(code, excludeId: bookId))
-                throw new ConflictDomainException($"账套代码已被占用：{code}");
+                throw new ConflictDomainException(L.T("The book code is already taken: {0}", code));
             oldCode = rec.Code;
             // 账套数据存在数据库里时：内置账套（启动时按代码认的那几本）不能改码；新代码不能和别的账套落在同一个存储区域；
             // 存储区域改名和登记行改码在一个事务里做完，再往下走 registry.Update（写的是同一个代码）。
             if (lifecycle is { Persistent: true })
             {
                 if (templates.All.Any(c => c.Code.Equals(oldCode, StringComparison.OrdinalIgnoreCase)))
-                    throw new ConflictDomainException($"内置账套 {oldCode} 启动时按这个代码认，数据存在数据库里时不能改码");
+                    throw new ConflictDomainException(L.T("The built-in book {0} is recognized by this code at startup; the code cannot be changed while the data is stored in the database", oldCode));
                 lifecycle.CheckCodeFree(code, bookId);
                 lifecycle.RenameBook(bookId, oldCode, code);
             }
@@ -369,7 +369,7 @@ public sealed class MultiBookManager(
         }
 
         SyncCompanyInfo(saved);
-        access.Log(actor, saved.Id, AuditAction.BookRenamed, saved.Code, $"账套 #{saved.Id} 改码：{oldCode} → {saved.Code}", true, ip);
+        access.Log(actor, saved.Id, AuditAction.BookRenamed, saved.Code, L.T("Book #{0} code changed: {1} → {2}", saved.Id, oldCode, saved.Code), true, ip);
         return ToSummary(saved);
     }
 
@@ -379,24 +379,24 @@ public sealed class MultiBookManager(
         access.RequirePermission(actorUserId, sourceBookId, Permissions.BooksRead);
         access.RequirePermission(actorUserId, null, Permissions.BooksManage);
 
-        var sourceRec = registry.FindById(sourceBookId) ?? throw new NotFoundDomainException($"源账套不存在：#{sourceBookId}");
-        var code = AccessControlService.NormalizeRequired(req.Code, "新账套代码").ToUpperInvariant();
-        var name = AccessControlService.NormalizeRequired(req.Name, "新账套名称");
+        var sourceRec = registry.FindById(sourceBookId) ?? throw new NotFoundDomainException(L.T("Source book does not exist: #{0}", sourceBookId));
+        var code = AccessControlService.NormalizeRequired(req.Code, L.T("New book code")).ToUpperInvariant();
+        var name = AccessControlService.NormalizeRequired(req.Name, L.T("New book name"));
         if (code.Length > 24 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_')))
-            throw new ArgumentException("账套代码仅允许 1-24 位字母、数字、连字符或下划线");
+            throw new ArgumentException(L.T("The book code only allows 1-24 letters, digits, hyphens or underscores"));
 
         var snap = Read(sourceBookId, sourceBook =>
         {
             var json = System.Text.Json.JsonSerializer.Serialize(sourceBook.ToSnapshot());
             return System.Text.Json.JsonSerializer.Deserialize<GlSnapshot>(json)
-                ?? throw new InvalidOperationException("无法序列化源账套快照");
+                ?? throw new InvalidOperationException(L.T("The source book snapshot cannot be serialized"));
         });
 
         BookRecord created;
         lock (_createLock)
         {
             if (registry.CodeExists(code))
-                throw new ConflictDomainException($"账套代码已存在：{code}");
+                throw new ConflictDomainException(L.T("The book code already exists: {0}", code));
             lifecycle?.CheckCodeFree(code);
 
             var now = DateTime.UtcNow;
@@ -412,7 +412,7 @@ public sealed class MultiBookManager(
                 TimeZone = sourceRec.TimeZone,
                 Locale = sourceRec.Locale,
                 Status = BookStatus.Active,
-                Notes = req.Notes?.Trim() ?? $"复制自 {sourceRec.Code}",
+                Notes = req.Notes?.Trim() ?? L.T("Copied from {0}", sourceRec.Code),
                 CreatedAtUtc = now,
                 CreatedByUserId = actorUserId,
                 UpdatedAtUtc = now
@@ -484,9 +484,9 @@ public sealed class MultiBookManager(
         }
 
         access.Log(actor, created.Id, AuditAction.BookCopied, created.Code,
-            $"从 {sourceRec.Code} 复制账套 #{created.Id}（含交易分录={req.IncludeTransactions}）", true, ip);
+            L.T("Copied book #{1} from {0} (with transaction entries={2})", sourceRec.Code, created.Id, req.IncludeTransactions), true, ip);
 
-        return ToSummary(created, "owner", ownerRole?.Name ?? "账套所有者");
+        return ToSummary(created, "owner", ownerRole?.Name ?? L.T("Book owner"));
     }
 
     /// 复制账套 / 从备份恢复成新账套时，账套登记之后某一步失败：数据库模式下把这个新账套整个清掉
@@ -507,16 +507,16 @@ public sealed class MultiBookManager(
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.BooksManage);
 
-        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         if (status == BookStatus.Archived && registry.List(includeArchived: false).Count <= 1 && rec.Status == BookStatus.Active)
-            throw new ArgumentException("系统至少需要保留一个活动账套");
+            throw new ArgumentException(L.T("The system must keep at least one active book"));
 
         rec.Status = status;
         rec.UpdatedAtUtc = DateTime.UtcNow;
         var saved = registry.Update(rec);
 
         access.Log(actor, saved.Id, status == BookStatus.Archived ? AuditAction.BookArchived : AuditAction.BookRestored,
-            saved.Code, $"变更账套状态为 {status}", true, ip);
+            saved.Code, L.T("Changed the book status to {0}", status), true, ip);
         return ToSummary(saved);
     }
 
@@ -525,7 +525,7 @@ public sealed class MultiBookManager(
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, Permissions.BooksManage);
 
-        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         Write(bookId, book =>
         {
             book.Reset(empty);
@@ -536,7 +536,7 @@ public sealed class MultiBookManager(
             return 0;
         });
 
-        access.Log(actor, rec.Id, AuditAction.BookReset, rec.Code, empty ? "清空账套业务数据（仅保留基础科目）" : "重置为模板演示数据", true, ip);
+        access.Log(actor, rec.Id, AuditAction.BookReset, rec.Code, empty ? L.T("Cleared the book's business data (basic accounts only kept)") : L.T("Reset to the template demo data"), true, ip);
         return ToSummary(rec);
     }
 
@@ -563,7 +563,7 @@ public sealed class MultiBookManager(
             TimeZone = DefaultTimeZone(def.Country),
             Locale = DefaultLocale(def.Country),
             Status = BookStatus.Active,
-            Notes = $"内置国家模板账套（{def.Country} · {def.Currency}）",
+            Notes = L.T("Built-in country template book ({0} · {1})", def.Country, def.Currency),
             CreatedAtUtc = now,
             UpdatedAtUtc = now
         });

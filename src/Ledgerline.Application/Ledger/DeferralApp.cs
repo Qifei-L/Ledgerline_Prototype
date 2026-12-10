@@ -43,28 +43,28 @@ public sealed class DeferralApp(BookCommandExecutor exec)
             gl.M.DeferralAllowFrom, gl.M.DeferralAllowTo));
 
     public DeferralTemplateView PutTemplate(Caller c, DeferralTemplateReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupDeferralTemplateSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupDeferralTemplateSaved,
             gl => View(gl, DeferralOps.PutTemplate(gl, r)), v => v.Code);
 
     public DeletedView<string> DeleteTemplate(Caller c, string code) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupDeferralTemplateDeleted,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupDeferralTemplateDeleted,
             gl => new DeletedView<string>(DeferralOps.DeleteTemplate(gl, code).Code), v => v.Deleted);
 
     /// 科目的默认递延模板（template 空 = 清掉）。返回科目代码。
     public string SetAccountTemplate(Caller c, string account, string? template) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupDeferralSetupSaved, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupDeferralSetupSaved, gl =>
         {
             DeferralOps.SetAccountTemplate(gl, account, template);
             return account;
-        }, v => $"科目 {v} 默认递延模板");
+        }, v => L.T("Default deferral template of account {0}", v));
 
     /// 允许递延过账起 / 止（都空 = 不另设）。
     public bool SetPostingRange(Caller c, DateTime? from, DateTime? to) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.SetupDeferralSetupSaved, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.SetupDeferralSetupSaved, gl =>
         {
             DeferralOps.SetPostingRange(gl, from, to);
             return true;
-        }, _ => "允许递延过账期间");
+        }, _ => L.T("Allow deferral posting period"));
 
     /// 行上看的递延计划：按模板、过账日期、行上改的开始日期和期数、行金额试算每期的日期和金额（和过账用同一个算法）。
     /// amount 是行上的金额（单据币种）；过账时按这一行的不含税本位币金额分期。
@@ -73,9 +73,9 @@ public sealed class DeferralApp(BookCommandExecutor exec)
         {
             try
             {
-                var t = gl.M.DeferralTemplate(template) ?? throw new ArgumentException($"找不到递延模板：{template}");
+                var t = gl.M.DeferralTemplate(template) ?? throw new ArgumentException(L.T("Deferral template not found: {0}", template));
                 var from = start?.Date ?? DeferralOps.StartOf(t, posting);
-                if (from < posting.Date) throw new ArgumentException($"递延开始日期不能早于过账日期 {posting:yyyy-MM-dd}");
+                if (from < posting.Date) throw new ArgumentException(L.T("The deferral start date cannot be earlier than the posting date {0:yyyy-MM-dd}", posting));
                 var plan = DeferralOps.Plan(from, periods ?? t.Periods, Math.Abs(amount), gl.DecimalsOf(currency ?? ""));
                 return new DeferralPlanView(plan.Select((p, i) => new DeferralPeriodView(i + 1, p.Date, p.Amount)).ToList(), null);
             }

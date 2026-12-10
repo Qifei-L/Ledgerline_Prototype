@@ -148,11 +148,11 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             gl.M.ExchRates.OfCurrency(x.Code).Select(r => RateView(c, r)).ToList())).ToList());
 
     public string PutCurrency(Caller c, string code, CurrencyReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.FinanceCurrencySaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.FinanceCurrencySaved,
             gl => FinanceOps.PutCurrency(gl.M, code, r).Code, v => v);
 
     public IReadOnlyList<ExchRateView> PutRates(Caller c, string code, List<ExchRateReq> r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceExchangeRatesSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinanceExchangeRatesSaved,
             gl => FinanceOps.PutRates(gl.M, code, r).Select(x => RateView(c, x)).ToList(), _ => code);
 
     ExchRateView RateView(Caller c, ExchRate r) => new(D(r.StartingDate), r.Rate, r.AdjustmentRate,
@@ -162,13 +162,13 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     /// 清掉一天的手工值，改用自动下载值。
     public ExchRateView ClearManualRate(Caller c, string code, DateTime date) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceExchangeRatesSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinanceExchangeRatesSaved,
             gl => RateView(c, FinanceOps.ClearManualRate(gl.M, code, date)), _ => code);
 
     /// 删掉一天的汇率（手工值、自动下载值一起）；那天起用之前最近一天的。
     public ExchRateView DeleteRate(Caller c, string code, DateTime date) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceExchangeRatesSaved,
-            gl => RateView(c, FinanceOps.DeleteRate(gl.M, code, date)), _ => $"{code} {date:yyyy-MM-dd} 删除");
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinanceExchangeRatesSaved,
+            gl => RateView(c, FinanceOps.DeleteRate(gl.M, code, date)), _ => L.T("{0} {1:yyyy-MM-dd} deleted", code, date));
 
     /// 币种汇率页（界面只读）：每个外币在这一天生效的汇率（这天或之前最近的一行），没有就空着。
     public RateBoardData RateBoard(Caller c, DateTime date) =>
@@ -183,7 +183,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public CurrencyCardData CurrencyCard(Caller c, string code) =>
         exec.Read(c, Permissions.SettingsRead, gl =>
         {
-            var x = gl.M.Currencies.FirstOrDefault(y => y.Code == code) ?? throw new ArgumentException($"找不到币种：{code}");
+            var x = gl.M.Currencies.FirstOrDefault(y => y.Code == code) ?? throw new ArgumentException(L.T("Currency not found: {0}", code));
             var view = new CurrencyView(x.Id, x.Code, x.Description, x.Decimals,
                 gl.M.Code(x.UnrealizedGainsAccId), gl.M.Code(x.RealizedGainsAccId), gl.M.Code(x.UnrealizedLossesAccId), gl.M.Code(x.RealizedLossesAccId),
                 gl.M.ExchRates.OfCurrency(x.Code).OrderByDescending(r => r.StartingDate).Select(r => RateView(c, r)).ToList());
@@ -200,7 +200,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     /// Adding one gives the whole history its amounts in it (translated, rounding lines, closings): it cannot be taken out again.
     public ParallelCurrencyView AddParallelCurrency(Caller c, ParallelCurrencyReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceParallelCurrencyAdded,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinanceParallelCurrencyAdded,
             gl => Parallel(gl, gl.AddParallelCurrency(r)), v => v.Currency);
 
     public ParallelTrialBalanceView ParallelTrialBalance(Caller c, string currency, DateTime? from, DateTime? to) =>
@@ -223,50 +223,50 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.SettingsRead, gl => Snapshot.CopyAll(gl.M.PaymentTermsList));
 
     public PaymentTerms PutPaymentTerms(Caller c, string code, PaymentTermsReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinancePaymentTermsSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinancePaymentTermsSaved,
             gl => Snapshot.Copy(FinanceOps.PutPaymentTerms(gl.M, code, r)), v => v.Code);
 
     public IReadOnlyList<ReminderTerms> ReminderTerms(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => Snapshot.CopyAll(gl.M.ReminderTermsList));
 
     public ReminderTerms PutReminderTerms(Caller c, string code, ReminderTermsReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceReminderTermsSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinanceReminderTermsSaved,
             gl => Snapshot.Copy(FinanceOps.PutReminderTerms(gl.M, code, r)), v => v.Code);
 
     public IReadOnlyList<FinChargeTerms> FinChargeTerms(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => Snapshot.CopyAll(gl.M.FinChargeTermsList));
 
     public FinChargeTerms PutFinChargeTerms(Caller c, string code, FinChargeTermsReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceFinanceChargeTermsSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinanceFinanceChargeTermsSaved,
             gl => Snapshot.Copy(FinanceOps.PutFinChargeTerms(gl.M, code, r)), v => v.Code);
 
     public PaymentToleranceView SetPaymentTolerance(Caller c, PaymentToleranceReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinancePaymentToleranceChanged, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinancePaymentToleranceChanged, gl =>
         {
             FinanceOps.SetTolerance(gl.M, r);
             return new PaymentToleranceView(gl.M.PaymentTolerancePct, gl.M.MaxPaymentTolerance);
         }, v => $"{v.Percent}% / {v.MaxAmount}");
 
     public PartyGroup PutCustomerPostingGroup(Caller c, PartyGroupFullReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceCustomerPostingGroupSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinanceCustomerPostingGroupSaved,
             gl =>
             {
-                gl.RequireKind(r.Account, AccKind.Receivable, "客户过账组的应收科目");
+                gl.RequireKind(r.Account, AccKind.Receivable, L.T("Receivables account of the customer posting group"));
                 return Snapshot.Copy(FinanceOps.PutGroup(gl.M, true, r));
             }, v => v.Code);
 
     public PartyGroup PutVendorPostingGroup(Caller c, PartyGroupFullReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceVendorPostingGroupSaved,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinanceVendorPostingGroupSaved,
             gl =>
             {
-                gl.RequireKind(r.Account, AccKind.Payable, "供应商过账组的应付科目");
+                gl.RequireKind(r.Account, AccKind.Payable, L.T("Payables account of the vendor posting group"));
                 return Snapshot.Copy(FinanceOps.PutGroup(gl.M, false, r));
             }, v => v.Code);
 
     public PartyView SetPartyFinance(Caller c, string name, PartyFinanceReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.FinancePartyFinanceChanged, gl =>
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.FinancePartyFinanceChanged, gl =>
         {
-            var x = gl.M.Contacts.ByName(name) ?? throw new ArgumentException($"找不到往来方：{name}");
+            var x = gl.M.Contacts.ByName(name) ?? throw new ArgumentException(L.T("Customer/vendor not found: {0}", name));
             FinanceOps.SetFinance(gl.M, x, r);
             return Party(gl, x, x.IsCustomer ? CvSide.Customer : CvSide.Vendor);
         }, v => $"{v.Code} {v.Name}");
@@ -297,11 +297,11 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             gl.DtlEntries.OfSide(side).Where(x => (entry == null || x.EntryNo == entry)).Select(x => LedgerViews.Dtl(gl, x)).ToList());
 
     public UnapplyView Unapply(Caller c, CvSide side, int no, UnapplyReq? r) =>
-        exec.Write(c, ApplyPerm(side), ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceApplicationUnapplied,
+        exec.Write(c, ApplyPerm(side), ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceApplicationUnapplied,
             gl => new UnapplyView(gl.Unapply(side, no, r), LedgerViews.Cv(gl, gl.Cv(side, no))), v => $"{side} #{no} application {v.UnappliedApplication}");
 
     public PreviewView UnapplyPreview(Caller c, CvSide side, int no, UnapplyReq? r) =>
-        exec.Read(c, ReadPerm(side), gl => LedgerViews.Preview(gl, gl.DryRun($"冲销核销（分录 #{no}）", () => gl.Unapply(side, no, r))));
+        exec.Read(c, ReadPerm(side), gl => LedgerViews.Preview(gl, gl.DryRun(L.T("Unapply (entry #{0})", no), () => gl.Unapply(side, no, r))));
 
     public AgingView Aging(Caller c, CvSide side, DateTime? asOf, int? periodDays) =>
         exec.Read(c, ReadPerm(side), gl =>
@@ -310,7 +310,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             var rows = gl.Aging(side, asOfDate, periodDays ?? 30);
             var days = periodDays ?? 30;
             return new AgingView(D(asOfDate), days,
-                [$"未到期", $"1-{days} 天", $"{days + 1}-{2 * days} 天", $"{2 * days + 1}-{3 * days} 天", $"超过 {3 * days} 天"],
+                [L.T("Not yet due"), L.T("1-{0} days", days), L.T("{0}-{1} days", days + 1, 2 * days), L.T("{0}-{1} days", 2 * days + 1, 3 * days), L.T("Over {0} days", 3 * days)],
                 rows.Select(r => new AgingRowView(r.Contact.Name, r.Buckets.ToArray(), r.Total, r.Currency == "" ? null : r.Currency, r.TotalFcy)).ToList(),
                 Enumerable.Range(0, 5).Select(i => rows.Sum(r => r.Buckets[i])).ToList());
         });
@@ -335,7 +335,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     // ---------- 核销、付款预览 ----------
 
     public ApplicationView Apply(Caller c, ApplyReq r) =>
-        exec.Write(c, IsCustomerSide(r.Side) ? Permissions.ArApply : Permissions.ApApply, ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceApplicationPosted, gl =>
+        exec.Write(c, IsCustomerSide(r.Side) ? Permissions.ArApply : Permissions.ApApply, ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceApplicationPosted, gl =>
         {
             var app = gl.PostApplication(r);
             var side = CvText.ParseSide(r.Side);
@@ -344,7 +344,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     public PreviewView ApplyPreview(Caller c, ApplyReq r) =>
         exec.Read(c, IsCustomerSide(r.Side) ? Permissions.ArRead : Permissions.ApRead,
-            gl => LedgerViews.Preview(gl, gl.DryRun($"核销分录 #{r.EntryNo}", () => gl.PostApplication(r))));
+            gl => LedgerViews.Preview(gl, gl.DryRun(L.T("Application entry #{0}", r.EntryNo), () => gl.PostApplication(r))));
 
     // ---------- 核销单 ----------
 
@@ -364,21 +364,21 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     /// 存草稿：no 空时新建。保存时只拒绝存不下的；往来方、核销分录和金额过账时才查。
     public ApplicationDocView SaveApplicationDoc(Caller c, string? no, ApplicationDocReq r) =>
-        exec.Write(c, ApplyPerm(CvText.ParseSide(r.Side)), ApprovalRequirement.Exempt("核销单草稿"), AuditAction.FinanceApplicationDocSaved,
+        exec.Write(c, ApplyPerm(CvText.ParseSide(r.Side)), ApprovalRequirement.Exempt(L.T("Application draft")), AuditAction.FinanceApplicationDocSaved,
             gl => AppDoc(gl, ApplicationDocOps.Save(gl.M, no, r)), v => v.No);
 
     public DeletedView<string> DeleteApplicationDoc(Caller c, string no) =>
-        exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt("核销单草稿"), AuditAction.FinanceApplicationDocDeleted,
+        exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt(L.T("Application draft")), AuditAction.FinanceApplicationDocDeleted,
             gl => new DeletedView<string>(ApplicationDocOps.Delete(gl.M, no).No), v => v.Deleted);
 
     /// 过账核销单：和直接核销同一个过账（GlBook.PostApplication）、同样的权限、审批情形和审计动作。
     public ApplicationDocView PostApplicationDoc(Caller c, string no) =>
-        exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceApplicationPosted,
+        exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceApplicationPosted,
             gl => AppDoc(gl, ApplicationDocOps.Post(gl, no)), v => $"{v.No} #{v.Entry?.No} application {v.Application}");
 
     /// 撤销核销单的核销：和直接撤销同一个撤销（GlBook.Unapply）、同样的权限、审批情形和审计动作；单据留着，状态改成已撤销。
     public ApplicationDocView UnapplyApplicationDoc(Caller c, string no, ApplicationDocUnapplyReq? r) =>
-        exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceApplicationUnapplied,
+        exec.Write(c, ApplyPerm(AppDocSide(c, no)), ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceApplicationUnapplied,
             gl => AppDoc(gl, ApplicationDocOps.Unapply(gl, no, r)), v => $"{v.No} #{v.Entry?.No} application {v.Application}");
 
     /// 核销单「过账」前的预览：算出过账会写的分录，不保存。
@@ -442,7 +442,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     }
 
     public PreviewView PaymentPreview(Caller c, WhtPaymentReq r) =>
-        exec.Read(c, Permissions.GlRead, gl => LedgerViews.Preview(gl, gl.DryRun($"付款 {r.Invoice}", () => gl.PostPayment(r))));
+        exec.Read(c, Permissions.GlRead, gl => LedgerViews.Preview(gl, gl.DryRun(L.T("Payment {0}", r.Invoice), () => gl.PostPayment(r))));
 
     // ---------- 催款单 / 财务费用通知单 ----------
 
@@ -450,19 +450,19 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.ArRead, gl => gl.Reminders.ScanAll().Select(r => Reminder(gl, r)).ToList());
 
     public IReadOnlyList<ReminderView> CreateReminders(Caller c, CreateRemindersReq r) =>
-        exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt("催款与计息"), AuditAction.FinanceRemindersCreated,
+        exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt(L.T("Reminders and interest")), AuditAction.FinanceRemindersCreated,
             gl => gl.CreateReminders(r).Select(x => Reminder(gl, x)).ToList(), v => string.Join(", ", v.Select(x => x.No)));
 
     public IReadOnlyList<ReminderView> FinChargeMemos(Caller c) =>
         exec.Read(c, Permissions.ArRead, gl => gl.FinChargeMemos.ScanAll().Select(r => Reminder(gl, r)).ToList());
 
     public IReadOnlyList<ReminderView> CreateFinChargeMemos(Caller c, CreateRemindersReq r) =>
-        exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt("催款与计息"), AuditAction.FinanceFinanceChargeMemosCreated,
+        exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt(L.T("Reminders and interest")), AuditAction.FinanceFinanceChargeMemosCreated,
             gl => gl.CreateFinChargeMemos(r).Select(x => Reminder(gl, x)).ToList(), v => string.Join(", ", v.Select(x => x.No)));
 
     /// 发出催款单或财务费用通知单（两种单据同一个编号序列里找）。
     public ReminderView Issue(Caller c, string no, IssueReq? r) =>
-        exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt("催款与计息"), AuditAction.FinanceReminderIssued,
+        exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt(L.T("Reminders and interest")), AuditAction.FinanceReminderIssued,
             gl => Reminder(gl, gl.Issue(no, r)), v => $"{no} → {v.IssuedNo}");
 
     // ---------- 直接收付款单 / 费用账单 ----------
@@ -483,7 +483,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     public PreviewView DirectPaymentPreview(Caller c, DirectPaymentReq r) =>
         exec.Read(c, IsCustomerSide(r.Side) ? Permissions.ArRead : Permissions.ApRead,
-            gl => LedgerViews.Preview(gl, gl.DryRun($"收付款单 {r.Contact}", () => gl.PostDirectPayment(r))));
+            gl => LedgerViews.Preview(gl, gl.DryRun(L.T("Receipt/payment {0}", r.Contact), () => gl.PostDirectPayment(r))));
 
     public PostedDocRowView DirectBill(Caller c, DirectBillReq r) =>
         exec.Write(c, IsCustomerSide(r.Side) ? Permissions.ArWrite : Permissions.ApWrite,
@@ -505,24 +505,24 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             b.LastStatementNo, b.BalanceLastStatement)).ToList());
 
     public BankCodeView PutBank(Caller c, string code, BankReq r) =>
-        exec.Write(c, Permissions.BankWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.FinanceBankAccountSaved, gl =>
+        exec.Write(c, Permissions.BankWrite, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.FinanceBankAccountSaved, gl =>
         {
             var b = FinanceOps.PutBank(gl, code, r);
             return new BankCodeView(b.Id, b.Code, b.Name);
         }, v => v.Code);
 
     public BankCodeView RenameBankCode(Caller c, int id, RenameCodeReq r) =>
-        exec.Write(c, Permissions.BankWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.FinanceBankAccountCodeChanged, gl =>
+        exec.Write(c, Permissions.BankWrite, ApprovalRequirement.Exempt(L.T("Master data maintenance")), AuditAction.FinanceBankAccountCodeChanged, gl =>
         {
             var b = FinanceOps.RenameBankCode(gl, id, r.Code);
             return new BankCodeView(b.Id, b.Code, b.Name);
         }, v => $"#{v.Id} {v.Code}");
 
     public string PutBankGroup(Caller c, BankGroupReq r) =>
-        exec.Write(c, Permissions.BankWrite, ApprovalRequirement.Exempt("设置变更"), AuditAction.FinanceBankPostingGroupSaved,
+        exec.Write(c, Permissions.BankWrite, ApprovalRequirement.Exempt(L.T("Setup change")), AuditAction.FinanceBankPostingGroupSaved,
             gl =>
             {
-                gl.RequireKind(r.Account, AccKind.Bank, "银行账户过账组的科目");
+                gl.RequireKind(r.Account, AccKind.Bank, L.T("Account of the bank account posting group"));
                 return FinanceOps.PutBankGroup(gl.M, r).Code;
             }, v => v);
 
@@ -538,17 +538,17 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.BankRead, gl => gl.BankRecs.ScanAll().Select(r => Rec(gl, r)).ToList());
 
     public BankRecView NewRec(Caller c, BankRecReq r) =>
-        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceBankRecCreated,
+        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceBankRecCreated,
             gl => Rec(gl, gl.NewRec(r)), v => $"{v.Bank} {v.StatementNo}");
 
     public BankRecView BankRec(Caller c, string bank, string no) =>
         exec.Read(c, Permissions.BankRead, gl => Rec(gl, gl.Rec(bank, no)));
 
     public BankRecView UpdateRec(Caller c, string bank, string no, BankRecReq r) =>
-        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceBankRecChanged, gl =>
+        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceBankRecChanged, gl =>
         {
             var rec = gl.Rec(bank, no);
-            if (rec.Posted) throw new ArgumentException("对账单已过账");
+            if (rec.Posted) throw new ArgumentException(L.T("The bank statement is posted"));
             if (r.StatementDate is { } sd) rec.StatementDate = sd;
             if (r.EndingBalance is { } eb) rec.EndingBalance = eb;
             return Rec(gl, rec);
@@ -556,11 +556,11 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     /// 导入对账单行（正文是 CSV 或 JSON）。
     public BankRecView ImportStatement(Caller c, string bank, string no, string body) =>
-        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceBankRecImported,
+        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceBankRecImported,
             gl => Rec(gl, gl.ImportStatement(bank, no, body)), v => $"{v.Bank} {v.StatementNo} ({v.Lines.Count} lines)");
 
     public BankMatchView Match(Caller c, string bank, string no, MatchReq? r) =>
-        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceBankRecMatched, gl =>
+        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceBankRecMatched, gl =>
         {
             var rec = gl.Rec(bank, no);
             var n = rec.Type == BankRecType.BankRec ? gl.MatchBankRec(bank, no, r ?? new()) : gl.MatchPaymentRec(bank, no);
@@ -568,17 +568,17 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         }, v => $"{bank} {no} ({v.Matched} matched)");
 
     public BankRecView MatchLine(Caller c, string bank, string no, int line, ManualMatchReq r) =>
-        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceBankRecLineMatched, gl =>
+        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceBankRecLineMatched, gl =>
         {
             gl.MatchLine(bank, no, line, r);
             return Rec(gl, gl.Rec(bank, no));
         }, _ => $"{bank} {no} line {line}");
 
     public PreviewView RecPreview(Caller c, string bank, string no) =>
-        exec.Read(c, Permissions.BankRead, gl => LedgerViews.Preview(gl, gl.DryRun($"过账对账单 {bank} {no}", () => gl.PostRec(bank, no))));
+        exec.Read(c, Permissions.BankRead, gl => LedgerViews.Preview(gl, gl.DryRun(L.T("Post bank statement {0} {1}", bank, no), () => gl.PostRec(bank, no))));
 
     public BankRecView PostRec(Caller c, string bank, string no) =>
-        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceBankRecPosted,
+        exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt(L.T("Apply/reconcile")), AuditAction.FinanceBankRecPosted,
             gl => Rec(gl, gl.PostRec(bank, no)), v => $"{v.Bank} {v.StatementNo}");
 
     // ---------- 汇率调整（外币重估） ----------
@@ -592,7 +592,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             LedgerViews.Preview(gl, gl.PreviewExchAdj(r))));
 
     public IReadOnlyList<ExchAdjRegister> AdjustExchRates(Caller c, ExchAdjReq r) =>
-        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("期末汇兑调整"), AuditAction.FinanceExchangeRatesAdjusted,
+        exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt(L.T("Period-end exchange rate adjustment")), AuditAction.FinanceExchangeRatesAdjusted,
             gl => Snapshot.CopyAll(gl.AdjustExchRates(r)), v => string.Join(", ", v.Select(x => x.DocNo).Distinct()));
 
     public IReadOnlyList<ExchAdjRegister> ExchAdjRegisters(Caller c) =>
@@ -848,7 +848,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.SettingsRead, gl =>
         {
             var n = NamesView.OfSetup(gl);
-            string Acc(int id) => id == 0 ? "（未设）" : n.Acc(id);
+            string Acc(int id) => id == 0 ? L.T("(Not set)") : n.Acc(id);
             string Offset(string cur, decimal valuation)
             {
                 var x = gl.M.Currencies.FirstOrDefault(y => y.Code == cur);
@@ -860,11 +860,11 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             var doc = $"FXV-{key:yyyyMMdd}{(run == 1 ? "" : $"-{run}")}";
             var list = new List<ExchAdjListRow>();
             foreach (var p in gl.PendingExchAdj(new ExchAdjReq(key)))
-                list.Add(new("待重估", doc, 0, 0, key, key, key.AddDays(1), p.AccountType, p.Group, p.Currency, p.ValuedIn, Acc(p.PostAccountId),
+                list.Add(new(L.T("To revalue"), doc, 0, 0, key, key, key.AddDays(1), p.AccountType, p.Group, p.Currency, p.ValuedIn, Acc(p.PostAccountId),
                     Offset(p.Currency == "" ? p.ValuedIn : p.Currency, p.Now), p.Lines.Sum(l => l.Remaining), p.Lines.Sum(l => l.RemainingLcy), p.Rate,
                     p.Now, p.Posted, p.Now - p.Posted, p.Lines.Count));
             foreach (var r in gl.ExchAdjRegisters.ScanAll().OrderByDescending(r => r.No))
-                list.Add(new("已过账", r.DocNo, r.RegisterNo, r.ReversalRegisterNo, r.PostingDate, r.EndDate, r.ReversalDate, r.AccountType, r.Group, r.Currency,
+                list.Add(new(L.T("Posted"), r.DocNo, r.RegisterNo, r.ReversalRegisterNo, r.PostingDate, r.EndDate, r.ReversalDate, r.AccountType, r.Group, r.Currency,
                     r.ValuedIn == "" ? gl.M.Company.Currency : r.ValuedIn, Acc(PostAcc(r.AccountType, r.AccountId)),
                     Offset(r.Currency == "" ? r.ValuedIn : r.Currency, r.AdjustedAmount), r.AdjustedBase, r.AdjustedBaseLcy, r.Rate,
                     r.AdjustedAmount, r.AdjustedAmount - r.Change, r.Change, r.Entries));
@@ -884,25 +884,25 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     static Contact Party(GlBook gl, string name, CvSide side) =>
         gl.M.Contacts.ScanAll().FirstOrDefault(x => x.Name == name && (side == CvSide.Customer ? x.IsCustomer : x.IsVendor))
-        ?? throw new ArgumentException($"找不到{side.Text()}：{name}");
+        ?? throw new ArgumentException(L.T("{0} not found: {1}", side.Text(), name));
 
     static PartyView Party(GlBook gl, Contact x, CvSide side)
     {
         var s = gl.Stats(side, x.Id, DateTime.MaxValue.Date);
         return new PartyView(x.Id, x.Code, x.Name, x.Currency == "" ? null : x.Currency, x.PaymentTerms == "" ? null : x.PaymentTerms,
             x.ReminderTerms == "" ? null : x.ReminderTerms, x.FinChargeTerms == "" ? null : x.FinChargeTerms,
-            side == CvSide.Customer ? x.CustomerGroup : x.VendorGroup, x.CreditLimit, x.ApplyToOldest ? "核销到最早" : "手动", s.Balance, s.OpenInvoices);
+            side == CvSide.Customer ? x.CustomerGroup : x.VendorGroup, x.CreditLimit, x.ApplyToOldest ? L.T("Apply to the earliest") : L.T("Manually"), s.Balance, s.OpenInvoices);
     }
 
     static ReminderView Reminder(GlBook gl, ReminderDoc r) => new(
-        r.No, r.IssuedNo == "" ? null : r.IssuedNo, r.FinCharge ? "财务费用通知单" : "催款单", gl.M.ContactById(r.ContactId)?.Name,
+        r.No, r.IssuedNo == "" ? null : r.IssuedNo, r.FinCharge ? L.T("Finance charge memo") : L.T("Reminder"), gl.M.ContactById(r.ContactId)?.Name,
         r.Currency == "" ? null : r.Currency, D(r.PostingDate), D(r.DueDate), r.Terms, r.FinCharge ? null : r.Level,
         r.Issued, r.Total, r.EntryNo == 0 ? null : r.EntryNo,
         r.Lines.Select(l => new ReminderLineView(l.Type, l.EntryNo == 0 ? null : l.EntryNo, l.DocNo, D(l.DueDate),
             l.OriginalAmount, l.RemainingAmount, l.Days, l.Amount, l.Description)).ToList());
 
     static BankRecView Rec(GlBook gl, BankRec r) => new(
-        r.Type == BankRecType.BankRec ? "银行账户对账" : "付款对账", r.BankAccountId, gl.BankCodeOf(r), r.StatementNo, D(r.StatementDate),
+        r.Type == BankRecType.BankRec ? L.T("Bank account reconciliation") : L.T("Payment reconciliation"), r.BankAccountId, gl.BankCodeOf(r), r.StatementNo, D(r.StatementDate),
         r.BalanceLastStatement, r.EndingBalance, r.Lines.Sum(l => l.Amount), r.Posted,
         r.Posted ? [] : gl.RecErrors(r),
         r.Lines.Select(l => new BankRecLineView(l.LineNo, D(l.Date), l.Description, l.Amount, l.Reference, l.Name, l.BankEntryNos.ToList(),

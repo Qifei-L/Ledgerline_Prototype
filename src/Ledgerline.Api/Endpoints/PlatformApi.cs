@@ -68,7 +68,7 @@ public static class PlatformApi
                 list.Add(new
                 {
                     Code = "EMPTY",
-                    Name = "空白标准科目表",
+                    Name = L.T("Blank standard chart of accounts"),
                     Country = "CN",
                     Currency = "CNY",
                     Decimals = 2,

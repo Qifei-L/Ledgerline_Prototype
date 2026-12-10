@@ -32,7 +32,7 @@ public sealed class StandardReportService(
     {
         var bookId = caller.BookId;
         var def = StandardReports.Find(code)
-            ?? throw new NotFoundDomainException($"未知标准报表：{code}");
+            ?? throw new NotFoundDomainException(L.T("Unknown standard report: {0}", code));
 
         {
             var bookToday = exec.TodayInBook(bookId);
@@ -78,7 +78,7 @@ public sealed class StandardReportService(
                 "post-inventory-cost-to-gl" => BuildPostInventoryCostPreview(gl, def, effFrom, effTo),
                 "adjust-add-reporting-currency" => BuildAdjustAddReportingCurrency(gl, def, effFrom, effTo),
                 "change-log-delete" => BuildChangeLogDeletePreview(gl, bookId, def, effAsOf),
-                _ => throw new NotFoundDomainException($"报表未实现：{def.Code}")
+                _ => throw new NotFoundDomainException(L.T("Report not implemented: {0}", def.Code))
             };
         }
     });

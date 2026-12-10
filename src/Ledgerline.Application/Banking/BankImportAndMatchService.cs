@@ -83,8 +83,8 @@ public sealed class BankImportAndMatchService(
     IPaymentMatchStore matchStore,
     BookCommandExecutor exec)
 {
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只存对账单、匹配规则或匹配提案，不过账");
-    static readonly ApprovalRequirement MatchPosting = ApprovalRequirement.Exempt("银行流水核销凭证，沿用原来不走审批");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Only stores statements, matching rules or match proposals; nothing is posted")));
+    static ApprovalRequirement MatchPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Bank-statement application voucher; keeps the original no-approval behavior")));
 
     public ImportBankStatementResult ImportStatement(Caller caller, ImportBankStatementReq req) =>
         exec.Write(caller, Permissions.BankReconcile, NoPosting, AuditAction.BankStatementImported, gl =>
@@ -94,9 +94,9 @@ public sealed class BankImportAndMatchService(
         var bookId = caller.BookId;
 
         if (string.IsNullOrWhiteSpace(req.BankAccountCode))
-            throw new ArgumentException("银行账户代码不能为空");
+            throw new ArgumentException(L.T("Bank account code cannot be empty"));
         if (string.IsNullOrWhiteSpace(req.Content))
-            throw new ArgumentException("对账单内容不能为空");
+            throw new ArgumentException(L.T("The statement content cannot be empty"));
 
         var bank = gl.Bank(req.BankAccountCode.Trim());
         var bankCode = bank.Code;
@@ -197,7 +197,7 @@ public sealed class BankImportAndMatchService(
             saved.OpeningBalance,
             saved.ClosingBalance,
             saved.Lines));
-    }, r => $"{r.BankAccountCode} 批次 {r.BatchId}：{r.ImportedLines} 行，重复跳过 {r.DuplicateSkipped}");
+    }, r => L.T("{0} batch {1}: {2} lines, {3} duplicates skipped", r.BankAccountCode, r.BatchId, r.ImportedLines, r.DuplicateSkipped));
 
     public IReadOnlyList<StatementImportBatch> ListBatches(Caller caller, string? bankCode = null) =>
         exec.Read(caller, Permissions.BankRead, gl => Snapshot.CopyAll(importStore.ListBatches(caller.BookId, bankCode)));
@@ -216,23 +216,23 @@ public sealed class BankImportAndMatchService(
 
         var name = req.Name?.Trim() ?? "";
         if (name.Length == 0)
-            throw new ArgumentException("规则名称不能为空");
+            throw new ArgumentException(L.T("Rule name cannot be empty"));
 
         var targetAcc = req.TargetAccountCode?.Trim() ?? "";
         if (targetAcc.Length == 0)
-            throw new ArgumentException("目标科目代码（TargetAccountCode）不能为空");
+            throw new ArgumentException(L.T("Target account code (TargetAccountCode) cannot be empty"));
 
         var keyword = req.KeywordContains?.Trim() ?? "";
         var counterparty = req.CounterpartyContains?.Trim() ?? "";
         if (keyword.Length == 0 && counterparty.Length == 0 && req.MinAmount == null && req.MaxAmount == null)
-            throw new ArgumentException("规则至少需要配置关键词、对方户名或金额范围中的一项匹配条件");
+            throw new ArgumentException(L.T("A rule needs at least one match condition: keyword, counterparty name or amount range"));
 
         if (req.MinAmount is < 0)
-            throw new ArgumentException("最小金额不能小于 0");
+            throw new ArgumentException(L.T("Minimum amount cannot be less than 0"));
         if (req.MaxAmount is < 0)
-            throw new ArgumentException("最大金额不能小于 0");
+            throw new ArgumentException(L.T("Maximum amount cannot be less than 0"));
         if (req.MinAmount != null && req.MaxAmount != null && req.MinAmount > req.MaxAmount)
-            throw new ArgumentException("最小金额不能大于最大金额");
+            throw new ArgumentException(L.T("Minimum amount cannot be greater than the maximum amount"));
 
         var direction = ParseDirection(req.Direction);
         var taxCode = string.IsNullOrWhiteSpace(req.TargetTaxCode) ? null : req.TargetTaxCode.Trim();
@@ -240,12 +240,12 @@ public sealed class BankImportAndMatchService(
         // Validate target G/L account and optional tax code against live GlBook
         var accId = gl.M.AccByCode(targetAcc);
         if (gl.InfoOf(accId).Type != AccType.Posting)
-            throw new ArgumentException($"科目 {targetAcc} 不是过账科目");
+            throw new ArgumentException(L.T("Account {0} is not a posting account", targetAcc));
         if (taxCode != null)
             _ = gl.M.TaxByCode(taxCode);
 
         if (req.Id is int existingId && existingId > 0 && matchStore.FindRule(bookId, existingId) == null)
-            throw new NotFoundDomainException($"匹配规则不存在：#{existingId}");
+            throw new NotFoundDomainException(L.T("Matching rule does not exist: #{0}", existingId));
 
         var rule = new PaymentMatchRule
         {
@@ -272,7 +272,7 @@ public sealed class BankImportAndMatchService(
     {
         gl.M.RequireModule(BookModule.BankRec);
         if (!matchStore.DeleteRule(caller.BookId, ruleId))
-            throw new NotFoundDomainException($"匹配规则不存在：#{ruleId}");
+            throw new NotFoundDomainException(L.T("Matching rule does not exist: #{0}", ruleId));
         return ruleId;
     }, id => $"#{id}");
 
@@ -324,7 +324,7 @@ public sealed class BankImportAndMatchService(
         };
 
         return Snapshot.Copy(matchStore.SaveSession(session));
-    }, r => $"会话 {r.Id}：{r.Proposals.Count} 行");
+    }, r => L.T("Session {0}: {1} lines", r.Id, r.Proposals.Count));
 
     public ApplyProposalsResult ApplyProposals(Caller caller, int sessionId, List<int>? lineIds) =>
         exec.Write(caller, Permissions.BankReconcile, MatchPosting, AuditAction.BankMatchApplied, gl =>
@@ -333,7 +333,7 @@ public sealed class BankImportAndMatchService(
         var bookId = caller.BookId;
 
         var session = matchStore.FindSession(bookId, sessionId)
-            ?? throw new NotFoundDomainException($"付款匹配会话不存在：#{sessionId}");
+            ?? throw new NotFoundDomainException(L.T("Payment match session does not exist: #{0}", sessionId));
 
         var filterSet = lineIds is { Count: > 0 } ? lineIds.ToHashSet() : null;
         var rulesById = matchStore.ListRules(bookId).ToDictionary(r => r.Id);
@@ -357,7 +357,7 @@ public sealed class BankImportAndMatchService(
                 var line = importStore.FindLine(bookId, proposal.LineId);
                 if (line == null)
                 {
-                    errors.Add(new ApplyProposalError(proposal.LineId, $"找不到导入流水行 #{proposal.LineId}"));
+                    errors.Add(new ApplyProposalError(proposal.LineId, L.T("Imported statement line #{0} not found", proposal.LineId)));
                     continue;
                 }
 
@@ -373,7 +373,7 @@ public sealed class BankImportAndMatchService(
                     if (proposal.MatchKind is "CustomerCv" or "VendorCv")
                     {
                         if (string.IsNullOrWhiteSpace(proposal.SuggestedContactName))
-                            throw new ArgumentException("匹配提案缺少往来方名称");
+                            throw new ArgumentException(L.T("The match proposal has no customer/vendor name"));
 
                         var side = proposal.MatchKind == "CustomerCv" ? CvSide.Customer : CvSide.Vendor;
                         var bank = gl.Bank(line.BankAccountCode);
@@ -386,7 +386,7 @@ public sealed class BankImportAndMatchService(
 
                         var memo = !string.IsNullOrWhiteSpace(line.Description)
                             ? line.Description
-                            : $"银行流水自动核销 {line.Reference}".Trim();
+                            : L.T("Bank statement auto application {0}", line.Reference).Trim();
 
                         var doc = gl.PostDirectPayment(new DirectPaymentReq(
                             Side: side == CvSide.Customer ? "customer" : "vendor",
@@ -405,7 +405,7 @@ public sealed class BankImportAndMatchService(
                     else if (proposal.MatchKind == "GlRule")
                     {
                         if (string.IsNullOrWhiteSpace(proposal.SuggestedAccountCode))
-                            throw new ArgumentException("规则匹配提案缺少目标总账科目代码");
+                            throw new ArgumentException(L.T("The rule match proposal has no target G/L account code"));
 
                         var bank = gl.Bank(line.BankAccountCode);
                         var rule = proposal.RuleId is int rid && rulesById.TryGetValue(rid, out var r) ? r : null;
@@ -463,7 +463,7 @@ public sealed class BankImportAndMatchService(
             skippedCount,
             applied,
             errors));
-    }, r => $"会话 {r.SessionId}：核销 {r.AppliedCount}，跳过 {r.SkippedCount}，失败 {r.Errors.Count}");
+    }, r => L.T("Session {0}: applied {1}, skipped {2}, failed {3}", r.SessionId, r.AppliedCount, r.SkippedCount, r.Errors.Count));
 
     // =========================================================================
     // Scoring Engine Helpers
@@ -490,12 +490,12 @@ public sealed class BankImportAndMatchService(
             Confidence = MatchConfidence.None,
             Score = 0,
             MatchKind = "Unmatched",
-            Reason = "未找到匹配的未结清往来分录或自动规则"
+            Reason = L.T("No matching open customer/vendor entry or automatic rule found")
         };
 
         if (line.Amount == 0m)
         {
-            baseProposal.Reason = "交易金额为 0，跳过匹配";
+            baseProposal.Reason = L.T("Transaction amount is 0; matching skipped");
             return baseProposal;
         }
 
@@ -534,7 +534,7 @@ public sealed class BankImportAndMatchService(
             baseProposal.SuggestedContactName = contactName;
             baseProposal.SuggestedDocNo = exactHit.DocNo;
             baseProposal.SuggestedCvEntryNo = exactHit.No;
-            baseProposal.Reason = $"单据/外部参考号匹配 ({exactHit.DocNo}) 且金额精确一致";
+            baseProposal.Reason = L.T("Matched by document/external reference ({0}) with the exact same amount", exactHit.DocNo);
             return baseProposal;
         }
 
@@ -558,7 +558,7 @@ public sealed class BankImportAndMatchService(
             baseProposal.SuggestedContactName = contactName;
             baseProposal.SuggestedDocNo = highHit.DocNo;
             baseProposal.SuggestedCvEntryNo = highHit.No;
-            baseProposal.Reason = $"对方名称 ({contactName}) 与未结清金额精确一致";
+            baseProposal.Reason = L.T("Name ({0}) matches the open amount exactly", contactName);
             return baseProposal;
         }
 
@@ -572,7 +572,7 @@ public sealed class BankImportAndMatchService(
             baseProposal.SuggestedAccountCode = matchedRule.TargetAccountCode;
             baseProposal.SuggestedTaxCode = matchedRule.TargetTaxCode;
             baseProposal.RuleId = matchedRule.Id;
-            baseProposal.Reason = $"命中自动规则「{matchedRule.Name}」(优先级 {matchedRule.Priority}) → 科目 {matchedRule.TargetAccountCode}";
+            baseProposal.Reason = L.T("Hit automatic rule \"{0}\" (priority {1}) → account {2}", matchedRule.Name, matchedRule.Priority, matchedRule.TargetAccountCode);
             return baseProposal;
         }
 
@@ -598,8 +598,8 @@ public sealed class BankImportAndMatchService(
             baseProposal.SuggestedDocNo = mediumHit.DocNo;
             baseProposal.SuggestedCvEntryNo = mediumHit.No;
             baseProposal.Reason = amountHits.Count == 1
-                ? $"未结清金额唯一匹配 ({mediumHit.DocNo})"
-                : $"未结清金额精确匹配 ({mediumHit.DocNo}，共 {amountHits.Count} 笔候选，按到期日最近推荐)";
+                ? L.T("The open amount matches uniquely ({0})", mediumHit.DocNo)
+                : L.T("The open amount matches exactly ({0}, {1} candidates, recommended by nearest due date)", mediumHit.DocNo, amountHits.Count);
             return baseProposal;
         }
 
@@ -736,7 +736,7 @@ public sealed class BankImportAndMatchService(
         null or "" or "both" or "any" or "双向" => MatchDirection.Both,
         "credit" or "inflow" or "receipt" or "crdt" or "收款" or "收入" or "贷方" => MatchDirection.Credit,
         "debit" or "outflow" or "payment" or "dbit" or "付款" or "支出" or "借方" => MatchDirection.Debit,
-        _ => throw new ArgumentException($"无效方向：{raw}（支持 Both / Credit / Debit）")
+        _ => throw new ArgumentException(L.T("Invalid direction: {0} (supported: Both / Credit / Debit)", raw))
     };
 
     static string FormatRuleMemo(PaymentMatchRule? rule, ImportedStatementLine line)
@@ -754,6 +754,6 @@ public sealed class BankImportAndMatchService(
 
         if (!string.IsNullOrWhiteSpace(line.Description)) return line.Description;
         if (!string.IsNullOrWhiteSpace(rule?.Name)) return $"{rule.Name} {line.Reference}".Trim();
-        return $"银行自动匹配过账 {line.Reference}".Trim();
+        return L.T("Bank auto-match posting {0}", line.Reference).Trim();
     }
 }

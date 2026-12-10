@@ -12,7 +12,7 @@ public sealed class StarterPackService
     readonly BookCommandExecutor _exec;
     readonly Lazy<IReadOnlyDictionary<string, LoadedPack>> _packs;
 
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只加科目和模块开关，不过账");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Adds accounts and module switches only; nothing is posted")));
 
     public StarterPackService(MultiBookManager books, BookCommandExecutor exec)
     {
@@ -35,7 +35,7 @@ public sealed class StarterPackService
         _exec.Read(c, Permissions.GlCoaManage, _ => 0);
 
         var rec = _books.FindRecord(c.BookId)
-            ?? throw new NotFoundDomainException($"账套不存在：#{c.BookId}");
+            ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", c.BookId));
 
         var pack = ResolvePack(packCode);
 
@@ -89,11 +89,11 @@ public sealed class StarterPackService
     LoadedPack ResolvePack(string code)
     {
         if (string.IsNullOrWhiteSpace(code))
-            throw new ArgumentException("请指定模板包代码（如 ifrs-en / kh-sme-en）");
+            throw new ArgumentException(L.T("Specify the template package code (such as ifrs-en / kh-sme-en)"));
 
         var key = code.Trim();
         if (!_packs.Value.TryGetValue(key, out var pack))
-            throw new NotFoundDomainException($"找不到账套模板包：{code}");
+            throw new NotFoundDomainException(L.T("Book template package not found: {0}", code));
 
         return pack;
     }

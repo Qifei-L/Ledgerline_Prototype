@@ -36,7 +36,7 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
         try
         {
             return exec.Write(c, Permission(source),
-                check == null ? ApprovalRequirement.Exempt("原单过账不用审批") : ApprovalRequirement.Check(_ => check),
+                check == null ? ApprovalRequirement.Exempt(L.T("Posting the original document needs no approval")) : ApprovalRequirement.Check(_ => check),
                 AuditAction.LedgerDocumentChainReversed,
                 gl => View(PostedDocOps.Reverse(gl, no, r)), v => v.No);
         }
@@ -44,12 +44,12 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
         {
             var latest = Latest(c.BookId, check);
             if (latest is { Status: ApprovalStatus.Pending })
-                return new PostedReversalView(no, "冲销待审批", [], latest.Id);
+                return new PostedReversalView(no, L.T("Reversal awaiting approval"), [], latest.Id);
             if (latest is { Status: ApprovalStatus.Rejected }) throw;
-            var req = exec.Write(c, Permission(source), ApprovalRequirement.Exempt("提交冲销审批，不过账"), AuditAction.LedgerDocumentReversalSubmitted,
-                _ => approvals.Submit(c.UserId, c.BookId, new SubmitApprovalReq(check.DocType, check.DocNo, check.Amount, check.Currency, $"冲销 {no}")),
+            var req = exec.Write(c, Permission(source), ApprovalRequirement.Exempt(L.T("Submit the reversal for approval; nothing is posted")), AuditAction.LedgerDocumentReversalSubmitted,
+                _ => approvals.Submit(c.UserId, c.BookId, new SubmitApprovalReq(check.DocType, check.DocNo, check.Amount, check.Currency, L.T("Reversal of {0}", no))),
                 x => $"{no} #{x.Id}");
-            return new PostedReversalView(no, "冲销待审批", [], req.Id);
+            return new PostedReversalView(no, L.T("Reversal awaiting approval"), [], req.Id);
         }
     }
 
@@ -57,7 +57,7 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
     public CorrectionDraftRef StartCorrection(Caller c, string no)
     {
         var source = exec.Read(c, Permissions.GlRead, gl => PostedDocOps.Plan(gl, PostedDocOps.CorrectionTarget(gl, no)).Source);
-        return exec.Write(c, Permission(source), ApprovalRequirement.Exempt("更正草稿，过账时再审批"), AuditAction.LedgerDocumentCorrectionStarted,
+        return exec.Write(c, Permission(source), ApprovalRequirement.Exempt(L.T("Correction draft; approved when posted")), AuditAction.LedgerDocumentCorrectionStarted,
             gl => PostedDocOps.StartCorrection(gl, no), v => $"{v.CorrectsNo} → {v.No}");
     }
 
@@ -89,9 +89,9 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
             {
                 ReversalApproval = latest.Status switch
                 {
-                    ApprovalStatus.Pending => "冲销待审批",
-                    ApprovalStatus.Approved => "冲销已批准",
-                    ApprovalStatus.Rejected => "冲销审批被驳回",
+                    ApprovalStatus.Pending => L.T("Reversal awaiting approval"),
+                    ApprovalStatus.Approved => L.T("Reversal approved"),
+                    ApprovalStatus.Rejected => L.T("Reversal approval rejected"),
                     _ => null
                 }
             };
@@ -110,7 +110,7 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
         approvals.ListRequests(bookId).Where(x => x.DocType == check.DocType && x.DocNo.Equals(check.DocNo, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(x => x.Id).FirstOrDefault();
 
-    static PostedReversalView View(ReversalDone d) => new(d.No, "已冲销", d.Done, null);
+    static PostedReversalView View(ReversalDone d) => new(d.No, L.T("Reversed"), d.Done, null);
 
     /// 原单过账用的权限。
     static string Permission(PostedSource s) => s switch
@@ -138,6 +138,6 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
             PostedSource.ReturnDoc => ApprovalDocType.ReturnOrder,
             _ => null
         };
-        return t is { } dt ? new PostingApprovalCheck(dt, $"冲销 {no}", amount, currency) : null;
+        return t is { } dt ? new PostingApprovalCheck(dt, L.T("Reversal of {0}", no), amount, currency) : null;
     }
 }

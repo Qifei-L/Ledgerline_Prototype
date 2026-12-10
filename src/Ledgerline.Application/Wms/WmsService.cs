@@ -129,8 +129,8 @@ public sealed class WmsService(
 
     readonly object _opLock = new();
 
-    static readonly ApprovalRequirement NoPosting = ApprovalRequirement.Exempt("只改仓储记录，不过账");
-    static readonly ApprovalRequirement WmsPosting = ApprovalRequirement.Exempt("调拨、存货重估凭证，沿用原来不走审批");
+    static ApprovalRequirement NoPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Changes warehouse records only; nothing is posted")));
+    static ApprovalRequirement WmsPosting => L.Cached<ApprovalRequirement>(() => ApprovalRequirement.Exempt(L.T("Transfer and inventory revaluation vouchers keep the original no-approval behavior")));
 
     // ---------- Warehouse Bin CRUD & Bin Contents ----------
 
@@ -154,7 +154,7 @@ public sealed class WmsService(
 
     public WarehouseBin GetBin(Caller caller, int binId) =>
         exec.Read(caller, Permissions.InventoryRead, gl => Snapshot.Copy(store.FindBinById(caller.BookId, binId)
-            ?? throw new NotFoundDomainException($"库位不存在：#{binId}")));
+            ?? throw new NotFoundDomainException(L.T("Bin does not exist: #{0}", binId))));
 
     public WarehouseBin CreateBin(Caller caller, CreateBinReq req) =>
         exec.Write(caller, Permissions.InventoryWrite, NoPosting, AuditAction.WmsBinCreated, gl =>
@@ -162,18 +162,18 @@ public sealed class WmsService(
         gl.M.RequireModuleFeature(ModuleFeature.Bins);
         var bookId = caller.BookId;
 
-        var locationCode = NormalizeLocationCode(req.LocationCode, "仓库代码");
-        var binCode = NormalizeCode(req.Code, "库位代码");
+        var locationCode = NormalizeLocationCode(req.LocationCode, L.T("Warehouse code"));
+        var binCode = NormalizeCode(req.Code, L.T("Bin code"));
         var name = string.IsNullOrWhiteSpace(req.Name) ? binCode : req.Name.Trim();
         var zone = string.IsNullOrWhiteSpace(req.ZoneType) ? BinZoneType.Storage : ParseZoneType(req.ZoneType);
         if (req.CapacityQty < 0m)
-            throw new ArgumentException("库位容量（CapacityQty）不能为负数");
+            throw new ArgumentException(L.T("The bin capacity (CapacityQty) cannot be negative"));
 
         WarehouseBin created;
         lock (_opLock)
         {
             if (store.FindBin(bookId, locationCode, binCode) != null)
-                throw new ConflictDomainException($"仓库 {locationCode} 下库位编码已存在：{binCode}");
+                throw new ConflictDomainException(L.T("The bin code already exists in warehouse {0}: {1}", locationCode, binCode));
 
             created = store.AddBin(new WarehouseBin
             {
@@ -197,13 +197,13 @@ public sealed class WmsService(
         lock (_opLock)
         {
             var bin = store.FindBinById(caller.BookId, binId)
-                ?? throw new NotFoundDomainException($"库位不存在：#{binId}");
+                ?? throw new NotFoundDomainException(L.T("Bin does not exist: #{0}", binId));
 
-            if (req.Name != null) bin.Name = AccessControlService.NormalizeRequired(req.Name, "库位名称");
+            if (req.Name != null) bin.Name = AccessControlService.NormalizeRequired(req.Name, L.T("Bin name"));
             if (req.ZoneType != null) bin.ZoneType = ParseZoneType(req.ZoneType);
             if (req.CapacityQty is decimal cap)
             {
-                if (cap < 0m) throw new ArgumentException("库位容量（CapacityQty）不能为负数");
+                if (cap < 0m) throw new ArgumentException(L.T("The bin capacity (CapacityQty) cannot be negative"));
                 bin.CapacityQty = cap;
             }
             if (req.Blocked is bool blk) bin.Blocked = blk;
@@ -221,32 +221,32 @@ public sealed class WmsService(
         gl.M.RequireModuleFeature(ModuleFeature.Bins);
         var bookId = caller.BookId;
 
-        var locationCode = NormalizeLocationCode(req.LocationCode, "仓库代码");
-        var binCode = NormalizeCode(req.BinCode, "库位代码");
+        var locationCode = NormalizeLocationCode(req.LocationCode, L.T("Warehouse code"));
+        var binCode = NormalizeCode(req.BinCode, L.T("Bin code"));
         var itemCode = NormalizeItemCode(req.ItemCode);
         var lotNo = NormalizeLot(req.LotNo);
         if (req.Qty == 0m)
-            throw new ArgumentException("库位库存调整数量（Qty）不能为 0");
+            throw new ArgumentException(L.T("The bin stock adjustment quantity (Qty) cannot be 0"));
 
         BinContent updated;
         lock (_opLock)
         {
             var bin = store.FindBin(bookId, locationCode, binCode)
-                ?? throw new NotFoundDomainException($"仓库 {locationCode} 下库位不存在：{binCode}");
+                ?? throw new NotFoundDomainException(L.T("Bin does not exist in warehouse {0}: {1}", locationCode, binCode));
             if (bin.Blocked)
-                throw new ArgumentException($"库位 {locationCode}/{binCode} 已冻结，禁止库存变动");
+                throw new ArgumentException(L.T("Bin {0}/{1} is blocked; stock movements are not allowed", locationCode, binCode));
 
             var existing = store.FindBinContent(bookId, locationCode, binCode, itemCode, lotNo);
             var currentQty = existing?.Qty ?? 0m;
             var nextQty = currentQty + req.Qty;
             if (nextQty < 0m)
-                throw new ArgumentException($"库位 {locationCode}/{binCode} 物料 {itemCode} 库存不足：当前 {currentQty:0.####}，调整 {req.Qty:0.####}");
+                throw new ArgumentException(L.T("Bin {0}/{1} has not enough stock of item {2}: current {3:0.####}, adjustment {4:0.####}", locationCode, binCode, itemCode, currentQty, req.Qty));
 
             if (req.Qty > 0m && bin.CapacityQty > 0m)
             {
                 var binTotal = store.GetBinTotalQty(bookId, locationCode, binCode);
                 if (binTotal + req.Qty > bin.CapacityQty)
-                    throw new ArgumentException($"库位 {locationCode}/{binCode} 超出容量上限：当前 {binTotal:0.####} + {req.Qty:0.####} > {bin.CapacityQty:0.####}");
+                    throw new ArgumentException(L.T("Bin {0}/{1} exceeds its capacity: current {2:0.####} + {3:0.####} > {4:0.####}", locationCode, binCode, binTotal, req.Qty, bin.CapacityQty));
             }
 
             updated = store.UpsertBinContent(new BinContent
@@ -288,7 +288,7 @@ public sealed class WmsService(
 
     public WarehouseActivity GetActivity(Caller caller, int activityId) =>
         exec.Read(caller, Permissions.InventoryRead, gl => Snapshot.Copy(store.FindActivityById(caller.BookId, activityId)
-            ?? throw new NotFoundDomainException($"仓库作业单不存在：#{activityId}")));
+            ?? throw new NotFoundDomainException(L.T("Warehouse activity does not exist: #{0}", activityId))));
 
     public WarehouseActivity CreateActivity(Caller caller, CreateActivityReq req) =>
         exec.Write(caller, Permissions.InventoryWrite, NoPosting, AuditAction.WmsActivityCreated, gl =>
@@ -297,9 +297,9 @@ public sealed class WmsService(
         var bookId = caller.BookId;
 
         var actType = ParseActivityType(req.Type);
-        var locationCode = NormalizeLocationCode(req.LocationCode, "仓库代码");
+        var locationCode = NormalizeLocationCode(req.LocationCode, L.T("Warehouse code"));
         if (req.Lines == null || req.Lines.Count == 0)
-            throw new ArgumentException("仓库作业单至少需要一条明细行");
+            throw new ArgumentException(L.T("A warehouse activity needs at least one line"));
 
         WarehouseActivity created;
         lock (_opLock)
@@ -310,30 +310,30 @@ public sealed class WmsService(
                 var l = req.Lines[i];
                 var itemCode = NormalizeItemCode(l.ItemCode);
                 if (l.Qty <= 0m)
-                    throw new ArgumentException($"第 {i + 1} 行数量必须大于 0");
+                    throw new ArgumentException(L.T("The quantity of line {0} must be greater than 0", i + 1));
 
-                var destCode = NormalizeCode(l.DestBinCode, "目标库位");
+                var destCode = NormalizeCode(l.DestBinCode, L.T("Destination bin"));
                 var destBin = store.FindBin(bookId, locationCode, destCode)
-                    ?? throw new NotFoundDomainException($"目标库位不存在：{locationCode}/{destCode}");
+                    ?? throw new NotFoundDomainException(L.T("Destination bin does not exist: {0}/{1}", locationCode, destCode));
                 if (destBin.Blocked)
-                    throw new ArgumentException($"目标库位已冻结：{locationCode}/{destCode}");
+                    throw new ArgumentException(L.T("Destination bin is blocked: {0}/{1}", locationCode, destCode));
 
                 var srcCode = string.IsNullOrWhiteSpace(l.SourceBinCode)
                     ? ""
-                    : NormalizeCode(l.SourceBinCode, "来源库位");
+                    : NormalizeCode(l.SourceBinCode, L.T("Source bin"));
 
                 if (actType is WmsActivityType.Pick or WmsActivityType.Movement && srcCode == "")
-                    throw new ArgumentException($"{actType} 作业第 {i + 1} 行必须指定来源库位（SourceBinCode）");
+                    throw new ArgumentException(L.T("Line {1} of the {0} activity must give a source bin (SourceBinCode)", actType, i + 1));
 
                 if (srcCode != "")
                 {
                     if (srcCode.Equals(destCode, StringComparison.OrdinalIgnoreCase))
-                        throw new ArgumentException($"第 {i + 1} 行来源库位与目标库位不能相同：{srcCode}");
+                        throw new ArgumentException(L.T("The source bin and destination bin of line {0} cannot be the same: {1}", i + 1, srcCode));
 
                     var srcBin = store.FindBin(bookId, locationCode, srcCode)
-                        ?? throw new NotFoundDomainException($"来源库位不存在：{locationCode}/{srcCode}");
+                        ?? throw new NotFoundDomainException(L.T("Source bin does not exist: {0}/{1}", locationCode, srcCode));
                     if (srcBin.Blocked)
-                        throw new ArgumentException($"来源库位已冻结：{locationCode}/{srcCode}");
+                        throw new ArgumentException(L.T("Source bin is blocked: {0}/{1}", locationCode, srcCode));
                 }
 
                 lines.Add(new WarehouseActivityLine
@@ -349,10 +349,10 @@ public sealed class WmsService(
 
             var no = string.IsNullOrWhiteSpace(req.No)
                 ? GenerateNextActivityNo(bookId, actType)
-                : NormalizeCode(req.No, "仓库作业单号");
+                : NormalizeCode(req.No, L.T("Warehouse activity no."));
 
             if (store.FindActivityByNo(bookId, no) != null)
-                throw new ConflictDomainException($"仓库作业单号已存在：{no}");
+                throw new ConflictDomainException(L.T("The warehouse activity no. already exists: {0}", no));
 
             created = store.AddActivity(new WarehouseActivity
             {
@@ -382,12 +382,12 @@ public sealed class WmsService(
         lock (_opLock)
         {
             var activity = store.FindActivityById(bookId, activityId)
-                ?? throw new NotFoundDomainException($"仓库作业单不存在：#{activityId}");
+                ?? throw new NotFoundDomainException(L.T("Warehouse activity does not exist: #{0}", activityId));
 
             if (activity.Status != WmsActivityStatus.Open)
-                throw new ConflictDomainException($"仓库作业单 {activity.No} 当前状态为 {activity.Status}，无法登记");
+                throw new ConflictDomainException(L.T("Warehouse activity {0} has status {1}; it cannot be registered", activity.No, activity.Status));
             if (activity.Lines.Count == 0)
-                throw new ArgumentException($"仓库作业单 {activity.No} 没有明细行");
+                throw new ArgumentException(L.T("Warehouse activity {0} has no lines", activity.No));
 
             var loc = activity.LocationCode;
             var stagedBalances = new Dictionary<(string Bin, string Item, string Lot), (string? DisplayLot, decimal Qty)>();
@@ -421,33 +421,33 @@ public sealed class WmsService(
             foreach (var line in activity.Lines)
             {
                 if (line.Qty <= 0m)
-                    throw new ArgumentException($"第 {line.LineNo} 行数量必须大于 0");
+                    throw new ArgumentException(L.T("The quantity of line {0} must be greater than 0", line.LineNo));
 
                 var destBin = store.FindBin(bookId, loc, line.DestBinCode)
-                    ?? throw new NotFoundDomainException($"目标库位不存在：{loc}/{line.DestBinCode}");
+                    ?? throw new NotFoundDomainException(L.T("Destination bin does not exist: {0}/{1}", loc, line.DestBinCode));
                 if (destBin.Blocked)
-                    throw new ArgumentException($"目标库位已冻结：{loc}/{line.DestBinCode}");
+                    throw new ArgumentException(L.T("Destination bin is blocked: {0}/{1}", loc, line.DestBinCode));
 
                 var hasSource = !string.IsNullOrWhiteSpace(line.SourceBinCode);
                 if (activity.Type is WmsActivityType.Pick or WmsActivityType.Movement && !hasSource)
-                    throw new ArgumentException($"{activity.Type} 作业第 {line.LineNo} 行缺少来源库位");
+                    throw new ArgumentException(L.T("Line {1} of the {0} activity has no source bin", activity.Type, line.LineNo));
 
                 if (hasSource)
                 {
                     if (line.SourceBinCode.Equals(line.DestBinCode, StringComparison.OrdinalIgnoreCase))
-                        throw new ArgumentException($"第 {line.LineNo} 行来源库位与目标库位不能相同：{line.SourceBinCode}");
+                        throw new ArgumentException(L.T("The source bin and destination bin of line {0} cannot be the same: {1}", line.LineNo, line.SourceBinCode));
 
                     var srcBin = store.FindBin(bookId, loc, line.SourceBinCode)
-                        ?? throw new NotFoundDomainException($"来源库位不存在：{loc}/{line.SourceBinCode}");
+                        ?? throw new NotFoundDomainException(L.T("Source bin does not exist: {0}/{1}", loc, line.SourceBinCode));
                     if (srcBin.Blocked)
-                        throw new ArgumentException($"来源库位已冻结：{loc}/{line.SourceBinCode}");
+                        throw new ArgumentException(L.T("Source bin is blocked: {0}/{1}", loc, line.SourceBinCode));
 
                     var srcQty = GetStagedBalance(srcBin.Code, line.ItemCode, line.LotNo);
                     if (activity.Type is WmsActivityType.Pick or WmsActivityType.Movement)
                     {
                         if (srcQty < line.Qty)
                             throw new ArgumentException(
-                                $"来源库位 {loc}/{srcBin.Code} 物料 {line.ItemCode} 库存不足：现有 {srcQty:0.####}，需要 {line.Qty:0.####}");
+                                L.T("Source bin {0}/{1} has not enough stock of item {2}: available {3:0.####}, needed {4:0.####}", loc, srcBin.Code, line.ItemCode, srcQty, line.Qty));
 
                         SetStagedBalance(srcBin.Code, line.ItemCode, line.LotNo, srcQty - line.Qty);
                         stagedBinTotals[srcBin.Code] = GetStagedBinTotal(srcBin.Code) - line.Qty;
@@ -464,7 +464,7 @@ public sealed class WmsService(
                 var destTotal = GetStagedBinTotal(destBin.Code);
                 if (destBin.CapacityQty > 0m && destTotal + line.Qty > destBin.CapacityQty)
                     throw new ArgumentException(
-                        $"目标库位 {loc}/{destBin.Code} 超出容量上限：当前 {destTotal:0.####} + {line.Qty:0.####} > {destBin.CapacityQty:0.####}");
+                        L.T("Destination bin {0}/{1} exceeds its capacity: current {2:0.####} + {3:0.####} > {4:0.####}", loc, destBin.Code, destTotal, line.Qty, destBin.CapacityQty));
 
                 var destQty = GetStagedBalance(destBin.Code, line.ItemCode, line.LotNo);
                 SetStagedBalance(destBin.Code, line.ItemCode, line.LotNo, destQty + line.Qty);
@@ -506,33 +506,33 @@ public sealed class WmsService(
 
     public TransferOrder GetTransferOrder(Caller caller, int orderId) =>
         exec.Read(caller, Permissions.InventoryRead, gl => Snapshot.Copy(store.FindTransferOrderById(caller.BookId, orderId)
-            ?? throw new NotFoundDomainException($"调拨单不存在：#{orderId}")));
+            ?? throw new NotFoundDomainException(L.T("Transfer order does not exist: #{0}", orderId))));
 
     public TransferOrder CreateTransferOrder(Caller caller, CreateTransferOrderReq req) =>
         exec.Write(caller, Permissions.InventoryWrite, NoPosting, AuditAction.WmsTransferCreated, gl =>
     {
         var bookId = caller.BookId;
-        var fromLoc = NormalizeLocationCode(req.FromLocationCode, "调出仓库");
-        var toLoc = NormalizeLocationCode(req.ToLocationCode, "调入仓库");
+        var fromLoc = NormalizeLocationCode(req.FromLocationCode, L.T("Transfer-from warehouse"));
+        var toLoc = NormalizeLocationCode(req.ToLocationCode, L.T("Transfer-to warehouse"));
         var inTransitLoc = string.IsNullOrWhiteSpace(req.InTransitLocationCode)
             ? DefaultInTransitLocationCode
-            : NormalizeLocationCode(req.InTransitLocationCode, "在途仓库");
+            : NormalizeLocationCode(req.InTransitLocationCode, L.T("In-transit warehouse"));
 
         if (fromLoc.Equals(toLoc, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException($"调出仓库与调入仓库不能相同：{fromLoc}");
+            throw new ArgumentException(L.T("The transfer-from and transfer-to warehouses cannot be the same: {0}", fromLoc));
         if (fromLoc.Equals(inTransitLoc, StringComparison.OrdinalIgnoreCase) ||
             toLoc.Equals(inTransitLoc, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException($"在途仓库（{inTransitLoc}）必须与调出仓库及调入仓库不同");
+            throw new ArgumentException(L.T("The in-transit warehouse ({0}) must differ from the transfer-from and transfer-to warehouses", inTransitLoc));
 
         if (req.Lines == null || req.Lines.Count == 0)
-            throw new ArgumentException("调拨单至少需要一条商品明细行");
+            throw new ArgumentException(L.T("A transfer order needs at least one item line"));
 
         var defaultDate = DefaultPostingDate(gl, bookId);
 
         var shipmentDate = (req.ShipmentDate ?? defaultDate).Date;
         var receiptDate = (req.ReceiptDate ?? shipmentDate).Date;
         if (receiptDate < shipmentDate)
-            throw new ArgumentException($"预计收货日期（{receiptDate:yyyy-MM-dd}）不能早于发货日期（{shipmentDate:yyyy-MM-dd}）");
+            throw new ArgumentException(L.T("The expected receipt date ({0:yyyy-MM-dd}) cannot be earlier than the shipment date ({1:yyyy-MM-dd})", receiptDate, shipmentDate));
 
         var lines = new List<TransferOrderLine>(req.Lines.Count);
         for (var i = 0; i < req.Lines.Count; i++)
@@ -540,7 +540,7 @@ public sealed class WmsService(
             var l = req.Lines[i];
             var itemCode = NormalizeItemCode(l.ItemCode);
             if (l.Qty <= 0m)
-                throw new ArgumentException($"调拨单第 {i + 1} 行数量必须大于 0");
+                throw new ArgumentException(L.T("The quantity of transfer order line {0} must be greater than 0", i + 1));
 
             lines.Add(new TransferOrderLine
             {
@@ -557,10 +557,10 @@ public sealed class WmsService(
         {
             var no = string.IsNullOrWhiteSpace(req.No)
                 ? GenerateNextTransferOrderNo(bookId)
-                : NormalizeCode(req.No, "调拨单号");
+                : NormalizeCode(req.No, L.T("Transfer order no."));
 
             if (store.FindTransferOrderByNo(bookId, no) != null)
-                throw new ConflictDomainException($"调拨单号已存在：{no}");
+                throw new ConflictDomainException(L.T("The transfer order no. already exists: {0}", no));
 
             created = store.AddTransferOrder(new TransferOrder
             {
@@ -586,7 +586,7 @@ public sealed class WmsService(
     public TransferOrder ShipTransferOrder(Caller caller, int orderId, ShipTransferOrderReq? req = null) =>
         exec.Write(caller, Permissions.InventoryWrite, WmsPosting, AuditAction.WmsTransferShipped, gl =>
     {
-        if (!string.IsNullOrWhiteSpace(req?.FromBinCode)) gl.M.RequireModuleFeature(ModuleFeature.Bins, "调拨不能指定库位");
+        if (!string.IsNullOrWhiteSpace(req?.FromBinCode)) gl.M.RequireModuleFeature(ModuleFeature.Bins, L.T("A transfer cannot specify a bin"));
         var bookId = caller.BookId;
 
         TransferOrder saved;
@@ -594,10 +594,10 @@ public sealed class WmsService(
         lock (_opLock)
         {
             var order = store.FindTransferOrderById(bookId, orderId)
-                ?? throw new NotFoundDomainException($"调拨单不存在：#{orderId}");
+                ?? throw new NotFoundDomainException(L.T("Transfer order does not exist: #{0}", orderId));
 
             if (order.Status is TransferOrderStatus.Received or TransferOrderStatus.Cancelled)
-                throw new ConflictDomainException($"调拨单 {order.No} 当前状态为 {order.Status}，无法发货");
+                throw new ConflictDomainException(L.T("Transfer order {0} has status {1}; it cannot be shipped", order.No, order.Status));
 
             var overrides = BuildQtyOverrides(order, req?.Lines);
             var shipPlan = new List<(TransferOrderLine Line, decimal Qty)>();
@@ -607,26 +607,26 @@ public sealed class WmsService(
                     ? overrides.GetValueOrDefault(line.LineNo, 0m)
                     : line.OutstandingQty;
                 if (qty < 0m)
-                    throw new ArgumentException($"调拨单第 {line.LineNo} 行发货数量不能为负数");
+                    throw new ArgumentException(L.T("The ship quantity of transfer order line {0} cannot be negative", line.LineNo));
                 if (qty == 0m) continue;
                 if (qty > line.OutstandingQty)
                     throw new ArgumentException(
-                        $"调拨单第 {line.LineNo} 行发货数量 {qty:0.####} 超过未发数量 {line.OutstandingQty:0.####}");
+                        L.T("The ship quantity {1:0.####} of transfer order line {0} exceeds the quantity not yet shipped {2:0.####}", line.LineNo, qty, line.OutstandingQty));
                 shipPlan.Add((line, qty));
             }
 
             if (shipPlan.Count == 0)
-                throw new ArgumentException($"调拨单 {order.No} 没有可发货的剩余数量");
+                throw new ArgumentException(L.T("Transfer order {0} has no remaining quantity to ship", order.No));
 
             // Validate explicit source bin if provided before mutating anything.
             string? explicitFromBin = null;
             if (!string.IsNullOrWhiteSpace(req?.FromBinCode))
             {
-                explicitFromBin = NormalizeCode(req.FromBinCode, "发货来源库位");
+                explicitFromBin = NormalizeCode(req.FromBinCode, L.T("Shipping source bin"));
                 var srcBin = store.FindBin(bookId, order.FromLocationCode, explicitFromBin)
-                    ?? throw new NotFoundDomainException($"调出库位不存在：{order.FromLocationCode}/{explicitFromBin}");
+                    ?? throw new NotFoundDomainException(L.T("Transfer-from bin does not exist: {0}/{1}", order.FromLocationCode, explicitFromBin));
                 if (srcBin.Blocked)
-                    throw new ArgumentException($"调出库位已冻结：{order.FromLocationCode}/{explicitFromBin}");
+                    throw new ArgumentException(L.T("Transfer-from bin is blocked: {0}/{1}", order.FromLocationCode, explicitFromBin));
 
                 foreach (var (line, qty) in shipPlan)
                 {
@@ -634,7 +634,7 @@ public sealed class WmsService(
                         .Sum(c => c.Qty);
                     if (avail < qty)
                         throw new ArgumentException(
-                            $"调出库位 {order.FromLocationCode}/{explicitFromBin} 物料 {line.ItemCode} 库存不足：现有 {avail:0.####}，需要 {qty:0.####}");
+                            L.T("Transfer-from bin {0}/{1} has not enough stock of item {2}: available {3:0.####}, needed {4:0.####}", order.FromLocationCode, explicitFromBin, line.ItemCode, avail, qty));
                 }
             }
 
@@ -645,7 +645,7 @@ public sealed class WmsService(
                 var transitGlLoc = FindGlLocation(gl, order.InTransitLocationCode);
                 if (fromGlLoc != null && transitGlLoc != null && fromGlLoc.Id != transitGlLoc.Id)
                 {
-                    var doc = TryPostGlTransfer(gl, fromGlLoc, transitGlLoc, shipDate, shipPlan, $"调拨发货 {order.No}", req?.Memo);
+                    var doc = TryPostGlTransfer(gl, fromGlLoc, transitGlLoc, shipDate, shipPlan, L.T("Transfer shipment {0}", order.No), req?.Memo);
                     if (doc != null)
                         postedGlDocNo = doc.No;
                 }
@@ -677,7 +677,7 @@ public sealed class WmsService(
     public TransferOrder ReceiveTransferOrder(Caller caller, int orderId, ReceiveTransferOrderReq? req = null) =>
         exec.Write(caller, Permissions.InventoryWrite, WmsPosting, AuditAction.WmsTransferReceived, gl =>
     {
-        if (!string.IsNullOrWhiteSpace(req?.ToBinCode)) gl.M.RequireModuleFeature(ModuleFeature.Bins, "调拨不能指定库位");
+        if (!string.IsNullOrWhiteSpace(req?.ToBinCode)) gl.M.RequireModuleFeature(ModuleFeature.Bins, L.T("A transfer cannot specify a bin"));
         var bookId = caller.BookId;
 
         TransferOrder saved;
@@ -685,10 +685,10 @@ public sealed class WmsService(
         lock (_opLock)
         {
             var order = store.FindTransferOrderById(bookId, orderId)
-                ?? throw new NotFoundDomainException($"调拨单不存在：#{orderId}");
+                ?? throw new NotFoundDomainException(L.T("Transfer order does not exist: #{0}", orderId));
 
             if (order.Status is not (TransferOrderStatus.Shipped or TransferOrderStatus.PartiallyReceived))
-                throw new ConflictDomainException($"调拨单 {order.No} 当前状态为 {order.Status}，必须先发货后才能收货");
+                throw new ConflictDomainException(L.T("Transfer order {0} has status {1}; it must be shipped before it can be received", order.No, order.Status));
 
             var overrides = BuildQtyOverrides(order, req?.Lines);
             var recvPlan = new List<(TransferOrderLine Line, decimal Qty)>();
@@ -698,16 +698,16 @@ public sealed class WmsService(
                     ? overrides.GetValueOrDefault(line.LineNo, 0m)
                     : line.QtyInTransit;
                 if (qty < 0m)
-                    throw new ArgumentException($"调拨单第 {line.LineNo} 行收货数量不能为负数");
+                    throw new ArgumentException(L.T("The receive quantity of transfer order line {0} cannot be negative", line.LineNo));
                 if (qty == 0m) continue;
                 if (qty > line.QtyInTransit)
                     throw new ArgumentException(
-                        $"调拨单第 {line.LineNo} 行收货数量 {qty:0.####} 超过在途数量 {line.QtyInTransit:0.####}");
+                        L.T("The receive quantity {1:0.####} of transfer order line {0} exceeds the in-transit quantity {2:0.####}", line.LineNo, qty, line.QtyInTransit));
                 recvPlan.Add((line, qty));
             }
 
             if (recvPlan.Count == 0)
-                throw new ArgumentException($"调拨单 {order.No} 没有可收货的在途数量");
+                throw new ArgumentException(L.T("Transfer order {0} has no in-transit quantity to receive", order.No));
 
             // Validate destination bin (explicit or auto-resolved).
             var destBinCode = ResolveReceiveBinCode(bookId, order.ToLocationCode, req?.ToBinCode, recvPlan.Sum(p => p.Qty));
@@ -726,7 +726,7 @@ public sealed class WmsService(
 
                 if (glSourceLoc != null && toGlLoc != null && glSourceLoc.Id != toGlLoc.Id)
                 {
-                    var doc = TryPostGlTransfer(gl, glSourceLoc, toGlLoc, recvDate, recvPlan, $"调拨收货 {order.No}", req?.Memo);
+                    var doc = TryPostGlTransfer(gl, glSourceLoc, toGlLoc, recvDate, recvPlan, L.T("Transfer receipt {0}", order.No), req?.Memo);
                     if (doc != null)
                         postedGlDocNo = doc.No;
                 }
@@ -790,12 +790,12 @@ public sealed class WmsService(
         DateTime? postingDate)
     {
         if (newUnitCost < 0m)
-            throw new ValidationDomainException("新单位成本（NewUnitCost）不能为负数");
+            throw new ValidationDomainException(L.T("The new unit cost (NewUnitCost) cannot be negative"));
 
         {
-            var normItem = AccessControlService.NormalizeRequired(itemCode, "商品代码");
+            var normItem = AccessControlService.NormalizeRequired(itemCode, L.T("Item number"));
             var item = FindGlItem(gl, normItem)
-                ?? throw new NotFoundDomainException($"商品不存在：{normItem}");
+                ?? throw new NotFoundDomainException(L.T("Item does not exist: {0}", normItem));
 
             var asOfDate = ResolveRevalDate(gl, bookId, item.Id, postingDate, requireInRange: false);
             var domainPreview = gl.PreviewRevaluation(new InventoryRevalReq(
@@ -830,15 +830,15 @@ public sealed class WmsService(
     {
         var bookId = caller.BookId;
         if (req.NewUnitCost < 0m)
-            throw new ValidationDomainException("新单位成本（NewUnitCost）不能为负数");
+            throw new ValidationDomainException(L.T("The new unit cost (NewUnitCost) cannot be negative"));
 
         InventoryRevaluation created;
         lock (_opLock)
         {
             {
-                var normItem = AccessControlService.NormalizeRequired(req.ItemCode, "商品代码");
+                var normItem = AccessControlService.NormalizeRequired(req.ItemCode, L.T("Item number"));
                 var item = FindGlItem(gl, normItem)
-                    ?? throw new NotFoundDomainException($"商品不存在：{normItem}");
+                    ?? throw new NotFoundDomainException(L.T("Item does not exist: {0}", normItem));
 
                 var postingDate = ResolveRevalDate(gl, bookId, item.Id, req.PostingDate, requireInRange: true);
                 var reason = req.Reason?.Trim() ?? "";
@@ -1018,16 +1018,16 @@ public sealed class WmsService(
     {
         if (!string.IsNullOrWhiteSpace(requestedBinCode))
         {
-            var code = NormalizeCode(requestedBinCode, "收货目标库位");
+            var code = NormalizeCode(requestedBinCode, L.T("Receiving destination bin"));
             var bin = store.FindBin(bookId, toLocationCode, code)
-                ?? throw new NotFoundDomainException($"收货目标库位不存在：{toLocationCode}/{code}");
+                ?? throw new NotFoundDomainException(L.T("Receiving destination bin does not exist: {0}/{1}", toLocationCode, code));
             if (bin.Blocked)
-                throw new ArgumentException($"收货目标库位已冻结：{toLocationCode}/{code}");
+                throw new ArgumentException(L.T("Receiving destination bin is blocked: {0}/{1}", toLocationCode, code));
             if (bin.CapacityQty > 0m)
             {
                 var cur = store.GetBinTotalQty(bookId, toLocationCode, code);
                 if (cur + addQty > bin.CapacityQty)
-                    throw new ArgumentException($"收货目标库位 {toLocationCode}/{code} 超出容量上限");
+                    throw new ArgumentException(L.T("Receiving destination bin {0}/{1} exceeds its capacity", toLocationCode, code));
             }
             return bin.Code;
         }
@@ -1043,7 +1043,7 @@ public sealed class WmsService(
             {
                 var cur = store.GetBinTotalQty(bookId, toLocationCode, preferred.Code);
                 if (cur + addQty > preferred.CapacityQty)
-                    throw new ArgumentException($"默认收货库位 {toLocationCode}/{preferred.Code} 超出容量上限，请显式指定 ToBinCode");
+                    throw new ArgumentException(L.T("The default receiving bin {0}/{1} exceeds its capacity; give ToBinCode explicitly", toLocationCode, preferred.Code));
             }
             return preferred.Code;
         }
@@ -1058,7 +1058,7 @@ public sealed class WmsService(
         foreach (var l in lines)
         {
             if (!order.Lines.Any(x => x.LineNo == l.LineNo))
-                throw new ArgumentException($"调拨单 {order.No} 不存在第 {l.LineNo} 行");
+                throw new ArgumentException(L.T("Transfer order {0} has no line {1}", order.No, l.LineNo));
             map[l.LineNo] = map.GetValueOrDefault(l.LineNo) + l.Qty;
         }
         return map;
@@ -1147,7 +1147,7 @@ public sealed class WmsService(
     {
         var code = AccessControlService.NormalizeRequired(raw, label).ToUpperInvariant();
         if (code.Length > 48)
-            throw new ArgumentException($"{label}长度不能超过 48 个字符");
+            throw new ArgumentException(L.T("{0} cannot be longer than 48 characters", label));
         return code;
     }
 
@@ -1155,15 +1155,15 @@ public sealed class WmsService(
     {
         var code = AccessControlService.NormalizeRequired(raw, label).ToUpperInvariant();
         if (code.Length > 64)
-            throw new ArgumentException($"{label}长度不能超过 64 个字符");
+            throw new ArgumentException(L.T("{0} cannot be longer than 64 characters", label));
         return code;
     }
 
     static string NormalizeItemCode(string? raw)
     {
-        var code = AccessControlService.NormalizeRequired(raw, "商品代码").ToUpperInvariant();
+        var code = AccessControlService.NormalizeRequired(raw, L.T("Item number")).ToUpperInvariant();
         if (code.Length > 64)
-            throw new ArgumentException("商品代码长度不能超过 64 个字符");
+            throw new ArgumentException(L.T("The item code cannot be longer than 64 characters"));
         return code;
     }
 
@@ -1181,7 +1181,7 @@ public sealed class WmsService(
         "shipping" or "ship" or "发货区" => BinZoneType.Shipping,
         "staging" or "stage" or "暂存区" => BinZoneType.Staging,
         "qualityhold" or "quality_hold" or "quality-hold" or "qc" or "质检区" => BinZoneType.QualityHold,
-        _ => throw new ArgumentException($"不支持的库区类型：{raw}（可选：Receiving / Storage / Picking / Shipping / Staging / QualityHold）")
+        _ => throw new ArgumentException(L.T("Unsupported zone type: {0} (available: Receiving / Storage / Picking / Shipping / Staging / QualityHold)", raw))
     };
 
     static WmsActivityType ParseActivityType(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1189,7 +1189,7 @@ public sealed class WmsService(
         "putaway" or "put_away" or "put-away" or "上架" => WmsActivityType.PutAway,
         "pick" or "拣货" => WmsActivityType.Pick,
         "movement" or "move" or "移库" => WmsActivityType.Movement,
-        _ => throw new ArgumentException($"不支持的仓库作业类型：{raw}（可选：PutAway / Pick / Movement）")
+        _ => throw new ArgumentException(L.T("Unsupported warehouse activity type: {0} (available: PutAway / Pick / Movement)", raw))
     };
 
     static WmsActivityStatus ParseActivityStatus(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1197,7 +1197,7 @@ public sealed class WmsService(
         "open" or "打开" => WmsActivityStatus.Open,
         "registered" or "已登记" => WmsActivityStatus.Registered,
         "cancelled" or "canceled" or "已取消" => WmsActivityStatus.Cancelled,
-        _ => throw new ArgumentException($"不支持的作业状态：{raw}（可选：Open / Registered / Cancelled）")
+        _ => throw new ArgumentException(L.T("Unsupported activity status: {0} (available: Open / Registered / Cancelled)", raw))
     };
 
     static TransferOrderStatus ParseTransferStatus(string raw) => raw.Trim().ToLowerInvariant() switch
@@ -1207,15 +1207,15 @@ public sealed class WmsService(
         "partiallyreceived" or "partially_received" or "partially-received" or "部分收货" => TransferOrderStatus.PartiallyReceived,
         "received" or "已收货" => TransferOrderStatus.Received,
         "cancelled" or "canceled" or "已取消" => TransferOrderStatus.Cancelled,
-        _ => throw new ArgumentException($"不支持的调拨单状态：{raw}（可选：Open / Shipped / PartiallyReceived / Received / Cancelled）")
+        _ => throw new ArgumentException(L.T("Unsupported transfer order status: {0} (available: Open / Shipped / PartiallyReceived / Received / Cancelled)", raw))
     };
 
     /// What this service holds that still uses a 模块功能: bins, open warehouse activities.
     public List<string> ModuleFeatureUse(int bookId, ModuleFeature f) => f switch
     {
-        ModuleFeature.Bins => FeatureSwitches.Few(store.ListBins(bookId).Select(b => $"库位 {b.LocationCode}/{b.Code}")),
+        ModuleFeature.Bins => FeatureSwitches.Few(store.ListBins(bookId).Select(b => L.T("Bin {0}/{1}", b.LocationCode, b.Code))),
         ModuleFeature.WarehouseActivities => FeatureSwitches.Few(store.ListActivities(bookId)
-            .Where(a => a.Status == WmsActivityStatus.Open).Select(a => $"未登记的仓库作业 {a.No}")),
+            .Where(a => a.Status == WmsActivityStatus.Open).Select(a => L.T("Unregistered warehouse activity {0}", a.No))),
         _ => []
     };
 }

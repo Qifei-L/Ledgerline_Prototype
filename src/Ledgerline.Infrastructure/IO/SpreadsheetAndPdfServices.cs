@@ -39,7 +39,7 @@ public sealed class HtmlAndHeadlessPdfRenderer : IPdfRenderer
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(html))
-            throw new ArgumentException("待渲染的 HTML 内容不能为空");
+            throw new ArgumentException(L.T("The HTML content to render cannot be empty"));
 
         var opts = options ?? new PdfRenderOptions();
         var preparedHtml = PreparePrintHtml(html, opts);

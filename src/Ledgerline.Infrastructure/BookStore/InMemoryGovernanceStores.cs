@@ -64,7 +64,7 @@ public sealed class InMemoryNoSeriesStore : INoSeriesStore
         lock (_lock)
         {
             if (!_byId.ContainsKey(series.Id))
-                throw new NotFoundDomainException($"编号系列不存在：#{series.Id}");
+                throw new NotFoundDomainException(L.T("Number series does not exist: #{0}", series.Id));
 
             var copy = series.Clone();
             AssignLineIdsUnlocked(copy);
@@ -124,7 +124,7 @@ public sealed class InMemoryNoSeriesStore : INoSeriesStore
         lock (_lock)
         {
             var series = FindByCodeUnlocked(bookId, seriesCode)
-                ?? throw new NotFoundDomainException($"编号系列不存在：{seriesCode}");
+                ?? throw new NotFoundDomainException(L.T("Number series does not exist: {0}", seriesCode));
 
             var result = NoSeriesEngine.Allocate(
                 series,
@@ -216,7 +216,7 @@ public sealed class InMemoryApprovalStore : IApprovalStore
         lock (_lock)
         {
             if (!_rules.ContainsKey(rule.Id))
-                throw new NotFoundDomainException($"审批规则不存在：#{rule.Id}");
+                throw new NotFoundDomainException(L.T("Approval rule does not exist: #{0}", rule.Id));
             var copy = rule.Clone();
             _rules[copy.Id] = copy;
             return copy.Clone();
@@ -326,7 +326,7 @@ public sealed class InMemoryApprovalStore : IApprovalStore
         lock (_lock)
         {
             if (!_requests.ContainsKey(request.Id))
-                throw new NotFoundDomainException($"审批申请不存在：#{request.Id}");
+                throw new NotFoundDomainException(L.T("Approval request does not exist: #{0}", request.Id));
             var copy = request.Clone();
             _requests[copy.Id] = copy;
             return copy.Clone();

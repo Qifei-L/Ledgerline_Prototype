@@ -26,7 +26,7 @@ public sealed class DomainEventsApp(AccessControlService access, IDomainEventBus
     {
         access.RequireActiveUser(userId);
 
-        var eventType = AccessControlService.NormalizeRequired(req.EventType, "事件类型（EventType）");
+        var eventType = AccessControlService.NormalizeRequired(req.EventType, L.T("Event type (EventType)"));
         var targetBookId = req.BookId ?? routeBookId;
         if (targetBookId is int bid)
             access.RequirePermission(userId, bid, Permissions.BooksRead);
@@ -38,7 +38,7 @@ public sealed class DomainEventsApp(AccessControlService access, IDomainEventBus
         }
         catch (JsonException ex)
         {
-            throw new ArgumentException($"PayloadJson 不是合法的 JSON：{ex.Message}");
+            throw new ArgumentException(L.T("PayloadJson is not valid JSON: {0}", ex.Message));
         }
 
         return eventBus.Publish(new DomainEvent
