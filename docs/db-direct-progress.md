@@ -342,3 +342,57 @@ cmp json IDENTICAL；cmp direct IDENTICAL（13 个预期失败，unexpected=0）
 
 ### HEAD 0c46f3f 验证
 cmp json / direct / postgres 全部 IDENTICAL（unexpected=0）；Shapes（DIRTYCHECK=1）17782 项 0 不一致、0 dirty-miss；Extra json = direct（77 步）、与参考代码 4 处允许的差别（unexpected 0）；conc2：24 凭证 + 16 发票全部成功、号码无重复、借贷平、分录号连续、预览 12 次 0 错误。120 步 run-ms：json 2.9 秒、direct 17.4 秒（机器忙时波动）、postgres 4.1 秒。
+
+## 接手第三轮（HEAD b413aa0 之后；这一节是最新）
+
+### 本轮完成
+- 草稿版本（9105104）：13 种草稿 / 订单带 `Version`（从 1 起，每次保存 +1，旧版本保存拒绝，消息「这张单据刚被别人改过，请刷新后再改」）；REST `version` 可选；页面透传。
+- 规模测量（harness `Big.cs`、`big/gen.sql`、`big/mk.sh`；库 `ledgerline_dbwork_big`：50 万总账分录、2 万往来方、15 万往来分录、5000 商品、30 万 ILE / 价值分录、10 万已过账单据、2000 草稿）。`PgStats`（Infrastructure/Postgres/PgStats.cs，仅调试计数：语句数、读回行数、按语句文字累计、第 3000 行时的调用栈）。
+- 1f67508：过账 / 冲销不再整表读取。
+  - `GlBook.Replay`（GlBook.cs:1346 附近）只重放部分商品时，直接成本用 `IValueTable.DirectCostsOf(itemIds)` 在 SQL 里按商品汇总（以前每次读整张 value_entry，30 万行）。
+  - `DtlOf`（CvLedger.cs）改成 `IDtlTable.OfEntry(side, entryNo)`（以前第一次调用就把整张 dtl_entry 读进索引，27.5 万行）；内存实现自己建索引。
+  - `CancelledDocs`（GlFeatures.cs:412）只按有更正单的原单编号取原单（以前读全部已过账单据 40 万行）。
+  - `PostedDocActions.cs:222` 冲销链找「从它的商品分录开的票」改成 `IDocsTable.PostedReferencingIles`（SQL；加了 gl_line 四个 ile 列和 gl_line_charge_assign.ile_no 的索引，0001_book.sql）。
+- b413aa0：`CvLedger.Stats` 一次取该往来方全部明细分录（`IDtlTable.OfEntries`）；`FinanceApp.LedgerEntries` 按名称筛时只读该往来方的分录（`IContactTable.AllByName` + `CvEntries.OfParty`）。
+
+### 测量（直连，大库；时间 ms / 语句数 / 读回行数）
+| 操作 | 之前 | 之后 |
+|---|---|---|
+| 过账凭证 | 3147 / 56 / 300100 | 329 / 56 / 30 |
+| 销售发票 3 行过账 | 4429 / 110 / 300349 | 537 / 110 / 470 |
+| 收款核销过账 | 6750 / 76 / 575357 | 326 / 76 / 41 |
+| 冲销已过账发票 | 68263 / 230 / 2520903 | 1308 / 289 / 1289 |
+| 打开已过账单据（DocCard） | 381 / 31 / 38 | 203 / 31 / 38 |
+| 客户列表（PartyList，不分页、不筛选） | 90084 / 380142 / 486677 | 8785 / 30031 / 292881 |
+| 客户分类账（一个客户） | 413003 / 60039 / 120742 | 174 / 20 / 38 |
+| 试算表（11 月） | 398 / 17 / 85 | 368 / 17 / 85 |
+| 商品分类账（一个商品） | 13852 / 99 / 549918 | 1266 / 317 / 65871 |
+| 全局搜索（一个名称） | 1156 / 732 / 2805 | 1126 / 732 / 2805 |
+注：「之后」是修改后单次运行（BIG_ONLY / BIG_SKIP 分段跑），不是 5 次中位数；内存 3 GB 上下是生成大库后的进程，不是账本（账本不留在内存）。冲销行的语句数 289 比之前多是因为现在逐步骤小查询，不是整表。
+
+### 仍然读很多行 / 语句（file:line，未修）
+1. `InventoryApp.cs:879` → `LedgerViews.cs:94 NamesView.Of`：商品分类账页读全部商品（5011 行）和全部往来方（2 万行）+ contact_side 4 万行（65871 行的来源）。
+2. `FinanceApp.cs:732 PartyList` / `CvLedger.cs:712 Stats`：整份客户列表仍每个往来方 2 条语句（3 万语句）；要按页、按名称在 SQL 里筛、排、分页（第 2 项）。
+3. 全局搜索 732 条语句：`GlobalSearchService` 对每个候选单据分别取行和往来方（gl_line `= any` 批量 + contact 逐个）。
+4. `LedgerApp.cs:626/675/742`、`InventoryApp.cs:837/888`、`Analysis.cs:215`、`Revaluation.cs:193`：`CancelledDocs()` 仍被列表页调用，现在便宜（只读更正单），但每次列表一条查询。
+
+### 没做的（按任务清单）
+- 第 2 项：账户余额 / 账户分类账期初余额、登记簿、草稿 / 订单列表、客户 / 供应商 / 商品列表页和选择器的 SQL 筛选排序分页、TableQueryEngine / IndexById、Aging；harness `Extra.cs` 里对应读调用（每个 2–3 组参数 json vs direct）。除上面两处外没有开始。
+- 第 3 项的多账套检查（200 个小账套复制、50 个不同账套各过一笔、每笔耗时和进程内存、必要时设置缓存 LRU）：`Big.cs` 里 `Many` 仍是占位（打印 "many: todo"），没有开始。设置缓存没有上限（MultiBookManager 的 setup 缓存），这是开放风险。
+
+### 扫描清单（LEDGERLINE_SCANLOG=1，harness 120 步 direct，HEAD b413aa0；50 个站点 / 55 次）
+过账路径：空。读侧：约 10 个站点（IleList item/contact/value_entry/ile、Analysis.IleSet、ItemFilter.Apply、gl_register 登记簿、exch_adj_register、FinanceApp.Party contact、各草稿 / 订单列表的 `<Read>` 内表扫描）。导出（ToSnapshot / GlBook.Rows，保留 ScanAll）：约 25 个站点。批量写（Reminders、FinChargeMemos、NewCount、Suggest）：4 个站点。明细见 `scan-summary.txt`（harness 目录）。
+
+### 验证（HEAD b413aa0）
+repo 与 harness 构建 0 错误；cmp json / direct / postgres IDENTICAL（13 个预期失败，unexpected=0）；Shapes（DIRTYCHECK=1）17782 项 0 不一致、0 dirty-miss；Extra json = direct（318 步），与参考代码 4 处允许差别（unexpected 0）；conc2：24 凭证 + 16 发票 distinct，平衡，编号连续。预览一项 `25P02` 是已有的预览事务提示，未变。
+120 步耗时（run-ms）：json 2.4 秒；direct 11.2 秒（本轮之前 12.8 秒）。
+
+### 开放问题
+- 设置缓存无上限（见上）。
+- PartyList / 商品分类账页 / 全局搜索仍按整份或逐条读（上面 1–3）。
+
+### 下一步（精确）
+1. `LedgerViews.cs:94 NamesView.Of` 改成只取页面上出现的商品 / 往来方 id（`Items.ByIds` / `Contacts.ByIds`），再测商品分类账。
+2. `FinanceApp.PartyList` 带筛选 / 排序 / 分页的 SQL 版（名称包含、编码、余额排序由 cv_entry 汇总）。
+3. 实现 `Big.Many`（bigmany 模式）并给设置缓存加 LRU（容量 64 个账套）。
+4. 每一步：repo build → harness build 0 错误 → cmp json / direct → Shapes → Extra → 结束时 cmp postgres + conc2 → 提交。
