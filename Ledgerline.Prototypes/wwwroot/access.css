@@ -1,0 +1,38 @@
+/* Access pages: sign-in extras, console, permission grid, my settings. Colours, sizes and spacing come only from the --ll-* tokens of app.css. */
+
+/* Narrow centered sheet for forms; the wide variant carries the console tables and the permission grid. */
+.ll-acc { max-width: 960px; margin: 0 auto; }
+.ll-acc.wide { max-width: 1280px; }
+.ll-acc-card { background: var(--ll-surface); border: 1px solid var(--ll-border); border-radius: 10px; padding: 16px 20px 20px; box-shadow: var(--ll-shadow-xs); }
+.ll-acc-note { color: var(--ll-gray-600); font-size: var(--ll-fs-sm); margin-top: 6px; }
+.ll-acc-actions { display: flex; justify-content: flex-end; gap: 8px; margin: 12px 0 4px; }
+.ll-acc-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; flex-wrap: wrap; }
+.ll-acc-bar .grow { flex: 1; }
+
+/* Permission grid (roles x modules) and access matrix (people x books): one select per cell */
+.ll-acc-cell { min-width: 120px; }
+.ll-acc-cell .mud-input-control { margin: 0; }
+.ll-acc-cell .mud-input-slot { font-size: var(--ll-fs-sm); }
+.ll-acc-head { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+.ll-acc-lock { color: var(--ll-gray-600); }
+.ll-acc-custom { color: var(--ll-warn); font-size: var(--ll-fs-xs); }
+.ll-acc-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--ll-gray-600); font-size: var(--ll-fs-xs); margin: 8px 0 0; }
+.ll-acc-legend b { color: var(--ll-ink); font-weight: 600; }
+.ll-acc-sub { color: var(--ll-gray-600); font-size: var(--ll-fs-xs); }
+
+/* Top bar at 1280px: company picker, search, language and user menu all fit. The picker follows the window width; the user name is cut with an ellipsis;
+   below 1440px the tabs are tighter and the language switch moves from the bar into the user menu. */
+.ll-company-sel { width: clamp(150px, 15vw, 236px); flex: 0 1 auto; }
+.ll-user-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ll-lang-bar { display: inline-flex; }
+.ll-lang-menu { display: none; padding: 4px 8px; }
+@media (max-width: 1439.95px) {
+    .ll-lang-bar { display: none; }
+    .ll-lang-menu { display: block; }
+    .ll-tab { padding: 0 8px; }
+    .ll-brand { margin-right: 12px; }
+    /* The search is a small box showing only its icon; focused, its input opens to the left over the bar. */
+    .ll-qsearch { width: 96px; flex: none; }
+    .ll-qsearch-in:not(:focus)::placeholder { color: transparent; }
+    .ll-qsearch-in:focus { position: absolute; right: 0; width: 260px; z-index: 1400; }
+}

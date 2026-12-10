@@ -395,6 +395,23 @@ public sealed class AccessControlService(
         return ToView(updated);
     }
 
+    /// A user changes their own display name and e-mail address (nobody else's, and nothing else: no status or administrator flags).
+    public UserView UpdateOwnProfile(int userId, string? displayName, string? email, string? ip = null)
+    {
+        var user = RequireActiveUser(userId);
+        if (email != null)
+        {
+            var mail = NormalizeRequired(email, L.T("Email address")).ToLowerInvariant();
+            if (users.EmailExists(mail, user.Id)) throw new ConflictDomainException(L.T("The email address already exists: {0}", mail));
+            user.Email = mail;
+        }
+        if (displayName != null)
+            user.DisplayName = NormalizeRequired(displayName, L.T("Display name"));
+        var updated = users.Update(user);
+        Log(updated, null, AuditAction.UserUpdated, updated.Username, L.T("Changed own name and e-mail address"), true, ip);
+        return ToView(updated);
+    }
+
     /// An organization administrator resets the password of a member of this organization.
     public void AdminResetPassword(int actorUserId, int orgId, int targetUserId, string newPassword, string? ip = null)
     {
