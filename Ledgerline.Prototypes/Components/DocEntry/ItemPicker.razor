@@ -4,7 +4,7 @@
 
 <MudAutocomplete T="Item" Value="Value" ValueChanged="ValueChanged" SearchFunc="Find" ToStringFunc="@(i => i == null ? "" : $"{i.No} {i.Name}")"
                  Label="@Label" Required="Required" Disabled="Disabled" Clearable="true" ResetValueOnEmptyText="true" MaxItems="30"
-                 Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="150" Class="@Class" />
+                 Variant="Variant" Margin="Margin.Dense" DebounceInterval="150" Class="@Class" />
 
 @code {
     [Parameter] public Item? Value { get; set; }
@@ -13,6 +13,8 @@
     [Parameter] public bool Required { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Class { get; set; }
+    /// Style of the box: bordered by default; inline editing in a table uses Text (underline only).
+    [Parameter] public Variant Variant { get; set; } = Variant.Outlined;
     /// Only items this returns true for (e.g. inventory items only).
     [Parameter] public Func<Item, bool>? Where { get; set; }
 

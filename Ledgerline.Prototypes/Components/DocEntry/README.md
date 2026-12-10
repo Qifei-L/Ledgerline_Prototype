@@ -25,6 +25,7 @@ Components that stay in `Shared`: lists / tables (`DataTable`, `ListViews`, `Dat
 | `DocFooter` | Notes (editable draft / read-only posted) on the left, totals as child content on the right (`ll-doc-foot`) | `Notes`, `NotesChanged`, `ReadOnly`, `Label`, `ChildContent` | Invoices |
 | `PostPreviewDialog` | The forced posting preview: date, party, line count and totals, parallel-currency totals, correction chain, error or the entries to be written; Post / Cancel | `Visible`, `Title`, `Date`, `PartyLabel`, `Party`, `LineCount`, `Totals`, `LineNet`, `ParallelRates`, `DraftNo`, `Preview`, `ThenNew`, `OnPost` | Invoices |
 | `CopyDocDialog<TDoc>` | Copy-document dialog: search box over earlier documents, Copy button | `Visible`, `Docs`, `Text`, `Label`, `Hint`, `OnCopy` | Invoices |
+| `DocTotals` | Vertical totals block inside `DocFooter`: line amount, extra rows, tax rows, total incl. tax (local currency too) | `Totals`, `LineNet`, `Included`, `Extra` | Invoices, Orders |
 | `DateField` | Date input with typed and picker entry | Value, ValueChanged, Label, Required, Disabled, Width | Applications, BankPayment, BankTransfer, (DeferralDialog), GlVouchers, InvDocs, Invoices, NoteDocs, Orders, PhysCounts, (PostedDocActions), ReturnOrders, Transfers, +14 other pages |
 | `DeferralDialog` | Dialog to set the deferral template and period of a line | Visible, What, Template, Start, Periods, PostingDate, Amount, Currency, ReadOnly, OnDone | BankPayment, Invoices |
 | `DimPicker` | One dimension value (department etc.) drop-down | Value, ValueChanged, Dimension, Label, Placeholder, Disabled, Variant | GlVouchers, InvDocs, NoteDocs, Orders, PhysCounts, ReturnOrders, Transfers, +2 other pages |
@@ -67,3 +68,4 @@ Status of the entry design (header in FastTabs, `DocLines`, `DocFooter`, `PostPr
 | Document | Converted | Kept as it was and why |
 |---|---|---|
 | Sales / purchase invoice (`Pages/Trade/InvoicesPage.razor`) | reference | - |
+| Sales / purchase order (`Pages/Trade/OrdersPage.razor`) | yes | Header FastTabs, all fields, the Receive / Ship / Invoice / Prepayment dialogs (they are quantity dialogs, not posting confirmations; no preview call exists for orders in the Application layer, so no `PostPreviewDialog`), posted-lines `DataTable`. Notes field moved from the General tab to the footer; the horizontal totals strip became `DocTotals`; the "Add a line" button is gone (empty row is appended automatically). Functional check: UI-saved draft and UI "Ship and invoice" posting equal the same document made through REST. |
