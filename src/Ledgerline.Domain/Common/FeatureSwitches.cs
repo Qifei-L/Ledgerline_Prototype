@@ -10,7 +10,7 @@ public static class FeatureSwitches
 {
     public static string Text(this FeatureLevel l) => l switch
     {
-        FeatureLevel.Simple => "简单", FeatureLevel.Standard => "标准", FeatureLevel.Full => "完整", _ => "自定义"
+        FeatureLevel.Simple => L.T("Simple"), FeatureLevel.Standard => L.T("Standard"), FeatureLevel.Full => L.T("Full"), _ => L.T("Custom")
     };
 
     static readonly FeatureLevel[] Levels = [FeatureLevel.Simple, FeatureLevel.Standard, FeatureLevel.Full];
@@ -19,14 +19,14 @@ public static class FeatureSwitches
     {
         foreach (var l in Levels)
             if (l.ToString().Equals(s.Trim(), StringComparison.OrdinalIgnoreCase) || l.Text() == s.Trim()) return l;
-        throw new ArgumentException($"没有档位：{s}（可选：简单 / 标准 / 完整）");
+        throw new ArgumentException(L.T("Unknown level: {0} (available: Simple / Standard / Full)", s));
     }
 
     public static T Parse<T>(string s, Func<T, string> text, string group) where T : struct, Enum
     {
         foreach (var f in Enum.GetValues<T>())
             if (f.ToString().Equals(s.Trim(), StringComparison.OrdinalIgnoreCase) || text(f) == s.Trim()) return f;
-        throw new ArgumentException($"没有{group}功能：{s}（可选：{string.Join(" / ", Enum.GetValues<T>().Select(text))}）");
+        throw new ArgumentException(L.T("No {0} feature: {1} (available: {2})", group, s, string.Join(" / ", Enum.GetValues<T>().Select(text))));
     }
 
     /// The level the switches match, or 自定义.
@@ -49,7 +49,7 @@ public static class FeatureSwitches
     public static List<string> Few(IEnumerable<string> xs)
     {
         var l = xs.ToList();
-        return l.Count > 5 ? [.. l.Take(5), $"等 {l.Count} 个"] : l;
+        return l.Count > 5 ? [.. l.Take(5), L.T("and {0} more", l.Count)] : l;
     }
 
     /// Turn switches on or off together. Every one turned off is checked first (nothing changes if one is still in use).
@@ -60,13 +60,13 @@ public static class FeatureSwitches
         foreach (var (f, on) in want)
         {
             if (on || off.Contains(f)) continue;
-            if (use(f) is { Count: > 0 } u) refused.Add($"「{text(f)}」还在用：{string.Join("；", u)}");
+            if (use(f) is { Count: > 0 } u) refused.Add(L.T("\"{0}\" is still in use: {1}", text(f), string.Join(L.T("; "), u)));
         }
-        if (refused.Count > 0) throw new Ledgerline.Domain.Platform.ValidationDomainException($"不能关：{string.Join("。", refused)}");
+        if (refused.Count > 0) throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Cannot turn off: {0}", string.Join(L.T("."), refused)));
         foreach (var (f, on) in want)
         {
             if (!off.Contains(f) == on) continue;
-            m.Log(table, text(f), "启用", on ? "否" : "是", on ? "是" : "否");
+            m.Log(table, text(f), L.T("Enabled"), on ? L.T("No") : L.T("Yes"), on ? L.T("Yes") : L.T("No"));
             if (on) off.Remove(f); else off.Add(f);
         }
     }
@@ -81,6 +81,6 @@ public static class FeatureSwitches
             return Enum.GetValues<T>().ToDictionary(f => f, set.Contains);
         }
         if (feature != null && on is { } o) return new() { [Parse(feature, text, group)] = o };
-        throw new ArgumentException("要给 level（简单 / 标准 / 完整），或 feature + on");
+        throw new ArgumentException(L.T("Give a level (Simple / Standard / Full), or feature + on"));
     }
 }

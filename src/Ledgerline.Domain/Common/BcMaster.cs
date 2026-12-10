@@ -84,8 +84,8 @@ public static class CostingMethodText
 {
     public static string Text(this CostingMethod m) => m switch
     {
-        CostingMethod.Fifo => "先进先出 (FIFO)", CostingMethod.Standard => "标准 (Standard)", CostingMethod.Specific => "个别计价 (Specific)",
-        _ => "移动平均 (Average)"
+        CostingMethod.Fifo => L.T("First in, first out (FIFO)"), CostingMethod.Standard => L.T("Standard cost"), CostingMethod.Specific => L.T("Specific identification"),
+        _ => L.T("Average cost")
     };
 }
 
@@ -121,14 +121,14 @@ public static class ItemEnumText
 {
     public static string Text(this TrackingCode t) => t switch
     {
-        TrackingCode.Lot => "批号", TrackingCode.Serial => "序列号", TrackingCode.LotExpiry => "批号+到期日", _ => "无"
+        TrackingCode.Lot => L.T("Lot no."), TrackingCode.Serial => L.T("Serial no."), TrackingCode.LotExpiry => L.T("Lot no. + expiry date"), _ => L.T("None")
     };
     public static bool UsesLot(this TrackingCode t) => t is TrackingCode.Lot or TrackingCode.LotExpiry;
 
-    public static string Text(this ItemType t) => t switch { ItemType.Service => "服务", ItemType.NonInventory => "非库存", _ => "库存" };
+    public static string Text(this ItemType t) => t switch { ItemType.Service => L.T("Service"), ItemType.NonInventory => L.T("Non-inventory item"), _ => L.T("Inventory item") };
     public static string Text(this PriceProfitCalc c) => c switch
     {
-        PriceProfitCalc.ProfitFromPrice => "利润=价格−成本", PriceProfitCalc.PriceFromProfit => "价格=成本+利润", _ => "不计算"
+        PriceProfitCalc.ProfitFromPrice => L.T("Profit = price − cost"), PriceProfitCalc.PriceFromProfit => L.T("Price = cost + profit"), _ => L.T("Do not calculate")
     };
 }
 
@@ -400,16 +400,16 @@ public static class BookModuleText
 {
     public static string Text(this BookModule m) => m switch
     {
-        BookModule.Trade => "购销", BookModule.Inventory => "存货", BookModule.Manufacturing => "生产", BookModule.Service => "服务",
-        BookModule.Warehouse => "仓储", BookModule.FixedAssets => "固定资产", BookModule.Projects => "项目", BookModule.BankRec => "银行对账",
-        _ => "审批"
+        BookModule.Trade => L.T("Sales and purchases"), BookModule.Inventory => L.T("Inventory"), BookModule.Manufacturing => L.T("Manufacturing"), BookModule.Service => L.T("Service"),
+        BookModule.Warehouse => L.T("Warehousing"), BookModule.FixedAssets => L.T("Fixed assets"), BookModule.Projects => L.T("Project"), BookModule.BankRec => L.T("Bank reconciliation"),
+        _ => L.T("Approvals")
     };
 
     public static BookModule Parse(string s)
     {
         foreach (var m in Enum.GetValues<BookModule>())
             if (m.ToString().Equals(s.Trim(), StringComparison.OrdinalIgnoreCase) || m.Text() == s.Trim()) return m;
-        throw new ArgumentException($"没有模块：{s}（可选：{string.Join(" / ", Enum.GetValues<BookModule>().Select(x => x.Text()))}）");
+        throw new ArgumentException(L.T("No such module: {0} (available: {1})", s, string.Join(" / ", Enum.GetValues<BookModule>().Select(x => x.Text()))));
     }
 }
 
@@ -429,7 +429,7 @@ public class TimeRegisterEntry
 public class VatSettings
 {
     /// 增值税舍入: always to 0.01, half away from zero (Money.Round); shown, not configurable.
-    public string Rounding => "0.01，四舍五入（半数远离零）";
+    public string Rounding => L.T("0.01, round half away from zero");
     /// 最大增值税差额: how far a user may change a calculated VAT amount. This prototype doesn't let anyone change it.
     public decimal MaxVatDifference { get; set; }
     /// 使用增值税日期: documents may carry a VAT date different from the posting date.
@@ -446,11 +446,11 @@ public static class VatStmtText
 {
     public static string Text(this VatStmtLineType t) => t switch
     {
-        VatStmtLineType.AccountTotaling => "科目汇总", VatStmtLineType.VatEntryTotaling => "增值税分录汇总",
-        VatStmtLineType.RowTotaling => "行合计", VatStmtLineType.TagTotaling => "标签汇总", VatStmtLineType.Formula => "公式",
-        VatStmtLineType.CarryForward => "上期结转", _ => "说明"
+        VatStmtLineType.AccountTotaling => L.T("Account totaling"), VatStmtLineType.VatEntryTotaling => L.T("VAT entry totaling"),
+        VatStmtLineType.RowTotaling => L.T("Row totaling"), VatStmtLineType.TagTotaling => L.T("Tag totaling"), VatStmtLineType.Formula => L.T("Formula"),
+        VatStmtLineType.CarryForward => L.T("Carry forward"), _ => L.T("Description")
     };
-    public static string Text(this VatAmountType t) => t switch { VatAmountType.Base => "税基", VatAmountType.NonDeductible => "不可抵扣税额", _ => "税额" };
+    public static string Text(this VatAmountType t) => t switch { VatAmountType.Base => L.T("Tax base"), VatAmountType.NonDeductible => L.T("Non-deductible tax amount"), _ => L.T("Tax amount") };
 }
 
 public class VatStatementName
@@ -595,14 +595,14 @@ public partial class BcMaster
     /// Refuses when the module is off.
     public void RequireModule(BookModule m)
     {
-        if (!ModuleOn(m)) throw new Ledgerline.Domain.Platform.ValidationDomainException($"本账套没有启用「{m.Text()}」模块（在设置 · 模块开关里打开）");
+        if (!ModuleOn(m)) throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Module \"{0}\" is not enabled in this book (turn it on under Settings · Module switches)", m.Text()));
     }
 
     /// Turn a module on or off.
     public void SetModule(BookModule m, bool on)
     {
         if (ModuleOn(m) == on) return;
-        Log("模块开关", m.Text(), "启用", on ? "否" : "是", on ? "是" : "否");
+        Log(L.T("Module switches"), m.Text(), L.T("Enabled"), on ? L.T("No") : L.T("Yes"), on ? L.T("Yes") : L.T("No"));
         if (on) ModulesOff.Remove(m); else ModulesOff.Add(m);
     }
 
@@ -648,7 +648,7 @@ public partial class BcMaster
     public void Log(string table, string record, string field, string? old, string? @new, string type = "修改")
     {
         if (old == @new || Quiet) return;
-        if (old == null && type == "修改") type = "新增";
+        if (old == null && type == "修改") type = L.T("Created");
         AppendChange(table, record, field, old, @new, type);
     }
 
@@ -685,8 +685,8 @@ public partial class BcMaster
 
     // ---------- lookups ----------
     public Account? Acc(int id) => Accounts.FirstOrDefault(a => a.Id == id);
-    public string AccLabel(int id) => Acc(id)?.Label ?? "（未设）";
-    public int AccByCode(string code) => Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException($"找不到科目：{code}");
+    public string AccLabel(int id) => Acc(id)?.Label ?? L.T("(not set)");
+    public int AccByCode(string code) => Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException(L.T("Account not found: {0}", code));
     // Item lookups by id and exact name live in the item table (cached there).
     public Item? ItemById(int id) => Items.ById(id);
     public Item? ItemByName(string name) => Items.ByName(name);
@@ -767,15 +767,15 @@ public partial class BcMaster
                     l.Name.Equals(key, StringComparison.OrdinalIgnoreCase) ||
                     l.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
                 ?? Locations.FirstOrDefault(l => l.Name.Contains(key, StringComparison.OrdinalIgnoreCase))
-                ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到仓库：{key}");
+                ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException(L.T("Warehouse not found: {0}", key));
             return LocationId.From(found.Id);
         }
         if (InvSetup.LocationMandatory)
-            throw new Ledgerline.Domain.Platform.ValidationDomainException($"存货设置开了「必须指定仓库」，要写明仓库（{context}）");
+            throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Inventory setup requires a warehouse: specify one ({0})", context));
         if (InvSetup.DefaultLocationId != 0 && LocationById(InvSetup.DefaultLocationId) != null)
             return LocationId.From(InvSetup.DefaultLocationId);
         if (SingleLocationId != 0) return LocationId.From(SingleLocationId);
-        throw new Ledgerline.Domain.Platform.ValidationDomainException($"未指定仓库，且账套存货设置未配置默认仓库（{context}）");
+        throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("No warehouse specified and the book's inventory setup has no default warehouse ({0})", context));
     }
 
     /// The warehouse a new document starts with: the default one (or the only one, when 多仓库 is off),
@@ -783,10 +783,10 @@ public partial class BcMaster
     public int DefaultLocationForNew => InvSetup.LocationMandatory ? 0 : InvSetup.DefaultLocationId != 0 ? InvSetup.DefaultLocationId : SingleLocationId;
     public Tax? Tax(int id) => Taxes.FirstOrDefault(t => t.Id == id);
     public Tax TaxByCode(string code) => Taxes.FirstOrDefault(t => t.Code.Equals(code, StringComparison.OrdinalIgnoreCase))
-        ?? throw new ArgumentException($"找不到税种：{code}");
+        ?? throw new ArgumentException(L.T("Tax not found: {0}", code));
     public FiscalPosition? FiscalPositionById(int? id) => id is int i ? FiscalPositions.FirstOrDefault(f => f.Id == i) : null;
     public FiscalPosition FiscalPositionByCode(string code) => FiscalPositions.FirstOrDefault(f => f.Code.Equals(code, StringComparison.OrdinalIgnoreCase))
-        ?? throw new ArgumentException($"找不到税务映射规则：{code}");
+        ?? throw new ArgumentException(L.T("Tax mapping rule not found: {0}", code));
     public string TaxLabels(IEnumerable<int> ids) => string.Join(", ", ids.Select(Tax).Where(t => t != null).Select(t => t!.Code));
 
     /// Resolve effective taxes for an item/charge and contact (applying the contact's FiscalPosition if any).
@@ -797,7 +797,7 @@ public partial class BcMaster
         var mapped = fp != null ? fp.MapTaxes(baseTaxes, this) : baseTaxes;
         var filtered = mapped.Where(t => t.Scope == TaxScope.Both || (use == TaxUse.Sale ? t.Scope == TaxScope.Sale : t.Scope == TaxScope.Purchase)).ToList();
         foreach (var t in filtered)
-            if (t.Blocked) throw new ArgumentException($"税种 {t.Code} 已冻结");
+            if (t.Blocked) throw new ArgumentException(L.T("Tax {0} is frozen", t.Code));
         return filtered;
     }
 
@@ -842,40 +842,40 @@ public partial class BcMaster
         foreach (var r in ExchRates.ScanAll()) if (r.CurrencyId == 0 && r.Currency != "") r.CurrencyId = Currencies.FirstOrDefault(c => c.Code == r.Currency)?.Id ?? 0;
     }
 
-    static string B(string s) => s == "" ? "（空）" : s;
+    static string B(string s) => s == "" ? L.T("(empty)") : s;
 
     // ---------- posting setup (exact match, no fallback) ----------
     public GeneralSetup GeneralRow(string genBus, string genProd) =>
         GeneralSetups.FirstOrDefault(g => g.GenBus == genBus && g.GenProd == genProd)
-        ?? throw new ArgumentException($"缺少一般过账设置：{B(genBus)} × {B(genProd)}");
+        ?? throw new ArgumentException(L.T("General posting setup missing: {0} × {1}", B(genBus), B(genProd)));
 
     Cell GenCell(string bus, string prod, Func<GeneralSetup, int> f, string what)
     {
         var id = f(GeneralRow(bus, prod));
-        if (id == 0) throw new ArgumentException($"一般过账设置 {B(bus)} × {B(prod)} 没有填{what}科目");
-        return new(id, $"一般过账设置 {B(bus)} × {B(prod)} · {what}");
+        if (id == 0) throw new ArgumentException(L.T("General posting setup {0} × {1} has no {2} account", B(bus), B(prod), what));
+        return new(id, L.T("General posting setup {0} × {1} · {2}", B(bus), B(prod), what));
     }
 
-    public Cell Sales(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.SalesAccountId, "销售");
-    public Cell Cogs(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.CogsAccountId, "销售成本");
-    public Cell Purchase(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.PurchaseAccountId, "采购");
-    public Cell InvAdj(Item i) => GenCell("", i.GenProd, g => g.InvAdjAccountId, "存货调整");
-    public Cell DirectCostApplied(string genBus, string genProd) => GenCell(genBus, genProd, g => g.DirectCostAppliedAccountId, "直接成本应用");
-    public Cell OverheadApplied(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.OverheadAppliedAccountId, "已分摊间接费用");
-    public Cell InvtAccrualInterim(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.InvtAccrualInterimAccountId, "存货应计（暂估）");
+    public Cell Sales(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.SalesAccountId, L.T("Sales"));
+    public Cell Cogs(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.CogsAccountId, L.T("Cost of sales"));
+    public Cell Purchase(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.PurchaseAccountId, L.T("Purchases"));
+    public Cell InvAdj(Item i) => GenCell("", i.GenProd, g => g.InvAdjAccountId, L.T("Inventory adjustment"));
+    public Cell DirectCostApplied(string genBus, string genProd) => GenCell(genBus, genProd, g => g.DirectCostAppliedAccountId, L.T("Direct cost applied"));
+    public Cell OverheadApplied(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.OverheadAppliedAccountId, L.T("Overhead applied"));
+    public Cell InvtAccrualInterim(Item i, Contact? c) => GenCell(c?.GenBus ?? "", i.GenProd, g => g.InvtAccrualInterimAccountId, L.T("Inventory accrual (provisional)"));
 
     /// Expected COGS interim account for uninvoiced sales shipments (uses CogsInterimAccountId, else falls back to 1406 / CogsAccountId).
     public Cell CogsInterim(Item i, Contact? c)
     {
         var row = GeneralRow(c?.GenBus ?? "", i.GenProd);
         if (row.CogsInterimAccountId != 0)
-            return new(row.CogsInterimAccountId, $"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} · 发出商品/待结转成本（暂估）");
+            return new(row.CogsInterimAccountId, L.T("General posting setup {0} × {1} · Goods shipped / cost to be carried forward (provisional)", B(row.GenBus), B(row.GenProd)));
         var shippedAcc = Accounts.FirstOrDefault(a => a.Code == "1406");
         if (shippedAcc != null)
-            return new(shippedAcc.Id, "发出商品科目 1406（暂估销售成本）");
+            return new(shippedAcc.Id, L.T("Goods shipped account 1406 (provisional cost of sales)"));
         if (row.CogsAccountId != 0)
-            return new(row.CogsAccountId, $"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} · 销售成本（暂估）");
-        throw new Ledgerline.Domain.Platform.ValidationDomainException($"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} 缺少销售成本（暂估）科目");
+            return new(row.CogsAccountId, L.T("General posting setup {0} × {1} · Cost of sales (provisional)", B(row.GenBus), B(row.GenProd)));
+        throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("General posting setup {0} × {1} has no cost of sales (provisional) account", B(row.GenBus), B(row.GenProd)));
     }
 
     /// Standard cost purchase price variance account (PurchaseVariance -> InventoryVariance -> InvAdj -> Cogs).
@@ -883,17 +883,17 @@ public partial class BcMaster
     {
         var row = GeneralSetups.FirstOrDefault(g => g.GenBus == (c?.GenBus ?? "") && g.GenProd == i.GenProd);
         if (row is { PurchaseVarianceAccountId: not 0 })
-            return new(row.PurchaseVarianceAccountId, $"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} · 采购价格差异");
+            return new(row.PurchaseVarianceAccountId, L.T("General posting setup {0} × {1} · Purchase price variance", B(row.GenBus), B(row.GenProd)));
         if (row is { InventoryVarianceAccountId: not 0 })
-            return new(row.InventoryVarianceAccountId, $"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} · 存货差异");
+            return new(row.InventoryVarianceAccountId, L.T("General posting setup {0} × {1} · Inventory variance", B(row.GenBus), B(row.GenProd)));
         var blankRow = GeneralSetups.FirstOrDefault(g => g.GenBus == "" && g.GenProd == i.GenProd);
         if (blankRow is { InventoryVarianceAccountId: not 0 })
-            return new(blankRow.InventoryVarianceAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货差异");
+            return new(blankRow.InventoryVarianceAccountId, L.T("General posting setup (empty) × {0} · Inventory variance", B(i.GenProd)));
         if (blankRow is { InvAdjAccountId: not 0 })
-            return new(blankRow.InvAdjAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货调整（标准成本差异）");
+            return new(blankRow.InvAdjAccountId, L.T("General posting setup (empty) × {0} · Inventory adjustment (standard cost variance)", B(i.GenProd)));
         if (row is { CogsAccountId: not 0 })
-            return new(row.CogsAccountId, $"一般过账设置 {B(row.GenBus)} × {B(row.GenProd)} · 销售成本（采购价差）");
-        throw new Ledgerline.Domain.Platform.ValidationDomainException($"缺少标准成本采购价格差异科目：{B(c?.GenBus ?? "")} × {B(i.GenProd)}");
+            return new(row.CogsAccountId, L.T("General posting setup {0} × {1} · Cost of sales (purchase price variance)", B(row.GenBus), B(row.GenProd)));
+        throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Standard cost purchase price variance account missing: {0} × {1}", B(c?.GenBus ?? ""), B(i.GenProd)));
     }
 
     /// Inventory revaluation / standard cost adjustment variance account (InventoryVariance -> InvAdj).
@@ -901,10 +901,10 @@ public partial class BcMaster
     {
         var blankRow = GeneralSetups.FirstOrDefault(g => g.GenBus == "" && g.GenProd == i.GenProd);
         if (blankRow is { InventoryVarianceAccountId: not 0 })
-            return new(blankRow.InventoryVarianceAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货重估差异");
+            return new(blankRow.InventoryVarianceAccountId, L.T("General posting setup (empty) × {0} · Inventory revaluation variance", B(i.GenProd)));
         if (blankRow is { InvAdjAccountId: not 0 })
-            return new(blankRow.InvAdjAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货调整（重估差异）");
-        throw new Ledgerline.Domain.Platform.ValidationDomainException($"缺少存货重估差异科目：（空） × {B(i.GenProd)}");
+            return new(blankRow.InvAdjAccountId, L.T("General posting setup (empty) × {0} · Inventory adjustment (revaluation variance)", B(i.GenProd)));
+        throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Inventory revaluation variance account missing: (empty) × {0}", B(i.GenProd)));
     }
 
     /// Manufacturing variance account (MfgVariance -> InventoryVariance -> InvAdj -> Cogs).
@@ -912,47 +912,47 @@ public partial class BcMaster
     {
         var blankRow = GeneralSetups.FirstOrDefault(g => g.GenBus == "" && g.GenProd == i.GenProd);
         if (blankRow is { MfgVarianceAccountId: not 0 })
-            return new(blankRow.MfgVarianceAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 生产成本差异");
+            return new(blankRow.MfgVarianceAccountId, L.T("General posting setup (empty) × {0} · Production cost variance", B(i.GenProd)));
         if (blankRow is { InventoryVarianceAccountId: not 0 })
-            return new(blankRow.InventoryVarianceAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货差异");
+            return new(blankRow.InventoryVarianceAccountId, L.T("General posting setup (empty) × {0} · Inventory variance", B(i.GenProd)));
         if (blankRow is { InvAdjAccountId: not 0 })
-            return new(blankRow.InvAdjAccountId, $"一般过账设置 （空） × {B(i.GenProd)} · 存货调整（生产差异）");
+            return new(blankRow.InvAdjAccountId, L.T("General posting setup (empty) × {0} · Inventory adjustment (production variance)", B(i.GenProd)));
         var anyRow = GeneralSetups.FirstOrDefault(g => g.GenProd == i.GenProd && g.CogsAccountId != 0);
         if (anyRow != null)
-            return new(anyRow.CogsAccountId, $"一般过账设置 {B(anyRow.GenBus)} × {B(i.GenProd)} · 销售成本（生产差异）");
-        throw new Ledgerline.Domain.Platform.ValidationDomainException($"缺少生产成本差异科目：{B(i.GenProd)}");
+            return new(anyRow.CogsAccountId, L.T("General posting setup {0} × {1} · Cost of sales (production variance)", B(anyRow.GenBus), B(i.GenProd)));
+        throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Production cost variance account missing: {0}", B(i.GenProd)));
     }
 
     public Cell InventoryInterim(Item i, int locationId)
     {
         var loc = LocName(locationId);
         var row = InventorySetups.FirstOrDefault(x => (x.LocationId != 0 ? x.LocationId == locationId : x.Location == loc) && x.InvGroup == i.InvGroup)
-            ?? throw new ArgumentException($"缺少存货过账设置：{B(loc)} × {B(i.InvGroup)}");
-        if (row.InterimAccountId == 0) throw new ArgumentException($"存货过账设置 {B(loc)} × {B(i.InvGroup)} 没有填存货科目（暂估）");
-        return new(row.InterimAccountId, $"存货过账设置 {B(loc)} × {B(i.InvGroup)} · 存货科目（暂估）");
+            ?? throw new ArgumentException(L.T("Inventory posting setup missing: {0} × {1}", B(loc), B(i.InvGroup)));
+        if (row.InterimAccountId == 0) throw new ArgumentException(L.T("Inventory posting setup {0} × {1} has no inventory account (provisional)", B(loc), B(i.InvGroup)));
+        return new(row.InterimAccountId, L.T("Inventory posting setup {0} × {1} · Inventory account (provisional)", B(loc), B(i.InvGroup)));
     }
 
     public ItemCharge Charge(string no) => ItemCharges.FirstOrDefault(c => c.No.Equals(no, StringComparison.OrdinalIgnoreCase))
-        ?? throw new ArgumentException($"找不到商品附加费：{no}");
+        ?? throw new ArgumentException(L.T("Item charge not found: {0}", no));
 
     public Cell Inventory(Item i, int locationId)
     {
         var loc = LocName(locationId);
         var row = InventorySetups.FirstOrDefault(x => (x.LocationId != 0 ? x.LocationId == locationId : x.Location == loc) && x.InvGroup == i.InvGroup)
-            ?? throw new ArgumentException($"缺少存货过账设置：{B(loc)} × {B(i.InvGroup)}");
-        return new(row.InventoryAccountId, $"存货过账设置 {B(loc)} × {B(i.InvGroup)}");
+            ?? throw new ArgumentException(L.T("Inventory posting setup missing: {0} × {1}", B(loc), B(i.InvGroup)));
+        return new(row.InventoryAccountId, L.T("Inventory posting setup {0} × {1}", B(loc), B(i.InvGroup)));
     }
 
     public Cell Receivables(Contact c)
     {
-        var g = CustomerGroups.FirstOrDefault(x => x.Code == c.CustomerGroup) ?? throw new ArgumentException($"{c.Name} 没有客户过账组");
-        return new(g.AccountId, $"客户过账组 {g.Code}");
+        var g = CustomerGroups.FirstOrDefault(x => x.Code == c.CustomerGroup) ?? throw new ArgumentException(L.T("{0} has no customer posting group", c.Name));
+        return new(g.AccountId, L.T("Customer posting group {0}", g.Code));
     }
 
     public Cell Payables(Contact c)
     {
-        var g = VendorGroups.FirstOrDefault(x => x.Code == c.VendorGroup) ?? throw new ArgumentException($"{c.Name} 没有供应商过账组");
-        return new(g.AccountId, $"供应商过账组 {g.Code}");
+        var g = VendorGroups.FirstOrDefault(x => x.Code == c.VendorGroup) ?? throw new ArgumentException(L.T("{0} has no vendor posting group", c.Name));
+        return new(g.AccountId, L.T("Vendor posting group {0}", g.Code));
     }
 
     /// Receivables and payables accounts, for "customer / vendor entries".

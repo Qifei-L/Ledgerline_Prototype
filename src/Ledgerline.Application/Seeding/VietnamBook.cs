@@ -153,17 +153,17 @@ public static class VietnamBook
     static void Months(GlBook gl)
     {
         gl.M.Clock = new DateTime(2026, 10, 31, 17, 0, 0);
-        Bc(gl, "purchase", D(10, 2), "Công ty TNHH Điện tử Minh Long", L("笔记本电脑", 150, 11_000_000));
-        Bc(gl, "purchase", D(10, 3), "Công ty CP Thép Hòa Bình", L("钢管", 250, 1_800_000));
-        Bc(gl, "purchase", D(10, 4), "Công ty TNHH Thiết bị Y tế An Phát", L("医疗器械", 15, 22_000_013));
-        Bc(gl, "sale", D(10, 6), "Công ty TNHH Phú Thịnh", L("笔记本电脑", 100, 16_000_000));
-        Bc(gl, "sale", D(10, 8), "Công ty TNHH Phú Thịnh", L("钢管", 200, 3_000_000));
-        Bc(gl, "sale", D(10, 10), "Phòng khám Tâm An", L("医疗器械", 10, 30_000_000));
-        Bc(gl, "sale", D(10, 12), "Tokyo Denki K.K.", L("笔记本电脑", 50, 14_000_000));
-        Bc(gl, "sale", D(10, 15), "Công ty TNHH Phú Thịnh", L("职业培训", 1, 40_000_000));
-        var cash = Bc(gl, "purchase", D(10, 16), "Cửa hàng Văn phòng phẩm Hồng Hà", L("办公用品", 1, 6_123_457, tax: "VAT8ND"));
-        var fct = Bc(gl, "purchase", D(10, 20), "Lion Consulting Pte. Ltd.", L("境外咨询服务", 1, 100_000_000));
-        var pit = Bc(gl, "purchase", D(10, 22), "Nguyễn Văn An（自由译者）", L("翻译服务", 1, 8_000_000));
+        Bc(gl, "purchase", D(10, 2), "Công ty TNHH Điện tử Minh Long", Ln("笔记本电脑", 150, 11_000_000));
+        Bc(gl, "purchase", D(10, 3), "Công ty CP Thép Hòa Bình", Ln("钢管", 250, 1_800_000));
+        Bc(gl, "purchase", D(10, 4), "Công ty TNHH Thiết bị Y tế An Phát", Ln("医疗器械", 15, 22_000_013));
+        Bc(gl, "sale", D(10, 6), "Công ty TNHH Phú Thịnh", Ln("笔记本电脑", 100, 16_000_000));
+        Bc(gl, "sale", D(10, 8), "Công ty TNHH Phú Thịnh", Ln("钢管", 200, 3_000_000));
+        Bc(gl, "sale", D(10, 10), "Phòng khám Tâm An", Ln("医疗器械", 10, 30_000_000));
+        Bc(gl, "sale", D(10, 12), "Tokyo Denki K.K.", Ln("笔记本电脑", 50, 14_000_000));
+        Bc(gl, "sale", D(10, 15), "Công ty TNHH Phú Thịnh", Ln("职业培训", 1, 40_000_000));
+        var cash = Bc(gl, "purchase", D(10, 16), "Cửa hàng Văn phòng phẩm Hồng Hà", Ln("办公用品", 1, 6_123_457, tax: "VAT8ND"));
+        var fct = Bc(gl, "purchase", D(10, 20), "Lion Consulting Pte. Ltd.", Ln("境外咨询服务", 1, 100_000_000));
+        var pit = Bc(gl, "purchase", D(10, 22), "Nguyễn Văn An（自由译者）", Ln("翻译服务", 1, 8_000_000));
         Pay(gl, cash, D(10, 16), "现金");
         Pay(gl, fct, D(10, 25));
         Pay(gl, pit, D(10, 25));

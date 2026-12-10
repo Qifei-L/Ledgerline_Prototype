@@ -30,14 +30,14 @@ public static class CodeEnum
                 ToCode[value] = code;
                 foreach (var name in (f.GetCustomAttribute<CodeAliasAttribute>()?.Aliases ?? []).Prepend(code))
                     if (!FromCode.TryAdd(name, value))
-                        throw new InvalidOperationException($"{typeof(T).Name} 的代码 \"{name}\" 重复");
+                        throw new InvalidOperationException(L.T("Code \"{1}\" of {0} is duplicated", typeof(T).Name, name));
             }
         }
     }
 
     /// 枚举值的代码。
     public static string Code<T>(this T value) where T : struct, Enum =>
-        Table<T>.ToCode.TryGetValue(value, out var code) ? code : throw new InvalidOperationException($"{typeof(T).Name} 没有 {value} 这个值");
+        Table<T>.ToCode.TryGetValue(value, out var code) ? code : throw new InvalidOperationException(L.T("{0} has no value {1}", typeof(T).Name, value));
 
     /// 按代码找枚举值（不分大小写）；空串找到 0 号"没有"成员（如果有）。
     public static bool TryParse<T>(string? code, out T value) where T : struct, Enum =>
@@ -47,7 +47,7 @@ public static class CodeEnum
     public static T Parse<T>(string? code) where T : struct, Enum =>
         TryParse<T>(code, out var value)
             ? value
-            : throw new ValidationDomainException($"不认识的{typeof(T).Name}代码：{code}；可用：{string.Join(" / ", Table<T>.ToCode.Values.Where(c => c != ""))}");
+            : throw new ValidationDomainException(L.T("Unknown {0} code: {1}; available: {2}", typeof(T).Name, code, string.Join(" / ", Table<T>.ToCode.Values.Where(c => c != ""))));
 
     /// 没给（null）就是 null，给了就按代码找。
     public static T? ParseOptional<T>(string? code) where T : struct, Enum => code == null ? null : Parse<T>(code);
@@ -68,11 +68,11 @@ public sealed class CodeEnumJsonConverter<T> : JsonConverter<T> where T : struct
         if (reader.TokenType == JsonTokenType.Number)
         {
             var n = reader.GetInt32();
-            return Enum.IsDefined(typeof(T), n) ? (T)Enum.ToObject(typeof(T), n) : throw new JsonException($"{typeof(T).Name} 没有 {n} 这个值");
+            return Enum.IsDefined(typeof(T), n) ? (T)Enum.ToObject(typeof(T), n) : throw new JsonException(L.T("{0} has no value {1}", typeof(T).Name, n));
         }
-        if (reader.TokenType != JsonTokenType.String) throw new JsonException($"{typeof(T).Name} 要写成代码字符串");
+        if (reader.TokenType != JsonTokenType.String) throw new JsonException(L.T("{0} must be given as a code string", typeof(T).Name));
         var code = reader.GetString();
-        return CodeEnum.TryParse<T>(code, out var value) ? value : throw new JsonException($"不认识的{typeof(T).Name}代码：{code}");
+        return CodeEnum.TryParse<T>(code, out var value) ? value : throw new JsonException(L.T("Unknown {0} code: {1}", typeof(T).Name, code));
     }
 
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>

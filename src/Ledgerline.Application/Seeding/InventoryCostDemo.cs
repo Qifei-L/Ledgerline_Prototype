@@ -8,7 +8,7 @@ namespace Ledgerline.Application.Seeding;
 public static class InventoryCostDemo
 {
     static DateTime D(int y, int m, int d) => new(y, m, d);
-    static LineReq L(string item, decimal qty, decimal price) => new(item, qty, price, null, null, 0, 0, null);
+    static LineReq Ln(string item, decimal qty, decimal price) => new(item, qty, price, null, null, 0, 0, null);
 
     const string Cr = "进口冷轧钢卷", Ss = "进口不锈钢板", Pipe = "镀锌钢管";
     const string Mill = "Overseas Steel Mill Ltd.", Forwarder = "远航国际货运代理", Customs = "上海海关（关税）";
@@ -50,11 +50,11 @@ public static class InventoryCostDemo
     /// October (while October is open): the batch received with its expected cost, invoiced at the same price, part exported.
     public static void October(GlBook gl)
     {
-        var rc = GlOps.Post(gl, new("receipt", D(2026, 10, 8), Mill, "主仓库", null, [L(Cr, 60, 4000), L(Ss, 40, 9000)], ExternalDocNo: "OSM-DN-2610"));
+        var rc = GlOps.Post(gl, new("receipt", D(2026, 10, 8), Mill, "主仓库", null, [Ln(Cr, 60, 4000), Ln(Ss, 40, 9000)], ExternalDocNo: "OSM-DN-2610"));
         GlOps.Post(gl, new("purchase", D(2026, 10, 15), Mill, "主仓库", null,
             [new(null, 0, 4000, null, null, 0, 0, null, ReceiptNo: rc.No, ReceiptLine: 1), new(null, 0, 9000, null, null, 0, 0, null, ReceiptNo: rc.No, ReceiptLine: 2)],
             ExternalDocNo: "OSM-INV-2610"));
-        GlOps.Post(gl, new("sale", D(2026, 10, 20), "Pacific Trading", "主仓库", null, [L(Cr, 20, 4800), L(Ss, 10, 10500)], ExternalDocNo: "PT-PO-1020"));
+        GlOps.Post(gl, new("sale", D(2026, 10, 20), "Pacific Trading", "主仓库", null, [Ln(Cr, 20, 4800), Ln(Ss, 10, 10500)], ExternalDocNo: "PT-PO-1020"));
     }
 
     /// November / December (October closed for posting): a second export, the forwarder's and customs' invoices assigned to the
@@ -63,7 +63,7 @@ public static class InventoryCostDemo
     {
         var m = gl.M;
         var rc = gl.Docs.Posted().First(d => d.Kind == GlKind.PurchaseReceipt && d.ExtDocNo == "OSM-DN-2610").No;
-        GlOps.Post(gl, new("sale", D(2026, 11, 10), "Pacific Trading", "主仓库", null, [L(Cr, 25, 4800), L(Ss, 15, 10500)], ExternalDocNo: "PT-PO-1110"));
+        GlOps.Post(gl, new("sale", D(2026, 11, 10), "Pacific Trading", "主仓库", null, [Ln(Cr, 25, 4800), Ln(Ss, 15, 10500)], ExternalDocNo: "PT-PO-1110"));
         GlOps.Post(gl, new("purchase", D(2026, 11, 12), Forwarder, "主仓库", null,
             [new(null, 1, 15000, "ZERO", null, 0, 0, null, Charge: "FREIGHT", AssignMethod: ChargeAssignMethod.Weight, AssignTo: [rc])],
             ExternalDocNo: "YH-2611-088"));
@@ -73,8 +73,8 @@ public static class InventoryCostDemo
         gl.AdjustCost([GlOps.FindItem(m, Cr).Id, GlOps.FindItem(m, Ss).Id]);
 
         // 货到票未到: received 11-28 at the order price; one part exported 12-01; the invoice comes 12-05 at 5,050.
-        var pipe = GlOps.Post(gl, new("receipt", D(2026, 11, 28), "上海钢材供应", "主仓库", null, [L(Pipe, 20, 5000)], ExternalDocNo: "SHGC-DN-1128"));
-        GlOps.Post(gl, new("sale", D(2026, 12, 1), "Pacific Trading", "主仓库", null, [L(Pipe, 8, 6500)], ExternalDocNo: "PT-PO-1201"));
+        var pipe = GlOps.Post(gl, new("receipt", D(2026, 11, 28), "上海钢材供应", "主仓库", null, [Ln(Pipe, 20, 5000)], ExternalDocNo: "SHGC-DN-1128"));
+        GlOps.Post(gl, new("sale", D(2026, 12, 1), "Pacific Trading", "主仓库", null, [Ln(Pipe, 8, 6500)], ExternalDocNo: "PT-PO-1201"));
         GlOps.Post(gl, new("purchase", D(2026, 12, 5), "上海钢材供应", "主仓库", null,
             [new(null, 20, 5050, null, null, 0, 0, null, ReceiptNo: pipe.No, ReceiptLine: 1)], ExternalDocNo: "SHGC-INV-1205"));
         gl.AdjustCost([GlOps.FindItem(m, Pipe).Id]);

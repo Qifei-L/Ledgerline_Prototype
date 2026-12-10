@@ -51,6 +51,15 @@ public static class L
     /// <summary>Translates an English composite format and fills in the arguments (current culture, like an interpolated string).</summary>
     public static string T(string en, params object?[] args) => string.Format(T(en), args);
 
+    static readonly ConcurrentDictionary<(string Lang, string File, int Line), object?> Cache = new();
+
+    /// <summary>
+    /// For tables of display text that used to be static readonly fields: builds the value once per language and call site
+    /// (<c>static X =&gt; L.Cached&lt;T&gt;(() =&gt; ...L.T(...)...)</c>), so each language sees its own text.
+    /// </summary>
+    public static T Cached<T>(Func<T> make, [System.Runtime.CompilerServices.CallerFilePath] string file = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+        => (T)Cache.GetOrAdd((Language, file, line), _ => make())!;
+
     static IReadOnlyDictionary<string, string> LoadZh()
     {
         var asm = typeof(L).Assembly;

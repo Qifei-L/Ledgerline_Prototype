@@ -189,16 +189,16 @@ public static class CambodiaBook
     static void October(GlBook gl)
     {
         gl.M.Clock = new DateTime(2026, 10, 31, 17, 0, 0);
-        Bc(gl, "purchase", D(10, 2), "Golden Cement Co., Ltd.", L("水泥", 150, 160));
-        Bc(gl, "purchase", D(10, 3), "Kampot Farm", L("新鲜蔬菜", 1000, 1.5m));
-        var rent = Bc(gl, "purchase", D(10, 1), "Dara Chan（仓库业主）", L("仓库租金", 1, 1500));
-        Bc(gl, "sale", D(10, 6), "Angkor Build Co., Ltd.", L("水泥", 100, 250));
-        Bc(gl, "sale", D(10, 9), "Bangkok Import Co., Ltd.", L("水泥", 40, 240));
-        Bc(gl, "sale", D(10, 11), "Phnom Penh Fresh Mart", L("新鲜蔬菜", 800, 2.5m));
-        Bc(gl, "sale", D(10, 15), "Angkor Build Co., Ltd.", L("安装服务", 1, 3000));
-        Bc(gl, "purchase", D(10, 16), "Riverside Restaurant", L("商务招待", 1, 812.35m));
-        var advice = Bc(gl, "purchase", D(10, 18), "Sophea Lim（顾问）", L("咨询服务", 1, 1000));
-        var it = Bc(gl, "purchase", D(10, 20), "Bangkok IT Services Co., Ltd.", L("IT 支持服务", 1, 5000));
+        Bc(gl, "purchase", D(10, 2), "Golden Cement Co., Ltd.", Ln("水泥", 150, 160));
+        Bc(gl, "purchase", D(10, 3), "Kampot Farm", Ln("新鲜蔬菜", 1000, 1.5m));
+        var rent = Bc(gl, "purchase", D(10, 1), "Dara Chan（仓库业主）", Ln("仓库租金", 1, 1500));
+        Bc(gl, "sale", D(10, 6), "Angkor Build Co., Ltd.", Ln("水泥", 100, 250));
+        Bc(gl, "sale", D(10, 9), "Bangkok Import Co., Ltd.", Ln("水泥", 40, 240));
+        Bc(gl, "sale", D(10, 11), "Phnom Penh Fresh Mart", Ln("新鲜蔬菜", 800, 2.5m));
+        Bc(gl, "sale", D(10, 15), "Angkor Build Co., Ltd.", Ln("安装服务", 1, 3000));
+        Bc(gl, "purchase", D(10, 16), "Riverside Restaurant", Ln("商务招待", 1, 812.35m));
+        var advice = Bc(gl, "purchase", D(10, 18), "Sophea Lim（顾问）", Ln("咨询服务", 1, 1000));
+        var it = Bc(gl, "purchase", D(10, 20), "Bangkok IT Services Co., Ltd.", Ln("IT 支持服务", 1, 5000));
         foreach (var inv in new[] { rent, advice, it }) Pay(gl, inv, D(10, 25));
     }
 
@@ -211,7 +211,7 @@ public static class CambodiaBook
         // 1. The first import: the return gets its import rows (October's return was suggested before, without them).
         GlOps.PutVatStatement(m, "VAT", "月度申报", MonthlyReturn(true));
         // 2. Goods: 100 t × 500 = 50,000, received and invoiced; the foreign supplier charges no Cambodian VAT.
-        var goods = GlOps.Post(gl, new("purchase", D(11, 3), Steel, m.Locations[0].Name, null, [L(Coil, 100, 500)], ExternalDocNo: "SSC-INV-2611-015"));
+        var goods = GlOps.Post(gl, new("purchase", D(11, 3), Steel, m.Locations[0].Name, null, [Ln(Coil, 100, 500)], ExternalDocNo: "SSC-INV-2611-015"));
         // 3. Customs declaration: customs value 55,000; duty 7% × 55,000 = 3,850 (item charge, by amount, to the goods);
         //    import VAT 10% × (55,000 + 3,850) = 5,885, the whole line is VAT, base 58,850.
         const decimal customsValue = 55000m, duty = 3850m;

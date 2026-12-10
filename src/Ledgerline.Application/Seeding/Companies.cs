@@ -48,7 +48,7 @@ static class Kit
     public static readonly DateTime Oct = new(2026, 10, 1);
     public static DateTime D(int m, int d) => new(2026, m, d);
 
-    public static LineReq L(string item, decimal qty, decimal price, string? tax = null) =>
+    public static LineReq Ln(string item, decimal qty, decimal price, string? tax = null) =>
         new(item, qty, price, tax, null, 0, 0, null);
     /// Purchase documents carry a vendor invoice no. (the SME template turns 外部单据号必填 on for purchases).
     public static GlDoc Bc(GlBook gl, string type, DateTime date, string contact, params LineReq[] lines) =>

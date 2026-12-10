@@ -9,43 +9,43 @@ namespace Ledgerline.Domain.GeneralLedger;
 public static class DraftLog
 {
     /// 单据和行上要记的字段和它们的中文名；不在这里的（状态、过账后的单号、内部关联号）不记。
-    static readonly Dictionary<string, string> Labels = new()
+    static Dictionary<string, string> Labels => L.Cached<Dictionary<string, string>>(() => new()
     {
-        ["Date"] = "日期", ["ReceiptDate"] = "收货日期", ["PostingDate"] = "过账日期", ["DocumentDate"] = "单据日期", ["DueDate"] = "到期日",
-        ["ContactId"] = "往来方", ["LocationId"] = "仓库", ["FromLocationId"] = "调出仓库", ["ToLocationId"] = "调入仓库",
-        ["GenBus"] = "一般业务过账组", ["ReasonCode"] = "原因代码", ["Memo"] = "备注", ["Comment"] = "备注", ["Currency"] = "币种",
-        ["ExtDocNo"] = "外部单据号", ["AppliesToDocNo"] = "原单据", ["OrigInvoiceNo"] = "原发票", ["ExactCostReversing"] = "按原成本冲回",
-        ["Terms"] = "条件", ["Level"] = "级别",
-        ["LineType"] = "行类型", ["ItemId"] = "商品", ["AccountId"] = "科目", ["ChargeNo"] = "附加费", ["Description"] = "说明",
-        ["Qty"] = "数量", ["QtyCounted"] = "实盘数量", ["UnitPrice"] = "单价", ["Price"] = "单价", ["UnitCost"] = "单位成本", ["Amount"] = "金额",
-        ["Debit"] = "借方", ["Credit"] = "贷方",
-        ["LotNo"] = "批号", ["SerialNo"] = "序列号", ["Expiry"] = "到期日期", ["UnitOfMeasure"] = "单位", ["VariantCode"] = "变体",
-        ["Dept"] = "部门", ["Project"] = "项目", ["DiscountPct"] = "折扣 %", ["Type"] = "类型", ["DocNo"] = "单据号", ["Days"] = "天数",
-        ["NewUnitCost"] = "新单位成本", ["VarianceAccount"] = "重估差异科目",
-        ["EntryNo"] = "分录号", ["VatDate"] = "增值税日期",
-        ["BankAccountId"] = "银行账户", ["FromBankAccountId"] = "转出银行账户", ["ToBankAccountId"] = "转入银行账户", ["AmountIn"] = "转入金额",
-        ["TaxType"] = "进项 / 销项", ["TaxIds"] = "税种", ["VatBaseAmount"] = "增值税基数", ["Allocations"] = "分摊",
-        ["PaymentTerms"] = "付款条件", ["SourceDocNo"] = "来源单据", ["SourceLineNo"] = "来源行", ["Assignments"] = "逐条分摊",
-        ["PrepaymentPct"] = "预付款 %", ["OffsetAccountId"] = "对方科目", ["Reason"] = "重估说明", ["ApplyToIleNo"] = "只重估分录",
-        ["UpdateStandardCost"] = "同时更新标准成本", ["Applies"] = "核销到",
-        ["CurrencyRate"] = "汇率",["LineDiscountPct"] = "行折扣 %", ["PricesIncludeTax"] = "价格含税",
-        ["Salesperson"] = "销售员 / 采购员", ["ShipTo"] = "收货地址", ["BillTo"] = "开票地址",
-        ["ParallelRates"] = "平行币种汇率",
-        ["PaymentMethod"] = "付款方式", ["ShipmentMethod"] = "运输方式", ["ShippingAgent"] = "承运商", ["PackageTrackingNo"] = "运单号",
-        ["InvoiceDiscountPct"] = "整单折扣 %", ["PartyGroup"] = "客户 / 供应商过账组",
-        ["DeferralCode"] = "递延模板", ["DeferralStart"] = "递延开始日期", ["DeferralPeriods"] = "递延期数",
-    };
+        ["Date"] = L.T("Date"), ["ReceiptDate"] = L.T("Receipt date"), ["PostingDate"] = L.T("Posting date"), ["DocumentDate"] = L.T("Document date"), ["DueDate"] = L.T("Due date"),
+        ["ContactId"] = L.T("Customer/vendor"), ["LocationId"] = L.T("Warehouse"), ["FromLocationId"] = L.T("From warehouse"), ["ToLocationId"] = L.T("To warehouse"),
+        ["GenBus"] = L.T("Gen. business posting group"), ["ReasonCode"] = L.T("Reason code"), ["Memo"] = L.T("Notes"), ["Comment"] = L.T("Notes"), ["Currency"] = L.T("Currency"),
+        ["ExtDocNo"] = L.T("External document no."), ["AppliesToDocNo"] = L.T("Original document"), ["OrigInvoiceNo"] = L.T("Original invoice"), ["ExactCostReversing"] = L.T("Reverse at original cost"),
+        ["Terms"] = L.T("Terms"), ["Level"] = L.T("Level"),
+        ["LineType"] = L.T("Line type"), ["ItemId"] = L.T("Item"), ["AccountId"] = L.T("Account"), ["ChargeNo"] = L.T("Item charge"), ["Description"] = L.T("Description"),
+        ["Qty"] = L.T("Quantity"), ["QtyCounted"] = L.T("Counted quantity"), ["UnitPrice"] = L.T("Unit price"), ["Price"] = L.T("Unit price"), ["UnitCost"] = L.T("Unit cost"), ["Amount"] = L.T("Amount"),
+        ["Debit"] = L.T("Debit"), ["Credit"] = L.T("Credit"),
+        ["LotNo"] = L.T("Lot no."), ["SerialNo"] = L.T("Serial no."), ["Expiry"] = L.T("Expiry date"), ["UnitOfMeasure"] = L.T("Unit of measure"), ["VariantCode"] = L.T("Variant"),
+        ["Dept"] = L.T("Department"), ["Project"] = L.T("Project"), ["DiscountPct"] = L.T("Discount %"), ["Type"] = L.T("Type"), ["DocNo"] = L.T("Document no."), ["Days"] = L.T("Days"),
+        ["NewUnitCost"] = L.T("New unit cost"), ["VarianceAccount"] = L.T("Revaluation variance account"),
+        ["EntryNo"] = L.T("Entry no."), ["VatDate"] = L.T("VAT date"),
+        ["BankAccountId"] = L.T("Bank account"), ["FromBankAccountId"] = L.T("From bank account"), ["ToBankAccountId"] = L.T("To bank account"), ["AmountIn"] = L.T("Transfer-in amount"),
+        ["TaxType"] = L.T("Input / output"), ["TaxIds"] = L.T("Tax type"), ["VatBaseAmount"] = L.T("VAT base amount"), ["Allocations"] = L.T("Allocations"),
+        ["PaymentTerms"] = L.T("Payment terms"), ["SourceDocNo"] = L.T("Source document"), ["SourceLineNo"] = L.T("Source line"), ["Assignments"] = L.T("Line-by-line assignments"),
+        ["PrepaymentPct"] = L.T("Prepayment %"), ["OffsetAccountId"] = L.T("Offset account"), ["Reason"] = L.T("Revaluation reason"), ["ApplyToIleNo"] = L.T("Revalue entry only"),
+        ["UpdateStandardCost"] = L.T("Also update standard cost"), ["Applies"] = L.T("Apply to"),
+        ["CurrencyRate"] = L.T("Exchange rate"),["LineDiscountPct"] = L.T("Line discount %"), ["PricesIncludeTax"] = L.T("Prices include tax"),
+        ["Salesperson"] = L.T("Salesperson / purchaser"), ["ShipTo"] = L.T("Ship-to address"), ["BillTo"] = L.T("Bill-to address"),
+        ["ParallelRates"] = L.T("Parallel currency rate"),
+        ["PaymentMethod"] = L.T("Payment method"), ["ShipmentMethod"] = L.T("Shipment method"), ["ShippingAgent"] = L.T("Carrier"), ["PackageTrackingNo"] = L.T("Tracking no."),
+        ["InvoiceDiscountPct"] = L.T("Invoice discount %"), ["PartyGroup"] = L.T("Customer / vendor posting group"),
+        ["DeferralCode"] = L.T("Deferral template"), ["DeferralStart"] = L.T("Deferral start date"), ["DeferralPeriods"] = L.T("Deferral periods"),
+    });
 
     /// 新建草稿：一行。
     public static void Created(BcMaster m, string table, string no)
     {
-        if (!m.Quiet) m.AppendChange(table, no, "单据", null, no, "新增");
+        if (!m.Quiet) m.AppendChange(table, no, L.T("Document"), null, no, L.T("Created"));
     }
 
     /// 删除草稿：一行。
     public static void Deleted(BcMaster m, string table, string no)
     {
-        if (!m.Quiet) m.AppendChange(table, no, "单据", no, null, "删除");
+        if (!m.Quiet) m.AppendChange(table, no, L.T("Document"), no, null, L.T("Deleted"));
     }
 
     /// 改前的样子：单据头和每一行上要记的字段（显示文字）。
@@ -81,13 +81,13 @@ public static class DraftLog
         bool IsLine(string k) => k.StartsWith("行 ") && !k.Contains(" · ");
         var added = after.Keys.Where(k => IsLine(k) && !before.ContainsKey(k)).ToList();
         var removed = before.Keys.Where(k => IsLine(k) && !after.ContainsKey(k)).ToList();
-        foreach (var k in removed) m.AppendChange(table, no, k, k, null, "删除");
-        foreach (var k in added) m.AppendChange(table, no, k, null, k, "新增");
+        foreach (var k in removed) m.AppendChange(table, no, k, k, null, L.T("Deleted"));
+        foreach (var k in added) m.AppendChange(table, no, k, null, k, L.T("Created"));
         bool InLine(string k, List<string> lines) => lines.Any(l => k.StartsWith(l + " · "));
         foreach (var (k, v) in after)
         {
             if (IsLine(k) || InLine(k, added) || !before.TryGetValue(k, out var old)) continue;
-            if (old != v) m.AppendChange(table, no, k, old, v, "修改");
+            if (old != v) m.AppendChange(table, no, k, old, v, L.T("Changed"));
         }
     }
 
@@ -119,18 +119,18 @@ public static class DraftLog
             {
                 int t when name == "TaxIds" => m.Tax(t)?.Code ?? $"#{t}",
                 AssignReq a => $"#{a.Entry} × {a.Qty:0.######}",
-                PaymentApply p => p.Amount is { } amt ? $"#{p.EntryNo} {amt:0.######}" : $"#{p.EntryNo} 全部",
+                PaymentApply p => p.Amount is { } amt ? $"#{p.EntryNo} {amt:0.######}" : L.T("#{0} all", p.EntryNo),
                 KeyValuePair<string, decimal> kv => $"{kv.Key} {kv.Value:0.######}",
                 null => "",
                 _ => Text(m, "", o) ?? ""
             }).ToList();
-            return parts.Count == 0 ? "" : string.Join("、", parts);
+            return parts.Count == 0 ? "" : string.Join(L.T(" / "), parts);
         }
         return v switch
         {
             DateTime dt => dt.TimeOfDay == TimeSpan.Zero ? dt.ToString("yyyy-MM-dd") : dt.ToString("yyyy-MM-dd HH:mm"),
             decimal dec => dec.ToString("0.######"),
-            bool b => b ? "是" : "否",
+            bool b => b ? L.T("Yes") : L.T("No"),
             VatEntryType t => t.Text(),
             _ => v.ToString()
         };

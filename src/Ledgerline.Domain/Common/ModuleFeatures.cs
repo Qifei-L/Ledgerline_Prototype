@@ -21,45 +21,45 @@ public static class ModuleFeatureText
 {
     public static string Text(this ModuleFeature f) => f switch
     {
-        ModuleFeature.Budget => "预算",
-        ModuleFeature.Allocation => "分摊",
-        ModuleFeature.ParallelCurrency => "平行币种",
-        ModuleFeature.DimensionRules => "维度规则",
-        ModuleFeature.Withholding => "预扣税",
-        ModuleFeature.TaxMapping => "税务映射规则",
-        ModuleFeature.ReverseCharge => "反向征税",
-        ModuleFeature.VatReturns => "增值税申报",
-        ModuleFeature.Assembly => "组装",
-        ModuleFeature.Routings => "工艺路线与工作中心",
-        ModuleFeature.Mrp => "MRP 运算",
-        ModuleFeature.Subcontracting => "委外加工",
-        ModuleFeature.ServiceContracts => "服务合同",
-        ModuleFeature.Loaners => "借用机",
-        ModuleFeature.Warranty => "保修",
-        ModuleFeature.Bins => "库位",
-        ModuleFeature.WarehouseActivities => "仓库作业",
-        ModuleFeature.MultiDepBooks => "多折旧账簿",
-        ModuleFeature.Insurance => "保险",
-        ModuleFeature.WriteDown => "减值与增值",
-        ModuleFeature.Resources => "资源",
-        ModuleFeature.Wip => "在制（WIP）",
-        _ => "代理审批人"
+        ModuleFeature.Budget => L.T("Budget"),
+        ModuleFeature.Allocation => L.T("Allocations"),
+        ModuleFeature.ParallelCurrency => L.T("Parallel currency"),
+        ModuleFeature.DimensionRules => L.T("Dimension rules"),
+        ModuleFeature.Withholding => L.T("Withholding tax"),
+        ModuleFeature.TaxMapping => L.T("Tax mapping rules"),
+        ModuleFeature.ReverseCharge => L.T("Reverse charge"),
+        ModuleFeature.VatReturns => L.T("VAT returns"),
+        ModuleFeature.Assembly => L.T("Assembly"),
+        ModuleFeature.Routings => L.T("Routings and work centers"),
+        ModuleFeature.Mrp => L.T("MRP run"),
+        ModuleFeature.Subcontracting => L.T("Subcontracting"),
+        ModuleFeature.ServiceContracts => L.T("Service contracts"),
+        ModuleFeature.Loaners => L.T("Loaner equipment"),
+        ModuleFeature.Warranty => L.T("Warranty"),
+        ModuleFeature.Bins => L.T("Bins"),
+        ModuleFeature.WarehouseActivities => L.T("Warehouse operations"),
+        ModuleFeature.MultiDepBooks => L.T("Multiple depreciation books"),
+        ModuleFeature.Insurance => L.T("Insurance"),
+        ModuleFeature.WriteDown => L.T("Impairment and appreciation"),
+        ModuleFeature.Resources => L.T("Resources"),
+        ModuleFeature.Wip => L.T("Work in process (WIP)"),
+        _ => L.T("Delegate approvers")
     };
 
     /// The module a feature belongs to, for showing the switches in groups.
     public static string Module(this ModuleFeature f) => f switch
     {
-        <= ModuleFeature.DimensionRules => "总账",
-        <= ModuleFeature.VatReturns => "税务",
-        <= ModuleFeature.Subcontracting => "生产",
-        <= ModuleFeature.Warranty => "服务",
-        <= ModuleFeature.WarehouseActivities => "仓储",
-        <= ModuleFeature.WriteDown => "固定资产",
-        <= ModuleFeature.Wip => "项目",
-        _ => "审批"
+        <= ModuleFeature.DimensionRules => L.T("General ledger"),
+        <= ModuleFeature.VatReturns => L.T("Tax"),
+        <= ModuleFeature.Subcontracting => L.T("Manufacturing"),
+        <= ModuleFeature.Warranty => L.T("Service"),
+        <= ModuleFeature.WarehouseActivities => L.T("Warehousing"),
+        <= ModuleFeature.WriteDown => L.T("Fixed assets"),
+        <= ModuleFeature.Wip => L.T("Project"),
+        _ => L.T("Approvals")
     };
 
-    public static ModuleFeature ParseFeature(string s) => FeatureSwitches.Parse<ModuleFeature>(s, Text, "模块");
+    public static ModuleFeature ParseFeature(string s) => FeatureSwitches.Parse<ModuleFeature>(s, Text, L.T("Module"));
 
     /// The features a level turns on. 简单: none. 标准: 预算、维度规则、预扣税、税务映射规则、增值税申报、组装、服务合同、保修、库位、
     /// 减值与增值、资源、代理审批人. 完整: all.
@@ -84,7 +84,7 @@ public partial class BcMaster
     {
         if (!ModuleFeatureOn(f))
             throw new Ledgerline.Domain.Platform.ValidationDomainException(
-                $"没有开「{f.Module()} · {f.Text()}」{(what == null ? "" : $"：{what}")}（在设置 · 模块功能开关里打开）");
+                L.T("Feature \"{0} · {1}\" is not turned on{2} (turn it on under Settings · Module feature switches)", f.Module(), f.Text(), (what == null ? "" : L.T(": {0}", what))));
     }
 
     public FeatureLevel CurrentModuleLevel => FeatureSwitches.LevelOf<ModuleFeature>(ModuleFeaturesOff, ModuleFeatureText.On);
@@ -103,22 +103,22 @@ public partial class GlBook
         var few = FeatureSwitches.Few;
         return f switch
         {
-            ModuleFeature.Budget => Budget.Count > 0 ? [$"已有 {Budget.Count} 条预算"] : [],
-            ModuleFeature.ParallelCurrency => few(m.ParallelCurrencies.Select(p => $"平行币种 {p.Currency}")),
-            ModuleFeature.DimensionRules => few(Info.Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => $"科目 {m.Code(x.Key)} 的默认维度")
-                .Concat(ItemDims.ScanAll().Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => $"商品 {m.ItemById(x.Key)?.Name} 的默认维度"))
-                .Concat(ContactDims.ScanAll().Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => $"往来方 {m.ContactById(x.Key)?.Name} 的默认维度"))
-                .Concat(m.Contacts.ScanAll().Where(c => c.DimRules.Count > 0).Select(c => $"往来方 {c.Name} 的维度过账规则"))),
-            ModuleFeature.Withholding => few(m.Taxes.Where(t => t.IsWithholding && !t.Blocked).Select(t => $"预扣税税码 {t.Code}（先冻结）")),
-            ModuleFeature.TaxMapping => few(m.FiscalPositions.Select(p => $"税务映射规则 {p.Code}")),
-            ModuleFeature.ReverseCharge => few(m.Taxes.Where(t => t.IsReverseCharge && !t.Blocked).Select(t => $"反向征税税码 {t.Code}（先冻结）")),
-            ModuleFeature.VatReturns => few(VatReturns.NotSubmitted().Select(r => $"未提交的申报表 {r.No}")),
-            ModuleFeature.Assembly => m.Boms.Count > 0 ? [$"已有 {m.Boms.Count} 个组装物料清单"] : [],
+            ModuleFeature.Budget => Budget.Count > 0 ? [L.T("Already has {0} budgets", Budget.Count)] : [],
+            ModuleFeature.ParallelCurrency => few(m.ParallelCurrencies.Select(p => L.T("Parallel currency {0}", p.Currency))),
+            ModuleFeature.DimensionRules => few(Info.Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => L.T("Default dimensions of account {0}", m.Code(x.Key)))
+                .Concat(ItemDims.ScanAll().Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => L.T("Default dimensions of item {0}", m.ItemById(x.Key)?.Name)))
+                .Concat(ContactDims.ScanAll().Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => L.T("Default dimensions of customer/vendor {0}", m.ContactById(x.Key)?.Name)))
+                .Concat(m.Contacts.ScanAll().Where(c => c.DimRules.Count > 0).Select(c => L.T("Dimension posting rules of customer/vendor {0}", c.Name)))),
+            ModuleFeature.Withholding => few(m.Taxes.Where(t => t.IsWithholding && !t.Blocked).Select(t => L.T("Withholding tax code {0} (freeze it first)", t.Code))),
+            ModuleFeature.TaxMapping => few(m.FiscalPositions.Select(p => L.T("Tax mapping rule {0}", p.Code))),
+            ModuleFeature.ReverseCharge => few(m.Taxes.Where(t => t.IsReverseCharge && !t.Blocked).Select(t => L.T("Reverse charge tax code {0} (freeze it first)", t.Code))),
+            ModuleFeature.VatReturns => few(VatReturns.NotSubmitted().Select(r => L.T("Unsubmitted VAT return {0}", r.No))),
+            ModuleFeature.Assembly => m.Boms.Count > 0 ? [L.T("Already has {0} assembly bills of materials", m.Boms.Count)] : [],
             _ => []
         };
     }
 
     /// Turn features on or off together; other: what the module services know still uses a feature.
     public void SetModuleFeatures(IReadOnlyDictionary<ModuleFeature, bool> want, Func<ModuleFeature, List<string>>? other = null) =>
-        FeatureSwitches.Set(M, M.ModuleFeaturesOff, want, f => [.. ModuleFeatureUse(f), .. other?.Invoke(f) ?? []], ModuleFeatureText.Text, "模块功能开关");
+        FeatureSwitches.Set(M, M.ModuleFeaturesOff, want, f => [.. ModuleFeatureUse(f), .. other?.Invoke(f) ?? []], ModuleFeatureText.Text, L.T("Module feature switches"));
 }

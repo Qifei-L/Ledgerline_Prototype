@@ -57,9 +57,9 @@ public enum RateSource { Manual, Download }
 
 public static class RateSourceText
 {
-    public static string Text(this RateSource s) => s == RateSource.Download ? "自动下载" : "手工";
+    public static string Text(this RateSource s) => s == RateSource.Download ? L.T("Automatic download") : L.T("Manual");
     /// 来源列：手工 / 自动下载（Frankfurter）。
-    public static string Text(this ExchRate r) => r.Source == RateSource.Download && !string.IsNullOrEmpty(r.Provider) ? $"自动下载（{r.Provider}）" : r.Source.Text();
+    public static string Text(this ExchRate r) => r.Source == RateSource.Download && !string.IsNullOrEmpty(r.Provider) ? L.T("Automatic download ({0})", r.Provider) : r.Source.Text();
 }
 
 /// 付款条件 (Payment Terms): due date and payment discount date are date formulas from the document date.
@@ -128,12 +128,12 @@ public static class DateFormula
             if (s.Length - i >= 2 && s[i] == 'C' && s[i + 1] == 'M') { d = new DateTime(d.Year, d.Month, 1).AddMonths(1).AddDays(-1); i += 2; continue; }
             var start = i;
             while (i < s.Length && char.IsDigit(s[i])) i++;
-            if (start == i || i >= s.Length) throw new ArgumentException($"日期公式看不懂：{formula}（例：30D、1M、CM+1M）");
+            if (start == i || i >= s.Length) throw new ArgumentException(L.T("Cannot understand the date formula: {0} (examples: 30D, 1M, CM+1M)", formula));
             var n = sign * int.Parse(s[start..i]);
             d = s[i] switch
             {
                 'D' => d.AddDays(n), 'W' => d.AddDays(7 * n), 'M' => d.AddMonths(n), 'Y' => d.AddYears(n),
-                _ => throw new ArgumentException($"日期公式看不懂：{formula}（单位用 D / W / M / Y）")
+                _ => throw new ArgumentException(L.T("Cannot understand the date formula: {0} (units are D / W / M / Y)", formula))
             };
             i++;
         }
@@ -147,7 +147,7 @@ public partial class GlBook
 {
     /// The currency card (blank = LCY: none).
     public Currency? Cur(string code) => code == "" ? null
-        : M.Currencies.FirstOrDefault(c => c.Code == code) ?? throw new ArgumentException($"找不到币种：{code}");
+        : M.Currencies.FirstOrDefault(c => c.Code == code) ?? throw new ArgumentException(L.T("Currency not found: {0}", code));
 
     /// Amount decimals of a currency (blank = the company's).
     public int DecimalsOf(string code) => code == "" ? M.Company.AmountDecimals : Cur(code)!.Decimals;
@@ -157,7 +157,7 @@ public partial class GlBook
     /// The exchange rate in force on a date: 1 unit = Rate LCY (1 for LCY).
     public ExchRate? RateRow(string code, DateTime date) => code == "" ? null
         : M.ExchRates.LatestOnOrBefore(code, date)
-          ?? throw new ArgumentException($"{code} 在 {date:yyyy-MM-dd} 没有汇率（货币汇率表里要有这天或之前的一行）");
+          ?? throw new ArgumentException(L.T("{0} has no exchange rate on {1:yyyy-MM-dd} (the currency exchange rate table needs a row on or before that date)", code, date));
 
     public decimal RateAt(string code, DateTime date) => code == "" ? 1 : RateRow(code, date)!.Rate;
 
@@ -166,7 +166,7 @@ public partial class GlBook
     {
         if (string.IsNullOrWhiteSpace(code)) return null;
         var s = m.Salespeople.FirstOrDefault(x => x.Code.Equals(code.Trim(), StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException($"找不到销售员 / 采购员：{code.Trim()}");
+            ?? throw new ArgumentException(L.T("Salesperson / purchaser not found: {0}", code.Trim()));
         return s.Code;
     }
 
@@ -175,7 +175,7 @@ public partial class GlBook
 
     /// 行折扣 % typed on a line: 0–100; null = 0.
     public static decimal DiscPct(decimal? pct) =>
-        pct is null or 0 ? 0 : pct is > 0 and <= 100 ? pct.Value : throw new ArgumentException("行折扣 % 要在 0 到 100 之间");
+        pct is null or 0 ? 0 : pct is > 0 and <= 100 ? pct.Value : throw new ArgumentException(L.T("Line discount % must be between 0 and 100"));
 
     /// 行金额 = 数量 × 单价 × (1 − 折扣 %)，按币种小数位舍入（折扣为 0 时和以前的 数量 × 单价 完全一样）。
     public static decimal LineAmount(decimal qty, decimal price, decimal discPct, int decimals) =>
@@ -184,7 +184,7 @@ public partial class GlBook
     /// 汇率 typed on a document: kept only on a foreign-currency document; must be above 0. Null = the rate table's.
     public static decimal? EnteredRate(decimal? rate, string currency) =>
         currency == "" || rate == null ? null
-        : rate > 0 ? rate : throw new ArgumentException("汇率要大于 0");
+        : rate > 0 ? rate : throw new ArgumentException(L.T("Exchange rate must be greater than 0"));
 
     /// The rate a document posts at: the one typed on it, else the rate table's on the date.
     public decimal DocRate(string currency, DateTime date, decimal? entered) =>
@@ -195,7 +195,7 @@ public partial class GlBook
     public static decimal ToLcy(decimal amount, decimal rate) => Money.Round(amount * rate);
 
     public PaymentTerms? Terms(string code) => code == "" ? null
-        : M.PaymentTermsList.FirstOrDefault(t => t.Code == code) ?? throw new ArgumentException($"找不到付款条件：{code}");
+        : M.PaymentTermsList.FirstOrDefault(t => t.Code == code) ?? throw new ArgumentException(L.T("Payment terms not found: {0}", code));
 
     /// 单据日期 as a document stores it: blank when none is given or it is the posting date (then it is the posting date).
     public static DateTime? DocDate(DateTime? documentDate, DateTime postingDate) =>

@@ -6,7 +6,7 @@ namespace Ledgerline.Domain.GeneralLedger;
 /// 请求里没有版本（null）= 不检查（老的调用方照旧）。
 public static class DraftVersion
 {
-    public const string ConflictMessage = "这张单据刚被别人改过，请刷新后再改";
+    public static string ConflictMessage => L.T("This document was changed by someone else just now; refresh and try again");
 
     public static void Check(int current, int? expected)
     {

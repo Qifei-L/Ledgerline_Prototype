@@ -8,7 +8,7 @@ namespace Ledgerline.Application.Seeding;
 public static class DemoBook
 {
     static DateTime D(int y, int m, int d) => new(y, m, d);
-    static LineReq L(string item, decimal qty, decimal price = 0) => new(item, qty, price, null, null, 0, 0, null);
+    static LineReq Ln(string item, decimal qty, decimal price = 0) => new(item, qty, price, null, null, 0, 0, null);
     /// A line with item tracking: a lot (with expiry) or a serial.
     static LineReq T(string item, decimal qty, decimal price, string? lot = null, DateTime? expiry = null, string? serial = null) =>
         new(item, qty, price, null, null, 0, 0, null, Lot: lot, Serial: serial, Expiry: expiry);
@@ -76,14 +76,14 @@ public static class DemoBook
         Year(gl, 2025, 100m);
         // Late in December: sell silver, then enter a purchase dated before the sale.
         // Adjust Cost is NOT run before the year is closed, so the sale's cost difference is still pending.
-        GlOps.Post(gl, new("sale", D(2025, 12, 5), "华东机械", "主仓库", null, [L("白银锭", 800, 7.5m)]));
+        GlOps.Post(gl, new("sale", D(2025, 12, 5), "华东机械", "主仓库", null, [Ln("白银锭", 800, 7.5m)]));
         GlOps.Post(gl, new("purchase", D(2025, 12, 1), "上海钢材供应", "主仓库", null, [T("白银锭", 1000, 6.5m, "AG202512", D(2028, 12, 1))], ExternalDocNo: "SG-251201"));
         for (var m = 1; m <= 12; m++) VatMonth(gl, 2025, m);
         gl.CloseYear(2025, gl.RetainedEarningsId);
         Period(gl, D(2026, 1, 1), null, D(2026, 1, 5));
 
         // A 2025 invoice found in 2026: refused, because 2025 is outside the allowed posting period.
-        try { GlOps.Post(gl, new("purchase", D(2025, 12, 28), "上海钢材供应", "主仓库", null, [L("精密轴承", 10, 80)], ExternalDocNo: "SG-251228")); }
+        try { GlOps.Post(gl, new("purchase", D(2025, 12, 28), "上海钢材供应", "主仓库", null, [Ln("精密轴承", 10, 80)], ExternalDocNo: "SG-251228")); }
         catch (Exception e) when (e is ArgumentException or Ledgerline.Domain.Platform.DomainException) { gl.Notes.Add($"2026 年补录一张 2025-12-28 的采购发票：被拒绝（{e.Message}）。"); }
 
         // Adjust Cost now: the 2025-12-05 sale's difference lands on the first allowed date, 2026-01-01.
@@ -107,7 +107,7 @@ public static class DemoBook
         // Silver is blocked for sales: a new sale is refused.
         gl.M.Clock = D(2026, 11, 19).AddHours(16);
         GlOps.SetItem(gl.M, GlOps.FindItem(gl.M, "白银锭"), new("白银锭", SalesBlocked: true));
-        try { GlOps.Post(gl, new("sale", D(2026, 11, 20), "Pacific Trading", "主仓库", null, [L("白银锭", 100, 7.2m)])); }
+        try { GlOps.Post(gl, new("sale", D(2026, 11, 20), "Pacific Trading", "主仓库", null, [Ln("白银锭", 100, 7.2m)])); }
         catch (Exception e) when (e is ArgumentException or Ledgerline.Domain.Platform.DomainException) { gl.Notes.Add($"白银锭设了销售冻结，再开销售发票被拒绝：{e.Message}"); }
         gl.Notes.Add("精密仪器按序列号追踪、个别计价：三台进价 12,000 / 12,500 / 13,000，2026-11-21 卖出 SN-002，销售成本正好 12,500。白银锭按批号+到期日追踪，销售时没写批号就按到期日最早的批号出（FEFO）。");
         gl.Notes.Add("2026-11-18 的销售发票 SI 里有一行安装服务（服务）和一行精密轴承（库存）：服务只有收入和税，没有存货和销售成本；单价都是从商品卡片带过来的。");
@@ -472,17 +472,17 @@ public static class DemoBook
     static void Year(GlBook gl, int y, decimal up)
     {
         for (var m = 1; m <= 12; m++) PostMonthlyRent(gl, D(y, m, 1));
-        GlOps.Post(gl, new("purchase", D(y, 1, 10), "上海钢材供应", "主仓库", null, [L("热轧钢板", 20, 4000 + up)], ExternalDocNo: $"SG-{y % 100}0110"));
-        GlOps.Post(gl, new("purchase", D(y, 1, 12), "上海钢材供应", "主仓库", null, [L("精密轴承", 200, 78)], ExternalDocNo: $"SG-{y % 100}0112"));
+        GlOps.Post(gl, new("purchase", D(y, 1, 10), "上海钢材供应", "主仓库", null, [Ln("热轧钢板", 20, 4000 + up)], ExternalDocNo: $"SG-{y % 100}0110"));
+        GlOps.Post(gl, new("purchase", D(y, 1, 12), "上海钢材供应", "主仓库", null, [Ln("精密轴承", 200, 78)], ExternalDocNo: $"SG-{y % 100}0112"));
         GlOps.Post(gl, new("purchase", D(y, 1, 15), "上海钢材供应", "主仓库", null, [T("白银锭", 3000, 5.5m + up / 1000, $"AG{y}01", D(y + 3, 1, 15))], ExternalDocNo: $"SG-{y % 100}0115"));
-        GlOps.Post(gl, new("sale", D(y, 3, 20), "华东机械", "主仓库", null, [L("热轧钢板", 8, 5600 + up)]));
-        GlOps.Post(gl, new("sale", D(y, 4, 15), "华东机械", "主仓库", null, [L("精密轴承", 60, 140)]));
-        GlOps.Post(gl, new("sale", D(y, 5, 10), "Pacific Trading", "主仓库", null, [L("白银锭", 1000, 7m)]));
-        GlOps.Post(gl, new("adjustment", D(y, 6, 30), null, "主仓库", null, [L("精密轴承", -2)]));
-        GlOps.Post(gl, new("purchase", D(y, 7, 5), "上海钢材供应", "主仓库", null, [L("热轧钢板", 10, 4100 + up)], ExternalDocNo: $"SG-{y % 100}0705"));
-        GlOps.Post(gl, new("sale", D(y, 8, 20), "Pacific Trading", "主仓库", null, [L("热轧钢板", 10, 5800 + up)]));
-        GlOps.Post(gl, new("transfer", D(y, 9, 10), null, "主仓库", "寄售仓", [L("精密轴承", 20)]));
-        GlOps.Post(gl, new("sale", D(y, 10, 15), "华东机械", "寄售仓", null, [L("精密轴承", 15, 145)]));
+        GlOps.Post(gl, new("sale", D(y, 3, 20), "华东机械", "主仓库", null, [Ln("热轧钢板", 8, 5600 + up)]));
+        GlOps.Post(gl, new("sale", D(y, 4, 15), "华东机械", "主仓库", null, [Ln("精密轴承", 60, 140)]));
+        GlOps.Post(gl, new("sale", D(y, 5, 10), "Pacific Trading", "主仓库", null, [Ln("白银锭", 1000, 7m)]));
+        GlOps.Post(gl, new("adjustment", D(y, 6, 30), null, "主仓库", null, [Ln("精密轴承", -2)]));
+        GlOps.Post(gl, new("purchase", D(y, 7, 5), "上海钢材供应", "主仓库", null, [Ln("热轧钢板", 10, 4100 + up)], ExternalDocNo: $"SG-{y % 100}0705"));
+        GlOps.Post(gl, new("sale", D(y, 8, 20), "Pacific Trading", "主仓库", null, [Ln("热轧钢板", 10, 5800 + up)]));
+        GlOps.Post(gl, new("transfer", D(y, 9, 10), null, "主仓库", "寄售仓", [Ln("精密轴承", 20)]));
+        GlOps.Post(gl, new("sale", D(y, 10, 15), "华东机械", "寄售仓", null, [Ln("精密轴承", 15, 145)]));
         GlOps.Post(gl, new("manual", D(y, 11, 10), null, null, null,
         [
             J("6602", 3600, 0, "电费", [new("6602", 50, "销售部", null), new("6602", 30, "采购部", null), new("6602", 20, "管理部", null)]),
@@ -516,12 +516,12 @@ public static class DemoBook
         // January to October: a monthly installation service and packaging purchase (so every VAT return has something)
         for (var m = 1; m <= 10; m++)
         {
-            GlOps.Post(gl, new("purchase", D(2026, m, 6), "上海钢材供应", "主仓库", null, [L("包装材料", 20 + m * 5, 5)], ExternalDocNo: $"SG-26{m:00}06"));
-            GlOps.Post(gl, new("sale", D(2026, m, 25), "华东机械", "主仓库", null, [L("安装服务", 1 + m % 3)]));
+            GlOps.Post(gl, new("purchase", D(2026, m, 6), "上海钢材供应", "主仓库", null, [Ln("包装材料", 20 + m * 5, 5)], ExternalDocNo: $"SG-26{m:00}06"));
+            GlOps.Post(gl, new("sale", D(2026, m, 25), "华东机械", "主仓库", null, [Ln("安装服务", 1 + m % 3)]));
         }
         // November VAT cases: reverse charge, non-deductible, direct VAT expense voucher, import VAT (full VAT)
-        GlOps.Post(gl, new("purchase", D(2026, 11, 7), "Global Soft Ltd", "主仓库", null, [L("境外软件服务", 1, 30000)], ExternalDocNo: "GS-2026-1107"));
-        GlOps.Post(gl, new("purchase", D(2026, 11, 9), "上海钢材供应", "主仓库", null, [L("员工福利品", 50, 200)], ExternalDocNo: "SG-261109"));
+        GlOps.Post(gl, new("purchase", D(2026, 11, 7), "Global Soft Ltd", "主仓库", null, [Ln("境外软件服务", 1, 30000)], ExternalDocNo: "GS-2026-1107"));
+        GlOps.Post(gl, new("purchase", D(2026, 11, 9), "上海钢材供应", "主仓库", null, [Ln("员工福利品", 50, 200)], ExternalDocNo: "SG-261109"));
         GlOps.Post(gl, new("manual", D(2026, 11, 15), null, null, null,
         [
             new(null, 0, 0, "VAT6", "6602", 1060, 0, "设备维护服务费（含 6% 增值税）", Dept: "管理部", GenPostingType: "purchase"),
@@ -532,16 +532,16 @@ public static class DemoBook
             new(null, 0, 0, "IMPVAT", "222102", 13000, 0, "海关进口增值税专用缴款书", GenPostingType: "purchase"),
             new(null, 0, 0, null, null, 0, 13000, "海关进口增值税专用缴款书", Bank: "工行")
         ]));
-        GlOps.Post(gl, new("purchase", D(2026, 11, 2), "上海钢材供应", "主仓库", null, [L("热轧钢板", 10, 4200)], ExternalDocNo: "SG-261102"));
-        GlOps.Post(gl, new("purchase", D(2026, 11, 1), "上海钢材供应", "主仓库", null, [L("精密轴承", 100, 80)], ExternalDocNo: "SG-261101"));
-        GlOps.Post(gl, new("sale", D(2026, 11, 20), "华东机械", "主仓库", null, [L("热轧钢板", 5, 5000)]));
-        GlOps.Post(gl, new("purchase", D(2026, 11, 8), "上海钢材供应", "主仓库", null, [L("热轧钢板", 10, 4500)], ExternalDocNo: "SG-261108"));   // entered late, dated early
+        GlOps.Post(gl, new("purchase", D(2026, 11, 2), "上海钢材供应", "主仓库", null, [Ln("热轧钢板", 10, 4200)], ExternalDocNo: "SG-261102"));
+        GlOps.Post(gl, new("purchase", D(2026, 11, 1), "上海钢材供应", "主仓库", null, [Ln("精密轴承", 100, 80)], ExternalDocNo: "SG-261101"));
+        GlOps.Post(gl, new("sale", D(2026, 11, 20), "华东机械", "主仓库", null, [Ln("热轧钢板", 5, 5000)]));
+        GlOps.Post(gl, new("purchase", D(2026, 11, 8), "上海钢材供应", "主仓库", null, [Ln("热轧钢板", 10, 4500)], ExternalDocNo: "SG-261108"));   // entered late, dated early
         gl.AdjustCost();
-        GlOps.Post(gl, new("transfer", D(2026, 11, 9), null, "主仓库", "寄售仓", [L("精密轴承", 10)]));
-        var wrong = GlOps.Post(gl, new("sale", D(2026, 11, 12), "华东机械", "主仓库", null, [L("精密轴承", 50, 160)]));
+        GlOps.Post(gl, new("transfer", D(2026, 11, 9), null, "主仓库", "寄售仓", [Ln("精密轴承", 10)]));
+        var wrong = GlOps.Post(gl, new("sale", D(2026, 11, 12), "华东机械", "主仓库", null, [Ln("精密轴承", 50, 160)]));
         GlOps.Reverse(gl, wrong.No, new(D(2026, 11, 14)));
-        GlOps.Post(gl, new("sale", D(2026, 11, 14), "华东机械", "主仓库", null, [L("精密轴承", 50, 150)]));
-        GlOps.Post(gl, new("sale", D(2026, 11, 5), "Pacific Trading", "主仓库", null, [L("白银锭", 1000, 7.2m)]));
+        GlOps.Post(gl, new("sale", D(2026, 11, 14), "华东机械", "主仓库", null, [Ln("精密轴承", 50, 150)]));
+        GlOps.Post(gl, new("sale", D(2026, 11, 5), "Pacific Trading", "主仓库", null, [Ln("白银锭", 1000, 7.2m)]));
         GlOps.Post(gl, new("purchase", D(2026, 11, 3), "上海钢材供应", "主仓库", null, [T("白银锭", 2000, 5.8m, "AG202611", D(2029, 11, 3))], ExternalDocNo: "SG-261103"));   // left for Adjust Cost
         // Three serial numbers bought at different prices; selling SN-002 costs exactly its own 12,500.
         GlOps.Post(gl, new("purchase", D(2026, 11, 4), "上海钢材供应", "主仓库", null,
@@ -549,8 +549,8 @@ public static class DemoBook
         GlOps.Post(gl, new("sale", D(2026, 11, 21), "华东机械", "主仓库", null, [T("精密仪器", 1, 18000, serial: "SN-002")]));
         PostMonthlyRent(gl, D(2026, 11, 1));
         // Non-inventory purchase and a service sale: compare their entries with a stock item's (no inventory, no COGS)
-        GlOps.Post(gl, new("purchase", D(2026, 11, 6), "上海钢材供应", "主仓库", null, [L("包装材料", 100, 5)], ExternalDocNo: "SG-261106"));
-        GlOps.Post(gl, new("sale", D(2026, 11, 18), "华东机械", "主仓库", null, [L("安装服务", 1), L("精密轴承", 2)]));   // prices from the item cards
+        GlOps.Post(gl, new("purchase", D(2026, 11, 6), "上海钢材供应", "主仓库", null, [Ln("包装材料", 100, 5)], ExternalDocNo: "SG-261106"));
+        GlOps.Post(gl, new("sale", D(2026, 11, 18), "华东机械", "主仓库", null, [Ln("安装服务", 1), Ln("精密轴承", 2)]));   // prices from the item cards
         GlOps.Post(gl, new("manual", D(2026, 11, 10), null, null, null,
         [
             J("6602", 3000, 0, "电费", [new("6602", 50, "销售部", null), new("6602", 30, "采购部", null), new("6602", 20, "管理部", null)]),

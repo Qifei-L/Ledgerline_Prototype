@@ -168,7 +168,7 @@ public partial class GlBook
 
     internal void OnUndo(Action a) => _undo.Add(a);
 
-    static Ledgerline.Domain.Tables.IAppendable L<T>(List<T> l) => new Ledgerline.Domain.Tables.ListAppendable<T>(l);
+    static Ledgerline.Domain.Tables.IAppendable AppendableOf<T>(List<T> l) => new Ledgerline.Domain.Tables.ListAppendable<T>(l);
 
     Ledgerline.Domain.Tables.IAppendable[] Appendable() =>
         [Docs, Entries, Iles, Values, Registers, VatEntries, CvEntries, DtlEntries, BankEntries, WhtEntries, Reminders, FinChargeMemos, BankRecs, ExchAdjRegisters];

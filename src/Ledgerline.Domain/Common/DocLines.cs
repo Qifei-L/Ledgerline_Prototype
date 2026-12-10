@@ -58,7 +58,7 @@ public partial class GlBook
     }
 
     /// The documents a customer / vendor entry was applied to by the document that posted it (applications still in force).
-    string AppliedBy(CvEntry e, string docNo) => string.Join("、", DtlOf(e)
+    string AppliedBy(CvEntry e, string docNo) => string.Join(L.T(" / "), DtlOf(e)
         .Where(x => x.Type == DtlType.Application && !x.Unapplied && x.DocNo == docNo && x.AppliedEntryNo != 0)
         .Select(x => Cv(e.Side, x.AppliedEntryNo).DocNo).Distinct());
 }

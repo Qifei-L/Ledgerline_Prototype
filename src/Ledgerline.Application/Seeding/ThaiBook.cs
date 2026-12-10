@@ -171,7 +171,7 @@ public static class ThaiBook
     static void November(GlBook gl)
     {
         gl.M.Clock = new DateTime(2026, 11, 20, 16, 0, 0);
-        var freight = Bc(gl, "purchase", D(11, 3), "Speedy Logistics Co., Ltd.", L("运输服务", 1, 30000));
+        var freight = Bc(gl, "purchase", D(11, 3), "Speedy Logistics Co., Ltd.", Ln("运输服务", 1, 30000));
         Pay(gl, freight, D(11, 10), amount: 16050);
         Pay(gl, freight, D(11, 20));
     }
@@ -180,18 +180,18 @@ public static class ThaiBook
     static void October(GlBook gl)
     {
         gl.M.Clock = new DateTime(2026, 10, 31, 17, 0, 0);
-        Bc(gl, "purchase", D(10, 2), "Siam Office Supply Co., Ltd.", L("办公设备", 80, 8000));
-        Bc(gl, "purchase", D(10, 3), "Chanthaburi Fruit Cooperative", L("新鲜榴莲", 1200, 70));
-        var rent = Bc(gl, "purchase", D(10, 1), "Rama Property Co., Ltd.", L("办公室租金", 1, 60000));
-        Bc(gl, "sale", D(10, 5), "Bangkok Retail Co., Ltd.", L("办公设备", 50, 14000));
-        Bc(gl, "sale", D(10, 8), "Lion City Imports Pte. Ltd.", L("办公设备", 20, 11500));
-        Bc(gl, "sale", D(10, 10), "Thai Fresh Market Co., Ltd.", L("新鲜榴莲", 1000, 120));
-        var ad = Bc(gl, "purchase", D(10, 12), "Krungthep Media Co., Ltd.", L("广告服务", 1, 50000));
-        var freight = Bc(gl, "purchase", D(10, 14), "Speedy Logistics Co., Ltd.", L("运输服务", 1, 20000));
-        Bc(gl, "purchase", D(10, 16), "Sukhumvit Restaurant Co., Ltd.", L("商务招待", 1, 15000));
-        var tr = Bc(gl, "purchase", D(10, 18), "Nok Srisuk（自由译者）", L("翻译服务", 1, 10000));
-        var lic = Bc(gl, "purchase", D(10, 20), "CloudSoft Pte. Ltd.", L("软件许可", 1, 100000));
-        var fee = Bc(gl, "sale", D(10, 22), "Bangkok Retail Co., Ltd.", L("咨询服务", 1, 80000));
+        Bc(gl, "purchase", D(10, 2), "Siam Office Supply Co., Ltd.", Ln("办公设备", 80, 8000));
+        Bc(gl, "purchase", D(10, 3), "Chanthaburi Fruit Cooperative", Ln("新鲜榴莲", 1200, 70));
+        var rent = Bc(gl, "purchase", D(10, 1), "Rama Property Co., Ltd.", Ln("办公室租金", 1, 60000));
+        Bc(gl, "sale", D(10, 5), "Bangkok Retail Co., Ltd.", Ln("办公设备", 50, 14000));
+        Bc(gl, "sale", D(10, 8), "Lion City Imports Pte. Ltd.", Ln("办公设备", 20, 11500));
+        Bc(gl, "sale", D(10, 10), "Thai Fresh Market Co., Ltd.", Ln("新鲜榴莲", 1000, 120));
+        var ad = Bc(gl, "purchase", D(10, 12), "Krungthep Media Co., Ltd.", Ln("广告服务", 1, 50000));
+        var freight = Bc(gl, "purchase", D(10, 14), "Speedy Logistics Co., Ltd.", Ln("运输服务", 1, 20000));
+        Bc(gl, "purchase", D(10, 16), "Sukhumvit Restaurant Co., Ltd.", Ln("商务招待", 1, 15000));
+        var tr = Bc(gl, "purchase", D(10, 18), "Nok Srisuk（自由译者）", Ln("翻译服务", 1, 10000));
+        var lic = Bc(gl, "purchase", D(10, 20), "CloudSoft Pte. Ltd.", Ln("软件许可", 1, 100000));
+        var fee = Bc(gl, "sale", D(10, 22), "Bangkok Retail Co., Ltd.", Ln("咨询服务", 1, 80000));
         foreach (var inv in new[] { rent, ad, freight, tr, lic }) Pay(gl, inv, D(10, 25));
         Pay(gl, fee, D(10, 28));
 

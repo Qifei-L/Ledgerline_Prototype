@@ -44,9 +44,9 @@ public sealed class DocAddressJsonConverter : JsonConverter<DocAddress>
         if (reader.TokenType == JsonTokenType.String)
         {
             var lines = (reader.GetString() ?? "").Split('\n').Select(s => s.Trim()).Where(s => s != "").ToList();
-            return new DocAddress(lines.ElementAtOrDefault(0) ?? "", lines.ElementAtOrDefault(1) ?? "", string.Join("，", lines.Skip(2))).Clean();
+            return new DocAddress(lines.ElementAtOrDefault(0) ?? "", lines.ElementAtOrDefault(1) ?? "", string.Join(L.T(", "), lines.Skip(2))).Clean();
         }
-        if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException("地址要是对象或文字");
+        if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException(L.T("Address must be an object or text"));
         var v = new string[Fields.Length];
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {

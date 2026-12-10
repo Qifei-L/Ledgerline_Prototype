@@ -8,8 +8,8 @@ public static class ActorChannelText
 {
     public static string Text(this ActorChannel c) => c switch
     {
-        ActorChannel.Page => "页面", ActorChannel.Api => "接口", ActorChannel.Mcp => "MCP", ActorChannel.Ai => "AI",
-        _ => "后台任务"
+        ActorChannel.Page => L.T("Page"), ActorChannel.Api => L.T("API"), ActorChannel.Mcp => "MCP", ActorChannel.Ai => "AI",
+        _ => L.T("Background job")
     };
 }
 
