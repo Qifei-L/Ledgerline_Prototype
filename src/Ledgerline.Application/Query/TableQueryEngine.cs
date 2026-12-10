@@ -659,8 +659,55 @@ public sealed class DatasetQueryService(
         }
 
         var (perm, canAr, canAp) = DatasetPermission(caller, info);
-        var rows = exec.Read(caller, perm, gl => LoadDatasetRows(caller, gl, info.Name, canAr, canAp));
-        return TableQueryEngine.Execute(rows, req);
+        var (rows, fast) = exec.Read(caller, perm, gl =>
+        {
+            var paged = PagedFast(gl, info.Name, req);
+            return paged != null ? ((List<Dictionary<string, object?>>?)null, paged) : (LoadDatasetRows(caller, gl, info.Name, canAr, canAp), null);
+        });
+        return fast ?? TableQueryEngine.Execute(rows!, req);
+    }
+
+    /// 数据集查询的第一页不整表建行：没有搜索词、没有筛选、最多一个排序列（数据库能排的列）时，数据库按这一列排好直接取这一页的行
+    /// （只对这一页的单据 / 分录建行），总数是表的行数。别的请求（搜索、筛选、多列排序、别的列）返回 null，走原来的整表筛选。
+    /// 支持的数据集：documents（排序列 id / date / registerNo）、entries（no / date / docId / accountId / transactionNo / registerNo）。
+    static TableQueryResult<Dictionary<string, object?>>? PagedFast(GlBook gl, string dataset, TableQueryReq? req)
+    {
+        if (dataset is not ("documents" or "entries")) return null;
+        var q = req ?? new TableQueryReq();
+        if (!string.IsNullOrWhiteSpace(q.Search)) return null;
+        if (q.Filters != null && q.Filters.Any(f => f != null && !string.IsNullOrWhiteSpace(f.Field))) return null;
+        var sorts = (q.Sorts ?? []).Where(s => s != null && !string.IsNullOrWhiteSpace(s.Field)).ToList();
+        if (sorts.Count > 1) return null;
+        var page = Math.Max(1, q.Page);
+        var pageSize = Math.Clamp(q.PageSize, TableQueryEngine.MinPageSize, TableQueryEngine.MaxPageSize);
+        var skipL = (long)(page - 1) * pageSize;
+        if (skipL > int.MaxValue / 2) return null;
+        var skip = (int)skipL;
+        var (field, desc) = sorts.Count == 0 ? (dataset == "documents" ? "pos" : "no", false) : (sorts[0].Field.Trim(), sorts[0].Desc);
+        // 列名不分大小写（行是不分大小写的字典）
+        string[] known = dataset == "documents" ? ["pos", "id", "date", "registerNo"] : ["no", "date", "docId", "accountId", "transactionNo", "registerNo"];
+        var canon = known.FirstOrDefault(k => k.Equals(field, StringComparison.OrdinalIgnoreCase));
+        if (canon == null) return null;
+        List<Dictionary<string, object?>> items;
+        int total;
+        if (dataset == "documents")
+        {
+            var docs = gl.Docs.PageOf(canon, desc, skip, pageSize);
+            if (docs == null) return null;
+            var contacts = gl.M.Contacts.ByIds(docs.Select(d => (int)d.ContactId).Where(i => i != 0).Distinct().ToList()).ToDictionary(c => (int)c.Id);
+            items = BuildDocumentRows(gl, docs, contacts);
+            total = gl.Docs.Count;
+        }
+        else
+        {
+            var entries = gl.Entries.PageOf(canon, desc, skip, pageSize);
+            if (entries == null) return null;
+            var contacts = gl.M.Contacts.ByIds(entries.Select(e => (int)e.ContactId).Where(i => i != 0).Distinct().ToList()).ToDictionary(c => (int)c.Id);
+            items = BuildEntryRows(gl, entries, contacts);
+            total = gl.Entries.Count;
+        }
+        var totalPages = total == 0 ? 0 : (int)Math.Ceiling(total / (double)pageSize);
+        return new TableQueryResult<Dictionary<string, object?>>(items, total, page, pageSize, totalPages);
     }
 
     void EnsureBookExists(int bookId)
@@ -767,13 +814,13 @@ public sealed class DatasetQueryService(
         }).ToList();
     }
 
-    static List<Dictionary<string, object?>> BuildEntryRows(GlBook gl)
+    static List<Dictionary<string, object?>> BuildEntryRows(GlBook gl, IEnumerable<GlEntry>? entries = null, IReadOnlyDictionary<int, Contact>? contacts = null)
     {
         var accById = IndexById(gl.M.Accounts, a => a.Id);
-        var contactById = IndexById(gl.M.Contacts.ScanAll(), c => c.Id);
+        var contactById = contacts ?? IndexById(gl.M.Contacts.ScanAll(), c => c.Id);
 
         // 整表扫描（剩余）：数据集查询先建全部行再筛选分页。
-        return gl.Entries.ScanAll().Select(e =>
+        return (entries ?? gl.Entries.ScanAll()).Select(e =>
         {
             accById.TryGetValue(e.AccountId, out var acc);
             contactById.TryGetValue(e.ContactId, out var contact);
@@ -801,13 +848,13 @@ public sealed class DatasetQueryService(
         }).ToList();
     }
 
-    static List<Dictionary<string, object?>> BuildDocumentRows(GlBook gl)
+    static List<Dictionary<string, object?>> BuildDocumentRows(GlBook gl, IEnumerable<GlDoc>? docs = null, IReadOnlyDictionary<int, Contact>? contacts = null)
     {
-        var contactById = IndexById(gl.M.Contacts.ScanAll(), c => c.Id);
+        var contactById = contacts ?? IndexById(gl.M.Contacts.ScanAll(), c => c.Id);
         var lcy = gl.M.Company.Currency;
         var decimals = Math.Clamp(gl.M.Company.AmountDecimals, 0, 4);
 
-        return gl.Docs.ScanAll().Select(d =>
+        return (docs ?? gl.Docs.ScanAll()).Select(d =>
         {
             contactById.TryGetValue(d.ContactId, out var contact);
             var total = d.Kind == GlKind.Journal

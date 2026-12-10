@@ -461,8 +461,8 @@ public partial class GlBook
         catch
         {
             // Any other exception (NotFoundDomainException, ForbiddenDomainException, unexpected error) MUST also roll back completely before propagating.
-            Rollback(mark, false);
-            Docs.Remove(d);
+            // 回滚自己也失败（数据库事务已被出错的语句中止）时不能盖掉原来的异常。
+            try { Rollback(mark, false); Docs.Remove(d); } catch { }
             d.Posted = false;
             throw;
         }

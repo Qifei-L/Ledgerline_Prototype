@@ -2,6 +2,10 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
+/// 商品列表筛选里数据库能先筛掉的条件（只会多给，不会少给：调用方再按原来的条件在内存里过一遍）。null / 空 = 不限。
+public sealed record ItemPrefilter(string? Search, string[]? Categories, bool NoCategory, ItemType[]? Types, CostingMethod[]? Costings,
+    string? Blocked, string? GenProd, string? InvGroup);
+
 /// 商品。Id / 名称查找带缓存（追加时只补新增的，删除 / 改名后 Changed() 重建）。
 public interface IItemTable : IRowTable<Item>
 {
@@ -32,6 +36,8 @@ public interface IItemTable : IRowTable<Item>
     void Changed();
     /// 编号或名称含 q（不分大小写；q 为空 = 全部）的商品，按追加顺序取前 take 个。
     IReadOnlyList<Item> Search(string q, int take);
+    /// 列表页的候选商品：满足 p 里数据库能筛的条件（可能多给，不会少给）；内存实现给全部。
+    IEnumerable<Item> Candidates(ItemPrefilter p);
     /// 全局搜索的候选：编号、名称、分类、单位、产品组、库存组里含搜索词（或多词搜索时每个词）的商品；允许多给（由打分再筛），不会少给。
     IEnumerable<Item> SearchCandidates(string term, string[] tokens);
 }
@@ -66,6 +72,7 @@ public sealed class MemItemTable : MemRowTable<Item>, IItemTable
         (Math.Max(10000, Rows.Select(i => long.TryParse(i.No, out var n) ? n : 0).DefaultIfEmpty(0).Max()) + 1).ToString();
     public void Changed() { _byId = null; _byName = null; _idxCount = -1; }
     public IEnumerable<Item> SearchCandidates(string term, string[] tokens) => Rows;
+    public IEnumerable<Item> Candidates(ItemPrefilter p) => Rows;
     public IReadOnlyList<Item> Search(string q, int take) =>
         Rows.Where(i => q == "" || i.No.Contains(q, StringComparison.OrdinalIgnoreCase) || i.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(take).ToList();
 }

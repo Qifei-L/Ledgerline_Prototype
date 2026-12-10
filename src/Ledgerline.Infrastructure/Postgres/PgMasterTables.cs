@@ -29,6 +29,27 @@ public sealed class PgItemTable(PgOpContext ctx) : PgRowTable<Item>(ctx, "item")
         var (w, args) = PgSearch.Where("lower(concat_ws(chr(1), no, name, category, unit, gen_prod, inv_group))", term, tokens);
         return Query("where " + w, null, args);
     }
+    public IEnumerable<Item> Candidates(ItemPrefilter p)
+    {
+        var c = new Conds();
+        if (!string.IsNullOrEmpty(p.Search))
+            c.Add("(strpos(lower(no), lower(@@)) > 0 or strpos(lower(name), lower(@@)) > 0 or (barcode <> '' and barcode = @@))", p.Search);
+        if (p.NoCategory) c.Raw("category is null");
+        else if (p.Categories != null) c.Add("category = any(@@)", p.Categories);
+        if (p.Types != null) c.Add("type = any(@@)", p.Types.Select(t => (string)Db("type", t)!).ToArray());
+        if (p.Costings != null) c.Add("costing = any(@@)", p.Costings.Select(t => (string)Db("costing", t)!).ToArray());
+        switch (p.Blocked)
+        {
+            case "any": c.Raw("(coalesce(blocked, false) or coalesce(sales_blocked, false) or coalesce(purchase_blocked, false))"); break;
+            case "none": c.Raw("not (coalesce(blocked, false) or coalesce(sales_blocked, false) or coalesce(purchase_blocked, false))"); break;
+            case "blocked": c.Raw("coalesce(blocked, false)"); break;
+            case "sales": c.Raw("coalesce(sales_blocked, false)"); break;
+            case "purchase": c.Raw("coalesce(purchase_blocked, false)"); break;
+        }
+        if (p.GenProd != null) c.Add("gen_prod = @@", p.GenProd);
+        if (p.InvGroup != null) c.Add("inv_group = @@", p.InvGroup);
+        return Query(c.Where, null, c.Args);
+    }
     public IReadOnlyList<Item> Search(string q, int take) =>
         QueryPage("where @q = '' or strpos(lower(no), lower(@q)) > 0 or strpos(lower(name), lower(@q)) > 0", "pos", 0, take, ("q", q));
     public IEnumerable<Item> Inventory() => Query("where type = @t", null, ("t", Db("type", ItemType.Inventory)));

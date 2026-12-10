@@ -83,3 +83,10 @@ public interface ICvPartyStats
     /// 这一方各往来方截至 asOf 的统计（contactIds 为 null = 全部）；没有分录的往来方不在结果里。
     Dictionary<int, CvPartyStats> PartyStats(CvSide side, DateTime asOf, ICollection<int>? contactIds);
 }
+
+/// 某一天的未清分录（账龄用）：数据库实现两条 SQL（明细分录按分录汇总 + 取这些分录），内存实现没有，调用方一条条算。
+public interface ICvOpenAt
+{
+    /// 日期不晚于 asOf、截至 asOf 明细分录合计（原币）不为零的分录，按追加顺序，带这一天的余额（原币、本位币）。
+    List<(CvEntry Entry, decimal Rem, decimal RemLcy)> OpenAt(CvSide side, DateTime asOf);
+}

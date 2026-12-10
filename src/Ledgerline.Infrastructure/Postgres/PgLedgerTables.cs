@@ -347,6 +347,7 @@ public sealed class PgEntryTable : PgAppendTable<GlEntry>, IEntryTable
     {
         var c = new Conds();
         if (f.AccountId != null) c.Add("account_id = @@", f.AccountId.Value);
+        if (f.AccountIds != null) c.Add("account_id = any(@@)", f.AccountIds.ToArray());
         if (f.DocNo != null) c.Add("doc_no = @@", f.DocNo);
         if (f.From != null) c.Add("date >= @@", f.From.Value);
         if (f.To != null) c.Add("date <= @@", f.To.Value);
@@ -355,6 +356,12 @@ public sealed class PgEntryTable : PgAppendTable<GlEntry>, IEntryTable
         if (f.SourceCode != null) c.Add("source_code = @@", f.SourceCode);
         if (f.ReasonCode != null) c.Add("reason_code = @@", f.ReasonCode);
         return c;
+    }
+
+    public IReadOnlyList<GlEntry>? PageOf(string field, bool desc, int skip, int take)
+    {
+        var col = field switch { "no" => "no", "date" => "date", "docId" => "doc_id", "accountId" => "account_id", "transactionNo" => "transaction_no", "registerNo" => "register_no", _ => null };
+        return col == null ? null : QueryPage("", $"{col}{(desc ? " desc" : "")}, no", skip, take);
     }
 
     public IReadOnlyList<GlEntry> Filter(EntryQuery f, int skip = 0, int? take = null)
@@ -421,7 +428,7 @@ public sealed class PgEntryTable : PgAppendTable<GlEntry>, IEntryTable
 /// 客户 / 供应商分类账分录（cv_entry）。号在每一方各自编（主键 side + no），所以"位置"用 pos 列（号 = pos + 1）：
 /// Count / After / TrimTo 是按位置；Find(side, no) 先查身份表（一方 + 号）再查库。索引：cv_entry_pos_ix (pos)、cv_entry_side_ix (side, pos)、
 /// cv_entry_contact_ix (contact_id, side)、cv_entry_doc_ix (doc_no)、cv_entry_txn_ix (transaction_no)、cv_entry_open_ix (contact_id) where open。
-public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable, ICvPartyStats
+public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable, ICvPartyStats, ICvOpenAt
 {
     readonly Dictionary<CvEntry, int> _pos;
     readonly Dictionary<(CvSide, int), CvEntry> _bySideNo = new();
@@ -485,6 +492,23 @@ public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable, ICvPartyStats
         Query("where date <= @d and ((side = @sc and @cu) or (side = @sv and @ve)) and (@cur::text[] is null or currency = any(@cur))",
             "side, no", ("d", key), ("sc", Db("side", CvSide.Customer)), ("sv", Db("side", CvSide.Vendor)), ("cu", customers), ("ve", vendors),
             ("cur", currencies?.ToArray()));
+
+    /// 账龄用：截至 asOf 还有余额的分录和余额。明细分录按分录汇总（索引 dtl_entry_entry_ix），再按号取这些分录；不读已结清的分录。
+    public List<(CvEntry Entry, decimal Rem, decimal RemLcy)> OpenAt(CvSide side, DateTime asOf)
+    {
+        Ctx.FlushAll();
+        var sums = new Dictionary<int, (decimal Rem, decimal RemLcy)>();
+        using (var cmd = new NpgsqlCommand($"select entry_no, sum(amount), sum(amount_lcy) from {PgRows.Q(Ctx.Schema, "dtl_entry")} where side = @s and date <= @a group by entry_no having sum(amount) <> 0", Ctx.Conn, Ctx.Tx))
+        {
+            cmd.Parameters.AddWithValue("s", Db("side", side)!);
+            cmd.Parameters.AddWithValue("a", asOf);
+            using var r = cmd.ExecuteReader();
+            while (PgStats.Read(r)) sums[r.GetInt32(0)] = (r.GetDecimal(1), r.GetDecimal(2));
+        }
+        if (sums.Count == 0) return [];
+        var entries = Query("where side = @s and date <= @a and no = any(@n)", "pos", ("s", Db("side", side)), ("a", asOf), ("n", sums.Keys.ToArray()));
+        return entries.Select(e => (e, sums[e.No].Rem, sums[e.No].RemLcy)).ToList();
+    }
 
     /// 全部往来方的统计，一条 SQL：每条分录的明细分录先按分录汇总（截至 asOf 的金额、本位币金额、本年的付款折扣），再按往来方汇总；
     /// 最后一笔付款另取一条。口径和 CvLedger.Stats 一样（未冲销 = 没标冲销也不是冲销分录；余额包括冲销了的分录）。

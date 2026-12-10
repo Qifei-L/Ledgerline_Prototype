@@ -192,6 +192,14 @@ public partial class GlBook
         else if (Iles.Count > 0) Replay();
     }
 
+    /// 一个异常正在往外抛时回滚：回滚自己也失败（数据库模式下事务已被一条出错的语句中止，回滚要发的 SQL 会得到 25P02「事务已中止」）时，
+    /// 不能让它盖掉原来的异常，否则调用方认不出原来的错误（比如可重复读下的 40001 冲突不会被重试）。
+    void RollbackQuietly(BookMark mark)
+    {
+        try { Rollback(mark, false); }
+        catch { /* 原来的异常更有用，由调用方的 throw 继续往外抛 */ }
+    }
+
     /// Run a write as one unit: if ANY exception is thrown (ArgumentException, DomainException, or unexpected),
     /// nothing it did stays behind. Also binds per-book Money decimal precision for the duration of the operation.
     public T Atomic<T>(Func<T> f)
@@ -200,7 +208,7 @@ public partial class GlBook
         _depth++;
         using var _ = Money.Scope(M.Company.AmountDecimals);
         try { return f(); }
-        catch { Rollback(mark, false); throw; }
+        catch { RollbackQuietly(mark); throw; }
         finally { _depth--; if (_depth == 0) { _undo.Clear(); _parExact = null; } }
     }
 
@@ -652,22 +660,26 @@ public partial class GlBook
     public List<AgingRow> Aging(CvSide side, DateTime asOf, int days = 30, int periods = 3)
     {
         var rows = new List<AgingRow>();
-        foreach (var g in CvEntries.OfSide(side).Where(e => e.Date <= asOf).GroupBy(e => e.ContactId))
+        // 截至这一天还有余额的分录和余额。数据库实现一次取回（不读已结清的分录，也不是每条分录再查一次明细分录）。
+        var open = CvEntries is Ledgerline.Domain.Tables.ICvOpenAt bulk
+            ? bulk.OpenAt(side, asOf)
+            : CvEntries.OfSide(side).Where(e => e.Date <= asOf).Select(e => (Entry: e, Rem: RemainingAt(e, asOf)))
+                .Where(x => x.Rem != 0).Select(x => (x.Entry, x.Rem, RemLcy: RemainingLcyAt(x.Entry, asOf))).ToList();
+        var contacts = M.Contacts.ByIds(open.Select(x => x.Entry.ContactId).Distinct().ToList()).ToDictionary(c => (int)c.Id);
+        foreach (var g in open.GroupBy(x => x.Entry.ContactId))
         {
             var items = new List<AgingItem>();
-            foreach (var e in g)
+            foreach (var (e, rem, remLcy) in g)
             {
-                var rem = RemainingAt(e, asOf);
-                if (rem == 0) continue;
                 var over = (asOf - e.DueDate).Days;
                 var bucket = over <= 0 ? 0 : Math.Min(periods + 1, (over - 1) / days + 1);
-                items.Add(new AgingItem(e, rem, RemainingLcyAt(e, asOf), over, bucket));
+                items.Add(new AgingItem(e, rem, remLcy, over, bucket));
             }
             if (items.Count == 0) continue;
             var b = new decimal[periods + 2];
             foreach (var i in items) b[i.Bucket] += i.RemainingLcy;
             var curs = items.Select(i => i.Entry.Currency).Distinct().ToList();
-            rows.Add(new AgingRow(M.ContactById(g.Key)!, b, b.Sum(), curs.Count == 1 ? items.Sum(i => i.Remaining) : 0, curs.Count == 1 ? curs[0] : "*",
+            rows.Add(new AgingRow(contacts.GetValueOrDefault(g.Key) ?? M.ContactById(g.Key)!, b, b.Sum(), curs.Count == 1 ? items.Sum(i => i.Remaining) : 0, curs.Count == 1 ? curs[0] : "*",
                 items.OrderBy(i => i.Entry.DueDate).ToList()));
         }
         return rows.OrderBy(r => r.Contact.Name).ToList();

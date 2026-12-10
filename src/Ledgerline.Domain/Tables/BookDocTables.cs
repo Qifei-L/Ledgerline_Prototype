@@ -18,6 +18,8 @@ public interface IDocsTable : IUndoRowTable<GlDoc>
 {
     bool Contains(GlDoc d);
     GlDoc? ById(int id);
+    /// 按一列排序（"id" / "date" / "registerNo"；同值按追加顺序）取一页（数据集查询的第一页用）；不支持这一列、或内存实现：返回 null，调用方走整表。总数 = Count。
+    IReadOnlyList<GlDoc>? PageOf(string field, bool desc, int skip, int take);
     /// 按单号（不分大小写）。
     GlDoc? ByNo(string no);
     /// 最大的 Id（载入时恢复计数器）；没有返回 0。
@@ -51,6 +53,7 @@ public interface IDocsTable : IUndoRowTable<GlDoc>
 
 public sealed class MemDocsTable : MemUndoRowTable<GlDoc>, IDocsTable
 {
+    public IReadOnlyList<GlDoc>? PageOf(string field, bool desc, int skip, int take) => null;
     public bool Contains(GlDoc d) => Rows.Contains(d);
     public GlDoc? ById(int id) => Rows.FirstOrDefault(d => d.Id == id);
     public GlDoc? ByNo(string no) => Rows.FirstOrDefault(d => d.No.Equals(no, StringComparison.OrdinalIgnoreCase));

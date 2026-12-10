@@ -325,9 +325,16 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             gl.VatEntries.CountOfDocNo(doc, date)));
 
     public IReadOnlyList<EntryView> Entries(Caller c, string? account, string? doc, DateTime? from, DateTime? to, string? dept, string? project) =>
-        exec.Read(c, Permissions.GlRead, gl => gl.Entries.Filter(new Ledgerline.Domain.Tables.EntryQuery(DocNo: doc, From: from, To: to, Dept: dept, Project: project))
-            .Where(e => account == null || gl.AccountMatches(e, account))
-            .Select(e => LedgerViews.Entry(gl, e)).ToList());
+        exec.Read(c, Permissions.GlRead, gl =>
+        {
+            // 科目筛选在数据库里做：先按代码（或范围 / 竖线列表）找出匹配的科目系统号，再按它们取分录；取回的分录照旧再过一遍 AccountMatches（结果不变）。
+            var ids = account == null ? null : gl.M.Accounts
+                .Where(a => account.Contains("..") || account.Contains('|') ? GlBook.InTotaling(a.Code, account) : a.Code == account)
+                .Select(a => (int)a.Id).ToList();
+            return gl.Entries.Filter(new Ledgerline.Domain.Tables.EntryQuery(DocNo: doc, From: from, To: to, Dept: dept, Project: project, AccountIds: ids))
+                .Where(e => account == null || gl.AccountMatches(e, account))
+                .Select(e => LedgerViews.Entry(gl, e)).ToList();
+        });
 
     public TrialBalanceView TrialBalance(Caller c, DateTime? asOf, DateTime? from, DateTime? to, bool? withClosing, bool? includeZero) =>
         exec.Read(c, Permissions.ReportsRead, gl =>

@@ -24,6 +24,7 @@ public partial class GlBook
         List<BankEntry> bank = [];
         _depth++;
         using var _ = Money.Scope(M.Company.AmountDecimals);
+        Exception? failed = null;
         try
         {
             post();
@@ -32,15 +33,24 @@ public partial class GlBook
         {
             error = e.Message;
         }
+        catch (Exception e)
+        {
+            failed = e;   // 别的异常照旧往外抛；下面的清理自己再失败时不能盖掉它（见 RollbackQuietly）
+            throw;
+        }
         finally
         {
-            entries = Entries.After(mark.Counts[1]).ToList();
-            vat = VatEntries.After(mark.Counts[5]).Select(v => v.Copy()).ToList();
-            iles = Iles.After(mark.Counts[2]).ToList();
-            cv = CvEntries.After(mark.Counts[6]).ToList();
-            dtl = DtlEntries.After(mark.Counts[7]).ToList();
-            bank = BankEntries.After(mark.Counts[8]).ToList();
-            Rollback(mark, true);
+            try
+            {
+                entries = Entries.After(mark.Counts[1]).ToList();
+                vat = VatEntries.After(mark.Counts[5]).Select(v => v.Copy()).ToList();
+                iles = Iles.After(mark.Counts[2]).ToList();
+                cv = CvEntries.After(mark.Counts[6]).ToList();
+                dtl = DtlEntries.After(mark.Counts[7]).ToList();
+                bank = BankEntries.After(mark.Counts[8]).ToList();
+                Rollback(mark, true);
+            }
+            catch when (failed != null) { }
             _depth--;
             if (_depth == 0) _undo.Clear();
         }

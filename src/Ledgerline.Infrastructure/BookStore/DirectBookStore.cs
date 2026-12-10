@@ -63,7 +63,9 @@ public sealed class DirectBookStore : IDirectBookStore
     /// 一个 schema 的设置缓存：版本和设置类表的行（只读，不改里面的行）。
     sealed record SetupEntry(Guid Epoch, int Version, Dictionary<string, List<object?[]>> Rows);
 
-    const int SetupCacheLimit = 256;
+    /// 设置缓存最多留多少个账套（最近最少用的先丢）。默认 32；环境变量 LEDGERLINE_SETUP_CACHE_BOOKS 或配置 Ledgerline:Direct:SetupCacheBooks 改。
+    /// 缓存里是设置类表的行，不是账本；账套再多，进程内存也不随账套数增长。
+    public static int SetupCacheBooks { get; set; } = int.TryParse(Environment.GetEnvironmentVariable("LEDGERLINE_SETUP_CACHE_BOOKS"), out var n) && n > 0 ? n : 32;
 
     readonly PgDatabase _db;
     readonly PgAppSettings? _settings;
@@ -73,7 +75,25 @@ public sealed class DirectBookStore : IDirectBookStore
 
     // 设置缓存是进程级的（所有账套的存储实例共用），按 schema 一条。
     static readonly object CacheLock = new();
-    static readonly Dictionary<string, SetupEntry> Cache = new(StringComparer.Ordinal);
+    static readonly Dictionary<string, LinkedListNode<(string Schema, SetupEntry Entry)>> Cache = new(StringComparer.Ordinal);
+    static readonly LinkedList<(string Schema, SetupEntry Entry)> CacheOrder = new();   // 最近用的在前
+    /// 现在缓存了多少个账套的设置（调试 / 测试台用）。
+    public static int SetupCacheCount { get { lock (CacheLock) return Cache.Count; } }
+    static void CacheRemove(string schema)
+    {
+        lock (CacheLock)
+            if (Cache.Remove(schema, out var node)) CacheOrder.Remove(node);
+    }
+    static SetupEntry? CacheGet(string schema, Guid epoch, int version)
+    {
+        lock (CacheLock)
+        {
+            if (!Cache.TryGetValue(schema, out var node)) return null;
+            if (node.Value.Entry.Epoch != epoch || node.Value.Entry.Version != version) return null;
+            CacheOrder.Remove(node); CacheOrder.AddFirst(node);
+            return node.Value.Entry;
+        }
+    }
 
     /// 默认账本用：当前公司记在管理库的 app_setting 里。
     public DirectBookStore(PgDatabase db, PgAppSettings settings, string settingKey)
@@ -94,7 +114,7 @@ public sealed class DirectBookStore : IDirectBookStore
 
     void OnBookRenamed(string oldCode, string newCode, string oldSchema, string newSchema)
     {
-        lock (CacheLock) Cache.Remove(oldSchema);
+        CacheRemove(oldSchema);
         if (_current != null && string.Equals(_current.Trim(), oldCode, StringComparison.OrdinalIgnoreCase)) _current = newCode;
     }
 
@@ -338,7 +358,7 @@ public sealed class DirectBookStore : IDirectBookStore
     {
         var (epoch, version) = ReadVersion(conn, tx, schema);
         SetupEntry? hit;
-        lock (CacheLock) hit = Cache.TryGetValue(schema, out var e) && e.Epoch == epoch && e.Version == version ? e : null;
+        hit = CacheGet(schema, epoch, version);
 
         // 操作里的账本：数据库表对象不整表读；绑好表对象，FromSnapshot 就不会往里灌行。
         if (op != null)
@@ -445,9 +465,13 @@ public sealed class DirectBookStore : IDirectBookStore
     {
         lock (CacheLock)
         {
-            if (Cache.Count >= SetupCacheLimit && !Cache.ContainsKey(schema))
-                Cache.Remove(Cache.Keys.First());
-            Cache[schema] = entry;
+            if (Cache.Remove(schema, out var old)) CacheOrder.Remove(old);
+            while (Cache.Count >= SetupCacheBooks && CacheOrder.Last is { } last)
+            {
+                CacheOrder.RemoveLast();
+                Cache.Remove(last.Value.Schema);
+            }
+            Cache[schema] = CacheOrder.AddFirst((schema, entry));
         }
     }
 
@@ -587,7 +611,7 @@ public sealed class DirectBookStore : IDirectBookStore
     {
         var schema = Schema(companyCode);
         _db.DropBookSchema(schema);
-        lock (CacheLock) Cache.Remove(schema);
+        CacheRemove(schema);
     }
 }
 

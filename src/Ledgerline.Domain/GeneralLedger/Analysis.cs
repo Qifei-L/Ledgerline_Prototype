@@ -385,7 +385,12 @@ public class ItemFilter
         var none = Category == NoCategory;
         var cats = Category == null || none ? null : gl.M.CategoryAndBelow(Category);
         var s = Search?.Trim();
-        return gl.M.Items.ScanAll().Where(i =>
+        // 数据库先筛掉能筛的条件（只多不少），下面照旧在内存里按全部条件过一遍：结果和整表过滤一样，但大账套不读不相干的商品。
+        var candidates = gl.M.Items.Candidates(new Ledgerline.Domain.Tables.ItemPrefilter(s, cats?.ToArray(), none,
+            Type == null ? null : Enum.GetValues<ItemType>().Where(t => t.Text() == Type).ToArray(),
+            Costing == null ? null : Enum.GetValues<CostingMethod>().Where(t => t.Text() == Costing).ToArray(),
+            Blocked, GenProd, InvGroup));
+        return candidates.Where(i =>
             (string.IsNullOrEmpty(s) || i.No.Contains(s, StringComparison.OrdinalIgnoreCase) || i.Name.Contains(s, StringComparison.OrdinalIgnoreCase) || (i.Barcode != "" && i.Barcode == s)) &&
             (none ? i.Category == null : cats == null || (i.Category != null && cats.Contains(i.Category))) &&
             (Type == null || i.Type.Text() == Type) &&

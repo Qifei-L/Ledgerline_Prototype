@@ -4,13 +4,16 @@ namespace Ledgerline.Domain.Tables;
 
 /// 总账分录列表页的筛选（账户、单号、日期、部门、项目、来源代码、原因代码）；null = 不限。
 public sealed record EntryQuery(int? AccountId = null, string? DocNo = null, DateTime? From = null, DateTime? To = null,
-    string? Dept = null, string? Project = null, string? SourceCode = null, string? ReasonCode = null);
+    string? Dept = null, string? Project = null, string? SourceCode = null, string? ReasonCode = null, IReadOnlyCollection<int>? AccountIds = null);
 
 /// 总账分录表（G/L Entry）。No = 位置。
 public interface IEntryTable : IAppendTable<GlEntry>
 {
     /// 某一单据（系统号）下的分录，按 No 排。
     IReadOnlyList<GlEntry> OfDoc(int docId);
+    /// 按一列排序（"no" / "date" / "docId" / "accountId" / "transactionNo" / "registerNo"；同值按追加顺序）取一页（数据集查询的第一页用）。
+    /// 不支持这一列、或内存实现：返回 null，调用方走整表。总数 = Count。
+    IReadOnlyList<GlEntry>? PageOf(string field, bool desc, int skip, int take);
     /// 某个单号（含冲销、预览单据）下的分录，按 No 排；单号不分大小写以外的变形。
     IReadOnlyList<GlEntry> OfDocNo(string docNo);
     /// 同一次过账（Transaction）的分录。
@@ -61,6 +64,7 @@ public interface IEntryTable : IAppendTable<GlEntry>
 /// 内存实现：一个 List，位置 = 号。查询是在内存里筛（和以前一样快慢），接口形状就是数据库实现要写成 SQL 的那些。
 public sealed class MemEntryTable : IEntryTable
 {
+    public IReadOnlyList<GlEntry>? PageOf(string field, bool desc, int skip, int take) => null;
     readonly List<GlEntry> _rows = new();
     public int Count => _rows.Count;
     public void Add(GlEntry row) => _rows.Add(row);
@@ -83,7 +87,7 @@ public sealed class MemEntryTable : IEntryTable
         _rows.Where(e => (from == null || e.Date >= from) && (to == null || e.Date <= to) && (withClosing || !e.Closing)).ToList();
 
     static bool Match(GlEntry e, EntryQuery f) =>
-        (f.AccountId == null || e.AccountId.Value == f.AccountId) && (f.DocNo == null || e.DocNo == f.DocNo)
+        (f.AccountId == null || e.AccountId.Value == f.AccountId) && (f.AccountIds == null || f.AccountIds.Contains(e.AccountId.Value)) && (f.DocNo == null || e.DocNo == f.DocNo)
         && (f.From == null || e.Date >= f.From) && (f.To == null || e.Date <= f.To)
         && (f.Dept == null || e.Dept == f.Dept) && (f.Project == null || e.Project == f.Project)
         && (f.SourceCode == null || e.SourceCode == f.SourceCode) && (f.ReasonCode == null || e.ReasonCode == f.ReasonCode);

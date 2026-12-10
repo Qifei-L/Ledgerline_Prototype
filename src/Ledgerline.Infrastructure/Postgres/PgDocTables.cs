@@ -121,6 +121,11 @@ public sealed class PgDocsTable(PgOpContext ctx) : PgRowTable<GlDoc>(ctx, "gl_do
 {
     public GlDoc? ById(int id) => Loaded(id) ?? QueryOne("where id = @i", "pos", ("i", id));
     public GlDoc? ByNo(string no) => QueryOne("where lower(no) = lower(@n)", "pos", ("n", no));
+    public IReadOnlyList<GlDoc>? PageOf(string field, bool desc, int skip, int take)
+    {
+        var col = field switch { "pos" => "pos", "id" => "id", "date" => "date", "registerNo" => "register_no", _ => null };
+        return col == null ? null : QueryPage("", $"{col}{(desc ? " desc" : "")}, pos", skip, take);
+    }
     public int MaxId() => Scalar("select coalesce(max(id), 0) from " + Table) is { } v ? Convert.ToInt32(v) : 0;
     public IEnumerable<GlDoc> PostedSearchCandidates(string term, string[] tokens, IReadOnlyList<(GlKind Kind, string Text)> kindTexts)
     {

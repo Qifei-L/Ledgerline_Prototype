@@ -54,11 +54,16 @@ public static class DependencyInjection
         services.AddStore<IJobQueueStore, InMemoryJobQueueStore, PostgresJobQueueStore>();
 
         // 账套库：账本本身 + 各业务模块的账套内存储
-        services.AddSingleton<IBookStore>(sp => StoreMode.IsDirect(sp)
-            ? new DirectBookStore(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<PgAppSettings>(), "current_company")
-            : StoreMode.IsPostgres(sp)
-                ? new PostgresBookStore(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<PgAppSettings>(), "current_company")
-                : new JsonBookStore(dataDirectory));
+        services.AddSingleton<IBookStore>(sp =>
+        {
+            if (StoreMode.IsDirect(sp) && int.TryParse(sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>()?["Ledgerline:Direct:SetupCacheBooks"], out var cap) && cap > 0)
+                DirectBookStore.SetupCacheBooks = cap;   // 设置缓存最多留多少个账套（默认 32）
+            return StoreMode.IsDirect(sp)
+                ? new DirectBookStore(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<PgAppSettings>(), "current_company")
+                : StoreMode.IsPostgres(sp)
+                    ? new PostgresBookStore(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<PgAppSettings>(), "current_company")
+                    : new JsonBookStore(dataDirectory);
+        });
         services.AddSingleton<IBookStoreFactory>(sp => StoreMode.IsDirect(sp)
             ? new DirectBookStoreFactory(sp.GetRequiredService<PgDatabase>())
             : StoreMode.IsPostgres(sp)
