@@ -30,17 +30,28 @@ Goal: English is the working language in code, Chinese stays available, and no C
 |---|---|---|---|
 | start | 5642 | 4934 | 3640 |
 | after stage 1 | 5642 | 4849 | 3640 |
-| after Domain | 3475 | 4849 | 3640 |
-| now (HEAD) | 1097 | 4849 | 3640 |
+| after stage 3 | 0 | 0 | 3640 |
 
 Run `python D:/repos/Ledgerline_Prototype-i18n-harness/i18n/count.py [-v]`.
 
-## Verification at HEAD
+## Status
 
-- `bash cmp.sh json` (culture zh): IDENTICAL to `baseline/newref-json.txt` (ops=120, failed-expected=13). `bash cmp.sh direct`: IDENTICAL.
-- en run: same 13-failure pattern, ledger balanced (debit = credit = 23156725.51). Chinese in the en dump outside script-typed data: 996 distinct values, all from seed/demo data (departments, projects, tax names, posting-setup sources, "系统 · 演示数据") that the seed language zh still writes. They disappear once the seeds exist in English (next step).
-- Host check (`hostcheck.ps1`): cookie en gives English captions, cookie zh gives Chinese, Accept-Language follows, 0 exceptions logged.
-- `missing-zh.txt` is empty.
+- Stages 1-3 done: no Chinese string literal remains in any .cs / .razor outside `zh.json` and `mud-zh.json`. Static assets: `wwwroot/app.css` ("not built" label comes from `data-todo`), `datatable.css` (CSS escapes), `table-ux.js` (toasts follow `<html lang>`); `App.razor` sets `<html lang>` from the language.
+- Stage 4 (comments to English) in progress, see "Next step".
+
+## Verification at the end of stage 3
+
+- `bash cmp.sh json` and `bash cmp.sh direct` under zh: IDENTICAL to baseline. `bash i18n/runen.sh json|direct`: same 13-failure pattern, ledger balanced (debit = credit = 23156725.51), Chinese in the en dump outside script-typed data: 0.
+- `missing-zh` empty; `python i18n/checknorm.py`: 0 mismatches.
+- Page check (`python i18n/pagecheck.py en|zh`): 28 pages (home, GL, AR/AP, bank, trade, items, tax, settings, setup, login), seeded demo admin, HTTP 200 everywhere, 0 host-log exceptions. Language en: 0 Chinese characters on every page (seed language en). Language zh: Chinese pages (about 2,000 to 6,500 CJK characters each).
+- The page check seeds with `Ledgerline__SeedLanguage=<lang>`; stored data is never re-translated, so a book seeded in zh stays Chinese under the en cookie.
+
+## Places that match both languages (design, not leftovers)
+
+- Stored display text is compared through `L.Norm(x) == "English key"` (both languages match) in DocNav, EntryTabs, FinReport, BcConfigPage and others; `L.StartsWithText` / `L.PrefixLength` for stored prefixes ("Adjust cost "); `L.InChinese` for input aliases (DateInput "Today", CSV headers).
+- `Components/Shared/DocNavPanel.razor` `AdjPrefix` is current-language only. DateInput date suffix characters are unicode escapes.
+- Fragments whose English depends on translated arguments (for example "{0}s ·" with a side text, "documents{0})") read best-effort in English; review at the next English page review.
+- Chinese 一般产品过账组 aliasing: see `norm-log.tsv`.
 
 ## Not converted on purpose (stored-value comparisons, aliases, patterns)
 
@@ -101,11 +112,14 @@ Known wording issue: 附加费 maps to the single English "Item charge" everywhe
 
 ## Next step (exact)
 
-1. Seeds: `Application/Seeding/**`, `Bulk/Bulk*.cs`, `BcMaster` 976-1010. Scan with `bash scan.sh seed <paths>` after emptying `work/app/exclude.txt` for those paths, write English with country templates keeping official local names, apply, then drop the harness pin `cfg["Ledgerline:SeedLanguage"]="zh"` only for the en run (it needs `en` to prove the en dump has no Chinese). Compare json under zh again.
-2. Prototypes UI: `Ledgerline.Prototypes/**/*.razor` and `.cs` (4849 lines). The Roslyn tool only handles .cs; write a razor rewriter (text nodes, `Title="..."`, `Label=`, `Placeholder=`, `@("...")`, C# blocks) that emits `@T("...")` / `L.T`. Apply per folder: Layout, Shared, Pages, then dialogs and print layouts. Re-run `i18n/run.sh quick` and `hostcheck.ps1` after each folder.
-3. Resolve the skip list above.
-4. Comments (3640 lines including XML docs) to English by file.
-5. Final: `bash i18n/run.sh` (full), harness `cmp.sh json` and `cmp.sh direct`, host check, counter must read 0 / 0 / 0 outside the resource files.
+Stage 4, comments to English. Tool: `i18ntool cmscan|cmapply|cmstrip` (`i18n/tool/Comments.cs`). Work dir `i18n/work/cm`:
+1. `cmscan` writes `work/cm/comments.tsv` (`id<TAB>file:line<TAB>text`, one row per comment line containing CJK) and (by a small script) `view.tsv`.
+2. Write English into `work/cm/cen.tsv` (`id<TAB>English`). Plain technical English, same meaning; UI names use the English wording from zh.json.
+3. `cmapply` rewrites only those lines (comment prefix and closing marker kept).
+4. Verify: `cmstrip` into `work/cm-after`, then `diff -r work/cm-before work/cm-after` must be empty (`work/cm-before` is the stripped baseline taken before any comment edit). Then build repo and harness, `bash cmp.sh json`.
+5. Commit per batch. Ids change on rescan, so write `cen.tsv` only against the current `comments.tsv`.
+6. Also left: comments in `wwwroot/*.css`, `wwwroot/*.js`, `*.razor.css`, `ReconnectModal.razor.js` (not covered by the tool; by hand).
+7. Final: counters 0 / 0 / 0, `cmp.sh json|direct`, `runen.sh`, `pagecheck.py en|zh`.
 
 ## Scripts (outside the repo, in `D:\repos\Ledgerline_Prototype-i18n-harness`)
 
@@ -115,3 +129,6 @@ Known wording issue: 附加费 maps to the single English "Item charge" everywhe
 - `i18n/zhmerge.py patch.json`: merge into zh.json (sorted, refuses conflicting values).
 - Roslyn tool `i18n/tool` (`dotnet build -c Release` there; references the SDK Roslyn DLLs). `i18n/scan.sh <name> <paths>` writes `work/<name>/` (`strings.tsv`, `skips.tsv`, `ctx.tsv`, ...). `i18n/sv.sh <name> from to` prints `id zh`. Write English as lines `id english` into `work/<name>/en.txt` (later lines override), `python i18n/mk.py <name>` makes `en.tsv`, then `i18n/apply.sh <name> <paths>` rewrites the files and merges zh.json; it aborts on key conflicts (same English, different Chinese; see `conflicts.txt`): vary the English. Ids change when `exclude.txt` changes, so rescan before writing English. `exclude.txt` lines are `path-substring:from-to`.
 - Work dirs: `work/dom-common`, `work/dom`, `work/app` (done).
+- `i18n/pagecheck.py <en|zh> [port]`: starts the built host (in-memory, seed language = arg) on a free port, signs in with the seeded demo admin, fetches 28 pages with the culture cookie, prints HTTP status, Chinese characters and title per page and host-log exceptions; stops only its own PID.
+- `i18n/ui.sh scan|apply <name> <paths> [--cs]`: razor / Prototypes .cs rewriter (`rscan`/`rapply` in `tool/Razor.cs`), work dirs `work/ui-*`; `i18n/verify.sh`: builds both, zh json compare, missing-zh, counters. `i18n/checknorm.py`: L.Norm key ambiguity check.
+- Comment tool: `dotnet i18n/tool/bin/Release/net10.0/i18ntool.dll cmscan|cmapply|cmstrip <outdir> <paths...>`.
