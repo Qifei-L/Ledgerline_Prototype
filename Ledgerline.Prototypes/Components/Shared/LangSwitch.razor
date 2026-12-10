@@ -3,5 +3,5 @@
    it is the same in both languages and Chinese text belongs only in the resource files. *@
 <form method="post" action="/ui/lang" class="ll-lang">
     <button type="submit" name="lang" value="en" class="@(L.IsChinese ? "" : "on")" aria-label="English">EN</button>
-    <button type="submit" name="lang" value="zh" class="@(L.IsChinese ? "on" : "")" aria-label="Chinese">@("中文")</button>
+    <button type="submit" name="lang" value="zh" class="@(L.IsChinese ? "on" : "")" aria-label="Chinese">@(L.T("Chinese"))</button>
 </form>

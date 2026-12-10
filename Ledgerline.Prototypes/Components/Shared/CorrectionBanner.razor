@@ -9,14 +9,14 @@
     @if (!Chain)
     {
         <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
-            更正自 <MudLink Href="@PostedDocActions.PostedHref(r.CorrectsNo)" Typo="Typo.inherit">@r.CorrectsNo</MudLink>@(r.Open ? "（过账时会先冲销它）" : "")
+            @L.T("Correction of") <MudLink Href="@PostedDocActions.PostedHref(r.CorrectsNo)" Typo="Typo.inherit">@r.CorrectsNo</MudLink>@(r.Open ? L.T("(it will be reversed first when posting)") : "")
         </MudAlert>
     }
     else if (r.Open && _plan is { } p)
     {
-        <MudText Class="mb-2">这是 @r.CorrectsNo 的更正单：过账时先冲销 @r.CorrectsNo（连同下面的各项），再过账这张，一次完成。</MudText>
+        <MudText Class="mb-2">@L.T("This is a correction of {0}: on posting it first reverses {1} (with everything below it), then posts this one, in one go.", r.CorrectsNo, r.CorrectsNo)</MudText>
         <ChainTable Steps="p.Steps" />
-        @if (p.Blocked is { } why) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">不能冲销：@why</MudAlert> }
+        @if (p.Blocked is { } why) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@L.T("Cannot reverse: {0}", why)</MudAlert> }
     }
 }
 

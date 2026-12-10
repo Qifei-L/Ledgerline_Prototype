@@ -10,7 +10,7 @@
 {
     @if (ShipTo != null || BillTo != null)
     {
-        <FastTab Title="地址" Expanded="false">
+        <FastTab Title="@L.T("Address")" Expanded="false">
             <Field Label="@ShipLabel" Summary="@(ShipTo?.Lines().FirstOrDefault())"><span style="white-space:pre-line">@ShipTo</span></Field>
             <Field Label="@BillLabel"><span style="white-space:pre-line">@BillTo</span></Field>
         </FastTab>
@@ -24,7 +24,7 @@ else if (Inline)
 }
 else
 {
-    <FastTab Title="地址" Wide="true" Expanded="@(ShipTo != null || BillTo != null)">
+    <FastTab Title="@L.T("Address")" Wide="true" Expanded="@(ShipTo != null || BillTo != null)">
         <div class="ll-form-grid ll-rows">
             @Box(true)
             @Box(false)
@@ -43,12 +43,12 @@ else
                 <span class="ll-addr-label">@(ship ? ShipLabel : BillLabel)</span>
                 @if (!Disabled && Choices().Count > 0)
                 {
-                    <MudMenu Label="更换" Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Dense="true">
+                    <MudMenu Label="@L.T("Change")" Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Dense="true">
                         @foreach (var (label, address) in Choices())
                         {
                             <MudMenuItem OnClick="@(() => Set(ship, address))">@label</MudMenuItem>
                         }
-                        @if (!a.IsBlank) { <MudMenuItem OnClick="@(() => Set(ship, null))">不填地址</MudMenuItem> }
+                        @if (!a.IsBlank) { <MudMenuItem OnClick="@(() => Set(ship, null))">@L.T("No address")</MudMenuItem> }
                     </MudMenu>
                 }
             </div>
@@ -77,17 +77,17 @@ else
     [Parameter] public bool ReadOnly { get; set; }
     [Parameter] public bool Disabled { get; set; }
 
-    string ShipLabel => "收货地址";
-    string BillLabel => Sales ? "开票地址" : "供应商地址";
+    string ShipLabel => L.T("Ship-to address");
+    string BillLabel => Sales ? L.T("Bill-to address") : L.T("Vendor address");
 
     IReadOnlyList<(string Label, DocAddress Address)> Choices() => Ledger.DocAddresses(Book.Me, Contact, Location, Sales).Choices;
 
     /// 九栏：标签、现在的值、改了这一栏之后的地址。
     static (string Label, string Value, Func<string, DocAddress> With)[] Rows(DocAddress a) =>
     [
-        ("名称", a.Name, v => a with { Name = v }), ("地址 1", a.Address, v => a with { Address = v }), ("地址 2", a.Address2, v => a with { Address2 = v }),
-        ("邮编", a.PostCode, v => a with { PostCode = v }), ("城市", a.City, v => a with { City = v }), ("省 / 州", a.County, v => a with { County = v }),
-        ("国家", a.Country, v => a with { Country = v }), ("联系人", a.Contact, v => a with { Contact = v }), ("电话", a.Phone, v => a with { Phone = v })
+        (L.T("Name"), a.Name, v => a with { Name = v }), (L.T("Address 1"), a.Address, v => a with { Address = v }), (L.T("Address 2"), a.Address2, v => a with { Address2 = v }),
+        (L.T("ZIP code"), a.PostCode, v => a with { PostCode = v }), (L.T("City"), a.City, v => a with { City = v }), (L.T("Province / state"), a.County, v => a with { County = v }),
+        (L.T("Country"), a.Country, v => a with { Country = v }), (L.T("Contact"), a.Contact, v => a with { Contact = v }), (L.T("Phone"), a.Phone, v => a with { Phone = v })
     ];
 
     Task Set(bool ship, DocAddress? a) => (ship ? ShipToChanged : BillToChanged).InvokeAsync(a?.Clean());

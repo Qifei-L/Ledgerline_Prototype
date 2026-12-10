@@ -31,7 +31,7 @@
             docs.TryGetValue(v.No, out var id) ? $"/gl/doc/{id}" : null,
             names.Item(v.ItemId) ?? "",
             names.Acc(v.InvAccountId),
-            v.OffsetAccountId == 0 ? "（单据上）" : names.Acc(v.OffsetAccountId)),
+            v.OffsetAccountId == 0 ? L.T("(on document)") : names.Acc(v.OffsetAccountId)),
             (IEqualityComparer<ValueEntry>)ReferenceEqualityComparer.Instance);
     }
 
@@ -39,25 +39,25 @@
 
     List<DataCol<ValueEntry>> AllCols() =>
     [
-        DataCol<ValueEntry>.Int("no", "序号", v => v.No, Id: true),
-        DataCol<ValueEntry>.Date("date", "过账日期", v => v.Date),
-        DataCol<ValueEntry>.Date("valuation", "成本日期", v => v.ValuationDate, Default: false),
-        DataCol<ValueEntry>.Text("doc", "单据", v => v.DocNo, MinWidth: 100, Href: v => _x[v].DocHref),
-        DataCol<ValueEntry>.Text("item", "商品", v => _x[v].Item, MinWidth: 150, Href: v => $"/gl/items/{v.ItemId}"),
-        DataCol<ValueEntry>.Text("type", "分录类型", v => v.EntryType.Text(), Default: false),
-        DataCol<ValueEntry>.Number("ileQty", "商品分类账分录数量", v => v.IleQty, Format: "#,0.###", BlankZero: true, Default: false),
-        DataCol<ValueEntry>.Number("invQty", "已开票数量", v => v.InvoicedQty, Format: "#,0.###", BlankZero: true, Default: !Off.Contains("invQty")),
-        DataCol<ValueEntry>.Money("costExp", "成本金额（预期）", v => v.ExpectedAmount, BlankZero: true, Default: !Off.Contains("costExp")),
-        DataCol<ValueEntry>.Money("costAct", "成本金额（实际）", v => v.Amount - v.ExpectedAmount, BlankZero: true),
-        DataCol<ValueEntry>.Money("amount", "金额（合计）", v => v.Amount, Default: false),
-        DataCol<ValueEntry>.Text("expected", "预期成本", v => v.ExpectedCost ? "是" : "", Default: !Off.Contains("expected")),
-        DataCol<ValueEntry>.Money("expGl", "已过账到总账的预期成本", v => v.ExpectedPostedToGl, BlankZero: true, Default: false),
-        DataCol<ValueEntry>.Text("charge", "商品附加费编号", v => v.ChargeNo ?? "", Default: !Off.Contains("charge")),
-        DataCol<ValueEntry>.Text("inv", "存货科目", v => _x[v].InvAccount, MinWidth: 140),
-        DataCol<ValueEntry>.Text("offset", "对方科目", v => _x[v].OffsetAccount, MinWidth: 140, Default: false),
-        DataCol<ValueEntry>.Int("ile", "商品分类账分录", v => v.IleNo, Href: v => $"/gl/values?ile={v.IleNo}", Id: true),
-        DataCol<ValueEntry>.Text("sourceCode", "来源代码", v => v.SourceCode, Default: false),
-        DataCol<ValueEntry>.Text("adj", "调整", v => v.IsAdjustment ? "调整" : ""),
+        DataCol<ValueEntry>.Int("no", L.T("Seq. no."), v => v.No, Id: true),
+        DataCol<ValueEntry>.Date("date", L.T("Posting date"), v => v.Date),
+        DataCol<ValueEntry>.Date("valuation", L.T("Cost date"), v => v.ValuationDate, Default: false),
+        DataCol<ValueEntry>.Text("doc", L.T("Document"), v => v.DocNo, MinWidth: 100, Href: v => _x[v].DocHref),
+        DataCol<ValueEntry>.Text("item", L.T("Item"), v => _x[v].Item, MinWidth: 150, Href: v => $"/gl/items/{v.ItemId}"),
+        DataCol<ValueEntry>.Text("type", L.T("Entry type"), v => v.EntryType.Text(), Default: false),
+        DataCol<ValueEntry>.Number("ileQty", L.T("Item ledger entry quantity"), v => v.IleQty, Format: "#,0.###", BlankZero: true, Default: false),
+        DataCol<ValueEntry>.Number("invQty", L.T("Invoiced quantity"), v => v.InvoicedQty, Format: "#,0.###", BlankZero: true, Default: !Off.Contains("invQty")),
+        DataCol<ValueEntry>.Money("costExp", L.T("Cost amount (expected)"), v => v.ExpectedAmount, BlankZero: true, Default: !Off.Contains("costExp")),
+        DataCol<ValueEntry>.Money("costAct", L.T("Cost amount (actual)"), v => v.Amount - v.ExpectedAmount, BlankZero: true),
+        DataCol<ValueEntry>.Money("amount", L.T("Amount (total)"), v => v.Amount, Default: false),
+        DataCol<ValueEntry>.Text("expected", L.T("Expected cost"), v => v.ExpectedCost ? L.T("Yes") : "", Default: !Off.Contains("expected")),
+        DataCol<ValueEntry>.Money("expGl", L.T("Expected cost posted to G/L"), v => v.ExpectedPostedToGl, BlankZero: true, Default: false),
+        DataCol<ValueEntry>.Text("charge", L.T("Item charge no."), v => v.ChargeNo ?? "", Default: !Off.Contains("charge")),
+        DataCol<ValueEntry>.Text("inv", L.T("Inventory account"), v => _x[v].InvAccount, MinWidth: 140),
+        DataCol<ValueEntry>.Text("offset", L.T("Offset account"), v => _x[v].OffsetAccount, MinWidth: 140, Default: false),
+        DataCol<ValueEntry>.Int("ile", L.T("Item ledger entry"), v => v.IleNo, Href: v => $"/gl/values?ile={v.IleNo}", Id: true),
+        DataCol<ValueEntry>.Text("sourceCode", L.T("Source code"), v => v.SourceCode, Default: false),
+        DataCol<ValueEntry>.Text("adj", L.T("Adjustment"), v => v.IsAdjustment ? L.T("Adjustment") : ""),
     ];
     List<DataCol<ValueEntry>>? _cols;
 }

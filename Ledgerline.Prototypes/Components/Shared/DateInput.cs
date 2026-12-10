@@ -21,9 +21,9 @@ public static class DateInput
         result = null;
         var s = (text ?? "").Trim().ToLowerInvariant();
         if (s.Length == 0) return true;
-        if (s is "t" or "today" or "今天" or "今日") { result = today.Date; return true; }
+        if (s is "t" or "today" || s == L.InChinese("Today") || s == L.InChinese("Today (alias)")) { result = today.Date; return true; }
 
-        s = s.Replace('/', '-').Replace('.', '-').Replace('年', '-').Replace('月', '-').Replace("日", "").Replace(" ", "").TrimEnd('-');
+        s = s.Replace('/', '-').Replace('.', '-').Replace('\u5E74', '-').Replace('\u6708', '-').Replace("\u65E5", "").Replace(" ", "").TrimEnd('-');
         if (s.Contains('-'))
         {
             var p = s.Split('-');

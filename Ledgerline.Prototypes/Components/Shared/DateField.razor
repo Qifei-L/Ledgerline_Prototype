@@ -10,8 +10,8 @@
                    AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" AutoClose="true"
                    ShowAdjacentMonthDays="true" Margin="Margin.Dense" IconSize="Size.Small">
         <PickerActions>
-            @if (!Required) { <MudButton Size="Size.Small" OnClick="@(() => Set(null))">清除</MudButton> }
-            <MudButton Size="Size.Small" Color="Color.Primary" OnClick="@(() => Set(DateTime.Today))">今天</MudButton>
+            @if (!Required) { <MudButton Size="Size.Small" OnClick="@(() => Set(null))">@L.T("Clear")</MudButton> }
+            <MudButton Size="Size.Small" Color="Color.Primary" OnClick="@(() => Set(DateTime.Today))">@L.T("Today")</MudButton>
         </PickerActions>
     </MudDatePicker>
 </div>
@@ -41,7 +41,7 @@
             await Changed(d);
             return;
         }
-        _error = string.IsNullOrWhiteSpace(text) ? "日期必填" : $"无法识别：{text.Trim()}";
+        _error = string.IsNullOrWhiteSpace(text) ? L.T("Date is required") : L.T("Not recognized: {0}", text.Trim());
         _gen++;
     }
 

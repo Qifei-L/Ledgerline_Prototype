@@ -4,21 +4,20 @@
 <span class="ll-count-sum">
     @if (Totals is not { } t)
     {
-        <span>@(Included ? "金额（含税）" : "金额（不含税）") <b>@LineNet.ToString("N2")</b></span>
+        <span>@(Included ? L.T("Amount (incl. tax)") : L.T("Amount (excl. tax)")) <b>@LineNet.ToString("N2")</b></span>
     }
     else if (t.Error != null)
     {
-        <span title="@t.Error">行金额合计 <b>@t.LineNet.ToString("N2")</b>@Cur(t)　<span class="muted">税额暂不能计算（@t.Error）</span></span>
+        <span title="@t.Error">@L.T("Line amount total") <b>@t.LineNet.ToString("N2")</b>@Cur(t)&#12288;<span class="muted">@L.T("Tax cannot be calculated yet ({0})", t.Error)</span></span>
     }
     else if (t.Currency == null)
     {
-        <span>不含税金额 <b>@(t.NetLcy?.ToString("N2"))</b>　@Taxes(t)　含税合计 <b>@(t.GrossLcy?.ToString("N2"))</b></span>
+        <span>@L.T("Amount excl. tax") <b>@(t.NetLcy?.ToString("N2"))</b>@L.T(" {0} total incl. tax", Taxes(t)) <b>@(t.GrossLcy?.ToString("N2"))</b></span>
     }
     else
     {
         <span>
-            行金额合计 <b>@t.LineNet.ToString("N2")</b>@Cur(t)　含税合计 <b>@(t.Gross?.ToString("N2"))</b>@Cur(t)
-            　本位币：不含税 <b>@(t.NetLcy?.ToString("N2"))</b>　@Taxes(t)　含税 <b>@(t.GrossLcy?.ToString("N2"))</b>
+            @L.T("Line amount total") <b>@t.LineNet.ToString("N2")</b>@L.T("{0} total incl. tax", Cur(t)) <b>@(t.Gross?.ToString("N2"))</b>@L.T("{0} local currency: excl. tax", Cur(t)) <b>@(t.NetLcy?.ToString("N2"))</b>@L.T(" {0} incl. tax", Taxes(t)) <b>@(t.GrossLcy?.ToString("N2"))</b>
         </span>
     }
 </span>
@@ -37,14 +36,14 @@
     {
         if (t.TaxByCategory is not { Count: > 0 } parts)
         {
-            <span>税额 <b>@(t.TaxLcy?.ToString("N2"))</b></span>
+            <span>@L.T("Tax amount") <b>@(t.TaxLcy?.ToString("N2"))</b></span>
         }
         else
         {
             for (var i = 0; i < parts.Count; i++)
             {
                 var part = parts[i];
-                <span>@(i > 0 ? "　" : "")@part.Category <b>@part.AmountLcy.ToString("N2")</b></span>
+                <span>@(i > 0 ? L.T(" ") : "")@part.Category <b>@part.AmountLcy.ToString("N2")</b></span>
             }
         }
     };

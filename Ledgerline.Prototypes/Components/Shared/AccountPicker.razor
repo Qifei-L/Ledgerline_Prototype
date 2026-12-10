@@ -9,7 +9,7 @@
 @code {
     [Parameter] public string? Value { get; set; }
     [Parameter] public EventCallback<string?> ValueChanged { get; set; }
-    [Parameter] public string Label { get; set; } = "科目";
+    [Parameter] public string Label { get; set; } = L.T("Account");
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Class { get; set; }
     /// Only accounts of this 科目类型 (a posting group's control account); None lists every posting account.

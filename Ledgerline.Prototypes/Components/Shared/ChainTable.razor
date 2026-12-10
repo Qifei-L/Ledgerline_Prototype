@@ -2,9 +2,9 @@
 <MudDataGrid T="ChainStep" Items="@Steps" Dense="true" Elevation="0" Outlined="true" Hover="true"
              SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
     <Columns>
-        <TemplateColumn T="ChainStep" Title="顺序" HeaderStyle="width:40px"><CellTemplate Context="c">@c.Item.Seq</CellTemplate></TemplateColumn>
-        <TemplateColumn T="ChainStep" Title="类型" HeaderStyle="width:110px"><CellTemplate Context="c">@c.Item.Kind</CellTemplate></TemplateColumn>
-        <TemplateColumn T="ChainStep" Title="单号" HeaderStyle="width:120px">
+        <TemplateColumn T="ChainStep" Title="@L.T("Order")" HeaderStyle="width:40px"><CellTemplate Context="c">@c.Item.Seq</CellTemplate></TemplateColumn>
+        <TemplateColumn T="ChainStep" Title="@L.T("Type")" HeaderStyle="width:110px"><CellTemplate Context="c">@c.Item.Kind</CellTemplate></TemplateColumn>
+        <TemplateColumn T="ChainStep" Title="@L.T("Doc. no.")" HeaderStyle="width:120px">
             <CellTemplate Context="c">
                 @{ var s = c.Item; }
                 @if (s.DocId != 0) { <MudLink Href="@($"/gl/doc/{s.DocId}")" Target="_blank">@s.No</MudLink> }
@@ -12,11 +12,11 @@
                 else { @s.No }
             </CellTemplate>
         </TemplateColumn>
-        <TemplateColumn T="ChainStep" Title="日期" HeaderStyle="width:100px">
+        <TemplateColumn T="ChainStep" Title="@L.T("Date")" HeaderStyle="width:100px">
             <CellTemplate Context="c">@(c.Item.Date == default ? "" : c.Item.Date.ToString("yyyy-MM-dd"))</CellTemplate>
         </TemplateColumn>
-        <TemplateColumn T="ChainStep" Title="金额" HeaderStyle="width:120px"><CellTemplate Context="c">@c.Item.Amount.ToString("N2")</CellTemplate></TemplateColumn>
-        <TemplateColumn T="ChainStep" Title="为什么一起冲销"><CellTemplate Context="c">@c.Item.Why</CellTemplate></TemplateColumn>
+        <TemplateColumn T="ChainStep" Title="@L.T("Amount")" HeaderStyle="width:120px"><CellTemplate Context="c">@c.Item.Amount.ToString("N2")</CellTemplate></TemplateColumn>
+        <TemplateColumn T="ChainStep" Title="@L.T("Why they are reversed together")"><CellTemplate Context="c">@c.Item.Why</CellTemplate></TemplateColumn>
     </Columns>
     <NoRecordsContent>—</NoRecordsContent>
 </MudDataGrid>

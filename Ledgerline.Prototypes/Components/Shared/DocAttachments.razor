@@ -9,10 +9,10 @@
    本单的文件 + 带过来的文件（已过账单据带上过出它的草稿的文件，更正单带上原单的文件，都只读）。
    加、删都经 FileCenterService（权限、审计在那里）；已过账的单据，文件只能加不能删。还没有单号的新单不能加。 *@
 <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.AttachFile" OnClick="Open">
-    附件@(_view?.Files.Count is > 0 and var n ? $" {n}" : "")
+    @L.T("Attachments{0}", _view?.Files.Count is > 0 and var n ? $" {n}" : "")
 </MudButton>
 <MudDialog @bind-Visible="_open" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">附件</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Attachments")</MudText></TitleContent>
     <DialogContent>@Body</DialogContent>
 </MudDialog>
 
@@ -21,7 +21,7 @@
     {
     @if (string.IsNullOrWhiteSpace(No))
     {
-        <MudText Typo="Typo.body2" Style="color:var(--ll-gray-600)">填了内容、生成草稿后可以加附件</MudText>
+        <MudText Typo="Typo.body2" Style="color:var(--ll-gray-600)">@L.T("Attachments can be added once content is filled in and a draft is created")</MudText>
     }
     else
     {
@@ -31,31 +31,31 @@
             <MudDataGrid T="DocFileView" Items="@v.Files" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="DocFileView" Title="文件">
+                    <TemplateColumn T="DocFileView" Title="@L.T("File")">
                         <CellTemplate Context="c"><MudLink OnClick="@(() => Get(c.Item, false))" Typo="Typo.inherit">@c.Item.FileName</MudLink></CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="DocFileView" Title="大小" HeaderStyle="width:90px"><CellTemplate Context="c">@SizeText(c.Item.SizeBytes)</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="DocFileView" Title="上传人" HeaderStyle="width:110px"><CellTemplate Context="c">@c.Item.UploadedBy</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="DocFileView" Title="上传时间" HeaderStyle="width:130px">
+                    <TemplateColumn T="DocFileView" Title="@L.T("Size")" HeaderStyle="width:90px"><CellTemplate Context="c">@SizeText(c.Item.SizeBytes)</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="DocFileView" Title="@L.T("Uploaded by")" HeaderStyle="width:110px"><CellTemplate Context="c">@c.Item.UploadedBy</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="DocFileView" Title="@L.T("Uploaded at")" HeaderStyle="width:130px">
                         <CellTemplate Context="c">@c.Item.UploadedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="DocFileView" Title="来自" HeaderStyle="width:150px"><CellTemplate Context="c">@(c.Item.From ?? "本单")</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="DocFileView" Title="@L.T("From")" HeaderStyle="width:150px"><CellTemplate Context="c">@(c.Item.From ?? L.T("This document"))</CellTemplate></TemplateColumn>
                     <TemplateColumn T="DocFileView" Title="" HeaderStyle="width:96px">
                         <CellTemplate Context="c">
                             @{ var f = c.Item; }
                             @if (CanOpen(f.ContentType))
                             {
-                                <MudIconButton Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" title="打开" OnClick="@(() => Get(f, true))" />
+                                <MudIconButton Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" title="@L.T("Opened")" OnClick="@(() => Get(f, true))" />
                             }
-                            <MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" title="下载" OnClick="@(() => Get(f, false))" />
+                            <MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" title="@L.T("Download")" OnClick="@(() => Get(f, false))" />
                             @if (f.CanDelete)
                             {
-                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" title="删除" OnClick="@(() => Delete(f))" />
+                                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" title="@L.T("Deleted")" OnClick="@(() => Delete(f))" />
                             }
                         </CellTemplate>
                     </TemplateColumn>
                 </Columns>
-                <NoRecordsContent>还没有附件</NoRecordsContent>
+                <NoRecordsContent>@L.T("No attachments yet")</NoRecordsContent>
             </MudDataGrid>
             @if (v.CanAdd)
             {
@@ -64,9 +64,9 @@
                     <CustomContent>
                         <div class="@(_dragging ? "ll-drop on" : "ll-drop")" @onclick="@(() => context.OpenFilePickerAsync())">
                             <MudIcon Icon="@Icons.Material.Outlined.CloudUpload" />
-                            <div>@(_busy ? "正在上传…" : "把文件拖到这里，或点一下选文件")</div>
+                            <div>@(_busy ? L.T("Uploading...") : L.T("Drag files here, or click to choose files"))</div>
                             <div class="ll-drop-sub">
-                                @(v.Posted ? "单据已过账：可以再加附件（比如签字回单），已有的附件不能删。" : $"每个文件最大 {FileCenterService.MaxFileSizeBytes / (1024 * 1024)} MB，可以一次选几个。")
+                                @(v.Posted ? L.T("The document is posted: more attachments (for example a signed receipt) can be added; existing attachments cannot be deleted.") : L.T("Each file is at most {0} MB; you can choose several at once.", FileCenterService.MaxFileSizeBytes / (1024 * 1024)))
                             </div>
                         </div>
                     </CustomContent>
@@ -116,7 +116,7 @@
         {
             if (f.Size > FileCenterService.MaxFileSizeBytes)
             {
-                errors.Add($"{f.Name}：超过 {FileCenterService.MaxFileSizeBytes / (1024 * 1024)} MB");
+                errors.Add(L.T("{0}: over {1} MB", f.Name, FileCenterService.MaxFileSizeBytes / (1024 * 1024)));
                 continue;
             }
             try
@@ -125,10 +125,10 @@
                 await using (var s = f.OpenReadStream(FileCenterService.MaxFileSizeBytes)) await s.CopyToAsync(ms);
                 Files.AddDocFile(Book.Me, Kind, No, f.Name, f.ContentType, ms.ToArray());
             }
-            catch (Exception ex) { errors.Add($"{f.Name}：{ex.Message}"); }
+            catch (Exception ex) { errors.Add(L.T("{0}: {1}", f.Name, ex.Message)); }
         }
         _busy = false;
-        if (errors.Count > 0) _err = "没加上：" + string.Join("；", errors);
+        if (errors.Count > 0) _err = L.T("Not added: {0}", string.Join(L.T("; "), errors));
         Load();
     }
 
@@ -147,7 +147,7 @@
 
     async Task Delete(DocFileView f)
     {
-        var ok = await Dialogs.ShowMessageBoxAsync("删除附件", $"删除 {f.FileName}？", yesText: "删除", cancelText: "取消");
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete attachment"), L.T("Delete {0}?", f.FileName), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Files.Delete(Book.Me, f.Id); }

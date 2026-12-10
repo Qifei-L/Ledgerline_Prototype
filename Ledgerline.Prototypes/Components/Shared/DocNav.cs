@@ -6,7 +6,20 @@ namespace Ledgerline.Prototypes.Components.Shared;
 public record NavRow(string Table, int Count, string Href)
 {
     /// The table's short name for a collapsed summary: 总账, 客户, 明细客户, 增值税, 商品, 价值 ...
-    public string Short => Table.Replace("分类账分录", "").Replace("账户", "").Replace("分录", "");
+    public string Short => L.Norm(Table) switch
+    {
+        "G/L entries" => L.T("General ledger"),
+        "Customer ledger entry" => L.T("Customer"),
+        "Detailed customer ledger entries" => L.T("Detailed customer"),
+        "Vendor ledger entries" => L.T("Vendor"),
+        "Detailed vendor ledger entries" => L.T("Detailed vendor"),
+        "Bank account ledger entries" => L.T("Bank"),
+        "VAT entries list" => L.T("VAT"),
+        "Withholding tax entries list" => L.T("Withholding tax"),
+        "Item ledger entry" => L.T("Item"),
+        "Value entries" => L.T("Value"),
+        _ => Table,
+    };
 }
 
 public static class DocNav

@@ -4,40 +4,40 @@
 @inject ISnackbar Snackbar
 
 <MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(Code == null ? "新增币种" : $"币种 {Code}")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@(Code == null ? L.T("New currency") : L.T("Currency {0}", Code))</MudText></TitleContent>
     <DialogContent>
-        <div class="ll-loc-sec">常规</div>
+        <div class="ll-loc-sec">@L.T("Common")</div>
         <MudGrid Spacing="2">
             <MudItem xs="4">
                 @if (Code == null)
                 {
                     @* 新增：只能从 ISO 4217 币种里选（输代码或英文名搜），不让手打，免得填错代码。 *@
                     <MudAutocomplete T="IsoCurrency" Value="_pick" ValueChanged="Picked" SearchFunc="Search" ToStringFunc="@(x => x == null ? "" : $"{x.Code} {x.Name}")"
-                                     Label="币种" Required="true" Strict="false" CoerceText="true" ResetValueOnEmptyText="true" MaxItems="null"
-                                     Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" HelperText="输代码或名称搜，从列表里选">
+                                     Label="@L.T("Currency")" Required="true" Strict="false" CoerceText="true" ResetValueOnEmptyText="true" MaxItems="null"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="true" HelperText="@L.T("Type a code or name to search, then pick from the list")">
                         <ItemTemplate Context="x"><b>@x.Code</b> <span style="color:var(--ll-gray-600)">@x.Name</span></ItemTemplate>
                     </MudAutocomplete>
                 }
                 else
                 {
-                    <MudTextField T="string" Value="_f.Code" Label="币种" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="true" />
+                    <MudTextField T="string" Value="_f.Code" Label="@L.T("Currency")" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="true" />
                 }
             </MudItem>
-            <MudItem xs="5"><MudTextField T="string" @bind-Value="_f.Name" Label="名称" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
-            <MudItem xs="3"><MudNumericField T="int" @bind-Value="_f.Decimals" Label="金额小数位" Min="0" Max="4" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="5"><MudTextField T="string" @bind-Value="_f.Name" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="3"><MudNumericField T="int" @bind-Value="_f.Decimals" Label="@L.T("Amount decimals")" Min="0" Max="4" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
         </MudGrid>
-        <div class="ll-loc-sec">汇兑损益科目</div>
+        <div class="ll-loc-sec">@L.T("Exchange gain/loss account")</div>
         <MudGrid Spacing="2">
-            <MudItem xs="6"><AccountPicker @bind-Value="_f.UnrealizedGains" Label="未实现收益" /></MudItem>
-            <MudItem xs="6"><AccountPicker @bind-Value="_f.UnrealizedLosses" Label="未实现损失" /></MudItem>
-            <MudItem xs="6"><AccountPicker @bind-Value="_f.RealizedGains" Label="已实现收益" /></MudItem>
-            <MudItem xs="6"><AccountPicker @bind-Value="_f.RealizedLosses" Label="已实现损失" /></MudItem>
+            <MudItem xs="6"><AccountPicker @bind-Value="_f.UnrealizedGains" Label="@L.T("Unrealized gain")" /></MudItem>
+            <MudItem xs="6"><AccountPicker @bind-Value="_f.UnrealizedLosses" Label="@L.T("Unrealized loss")" /></MudItem>
+            <MudItem xs="6"><AccountPicker @bind-Value="_f.RealizedGains" Label="@L.T("Realized gain")" /></MudItem>
+            <MudItem xs="6"><AccountPicker @bind-Value="_f.RealizedLosses" Label="@L.T("Realized loss")" /></MudItem>
         </MudGrid>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_f.Code)">保存</MudButton>
+        <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_f.Code)">@L.T("Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -126,11 +126,11 @@
     {
         _err = null;
         var code = Code ?? (_f.Code ?? "").Trim().ToUpperInvariant();
-        if (Code == null && Existing.Contains(code)) { _err = $"币种 {code} 已经有了"; return; }
+        if (Code == null && Existing.Contains(code)) { _err = L.T("Currency {0} already exists", code); return; }
         var r = new CurrencyReq((_f.Name ?? "").Trim(), _f.Decimals, _f.UnrealizedGains, _f.RealizedGains, _f.UnrealizedLosses, _f.RealizedLosses);
         try { Finance.PutCurrency(Book.Me, code, r); }
         catch (Exception ex) when (ex is ArgumentException or ValidationDomainException) { _err = ex.Message; return; }
-        Snackbar.Add($"已保存币种 {code}", Severity.Success);
+        Snackbar.Add(L.T("Currency {0} saved", code), Severity.Success);
         await VisibleChanged.InvokeAsync(false);
         await OnSaved.InvokeAsync(code);
     }

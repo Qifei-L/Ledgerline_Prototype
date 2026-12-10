@@ -7,16 +7,16 @@
         <MudText>@_message</MudText>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => Done(LeaveChoice.Stay))">取消</MudButton>
-        <MudButton Variant="Variant.Outlined" OnClick="@(() => Done(LeaveChoice.Discard))">不保存离开</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Done(LeaveChoice.Save))">保存并离开</MudButton>
+        <MudButton OnClick="@(() => Done(LeaveChoice.Stay))">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Outlined" OnClick="@(() => Done(LeaveChoice.Discard))">@L.T("Leave without saving")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => Done(LeaveChoice.Save))">@L.T("Save and leave")</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     public enum LeaveChoice { Stay, Discard, Save }
 
-    [Parameter] public string Title { get; set; } = "还没保存";
+    [Parameter] public string Title { get; set; } = L.T("Not saved yet");
 
     bool _open;
     string _message = "";

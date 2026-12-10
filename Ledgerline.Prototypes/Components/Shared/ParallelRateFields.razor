@@ -12,10 +12,10 @@
     var typed = Values != null && Values.TryGetValue(p.Currency, out var tv) ? tv : (decimal?)null;
     if (ReadOnly)
     {
-        if (typed != null) { <Field Label="@($"{p.Currency} 汇率（手填）")" Value="@($"1 {p.BaseCurrency} = {typed.Value.ToString("#,0.######")} {p.Currency}")" /> }
+        if (typed != null) { <Field Label="@(L.T("{0} rate (manual)", p.Currency))" Value="@($"1 {p.BaseCurrency} = {typed.Value.ToString("#,0.######")} {p.Currency}")" /> }
         continue;
     }
-    <MudNumericField T="decimal?" Value="typed" ValueChanged="@(v => Changed(p, v))" Label="@($"{p.Currency} 汇率")"
+    <MudNumericField T="decimal?" Value="typed" ValueChanged="@(v => Changed(p, v))" Label="@(L.T("{0} rate", p.Currency))"
                      Placeholder="@p.Rate?.ToString("#,0.######")" Disabled="Disabled" Min="0" HideSpinButtons="true" Immediate="false"
                      HelperText="@Helper(p, typed)" Variant="Variant.Outlined" Margin="Margin.Dense" />
 }
@@ -42,11 +42,11 @@
     {
         var fmt = $"N{p.Decimals}";
         var rate = typed == null
-            ? (p.Rate == null ? $"汇率表里没有 {p.Date:yyyy-MM-dd} 的汇率，请填写" : $"按汇率表 {p.Rate.Value.ToString("#,0.######")}")
-            : $"手填；汇率表为 {p.Rate?.ToString("#,0.######") ?? "—"}";
+            ? (p.Rate == null ? L.T("The rate table has no rate for {0:yyyy-MM-dd}; please enter one", p.Date) : L.T("Per rate table {0}", p.Rate.Value.ToString("#,0.######")))
+            : L.T("Entered by hand; rate table is {0}", p.Rate?.ToString("#,0.######") ?? "—");
         var t = Totals?.FirstOrDefault(x => x.Currency == p.Currency);
-        var sums = t == null ? "" : $"；{p.Currency} 合计 {t.Gross.ToString(fmt)}，税额 {t.Tax.ToString(fmt)}";
-        return $"1 {p.BaseCurrency} = ? {p.Currency}，{rate}{sums}";
+        var sums = t == null ? "" : L.T("; {0} total {1}, tax {2}", p.Currency, t.Gross.ToString(fmt), t.Tax.ToString(fmt));
+        return L.T("1 {0} = ? {1}, {2}{3}", p.BaseCurrency, p.Currency, rate, sums);
     }
 
     Task Changed(ParallelRatePick p, decimal? v)

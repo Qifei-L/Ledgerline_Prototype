@@ -7,18 +7,18 @@
    已过账的单据只读打开（ReadOnly）。计划和过账用同一个算法试算；过账时按这一行的不含税本位币金额分期。 *@
 
 <MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">递延@(string.IsNullOrWhiteSpace(What) ? "" : $" · {What}")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Deferral: {0}", string.IsNullOrWhiteSpace(What) ? "" : $" · {What}")</MudText></TitleContent>
     <DialogContent>
         @{ var page = Page(); var tpl = page.Templates.FirstOrDefault(t => t.Code == _code); }
         @if (page.Templates.Count == 0)
         {
-            <MudAlert Severity="Severity.Info" Dense="true">还没有递延模板。<MudLink Href="/gl/deferral-templates" Typo="Typo.inherit">去建一个</MudLink></MudAlert>
+            <MudAlert Severity="Severity.Info" Dense="true">@L.T("There is no deferral template yet.")<MudLink Href="/gl/deferral-templates" Typo="Typo.inherit">@L.T("Create one")</MudLink></MudAlert>
         }
         else
         {
             <MudGrid Spacing="2">
                 <MudItem xs="12">
-                    <MudSelect T="string" Value="_code" ValueChanged="PickTemplate" Label="递延模板" Clearable="true" Disabled="ReadOnly" Placeholder="不递延"
+                    <MudSelect T="string" Value="_code" ValueChanged="PickTemplate" Label="@L.T("Deferral template")" Clearable="true" Disabled="ReadOnly" Placeholder="@L.T("No deferral")"
                                Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var t in page.Templates) { <MudSelectItem T="string" Value="t.Code">@t.Code @t.Description</MudSelectItem> }
                     </MudSelect>
@@ -26,13 +26,13 @@
                 @if (tpl != null)
                 {
                     <MudItem xs="12">
-                        <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">递延科目 @tpl.AccountLabel · 模板 @tpl.Periods 期，从@(tpl.StartText)开始</MudText>
+                        <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@L.T("Deferral account {0} · template {1} periods, starting {2}", tpl.AccountLabel, tpl.Periods, tpl.StartText)</MudText>
                     </MudItem>
                     <MudItem xs="6">
-                        <DateField Value="_start" ValueChanged="@(d => _start = d)" Label="开始日期（空 = 按模板）" Width="100%" Disabled="ReadOnly" />
+                        <DateField Value="_start" ValueChanged="@(d => _start = d)" Label="@L.T("Start date (blank = per template)")" Width="100%" Disabled="ReadOnly" />
                     </MudItem>
                     <MudItem xs="6">
-                        <MudNumericField T="int?" Value="_periods" ValueChanged="@(v => _periods = v)" Label="期数（月，空 = 按模板）" Min="1" Max="600" HideSpinButtons="true"
+                        <MudNumericField T="int?" Value="_periods" ValueChanged="@(v => _periods = v)" Label="@L.T("Periods (months, blank = per template)")" Min="1" Max="600" HideSpinButtons="true"
                                          Immediate="true" Disabled="ReadOnly" Variant="Variant.Outlined" Margin="Margin.Dense" />
                     </MudItem>
                 }
@@ -46,12 +46,12 @@
                 }
                 else
                 {
-                    <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">递延计划（@plan.Periods.Count 期）</MudText>
+                    <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">@L.T("Deferral schedule ({0} periods)", plan.Periods.Count)</MudText>
                     <MudTable T="DeferralPeriodView" Items="plan.Periods" Dense="true" Hover="true" Elevation="0" Height="300px" FixedHeader="true">
                         <HeaderContent>
-                            <MudTh Style="width:60px">期</MudTh>
-                            <MudTh>确认日期</MudTh>
-                            <MudTh Style="text-align:right">金额</MudTh>
+                            <MudTh Style="width:60px">@L.T("periods")</MudTh>
+                            <MudTh>@L.T("Recognition date")</MudTh>
+                            <MudTh Style="text-align:right">@L.T("Amount")</MudTh>
                         </HeaderContent>
                         <RowTemplate>
                             <MudTd>@context.No</MudTd>
@@ -60,12 +60,12 @@
                         </RowTemplate>
                         <FooterContent>
                             <MudTd></MudTd>
-                            <MudTd>合计</MudTd>
+                            <MudTd>@L.T("Total")</MudTd>
                             <MudTd Style="text-align:right"><b>@plan.Periods.Sum(p => p.Amount).ToString("N2")</b></MudTd>
                         </FooterContent>
                     </MudTable>
                     <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
-                        这里按行上的金额试算。过账时按这一行的不含税金额（本位币）分期：过账当天整行金额记到递延科目，每期再转回这一行的科目，各期分录一次记好。
+                        @L.T("This is a trial calculation on the line amount. On posting, the line's amount excluding tax (local currency) is spread over periods: on the posting day the whole line amount goes to the deferral account, then each period moves it back to this line's account; all period entries are recorded at once.")
                     </MudText>
                 }
             }
@@ -74,12 +74,12 @@
     <DialogActions>
         @if (ReadOnly)
         {
-            <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">关闭</MudButton>
+            <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">@L.T("Close")</MudButton>
         }
         else
         {
-            <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Done">完成</MudButton>
+            <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">@L.T("Cancel")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Done">@L.T("Done")</MudButton>
         }
     </DialogActions>
 </MudDialog>
@@ -130,7 +130,7 @@
 
     /// The line's short text: 递延 T12 · 12 期 · 2026-12-09 起 (blank when the line is not deferred).
     public static string Summary(string? template, DateTime? start, int? periods) => template == null ? ""
-        : $"递延 {template}{(periods is { } n ? $" · {n} 期" : "")}{(start is { } s ? $" · {s:yyyy-MM-dd} 起" : "")}";
+        : L.T("Deferral {0}{1}{2}", template, (periods is { } n ? L.T(" · {0} periods", n) : ""), (start is { } s ? L.T(" · from {0:yyyy-MM-dd}", s) : ""));
 
     async Task Done()
     {

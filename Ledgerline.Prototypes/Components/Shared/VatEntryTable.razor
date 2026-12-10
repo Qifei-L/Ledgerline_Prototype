@@ -27,33 +27,33 @@
             names.Acc(v.AccountId)),
             (IEqualityComparer<VatEntry>)ReferenceEqualityComparer.Instance);
     }
-    static string Unrealized(VatEntry v) => v.IsUnrealized ? $"{v.UnrealizedAmount:N2}（剩 {v.RemainingUnrealizedAmount:N2}）" : v.UnrealizedEntryNo != 0 ? $"实现 #{v.UnrealizedEntryNo}" : "";
+    static string Unrealized(VatEntry v) => v.IsUnrealized ? L.T("{0:N2} ({1:N2} left)", v.UnrealizedAmount, v.RemainingUnrealizedAmount) : v.UnrealizedEntryNo != 0 ? L.T("Realization #{0}", v.UnrealizedEntryNo) : "";
 
     List<DataCol<VatEntry>> Cols => _cols ??= WithParallel(
     [
-        DataCol<VatEntry>.Int("no", "序号", v => v.No, Id: true),
-        DataCol<VatEntry>.Date("vatDate", "增值税日期", v => v.VatDate),
-        DataCol<VatEntry>.Date("postingDate", "过账日期", v => v.PostingDate, Default: false),
-        DataCol<VatEntry>.Text("docType", "单据类型", v => v.DocType, Default: false),
-        DataCol<VatEntry>.Text("doc", "单据号", v => v.DocNo, MinWidth: 100, Href: v => v.DocId != 0 ? $"/gl/doc/{v.DocId}" : $"/gl/entries?register={v.RegisterNo}"),
-        DataCol<VatEntry>.Text("type", "类型", v => v.Type.Text()),
-        DataCol<VatEntry>.Money("base", "税基", v => v.Base),
-        DataCol<VatEntry>.Money("amount", "税额", v => v.Amount),
-        DataCol<VatEntry>.Money("nd", "不可抵扣", v => v.NonDeductible, Default: false, BlankZero: true),
-        DataCol<VatEntry>.Text("tax", "税码", v => _x[v].TaxCode),
-        DataCol<VatEntry>.Text("taxName", "税种名称", v => _x[v].TaxName, Default: false),
-        DataCol<VatEntry>.Text("tags", "标签", v => string.Join(" ", v.Tags)),
-        DataCol<VatEntry>.Int("rep", "分配行", v => v.RepIndex + 1, Default: false, Id: true),
-        DataCol<VatEntry>.Text("unreal", "未实现税额", v => Unrealized(v), Default: false, MinWidth: 110),
-        DataCol<VatEntry>.Text("paidWith", "缴税单据", v => v.PaidWith, Default: false),
-        DataCol<VatEntry>.Text("calc", "计税方式", v => v.AmountType.Text(), Default: false),
-        DataCol<VatEntry>.Text("contact", "开票客户 / 付款供应商", v => _x[v].Contact, MinWidth: 120),
-        DataCol<VatEntry>.Text("regNo", "税号", v => v.VatRegNo, Default: false, MinWidth: 120),
-        DataCol<VatEntry>.Text("account", "科目", v => _x[v].Account, Default: false, MinWidth: 160),
-        DataCol<VatEntry>.Text("closed", "已结", v => v.Closed ? "是" : ""),
-        DataCol<VatEntry>.Text("closedBy", "结算分录号", v => v.ClosedByNo != 0 && v.ClosedByNo != v.No ? "#" + v.ClosedByNo : "", Default: false,
+        DataCol<VatEntry>.Int("no", L.T("Seq. no."), v => v.No, Id: true),
+        DataCol<VatEntry>.Date("vatDate", L.T("VAT date"), v => v.VatDate),
+        DataCol<VatEntry>.Date("postingDate", L.T("Posting date"), v => v.PostingDate, Default: false),
+        DataCol<VatEntry>.Text("docType", L.T("Document type"), v => v.DocType, Default: false),
+        DataCol<VatEntry>.Text("doc", L.T("Document no."), v => v.DocNo, MinWidth: 100, Href: v => v.DocId != 0 ? $"/gl/doc/{v.DocId}" : $"/gl/entries?register={v.RegisterNo}"),
+        DataCol<VatEntry>.Text("type", L.T("Type"), v => v.Type.Text()),
+        DataCol<VatEntry>.Money("base", L.T("Tax base"), v => v.Base),
+        DataCol<VatEntry>.Money("amount", L.T("Tax amount"), v => v.Amount),
+        DataCol<VatEntry>.Money("nd", L.T("Non-deductible"), v => v.NonDeductible, Default: false, BlankZero: true),
+        DataCol<VatEntry>.Text("tax", L.T("Tax code"), v => _x[v].TaxCode),
+        DataCol<VatEntry>.Text("taxName", L.T("Tax type name"), v => _x[v].TaxName, Default: false),
+        DataCol<VatEntry>.Text("tags", L.T("Tag"), v => string.Join(" ", v.Tags)),
+        DataCol<VatEntry>.Int("rep", L.T("Allocation lines"), v => v.RepIndex + 1, Default: false, Id: true),
+        DataCol<VatEntry>.Text("unreal", L.T("Unrealized tax amount"), v => Unrealized(v), Default: false, MinWidth: 110),
+        DataCol<VatEntry>.Text("paidWith", L.T("Tax payment document"), v => v.PaidWith, Default: false),
+        DataCol<VatEntry>.Text("calc", L.T("Tax method"), v => v.AmountType.Text(), Default: false),
+        DataCol<VatEntry>.Text("contact", L.T("Invoiced customer / paid vendor"), v => _x[v].Contact, MinWidth: 120),
+        DataCol<VatEntry>.Text("regNo", L.T("Tax no."), v => v.VatRegNo, Default: false, MinWidth: 120),
+        DataCol<VatEntry>.Text("account", L.T("Account"), v => _x[v].Account, Default: false, MinWidth: 160),
+        DataCol<VatEntry>.Text("closed", L.T("Settled (alias)"), v => v.Closed ? L.T("Yes") : ""),
+        DataCol<VatEntry>.Text("closedBy", L.T("Settlement entry no."), v => v.ClosedByNo != 0 && v.ClosedByNo != v.No ? "#" + v.ClosedByNo : "", Default: false,
             Href: v => $"/tax/entries?no={v.ClosedByNo}"),
-        DataCol<VatEntry>.Text("reversal", "冲销", v => v.ReversalOfNo != 0 ? "冲 #" + v.ReversalOfNo : v.ReversedByNo != 0 ? "被 #" + v.ReversedByNo + " 冲" : "", Default: false),
+        DataCol<VatEntry>.Text("reversal", L.T("Reversal"), v => v.ReversalOfNo != 0 ? L.T("Reverses #{0}", v.ReversalOfNo) : v.ReversedByNo != 0 ? L.T("Reversed by #{0}", v.ReversedByNo) : "", Default: false),
     ]);
     List<DataCol<VatEntry>>? _cols;
 
@@ -69,8 +69,8 @@
             var slot = p.Slot;
             return new[]
             {
-                DataCol<VatEntry>.Number($"parBase{slot}", $"{p.Currency} 税基", v => v.Par(VatAmountType.Base, slot), Format: $"N{p.Decimals}", Sum: true, MinWidth: 110),
-                DataCol<VatEntry>.Number($"parAmount{slot}", $"{p.Currency} 税额", v => v.Par(VatAmountType.Amount, slot), Format: $"N{p.Decimals}", Sum: true, MinWidth: 110),
+                DataCol<VatEntry>.Number($"parBase{slot}", L.T("{0} tax base", p.Currency), v => v.Par(VatAmountType.Base, slot), Format: $"N{p.Decimals}", Sum: true, MinWidth: 110),
+                DataCol<VatEntry>.Number($"parAmount{slot}", L.T("{0} tax amount", p.Currency), v => v.Par(VatAmountType.Amount, slot), Format: $"N{p.Decimals}", Sum: true, MinWidth: 110),
             };
         }));
         return cols;

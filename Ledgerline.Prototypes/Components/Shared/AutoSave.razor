@@ -29,9 +29,9 @@
 
     string Text => _state switch
     {
-        SaveState.Pending => "正在保存…",
-        SaveState.Saved => "已保存",
-        SaveState.Failed => $"保存失败：{_error}",
+        SaveState.Pending => L.T("Saving..."),
+        SaveState.Saved => L.T("Saved"),
+        SaveState.Failed => L.T("Save failed: {0}", _error),
         _ => ""
     };
 

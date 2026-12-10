@@ -2,7 +2,7 @@
 @if (Drill.Count > 0)
 {
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Wrap="Wrap.Wrap" Class="mb-2">
-        <MudText Typo="Typo.caption">分析钻取：</MudText>
+        <MudText Typo="Typo.caption">@L.T("Analysis drill-down:")</MudText>
         @foreach (var (field, values) in Drill)
         {
             var f = field;
@@ -10,7 +10,7 @@
                 @field = @string.Join(" | ", values.Take(4))@(values.Count > 4 ? "…" : "")
             </MudChip>
         }
-        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="Clear">全部清除</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="Clear">@L.T("Clear all")</MudButton>
     </MudStack>
 }
 

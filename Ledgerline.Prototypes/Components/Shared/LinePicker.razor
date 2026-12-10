@@ -14,16 +14,16 @@
         {
         <div class="px-2 pt-2 pb-1">
             <MudToggleGroup T="string" Value="_filter" ValueChanged="FilterChanged" Size="Size.Small" Color="Color.Primary">
-                <MudToggleItem T="string" Value="@All" Text="全部" />
-                <MudToggleItem T="string" Value="@("Item")" Text="商品" />
+                <MudToggleItem T="string" Value="@All" Text="@L.T("All")" />
+                <MudToggleItem T="string" Value="@("Item")" Text="@L.T("Item")" />
                 @if (Charges != null)
                 {
-                    <MudToggleItem T="string" Value="@("Charge")" Text="附加费" />
+                    <MudToggleItem T="string" Value="@("Charge")" Text="@L.T("Item charge")" />
                 }
-                <MudToggleItem T="string" Value="@("Account")" Text="科目" />
+                <MudToggleItem T="string" Value="@("Account")" Text="@L.T("Account")" />
                 @if (FullTaxes != null)
                 {
-                    <MudToggleItem T="string" Value="@("FullTax")" Text="全额税" />
+                    <MudToggleItem T="string" Value="@("FullTax")" Text="@L.T("Full tax")" />
                 }
             </MudToggleGroup>
         </div>
@@ -66,7 +66,7 @@
     string _filter = All;
     MudAutocomplete<LinePick>? _ac;
 
-    static string KindText(string kind) => kind switch { "Item" => "商品", "Charge" => "附加费", "FullTax" => "全额税", _ => "科目" };
+    static string KindText(string kind) => kind switch { "Item" => L.T("Item"), "Charge" => L.T("Item charge"), "FullTax" => L.T("Full tax"), _ => L.T("Account") };
 
     LinePick? Current => FullTax != null ? FullPick(FullTax) : Kind switch
     {

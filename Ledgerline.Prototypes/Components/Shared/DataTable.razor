@@ -22,34 +22,34 @@
             <div class="ll-dt-bar">
                 @if (Toolbar != null) { <div class="ll-dt-sum">@Toolbar</div> }
                 else { <MudSpacer /> }
-                <span class="ll-dt-cnt">共 @Count().ToString("N0") 行</span>
+                <span class="ll-dt-cnt">@L.T("{0} rows in total", Count().ToString("N0"))</span>
                 @if (HasActiveFilters)
                 {
-                    <button type="button" class="ll-dt-clear-btn" @onclick="ClearAllFilters" title="清除当前搜索、分组与列筛选">
-                        清除筛选
+                    <button type="button" class="ll-dt-clear-btn" @onclick="ClearAllFilters" title="@L.T("Clear the current search, grouping and column filters")">
+                        @L.T("Clear filters")
                     </button>
                 }
                 @if (Search)
                 {
-                    <MudTextField T="string" Value="_search" ValueChanged="OnSearch" Placeholder="搜索..." Immediate="true" DebounceInterval="200" Clearable="true"
+                    <MudTextField T="string" Value="_search" ValueChanged="OnSearch" Placeholder="@L.T("Search...")" Immediate="true" DebounceInterval="200" Clearable="true"
                                   Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Variant="Variant.Outlined" Margin="Margin.Dense"
                                   Class="ll-dt-search" />
                 }
-                <div class="ll-dt-density" role="group" aria-label="行高">
-                    <button type="button" class="@(_density == "compact" ? "active" : "")" @onclick="@(() => SetDensity("compact"))" title="行高：紧凑" aria-label="行高：紧凑"><MudIcon Icon="@Icons.Material.Outlined.DensitySmall" Size="Size.Small" /></button>
-                    <button type="button" class="@(_density == "normal" ? "active" : "")" @onclick="@(() => SetDensity("normal"))" title="行高：标准" aria-label="行高：标准"><MudIcon Icon="@Icons.Material.Outlined.DensityMedium" Size="Size.Small" /></button>
-                    <button type="button" class="@(_density == "roomy" ? "active" : "")" @onclick="@(() => SetDensity("roomy"))" title="行高：宽松" aria-label="行高：宽松"><MudIcon Icon="@Icons.Material.Outlined.DensityLarge" Size="Size.Small" /></button>
+                <div class="ll-dt-density" role="group" aria-label="@L.T("Row height")">
+                    <button type="button" class="@(_density == "compact" ? "active" : "")" @onclick="@(() => SetDensity("compact"))" title="@L.T("Row height: compact")" aria-label="@L.T("Row height: compact")"><MudIcon Icon="@Icons.Material.Outlined.DensitySmall" Size="Size.Small" /></button>
+                    <button type="button" class="@(_density == "normal" ? "active" : "")" @onclick="@(() => SetDensity("normal"))" title="@L.T("Row height: standard")" aria-label="@L.T("Row height: standard")"><MudIcon Icon="@Icons.Material.Outlined.DensityMedium" Size="Size.Small" /></button>
+                    <button type="button" class="@(_density == "roomy" ? "active" : "")" @onclick="@(() => SetDensity("roomy"))" title="@L.T("Row height: relaxed")" aria-label="@L.T("Row height: relaxed")"><MudIcon Icon="@Icons.Material.Outlined.DensityLarge" Size="Size.Small" /></button>
                 </div>
                 @if (ServerData == null)
                 {
-                    <MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" OnClick="ExportCsv" aria-label="导出 CSV" title="导出当前筛选结果为 CSV（支持 Excel 打开）" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" OnClick="ExportCsv" aria-label="@L.T("Export CSV")" title="@L.T("Export the current filtered result as CSV (opens in Excel)")" />
                 }
                 @if (Groupable)
                 {
                     <MudMenu Icon="@Icons.Material.Outlined.AccountTree" Size="Size.Small" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
-                             aria-label="分组" title="分组">
-                        <MudText Typo="Typo.caption" Class="px-4 pt-2 d-block">按列分组</MudText>
-                        <MudMenuItem OnClick="@(() => SetGroup(null))" Icon="@(_groupBy == null ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked)">不分组</MudMenuItem>
+                             aria-label="@L.T("Grouping")" title="@L.T("Grouping")">
+                        <MudText Typo="Typo.caption" Class="px-4 pt-2 d-block">@L.T("Group by column")</MudText>
+                        <MudMenuItem OnClick="@(() => SetGroup(null))" Icon="@(_groupBy == null ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked)">@L.T("No grouping")</MudMenuItem>
                         @foreach (var c in Columns.Where(c => c.Kind is ColKind.Text or ColKind.Date))
                         {
                             var key = c.Key;
@@ -60,8 +60,8 @@
                 @if (ColumnChooser)
                 {
                     <MudMenu Icon="@Icons.Material.Outlined.ViewColumn" Size="Size.Small" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
-                             aria-label="选择列" title="选择列">
-                        <MudText Typo="Typo.caption" Class="px-4 pt-2 d-block">选择列@(string.IsNullOrEmpty(PageKey) ? "" : "（本页记住）")</MudText>
+                             aria-label="@L.T("Choose columns")" title="@L.T("Choose columns")">
+                        <MudText Typo="Typo.caption" Class="px-4 pt-2 d-block">@L.T("Choose columns{0}", string.IsNullOrEmpty(PageKey) ? "" : L.T("(remembered on this page)"))</MudText>
                         @foreach (var c in Columns)
                         {
                             var key = c.Key;
@@ -69,7 +69,7 @@
                                          Icon="@(Visible.Contains(key) ? Icons.Material.Filled.CheckBox : Icons.Material.Filled.CheckBoxOutlineBlank)">@c.Title</MudMenuItem>
                         }
                         <MudDivider />
-                        <MudMenuItem OnClick="ResetCols">恢复默认列</MudMenuItem>
+                        <MudMenuItem OnClick="ResetCols">@L.T("Restore default columns")</MudMenuItem>
                     </MudMenu>
                 }
             </div>
@@ -125,7 +125,7 @@
         }
     </Columns>
     <NoRecordsContent><span class="ll-dt-empty">@Empty</span></NoRecordsContent>
-    <LoadingContent><span class="ll-dt-empty">加载中…</span></LoadingContent>
+    <LoadingContent><span class="ll-dt-empty">@L.T("Loading...")</span></LoadingContent>
     <PagerContent>
         @if (Paging)
         {
@@ -135,17 +135,17 @@
             {
                 var cur = Math.Min(_grid?.CurrentPage ?? 0, pages - 1) + 1;
                 <div class="ll-dt-pager">
-                    <span>每页</span>
+                    <span>@L.T("Per page")</span>
                     <MudSelect T="int" Value="_rowsPerPage" ValueChanged="SetRowsPerPage" Dense="true" Margin="Margin.Dense" Variant="Variant.Text" Class="ll-dt-size">
                         @foreach (var n in PageSizes) { <MudSelectItem T="int" Value="n">@n</MudSelectItem> }
                     </MudSelect>
-                    <span>行</span>
+                    <span>@L.T("Rows")</span>
                     <MudSpacer />
-                    <MudIconButton Icon="@Icons.Material.Filled.FirstPage" Size="Size.Small" Disabled="@(cur <= 1)" OnClick="@(() => Go(Page.First))" aria-label="第一页" />
-                    <MudIconButton Icon="@Icons.Material.Filled.NavigateBefore" Size="Size.Small" Disabled="@(cur <= 1)" OnClick="@(() => Go(Page.Previous))" aria-label="上一页" />
-                    <span class="ll-dt-page">第 @cur/@pages 页</span>
-                    <MudIconButton Icon="@Icons.Material.Filled.NavigateNext" Size="Size.Small" Disabled="@(cur >= pages)" OnClick="@(() => Go(Page.Next))" aria-label="下一页" />
-                    <MudIconButton Icon="@Icons.Material.Filled.LastPage" Size="Size.Small" Disabled="@(cur >= pages)" OnClick="@(() => Go(Page.Last))" aria-label="最后一页" />
+                    <MudIconButton Icon="@Icons.Material.Filled.FirstPage" Size="Size.Small" Disabled="@(cur <= 1)" OnClick="@(() => Go(Page.First))" aria-label="@L.T("First page")" />
+                    <MudIconButton Icon="@Icons.Material.Filled.NavigateBefore" Size="Size.Small" Disabled="@(cur <= 1)" OnClick="@(() => Go(Page.Previous))" aria-label="@L.T("Previous page")" />
+                    <span class="ll-dt-page">@L.T("Page {0}/{1}", cur, pages)</span>
+                    <MudIconButton Icon="@Icons.Material.Filled.NavigateNext" Size="Size.Small" Disabled="@(cur >= pages)" OnClick="@(() => Go(Page.Next))" aria-label="@L.T("Next page")" />
+                    <MudIconButton Icon="@Icons.Material.Filled.LastPage" Size="Size.Small" Disabled="@(cur >= pages)" OnClick="@(() => Go(Page.Last))" aria-label="@L.T("Last page")" />
                 </div>
             }
         }
@@ -184,7 +184,7 @@
     [Parameter] public int PageSize { get; set; } = 50;
     /// Tallest the table gets before it scrolls inside ("none" = natural page flow, single scrollbar).
     [Parameter] public string MaxHeight { get; set; } = "none";
-    [Parameter] public string Empty { get; set; } = "无数据";
+    [Parameter] public string Empty { get; set; } = L.T("No data");
     [Parameter] public string? Class { get; set; }
     [Parameter] public string? Style { get; set; }
 
@@ -257,7 +257,7 @@
         foreach (var r in rows)
             sb.AppendLine(string.Join(",", visibleCols.Select(c => Esc(c.Text(r)))));
         var name = $"{(string.IsNullOrWhiteSpace(PageKey) ? "export" : PageKey)}_{Ledger.Today(Book.Me):yyyyMMdd}.csv";
-        Output.Exported(Book.Me, PageMap.Page(PageMap.KeyOf(Nav.Uri))?.Name ?? "清单", name);
+        Output.Exported(Book.Me, PageMap.Page(PageMap.KeyOf(Nav.Uri))?.Name ?? L.T("List"), name);
         await JS.InvokeVoidAsync("llDownloadCsv", name, sb.ToString());
     }
 
@@ -373,7 +373,7 @@
     {
         var rows = g.Grouping.ToList();
         var key = rows.Count > 0 ? c.Text(rows[0]) : "";
-        <span class="ll-dt-group"><b>@c.Title：@(key == "" ? "（空）" : key)</b><span class="n">@rows.Count 行</span>
+        <span class="ll-dt-group"><b>@L.T("{0}: {1}", c.Title, key == "" ? L.T("(empty)") : key)</b><span class="n">@L.T("{0} rows", rows.Count)</span>
             @foreach (var s in Columns.Where(x => x.Sum && Visible.Contains(x.Key)))
             {
                 <span class="n">@s.Title <span class="ll-num">@s.TotalOf(rows)</span></span>

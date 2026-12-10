@@ -4,14 +4,14 @@
    （OnDone），取消就不变。不拦任何东西：没分完、分超了只标红，过账时按分摊规则检查。 *@
 
 <MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="@(new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">分摊附加费 @Charge</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Allocate charge {0}", Charge)</MudText></TitleContent>
     <DialogContent>
         <div class="d-flex align-center flex-wrap gap-3 mb-3">
             <MudToggleGroup T="ChargeAssignMethod?" Value="_method" ValueChanged="@(v => _method = v)" Color="Color.Primary" Size="Size.Small" Outlined="true">
                 @foreach (var m in Methods) { <MudToggleItem Value="m" Text="@Label(m)" /> }
             </MudToggleGroup>
             <MudSpacer />
-            <MudTextField T="string" @bind-Value="_q" Placeholder="搜单号、供应商或商品" Immediate="true" Clearable="true"
+            <MudTextField T="string" @bind-Value="_q" Placeholder="@L.T("Search by document no., vendor or item")" Immediate="true" Clearable="true"
                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:280px" />
         </div>
@@ -19,11 +19,11 @@
         {
             <MudTable T="InboundEntryPick" Items="ShownEntries()" Dense="true" Hover="true" Elevation="0" Height="420px" FixedHeader="true" Class="ll-apply-table">
                 <HeaderContent>
-                    <MudTh>单据号</MudTh>
-                    <MudTh>过账日期</MudTh>
-                    <MudTh>商品</MudTh>
-                    <MudTh Style="text-align:right">入库数量</MudTh>
-                    <MudTh Style="text-align:right;width:150px">分摊数量</MudTh>
+                    <MudTh>@L.T("Document no.")</MudTh>
+                    <MudTh>@L.T("Posting date")</MudTh>
+                    <MudTh>@L.T("Item")</MudTh>
+                    <MudTh Style="text-align:right">@L.T("Received quantity")</MudTh>
+                    <MudTh Style="text-align:right;width:150px">@L.T("Allocated quantity")</MudTh>
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd>@context.DocNo</MudTd>
@@ -35,7 +35,7 @@
                                          Min="0" HideSpinButtons="true" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
                     </MudTd>
                 </RowTemplate>
-                <NoRecordsContent><MudText Typo="Typo.body2">没有采购入库分录</MudText></NoRecordsContent>
+                <NoRecordsContent><MudText Typo="Typo.body2">@L.T("No purchase receipt entries")</MudText></NoRecordsContent>
             </MudTable>
         }
         else
@@ -43,11 +43,11 @@
             <MudTable T="InboundDocPick" Items="ShownDocs()" Dense="true" Hover="true" Elevation="0" Height="420px" FixedHeader="true" Class="ll-apply-table">
                 <HeaderContent>
                     <MudTh Style="width:40px"></MudTh>
-                    <MudTh>单据号</MudTh>
-                    <MudTh>类型</MudTh>
-                    <MudTh>供应商</MudTh>
-                    <MudTh>过账日期</MudTh>
-                    @if (Entries != null) { <MudTh>商品</MudTh> }
+                    <MudTh>@L.T("Document no.")</MudTh>
+                    <MudTh>@L.T("Type")</MudTh>
+                    <MudTh>@L.T("Vendor")</MudTh>
+                    <MudTh>@L.T("Posting date")</MudTh>
+                    @if (Entries != null) { <MudTh>@L.T("Item")</MudTh> }
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd><MudCheckBox T="bool" Value="@_to.Contains(context.No)" ValueChanged="@(v => Tick(context.No, v))" Size="Size.Small" Dense="true" /></MudTd>
@@ -57,7 +57,7 @@
                     <MudTd>@context.Date</MudTd>
                     @if (Entries != null) { <MudTd>@ItemsOf(context.No)</MudTd> }
                 </RowTemplate>
-                <NoRecordsContent><MudText Typo="Typo.body2">没有已过账的收货单或采购发票</MudText></NoRecordsContent>
+                <NoRecordsContent><MudText Typo="Typo.body2">@L.T("No posted receipts or purchase invoices")</MudText></NoRecordsContent>
             </MudTable>
         }
     </DialogContent>
@@ -67,21 +67,21 @@
             {
                 var given = _assigns.Values.Sum();
                 var rest = Qty - given;
-                <MudText Typo="Typo.body2">附加费数量 <b>@Qty.ToString("0.#####")</b></MudText>
-                <MudText Typo="Typo.body2">已分 <b>@given.ToString("0.#####")</b></MudText>
-                <MudText Typo="Typo.body2" Color="@(rest != 0 ? Color.Error : Color.Default)">剩余 <b>@rest.ToString("0.#####")</b></MudText>
+                <MudText Typo="Typo.body2">@L.T("Charge quantity") <b>@Qty.ToString("0.#####")</b></MudText>
+                <MudText Typo="Typo.body2">@L.T("Allocated") <b>@given.ToString("0.#####")</b></MudText>
+                <MudText Typo="Typo.body2" Color="@(rest != 0 ? Color.Error : Color.Default)">@L.T("Remaining") <b>@rest.ToString("0.#####")</b></MudText>
             }
             else if (_method == null)
             {
-                <MudText Typo="Typo.body2" Color="Color.Warning">还没选分摊方式</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Warning">@L.T("No allocation method chosen yet")</MudText>
             }
             else
             {
-                <MudText Typo="Typo.body2" Color="@(_to.Count == 0 ? Color.Warning : Color.Default)">@Label(_method)到 <b>@_to.Count</b> 张单据</MudText>
+                <MudText Typo="Typo.body2" Color="@(_to.Count == 0 ? Color.Warning : Color.Default)">@L.T("{0} to", Label(_method)) <b>@_to.Count</b> @L.T("docs")</MudText>
             }
         </div>
-        <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Done">完成</MudButton>
+        <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Done">@L.T("Done")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -127,22 +127,22 @@
 
     public static string Label(ChargeAssignMethod? m) => m switch
     {
-        ChargeAssignMethod.Equally => "平均分摊", ChargeAssignMethod.Amount => "按金额分摊", ChargeAssignMethod.Weight => "按重量分摊",
-        ChargeAssignMethod.Volume => "按体积分摊", ChargeAssignMethod.Manual => "逐条分摊", _ => ""
+        ChargeAssignMethod.Equally => L.T("Spread equally"), ChargeAssignMethod.Amount => L.T("Spread by amount"), ChargeAssignMethod.Weight => L.T("Spread by weight"),
+        ChargeAssignMethod.Volume => L.T("Spread by volume"), ChargeAssignMethod.Manual => L.T("Line-by-line assignments"), _ => ""
     };
 
     /// The line's button text and whether it is done: 去分摊 / 平均 · 2 张 / 逐条 3/5.
     public static (string Text, bool Done) Status(ChargeAssignMethod? m, int docs, decimal given, decimal qty) => m switch
     {
-        null or ChargeAssignMethod.None => ("去分摊", false),
-        ChargeAssignMethod.Manual => ($"逐条 {given:0.#####}/{qty:0.#####}", given == qty && qty != 0),
-        _ => ($"{Label(m).Replace("分摊", "")} · {docs} 张", docs > 0)
+        null or ChargeAssignMethod.None => (L.T("Go to allocation"), false),
+        ChargeAssignMethod.Manual => (L.T("One by one {0:0.#####}/{1:0.#####}", given, qty), given == qty && qty != 0),
+        _ => (L.T("{0} · {1} documents", Label(m).Replace(L.T("Allocation"), ""), docs), docs > 0)
     };
 
     bool Hit(params string?[] texts) =>
         string.IsNullOrWhiteSpace(_q) || texts.Any(t => t != null && t.Contains(_q.Trim(), StringComparison.OrdinalIgnoreCase));
 
-    string ItemsOf(string doc) => string.Join("、", (Entries ?? []).Where(e => e.DocNo == doc).Select(e => e.Item).Distinct());
+    string ItemsOf(string doc) => string.Join(L.T(" / "), (Entries ?? []).Where(e => e.DocNo == doc).Select(e => e.Item).Distinct());
 
     List<InboundDocPick> ShownDocs() => Docs.Where(d => _to.Contains(d.No) || Hit(d.No, d.Contact, Entries == null ? null : ItemsOf(d.No)))
         .OrderByDescending(d => d.Date).ThenByDescending(d => d.No).ToList();

@@ -13,7 +13,7 @@
 @code {
     [Parameter] public string? Value { get; set; }
     [Parameter] public EventCallback<string?> ValueChanged { get; set; }
-    [Parameter] public string Label { get; set; } = "销售员";
+    [Parameter] public string Label { get; set; } = L.T("Salesperson");
     [Parameter] public bool Disabled { get; set; }
 
     List<(string Code, string Name)> Choices()

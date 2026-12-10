@@ -14,46 +14,46 @@
     @if (s.ReversedByNo is { } by)
     {
         <div class="ll-fb-note mt-2">
-            已冲销：@if (s.ReversedByDocId != 0) { <MudLink Href="@($"/gl/doc/{s.ReversedByDocId}")" Typo="Typo.inherit">@by</MudLink> } else { @by }
+            @L.T("Reversed:")@if (s.ReversedByDocId != 0) { <MudLink Href="@($"/gl/doc/{s.ReversedByDocId}")" Typo="Typo.inherit">@by</MudLink> } else { @by }
         </div>
     }
     else
     {
         <div class="mt-2 d-flex gap-2">
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="AskReverse">冲销</MudButton>
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="AskCorrect">更正</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="AskReverse">@L.T("Reversal")</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="AskCorrect">@L.T("Correction")</MudButton>
         </div>
         @if (s.ReversalApproval is { } ap) { <div class="ll-fb-note mt-1">@ap</div> }
         @if (s.OpenCorrection is { } oc)
         {
-            <div class="ll-fb-note mt-1">有未过账的更正单 <MudLink Href="@DraftHref(oc)" Typo="Typo.inherit">@oc.No</MudLink></div>
+            <div class="ll-fb-note mt-1">@L.T("An unposted correction document exists") <MudLink Href="@DraftHref(oc)" Typo="Typo.inherit">@oc.No</MudLink></div>
         }
     }
 }
 
 <MudDialog @bind-Visible="_askReverse" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">冲销 @DocNo</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Reverse {0}", DocNo)</MudText></TitleContent>
     <DialogContent>
         @if (_plan is { } p)
         {
-            <MudText Class="mb-2">原单留着不动，另过一张冲销把它抵掉。@(p.Steps.Count > 1 ? $"挂在它上面的 {p.Steps.Count - 1} 项要一起冲销，按下面的顺序从后往前，一次完成：要么全部冲销，要么都不动。" : "")</MudText>
+            <MudText Class="mb-2">@L.T("The original stays untouched; another reversing document is posted to offset it. {0}", p.Steps.Count > 1 ? L.T("{0} items attached to it are reversed together, from last to first in the order below, in one go: either all are reversed or none is touched.", p.Steps.Count - 1) : "")</MudText>
             <ChainTable Steps="p.Steps" />
             @if (p.Blocked is { } why)
             {
-                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">不能冲销：@why</MudAlert>
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@L.T("Cannot reverse: {0}", why)</MudAlert>
             }
             else
             {
                 <div class="ll-form-grid mt-3">
                     @if (p.DateChoosable)
                     {
-                        <DateField Value="_date" ValueChanged="PickDate" Label="冲销日期" Width="100%" />
+                        <DateField Value="_date" ValueChanged="PickDate" Label="@L.T("Reversal date")" Width="100%" />
                     }
                     else
                     {
-                        <MudText Typo="Typo.body2">按原来的过账日期冲销。</MudText>
+                        <MudText Typo="Typo.body2">@L.T("Reverse on the original posting date.")</MudText>
                     }
-                    <MudSelect T="string" @bind-Value="_reason" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                    <MudSelect T="string" @bind-Value="_reason" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                                ToStringFunc="@(k => _reasons.FirstOrDefault(x => x.Code == k) is var rc && rc.Code != null ? $"{rc.Code} {rc.Name}" : "")">
                         @foreach (var (rcode, rname) in _reasons) { <MudSelectItem T="string" Value="@rcode">@($"{rcode} {rname}")</MudSelectItem> }
                     </MudSelect>
@@ -61,41 +61,41 @@
                 @if (p.Preview != null)
                 {
                     <MudButton Class="mt-2" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Visibility"
-                               OnClick="@(() => { _askReverse = false; _preview = p.Preview; })">查看会写的分录</MudButton>
+                               OnClick="@(() => { _askReverse = false; _preview = p.Preview; })">@L.T("View the entries that will be written")</MudButton>
                 }
             }
         }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => _askReverse = false)">取消</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Error" DropShadow="false" OnClick="Reverse" Disabled="@(_plan?.Blocked != null)">冲销</MudButton>
+        <MudButton OnClick="@(() => _askReverse = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" DropShadow="false" OnClick="Reverse" Disabled="@(_plan?.Blocked != null)">@L.T("Reversal")</MudButton>
     </DialogActions>
 </MudDialog>
 
 <MudDialog @bind-Visible="_askCorrect" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">更正 @DocNo</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Correct {0}", DocNo)</MudText></TitleContent>
     <DialogContent>
         @if (_plan is { } p)
         {
             @if (_state?.OpenCorrection is { } oc)
             {
-                <MudText Class="mb-2">已经有一张未过账的更正单 @oc.No，打开它接着改。</MudText>
+                <MudText Class="mb-2">@L.T("An unposted correction document {0} already exists; open it and continue editing.", oc.No)</MudText>
             }
             else
             {
-                <MudText Class="mb-2">先建一张照原单复制的更正单（草稿），原单不动。在更正单上改好、过账时，先冲销原单（连同下面的各项），再过账更正单，一次完成。删除更正单就什么都不变。</MudText>
+                <MudText Class="mb-2">@L.T("First creates a correction document copied from the original (draft); the original stays untouched. When you finish editing and post the correction, it first reverses the original (with everything below it), then posts the correction, in one go. Deleting the correction document changes nothing.")</MudText>
             }
             <ChainTable Steps="p.Steps" />
             @if ((p.Blocked ?? _correctBlocked) is { } why)
             {
-                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">不能更正：@why</MudAlert>
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@L.T("Cannot correct: {0}", why)</MudAlert>
             }
         }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => _askCorrect = false)">取消</MudButton>
+        <MudButton OnClick="@(() => _askCorrect = false)">@L.T("Cancel")</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Correct" Disabled="@(_plan?.Blocked != null || _correctBlocked != null)">
-            @(_state?.OpenCorrection != null ? "打开更正单" : "建更正单")
+            @(_state?.OpenCorrection != null ? L.T("Open correction document") : L.T("Create correction document"))
         </MudButton>
     </DialogActions>
 </MudDialog>
@@ -151,7 +151,7 @@
         PostedReversalView v;
         try { v = Posted.Reverse(Book.Me, DocNo, new PostedReverseReq(_date, _reason)); }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }
-        Snackbar.Add(v.Status == "已冲销" ? $"{DocNo} 已冲销" : $"{DocNo} 冲销待审批：批准后再点冲销", v.Status == "已冲销" ? Severity.Success : Severity.Info);
+        Snackbar.Add(L.Norm(v.Status) == "Reversed" ? L.T("{0} is reversed", DocNo) : L.T("Reversal of {0} is awaiting approval: click reverse again once approved", DocNo), L.Norm(v.Status) == "Reversed" ? Severity.Success : Severity.Info);
         Load();
         OnChanged.InvokeAsync();
     }
@@ -184,8 +184,8 @@
         CorrectionDraftKind.InvReceipt => $"/items/receipts/{d.No}",
         CorrectionDraftKind.InvShipment => $"/items/shipments/{d.No}",
         CorrectionDraftKind.Transfer => $"/items/transfers/{d.No}",
-        CorrectionDraftKind.CreditMemo => $"/trade/credit-memos/{(d.Table.StartsWith("销售") ? "sales" : "purchase")}/{d.No}",
-        CorrectionDraftKind.DebitNote => $"/trade/debit-notes/{(d.Table.StartsWith("销售") ? "sales" : "purchase")}/{d.No}",
+        CorrectionDraftKind.CreditMemo => $"/trade/credit-memos/{(L.StartsWithText(d.Table, "Sales") ? "sales" : "purchase")}/{d.No}",
+        CorrectionDraftKind.DebitNote => $"/trade/debit-notes/{(L.StartsWithText(d.Table, "Sales") ? "sales" : "purchase")}/{d.No}",
         _ => $"/trade/applications/{d.No}"
     };
 

@@ -23,11 +23,11 @@
     [Parameter] public EventCallback<DateTime?> FromChanged { get; set; }
     [Parameter] public DateTime? To { get; set; }
     [Parameter] public EventCallback<DateTime?> ToChanged { get; set; }
-    [Parameter] public string Label { get; set; } = "期间";
+    [Parameter] public string Label { get; set; } = L.T("Period");
     /// <summary>Both dates are always needed: no 全部.</summary>
     [Parameter] public bool Required { get; set; }
 
-    const string Hint = "点开始日，再点结束日";
+    static string Hint => L.T("Click the start date, then the end date");
 
     MudDateRangePicker? _picker;
     DateRange _range = new();

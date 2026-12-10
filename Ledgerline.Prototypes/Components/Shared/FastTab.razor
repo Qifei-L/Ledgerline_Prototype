@@ -24,7 +24,7 @@
         </CascadingValue>
         @if (_hasAdditional)
         {
-            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Class="mt-1" OnClick="@(() => _more = !_more)">@(_more ? "显示更少" : "显示更多")</MudButton>
+            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Class="mt-1" OnClick="@(() => _more = !_more)">@(_more ? L.T("Show less") : L.T("Show more"))</MudButton>
         }
     </ChildContent>
 </MudExpansionPanel>

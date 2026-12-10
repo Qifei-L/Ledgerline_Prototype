@@ -4,7 +4,7 @@
 @inject Ledgerline.Application.Ledger.AnalysisApp Analysis
 
 <div class="ll-views">
-    <span class="ll-views-label">视图</span>
+    <span class="ll-views-label">@L.T("View")</span>
     @foreach (var (name, filters) in Presets)
     {
         var fl = filters;
@@ -19,14 +19,14 @@
     }
     @if (_saving)
     {
-        <MudTextField @bind-Value="_name" Placeholder="视图名称" Margin="Margin.Dense" Variant="Variant.Outlined" AutoFocus="true" Immediate="true"
+        <MudTextField @bind-Value="_name" Placeholder="@L.T("View name")" Margin="Margin.Dense" Variant="Variant.Outlined" AutoFocus="true" Immediate="true"
                       OnKeyDown="@(e => { if (e.Key == "Enter") Save(); else if (e.Key == "Escape") _saving = false; })" Class="ll-views-name" />
-        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_name)">保存</MudButton>
-        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => { _saving = false; _name = null; })">取消</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_name)">@L.T("Save")</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => { _saving = false; _name = null; })">@L.T("Cancel")</MudButton>
     }
     else
     {
-        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => { _saving = true; _msg = null; })">存为视图</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => { _saving = true; _msg = null; })">@L.T("Save as view")</MudButton>
     }
 </div>
 @if (_msg != null) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@_msg</MudAlert> }
@@ -52,7 +52,7 @@
     void Save()
     {
         if (string.IsNullOrWhiteSpace(_name)) return;
-        if (Presets.Any(p => p.Name == _name.Trim())) { _msg = $"「{_name.Trim()}」是预设视图，换个名字"; return; }
+        if (Presets.Any(p => p.Name == _name.Trim())) { _msg = L.T("\"{0}\" is a preset view; use another name", _name.Trim()); return; }
         try { Analysis.SaveView(Book.Me, new ViewReq(Page, _name!, Current)); _name = null; _saving = false; _msg = null; }
         catch (ArgumentException e) { _msg = e.Message; }
     }

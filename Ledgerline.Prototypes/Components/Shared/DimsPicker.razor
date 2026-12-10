@@ -10,8 +10,8 @@
     <MudPopover Open="_open" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Paper="true">
         <MudStack Row="true" Spacing="0">
             <MudList T="string" SelectionMode="SelectionMode.SingleSelection" SelectedValue="_dim" SelectedValueChanged="@(v => _dim = v ?? DeptDim)" Dense="true">
-                <MudListItem T="string" Value="@DeptDim" Text="部门" SecondaryText="@(NameOf(DeptDim, Dept) ?? "")" />
-                <MudListItem T="string" Value="@ProjectDim" Text="项目" SecondaryText="@(NameOf(ProjectDim, Project) ?? "")" />
+                <MudListItem T="string" Value="@DeptDim" Text="@L.T("Department")" SecondaryText="@(NameOf(DeptDim, Dept) ?? "")" />
+                <MudListItem T="string" Value="@ProjectDim" Text="@L.T("Project")" SecondaryText="@(NameOf(ProjectDim, Project) ?? "")" />
             </MudList>
             <MudDivider Vertical="true" FlexItem="true" />
             <div style="max-height:320px;overflow-y:auto;min-width:240px">

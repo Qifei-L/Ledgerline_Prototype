@@ -1,6 +1,6 @@
 @* 期末清单页顶上的状态切换（调整成本、外币重估、结转损益）：「全部」加每个状态，各带行数。Value 为空 = 全部。 *@
 <MudToggleGroup T="string" Value="Value" ValueChanged="ValueChanged" Color="Color.Primary" Size="Size.Small" Outlined="true">
-    <MudToggleItem Value="@("")">全部 @_all.Count</MudToggleItem>
+    <MudToggleItem Value="@("")">@L.T("All {0}", _all.Count)</MudToggleItem>
     @foreach (var s in Options)
     {
         <MudToggleItem Value="s">@s @_all.Count(x => x == s)</MudToggleItem>

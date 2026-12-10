@@ -5,7 +5,7 @@
 
 <div class="ll-nav-search" @onkeyup="@(async e => { if (e.Key == "Enter") await Find(); })">
     <MudAutocomplete T="string" Value="_doc" SearchFunc="Suggest" ValueChanged="Picked" TextChanged="@(t => _doc = t)" CoerceText="false"
-                     Placeholder="输入单据号，例如 SI-033" Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="150" MaxItems="12"
+                     Placeholder="@L.T("Enter a document no., for example SI-033")" Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="150" MaxItems="12"
                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="width:420px">
         <ItemTemplate>
             @{ var c = Cand(context); }
@@ -14,14 +14,14 @@
             </div>
         </ItemTemplate>
     </MudAutocomplete>
-    <DateField Label="过账日期（可选）" @bind-Value="_date" Width="170px" />
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Find">查找</MudButton>
+    <DateField Label="@L.T("Posting date (optional)")" @bind-Value="_date" Width="170px" />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Find">@L.T("Find")</MudButton>
 </div>
 
 @{ var m = Load(); }
 @if (string.IsNullOrWhiteSpace(Doc))
 {
-    <MudText Typo="Typo.body2" Class="ll-nav-hint">输入单据号，看这张单据在每张表里记了哪些分录。最近过账：</MudText>
+    <MudText Typo="Typo.body2" Class="ll-nav-hint">@L.T("Enter a document no. to see which entries it made in each table. Recently posted:")</MudText>
     <div class="ll-nav-chips">
         @foreach (var d in m.Recent)
         {
@@ -38,10 +38,10 @@ else
     @if (related.Count == 0)
     {
         var near = Near(Doc.Trim());
-        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2" Style="max-width:720px">没有找到：@Doc@(Date == null ? "" : $"（{Date:yyyy-MM-dd}）")</MudAlert>
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2" Style="max-width:720px">@L.T("Not found: {0}{1}", Doc, Date == null ? "" : L.T("({0:yyyy-MM-dd})", Date))</MudAlert>
         @if (near.Count > 0)
         {
-            <MudText Typo="Typo.body2" Class="ll-nav-hint">是不是要找：</MudText>
+            <MudText Typo="Typo.body2" Class="ll-nav-hint">@L.T("Did you mean:")</MudText>
             <div class="ll-nav-chips">
                 @foreach (var n in near)
                 {
@@ -64,23 +64,23 @@ else
                 @if (doc.Party != "") { <span>@doc.Party</span> }
                 <span class="ll-nav-amt">@Ui.Amt(doc.Amount)@(doc.Currency == "" ? "" : " " + doc.Currency)</span>
                 <MudSpacer />
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" Href="@($"/gl/doc/{doc.Id}")">打开单据</MudButton>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Href="@($"/gl/doc/{doc.Id}")">@L.T("Open document")</MudButton>
             }
             else
             {
                 <span class="ll-nav-no">@docNo</span>
-                <span class="ll-nav-tag">@(m.Orig != null ? "调整成本" : "结转")</span>
-                <span>@string.Join("、", m.Dates.Select(x => x.ToString("yyyy-MM-dd")))</span>
+                <span class="ll-nav-tag">@(m.Orig != null ? L.T("Adjust cost") : L.T("Carry-forward"))</span>
+                <span>@string.Join(L.T(" / "), m.Dates.Select(x => x.ToString("yyyy-MM-dd")))</span>
                 <MudSpacer />
                 @if (m.Orig is { } orig)
                 {
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Href="@($"/gl/doc/{orig.Id}")">打开原单据 @orig.No</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Href="@($"/gl/doc/{orig.Id}")">@L.T("Open original document {0}", orig.No)</MudButton>
                 }
             }
         </div>
         @if (m.AdjCount > 0)
         {
-            <MudText Typo="Typo.body2" Class="ll-nav-hint">后续调整：<MudLink OnClick="@(() => Go(adj))">@adj</MudLink>，@m.AdjCount 笔分录</MudText>
+            <MudText Typo="Typo.body2" Class="ll-nav-hint">@L.T("Later adjustments:")<MudLink OnClick="@(() => Go(adj))">@adj</MudLink>@L.T(", {0} entries", m.AdjCount)</MudText>
         }
 
         <EntryTabs Entries="m.Entries!" Date="Date" />
@@ -95,7 +95,7 @@ else
     string? _doc;
     DateTime? _date;
 
-    const string AdjPrefix = "调整成本 ";
+    static string AdjPrefix => L.T("Adjust cost ");
 
     protected override void OnParametersSet()
     {

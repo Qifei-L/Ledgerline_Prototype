@@ -3,12 +3,12 @@
 
 <div class="ll-filter-anchor">
     <MudButton Size="Size.Small" Variant="@(Active.Count > 0 ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" DropShadow="false"
-               StartIcon="@Icons.Material.Outlined.FilterList" OnClick="@(() => _open = !_open)">筛选@(Active.Count > 0 ? $" {Active.Count}" : "")</MudButton>
+               StartIcon="@Icons.Material.Outlined.FilterList" OnClick="@(() => _open = !_open)">@L.T("Filter {0}", Active.Count > 0 ? $" {Active.Count}" : "")</MudButton>
     <MudPopover Open="_open" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Elevation="3" Class="ll-filter-pop">
         <div class="ll-filter-box" tabindex="-1" @onkeydown="@(e => { if (e.Key == "Escape") _open = false; })">
             <div class="ll-filter-grid">@ChildContent</div>
             <div class="ll-filter-foot">
-                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(Active.Count == 0)" OnClick="ClearAll">清除</MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(Active.Count == 0)" OnClick="ClearAll">@L.T("Clear")</MudButton>
             </div>
         </div>
     </MudPopover>

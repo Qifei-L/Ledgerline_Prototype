@@ -5,7 +5,7 @@
 
 <MudDialog Visible="Popup.Visible" VisibleChanged="@(v => { if (!v) Popup.Close(); })"
            Options="_options" Class="ll-nav-dialog">
-    <TitleContent>查找分录</TitleContent>
+    <TitleContent>@L.T("Find entries")</TitleContent>
     <DialogContent>
         <DocNavPanel Doc="@Popup.Doc" Date="@Popup.Date" OnGo="@(q => Popup.Open(q.Doc, q.Date))" />
     </DialogContent>

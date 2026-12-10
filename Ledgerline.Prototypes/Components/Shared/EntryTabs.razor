@@ -8,10 +8,10 @@
 <MudTabs Elevation="0" ApplyEffectsToContainer="true" PanelClass="pt-2" Class="ll-nav-tabs">
     @foreach (var row in rows)
     {
-        <MudTabPanel Text="@($"{row.Table}（{row.Count}）")">
+        <MudTabPanel Text="@(L.T("{0} ({1})", row.Table, row.Count))">
             @if (OpenLinks)
             {
-                <div class="ll-nav-open"><MudLink Href="@row.Href">在列表中打开</MudLink></div>
+                <div class="ll-nav-open"><MudLink Href="@row.Href">@L.T("Open in list")</MudLink></div>
             }
             @Body(row)
         </MudTabPanel>
@@ -69,18 +69,18 @@
     RenderFragment Body(NavRow row)
     {
         var t = _t;
-        return row.Table switch
+        return L.Norm(row.Table) switch
         {
-            "总账分录" => @<GlEntryTable Entries="@t.Gl" PageKey="@($"{PageKey}-gl")" />,
-            "客户分类账分录" => @<DataTable T="CvEntry" Items="@t.CvCust" Columns="@CvCols(CvSide.Customer)" PageKey="@($"{PageKey}-cust")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-            "供应商分类账分录" => @<DataTable T="CvEntry" Items="@t.CvVend" Columns="@CvCols(CvSide.Vendor)" PageKey="@($"{PageKey}-vend")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-            "明细客户分类账分录" => @<DataTable T="DtlEntry" Items="@t.DtlCust" Columns="@DtlCols(CvSide.Customer)" PageKey="@($"{PageKey}-cdtl")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-            "明细供应商分类账分录" => @<DataTable T="DtlEntry" Items="@t.DtlVend" Columns="@DtlCols(CvSide.Vendor)" PageKey="@($"{PageKey}-vdtl")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-            "银行账户分类账分录" => @<DataTable T="BankEntry" Items="@t.Bank" Columns="BankCols" PageKey="@($"{PageKey}-bank")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-            "增值税分录" => @<VatEntryTable Entries="@t.Vat" PageKey="@($"{PageKey}-vat")" />,
-            "预扣税分录" => @<DataTable T="WhtEntry" Items="@t.Wht" Columns="WhtCols" PageKey="@($"{PageKey}-wht")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-            "商品分类账分录" => @<DataTable T="Ile" Items="@t.Iles" Columns="IleCols" PageKey="@($"{PageKey}-ile")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
-            "价值分录" => @<ValueTable Values="@t.Values" PageKey="@($"{PageKey}-values")" />,
+            "G/L entries" => @<GlEntryTable Entries="@t.Gl" PageKey="@($"{PageKey}-gl")" />,
+            "Customer ledger entry" => @<DataTable T="CvEntry" Items="@t.CvCust" Columns="@CvCols(CvSide.Customer)" PageKey="@($"{PageKey}-cust")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "Vendor ledger entries" => @<DataTable T="CvEntry" Items="@t.CvVend" Columns="@CvCols(CvSide.Vendor)" PageKey="@($"{PageKey}-vend")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "Detailed customer ledger entries" => @<DataTable T="DtlEntry" Items="@t.DtlCust" Columns="@DtlCols(CvSide.Customer)" PageKey="@($"{PageKey}-cdtl")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "Detailed vendor ledger entries" => @<DataTable T="DtlEntry" Items="@t.DtlVend" Columns="@DtlCols(CvSide.Vendor)" PageKey="@($"{PageKey}-vdtl")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "Bank account ledger entries" => @<DataTable T="BankEntry" Items="@t.Bank" Columns="BankCols" PageKey="@($"{PageKey}-bank")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "VAT entries list" => @<VatEntryTable Entries="@t.Vat" PageKey="@($"{PageKey}-vat")" />,
+            "Withholding tax entries list" => @<DataTable T="WhtEntry" Items="@t.Wht" Columns="WhtCols" PageKey="@($"{PageKey}-wht")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "Item ledger entry" => @<DataTable T="Ile" Items="@t.Iles" Columns="IleCols" PageKey="@($"{PageKey}-ile")" ShowToolbar="false" Paging="false" MaxHeight="none" />,
+            "Value entries" => @<ValueTable Values="@t.Values" PageKey="@($"{PageKey}-values")" />,
             _ => @<span></span>,
         };
     }
@@ -88,64 +88,64 @@
     readonly Dictionary<CvSide, List<DataCol<CvEntry>>> _cv = new();
     List<DataCol<CvEntry>> CvCols(CvSide side) => _cv.TryGetValue(side, out var c) ? c : _cv[side] =
     [
-        DataCol<CvEntry>.Int("no", "分录号", e => e.No, Href: e => OpenLinks ? Ui.EntryLink(side, e.No) : null, Id: true),
-        DataCol<CvEntry>.Date("date", "过账日期", e => e.Date),
-        DataCol<CvEntry>.Text("docType", "凭证类型", e => e.DocType.Text(), MinWidth: 70),
+        DataCol<CvEntry>.Int("no", L.T("Entry no."), e => e.No, Href: e => OpenLinks ? Ui.EntryLink(side, e.No) : null, Id: true),
+        DataCol<CvEntry>.Date("date", L.T("Posting date"), e => e.Date),
+        DataCol<CvEntry>.Text("docType", L.T("Voucher type"), e => e.DocType.Text(), MinWidth: 70),
         DataCol<CvEntry>.Text("name", side.Text(), e => Party(e.ContactId), MinWidth: 140, Href: e => $"{Ui.PartyPath(side)}/{e.ContactId}"),
-        DataCol<CvEntry>.Text("currency", "币种", e => e.Currency, MinWidth: 46),
-        DataCol<CvEntry>.Number("amount", "原始金额", e => e.Amount, Format: "N2"),
-        DataCol<CvEntry>.Number("remaining", "剩余金额", e => e.Remaining, Format: "N2"),
-        DataCol<CvEntry>.Money("amountLcy", "原始金额（本位币）", e => e.AmountLcy, MinWidth: 110),
-        DataCol<CvEntry>.Date("due", "到期日", e => e.DueDate),
-        DataCol<CvEntry>.Text("open", "未结清", e => e.Open ? "是" : "", MinWidth: 50),
+        DataCol<CvEntry>.Text("currency", L.T("Currency"), e => e.Currency, MinWidth: 46),
+        DataCol<CvEntry>.Number("amount", L.T("Original amount"), e => e.Amount, Format: "N2"),
+        DataCol<CvEntry>.Number("remaining", L.T("Remaining amount"), e => e.Remaining, Format: "N2"),
+        DataCol<CvEntry>.Money("amountLcy", L.T("Original amount (local currency)"), e => e.AmountLcy, MinWidth: 110),
+        DataCol<CvEntry>.Date("due", L.T("Due date"), e => e.DueDate),
+        DataCol<CvEntry>.Text("open", L.T("Not settled"), e => e.Open ? L.T("Yes") : "", MinWidth: 50),
     ];
 
     readonly Dictionary<CvSide, List<DataCol<DtlEntry>>> _dtl = new();
     List<DataCol<DtlEntry>> DtlCols(CvSide side) => _dtl.TryGetValue(side, out var c) ? c : _dtl[side] =
     [
-        DataCol<DtlEntry>.Int("no", "序号", x => x.No, Id: true),
-        DataCol<DtlEntry>.Int("entry", "分类账分录号", x => x.EntryNo, Href: x => OpenLinks ? Ui.EntryLink(side, x.EntryNo) : null, MinWidth: 70, Id: true),
-        DataCol<DtlEntry>.Date("date", "过账日期", x => x.Date),
-        DataCol<DtlEntry>.Text("type", "分录类型", x => x.Type.Text(), MinWidth: 80),
+        DataCol<DtlEntry>.Int("no", L.T("Seq. no."), x => x.No, Id: true),
+        DataCol<DtlEntry>.Int("entry", L.T("Ledger entry no."), x => x.EntryNo, Href: x => OpenLinks ? Ui.EntryLink(side, x.EntryNo) : null, MinWidth: 70, Id: true),
+        DataCol<DtlEntry>.Date("date", L.T("Posting date"), x => x.Date),
+        DataCol<DtlEntry>.Text("type", L.T("Entry type"), x => x.Type.Text(), MinWidth: 80),
         DataCol<DtlEntry>.Text("name", side.Text(), x => Party(x.ContactId), MinWidth: 130),
-        DataCol<DtlEntry>.Text("currency", "币种", x => x.Currency, MinWidth: 46),
-        DataCol<DtlEntry>.Number("amount", "金额", x => x.Amount, Format: "N2"),
-        DataCol<DtlEntry>.Money("lcy", "金额（本位币）", x => x.AmountLcy),
+        DataCol<DtlEntry>.Text("currency", L.T("Currency"), x => x.Currency, MinWidth: 46),
+        DataCol<DtlEntry>.Number("amount", L.T("Amount"), x => x.Amount, Format: "N2"),
+        DataCol<DtlEntry>.Money("lcy", L.T("Amount (local currency)"), x => x.AmountLcy),
     ];
 
     List<DataCol<BankEntry>> BankCols => _bank ??=
     [
-        DataCol<BankEntry>.Int("no", "分录号", e => e.No, Id: true),
-        DataCol<BankEntry>.Text("bank", "银行账户", e => _t.BankCodes.GetValueOrDefault(e) ?? "", MinWidth: 90),
-        DataCol<BankEntry>.Date("date", "过账日期", e => e.Date),
-        DataCol<BankEntry>.Text("desc", "描述", e => e.Description, MinWidth: 180, MaxWidth: 320),
-        DataCol<BankEntry>.Text("currency", "币种", e => e.Currency, MinWidth: 46),
-        DataCol<BankEntry>.Number("amount", "金额", e => e.Amount, Format: "N2"),
-        DataCol<BankEntry>.Money("lcy", "金额（本位币）", e => e.AmountLcy),
+        DataCol<BankEntry>.Int("no", L.T("Entry no."), e => e.No, Id: true),
+        DataCol<BankEntry>.Text("bank", L.T("Bank account"), e => _t.BankCodes.GetValueOrDefault(e) ?? "", MinWidth: 90),
+        DataCol<BankEntry>.Date("date", L.T("Posting date"), e => e.Date),
+        DataCol<BankEntry>.Text("desc", L.T("Descriptive text"), e => e.Description, MinWidth: 180, MaxWidth: 320),
+        DataCol<BankEntry>.Text("currency", L.T("Currency"), e => e.Currency, MinWidth: 46),
+        DataCol<BankEntry>.Number("amount", L.T("Amount"), e => e.Amount, Format: "N2"),
+        DataCol<BankEntry>.Money("lcy", L.T("Amount (local currency)"), e => e.AmountLcy),
     ];
     List<DataCol<BankEntry>>? _bank;
 
     List<DataCol<WhtEntry>> WhtCols => _wht ??=
     [
         DataCol<WhtEntry>.Int("no", "#", w => w.No, Id: true),
-        DataCol<WhtEntry>.Date("date", "日期", w => w.Date),
-        DataCol<WhtEntry>.Text("type", "类型", w => w.Type.Text()),
-        DataCol<WhtEntry>.Text("contact", "往来方", w => Party(w.ContactId), MinWidth: 120),
-        DataCol<WhtEntry>.Text("revenue", "收入类型", w => w.RevenueType),
-        DataCol<WhtEntry>.Money("base", "所得额", w => w.Base),
+        DataCol<WhtEntry>.Date("date", L.T("Date"), w => w.Date),
+        DataCol<WhtEntry>.Text("type", L.T("Type"), w => w.Type.Text()),
+        DataCol<WhtEntry>.Text("contact", L.T("Customer/vendor"), w => Party(w.ContactId), MinWidth: 120),
+        DataCol<WhtEntry>.Text("revenue", L.T("Income category"), w => w.RevenueType),
+        DataCol<WhtEntry>.Money("base", L.T("Taxable income"), w => w.Base),
         DataCol<WhtEntry>.Number("pct", "%", w => w.Percent, Format: "0.##"),
-        DataCol<WhtEntry>.Money("amount", "税额", w => w.Amount),
+        DataCol<WhtEntry>.Money("amount", L.T("Tax amount"), w => w.Amount),
     ];
     List<DataCol<WhtEntry>>? _wht;
 
     List<DataCol<Ile>> IleCols => _ile ??=
     [
-        DataCol<Ile>.Int("no", "序号", e => e.No, Id: true),
-        DataCol<Ile>.Date("date", "过账日期", e => e.Date),
-        DataCol<Ile>.Text("item", "商品", e => _t.Items.GetValueOrDefault(e.ItemId) ?? "", MinWidth: 160, MaxWidth: 300, Href: e => $"/gl/items/{e.ItemId}"),
-        DataCol<Ile>.Text("location", "仓库", e => _t.Locations.GetValueOrDefault(e.LocationId) ?? ""),
-        DataCol<Ile>.Number("qty", "数量", e => e.Qty, Format: "#,0.###"),
-        DataCol<Ile>.Money("cost", "成本金额", e => _t.IleCost.GetValueOrDefault(e.No), Href: e => OpenLinks ? $"/gl/values?ile={e.No}" : null),
+        DataCol<Ile>.Int("no", L.T("Seq. no."), e => e.No, Id: true),
+        DataCol<Ile>.Date("date", L.T("Posting date"), e => e.Date),
+        DataCol<Ile>.Text("item", L.T("Item"), e => _t.Items.GetValueOrDefault(e.ItemId) ?? "", MinWidth: 160, MaxWidth: 300, Href: e => $"/gl/items/{e.ItemId}"),
+        DataCol<Ile>.Text("location", L.T("Warehouse"), e => _t.Locations.GetValueOrDefault(e.LocationId) ?? ""),
+        DataCol<Ile>.Number("qty", L.T("Quantity"), e => e.Qty, Format: "#,0.###"),
+        DataCol<Ile>.Money("cost", L.T("Cost amount"), e => _t.IleCost.GetValueOrDefault(e.No), Href: e => OpenLinks ? $"/gl/values?ile={e.No}" : null),
     ];
     List<DataCol<Ile>>? _ile;
 }

@@ -5,26 +5,26 @@
 @inject Ledgerline.Application.Platform.RateSourceService Rates
 
 <MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">拉取汇率@(Currency != null ? $" {Currency}" : "")</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Fetch rates{0}", Currency != null ? $" {Currency}" : "")</MudText></TitleContent>
     <DialogContent>
         <MudStack Spacing="3">
-            <MudSelect T="string" @bind-Value="_source" Label="汇率源" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_source" Label="@L.T("Rate source")" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var s in _sources)
                 {
                     <MudSelectItem T="string" Value="s.Code">@s.Name</MudSelectItem>
                 }
             </MudSelect>
-            <DateRangeFilter @bind-From="_from" @bind-To="_to" Label="日期区间" Required="true" />
+            <DateRangeFilter @bind-From="_from" @bind-To="_to" Label="@L.T("Date range")" Required="true" />
             <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">
-                区间里每个公布日存一条；开始日是周末、节假日时，另存它之前最近的一天。那天已有手工值的照用手工值。
+                @L.T("One rate is stored for each published day in the range; when the start date is a weekend or holiday, the nearest earlier day is stored too. Days that already have a manual value keep it.")
             </MudText>
         </MudStack>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))" Disabled="_busy">取消</MudButton>
+        <MudButton OnClick="@(() => VisibleChanged.InvokeAsync(false))" Disabled="_busy">@L.T("Cancel")</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Pull"
-                   Disabled="@(_busy || _source == null || _from == null || _to == null)">@(_busy ? "正在拉取…" : "拉取")</MudButton>
+                   Disabled="@(_busy || _source == null || _from == null || _to == null)">@(_busy ? L.T("Fetching...") : L.T("Fetch"))</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -63,16 +63,15 @@
         {
             var r = await Rates.PullRangeIntoBookAsync(Book.Me, _source, f, t, Currency);
             if (r.Saved.Count > 0)
-                Snackbar.Add($"已从 {r.Source} 取到 {f:yyyy-MM-dd} ~ {t:yyyy-MM-dd} 的汇率：" +
-                    string.Join("、", r.Saved.Select(s => $"{s.Currency}{(s.Publisher == "" ? "" : $"（{s.Publisher}）")} {s.Days} 天")), Severity.Success);
-            if (r.KeptManual > 0) Snackbar.Add($"其中 {r.KeptManual} 天已有手工汇率，照用手工的", Severity.Info);
-            if (r.Missing.Count > 0) Snackbar.Add($"{r.Source} 没有这些币种：{string.Join("、", r.Missing)}，没更新", Severity.Warning);
+                Snackbar.Add(L.T("Got rates from {0} for {1:yyyy-MM-dd} ~ {2:yyyy-MM-dd}: {3}", r.Source, f, t, string.Join(L.T(" / "), r.Saved.Select(s => L.T("{0}{1} {2} days", s.Currency, (s.Publisher == "" ? "" : L.T("({0})", s.Publisher)), s.Days)))), Severity.Success);
+            if (r.KeptManual > 0) Snackbar.Add(L.T("{0} days already have manual rates; the manual ones are kept", r.KeptManual), Severity.Info);
+            if (r.Missing.Count > 0) Snackbar.Add(L.T("{0} does not have these currencies: {1}; not updated", r.Source, string.Join(L.T(" / "), r.Missing)), Severity.Warning);
             await VisibleChanged.InvokeAsync(false);
             await OnDone.InvokeAsync();
         }
         catch (Exception ex) when (ex is RateFetchException or ArgumentException or DomainException)
         {
-            _err = $"没拉到汇率：{ex.Message}";
+            _err = L.T("No rates fetched: {0}", ex.Message);
         }
         finally { _busy = false; }
     }

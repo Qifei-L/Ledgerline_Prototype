@@ -1,7 +1,7 @@
 @* Pick a posting account's 科目类型: the balance-sheet types first, then the income-statement ones. *@
 @using Ledgerline.Domain.GeneralLedger
 
-<MudSelect T="AccKind" Value="Value" ValueChanged="ValueChanged" Label="科目类型" Disabled="Disabled" Required="true"
+<MudSelect T="AccKind" Value="Value" ValueChanged="ValueChanged" Label="@L.T("Account type")" Disabled="Disabled" Required="true"
            Variant="Variant.Outlined" Margin="Margin.Dense" ToStringFunc="@(k => k.Text())">
     @foreach (var k in AccKindText.All.Where(k => !k.IsPnl()).Concat(AccKindText.All.Where(k => k.IsPnl())))
     {
