@@ -1,0 +1,86 @@
+@typeparam TLine where TLine : class
+
+@* The line table of a document with inline row editing (the model is the invoice page): the row you click turns into input boxes, a changed input box is recorded by the page (which saves the draft), clicking another row simply switches over.
+   The page declares the columns (DocColumn) and owns the line list; this component renders the table and keeps the layout alive:
+   - There is no "add a line": as soon as something is typed on the last row, an empty row (NewLine) is added below it (OnAfterRender).
+   - MudTable does not redraw while a row is being edited: when the number of rows changes, or LayoutKey changes (which optional columns exist), the @key is changed so that the table is rebuilt, then the row that was being edited is set back to editing (OnAfterRender).
+   - Under 960px wide the table does not fit: it is hidden by css (ll-line-narrow in app.css) and the notice is shown instead. *@
+<MudAlert Severity="Severity.Info" Dense="true" Class="ll-line-narrow">@(NarrowText ?? L.T("The screen is too narrow to lay out the document lines. Use a computer or a tablet in landscape, or widen the window."))</MudAlert>
+<MudTable @ref="_table" @key="_tableKey" T="TLine" Items="@Lines.ToList()" RowEditPreview="@(o => _editing = o as TLine)" Dense="true" Elevation="0" Hover="true" HorizontalScrollbar="true"
+          EditTrigger="TableEditTrigger.RowClick" CanCancelEdit="false" IsEditRowSwitchingBlocked="false"
+          ApplyButtonPosition="TableApplyButtonPosition.End" CommitEditIcon="" CommitEditTooltip="" Class="ll-dt ll-line-table">
+    <HeaderContent>
+        @foreach (var c in Visible)
+        {
+            <MudTh Class="@c.HeaderClass">@c.Header</MudTh>
+        }
+    </HeaderContent>
+    <RowTemplate>
+        @foreach (var c in Visible)
+        {
+            <MudTd Class="@c.CellClass">@c.Display?.Invoke(context)</MudTd>
+        }
+    </RowTemplate>
+    <RowEditingTemplate>
+        @foreach (var c in Visible)
+        {
+            <MudTd Class="@c.CellClass">@((c.Edit ?? c.Display)?.Invoke(context))</MudTd>
+        }
+    </RowEditingTemplate>
+</MudTable>
+
+@code {
+    /// The page's line list (the last row is the empty one DocLines keeps appended).
+    [Parameter, EditorRequired] public List<TLine> Lines { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<DocColumn<TLine>> Columns { get; set; } = [];
+    /// Whether anything has been typed on the line (an untyped last row is the empty row).
+    [Parameter, EditorRequired] public Func<TLine, bool> IsTyped { get; set; } = default!;
+    /// Builds the empty row appended after the last one; the argument is the current last row (null when there is none), so the new row can take its type.
+    [Parameter, EditorRequired] public Func<TLine?, TLine> NewLine { get; set; } = default!;
+    /// A number that changes when the set of optional columns changes (evaluated after every render); the table is rebuilt when it does.
+    [Parameter] public Func<int>? LayoutKey { get; set; }
+    /// Called after an empty row was appended (the page re-renders).
+    [Parameter] public EventCallback Appended { get; set; }
+    /// The notice shown instead of the table on narrow screens.
+    [Parameter] public string? NarrowText { get; set; }
+
+    MudTable<TLine>? _table;
+    /// The line being edited in the table (MudTable tells it in RowEditPreview).
+    TLine? _editing;
+    /// How many lines the table was built with; the table's @key (a new key rebuilds it).
+    int _tableCount, _tableKey;
+    /// Which optional columns the table was built with.
+    int _tableCols;
+    /// The line to put back into editing once the rebuilt table has rendered.
+    TLine? _reEdit;
+
+    IEnumerable<DocColumn<TLine>> Visible => Columns.Where(c => c.Visible);
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (_reEdit is { } re && _table != null)
+        {
+            _reEdit = null;
+            if (Lines.Contains(re)) _table.SetEditingItem(re);
+        }
+        if (Lines.Count == 0 || IsTyped(Lines[^1]))
+        {
+            Lines.Add(NewLine(Lines.LastOrDefault()));
+            if (Appended.HasDelegate) _ = Appended.InvokeAsync();
+            else StateHasChanged();
+            return;
+        }
+        // The columns changed (the line types changed) and the table being edited cannot see it, so it is rebuilt too.
+        var cols = LayoutKey?.Invoke() ?? 0;
+        if (Lines.Count != _tableCount || cols != _tableCols)
+        {
+            _tableCount = Lines.Count; _tableCols = cols;
+            if (_editing != null)
+            {
+                _reEdit = _editing;
+                _tableKey++;
+                StateHasChanged();
+            }
+        }
+    }
+}

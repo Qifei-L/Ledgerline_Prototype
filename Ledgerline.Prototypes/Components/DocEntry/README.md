@@ -21,6 +21,10 @@ Components that stay in `Shared`: lists / tables (`DataTable`, `ListViews`, `Dat
 | `ChainTable` | Reversal / correction chain list | Steps | Applications, (CorrectionBanner), (PostedDocActions) |
 | `ChargeAssignDialog` | Dialog to assign an item charge to receipts / shipments | Visible, Charge, Qty, Method, AssignTo, Assigns, Methods, Docs, Entries, OnDone | Invoices, NoteDocs |
 | `CorrectionBanner` | Banner on a correction draft naming the document it corrects; chain mode in confirmations | DraftNo, Chain | BankPayment, BankTransfer, GlVouchers, InvDocs, Invoices, NoteDocs, Transfers |
+| `DocLines<TLine>` (+ `DocColumn<TLine>`) | The line table with inline row editing, an automatically appended empty row and a rebuild of the table when the row count or the column set changes | `Lines`, `Columns` (list of `DocColumn`: `Header`, `HeaderClass`, `CellClass`, `Visible`, `Display`, `Edit`), `IsTyped`, `NewLine`, `LayoutKey`, `Appended`, `NarrowText` | Invoices |
+| `DocFooter` | Notes (editable draft / read-only posted) on the left, totals as child content on the right (`ll-doc-foot`) | `Notes`, `NotesChanged`, `ReadOnly`, `Label`, `ChildContent` | Invoices |
+| `PostPreviewDialog` | The forced posting preview: date, party, line count and totals, parallel-currency totals, correction chain, error or the entries to be written; Post / Cancel | `Visible`, `Title`, `Date`, `PartyLabel`, `Party`, `LineCount`, `Totals`, `LineNet`, `ParallelRates`, `DraftNo`, `Preview`, `ThenNew`, `OnPost` | Invoices |
+| `CopyDocDialog<TDoc>` | Copy-document dialog: search box over earlier documents, Copy button | `Visible`, `Docs`, `Text`, `Label`, `Hint`, `OnCopy` | Invoices |
 | `DateField` | Date input with typed and picker entry | Value, ValueChanged, Label, Required, Disabled, Width | Applications, BankPayment, BankTransfer, (DeferralDialog), GlVouchers, InvDocs, Invoices, NoteDocs, Orders, PhysCounts, (PostedDocActions), ReturnOrders, Transfers, +14 other pages |
 | `DeferralDialog` | Dialog to set the deferral template and period of a line | Visible, What, Template, Start, Periods, PostingDate, Amount, Currency, ReadOnly, OnDone | BankPayment, Invoices |
 | `DimPicker` | One dimension value (department etc.) drop-down | Value, ValueChanged, Dimension, Label, Placeholder, Disabled, Variant | GlVouchers, InvDocs, NoteDocs, Orders, PhysCounts, ReturnOrders, Transfers, +2 other pages |
@@ -38,3 +42,28 @@ Components that stay in `Shared`: lists / tables (`DataTable`, `ListViews`, `Dat
 | `PreviewPanel` | Side panel listing the entries a posting would write (no posting) | Preview, OnClose | Applications, (PostedDocActions), +4 other pages |
 | `RateField` | Exchange-rate input that pulls the rate for a currency and date | Currency, Date, Value, ValueChanged, Disabled | BankPayment, Invoices, NoteDocs, Orders, ReturnOrders |
 | `TotalsLine` | One-line totals of a document (excl. tax, tax, total, local currency) | Totals, LineNet, Included | Invoices, Orders |
+
+## How the line table works (`DocLines`)
+
+The page owns the line list and every state field; `DocLines` owns only the table mechanics. The page declares its columns (`DocColumn<TLine>`) with the cell contents as `RenderFragment<TLine>` methods, so the markup of every cell is the page's own.
+
+| User action | What happens | Who calls what |
+|---|---|---|
+| Click a row | `MudTable` (`EditTrigger.RowClick`) turns the row into its `Edit` cells; the row is remembered in `DocLines._editing` through `RowEditPreview`. Clicking another row switches over (`CanCancelEdit=false`, nothing is reverted, because every input has already written to the line object). | `MudTable` -> `DocLines` |
+| Type in a number box (quantity, price, discount, tax base, amount) | the line object is written; `AutoSave.Edited()` (saves about a second after typing stops) | page lambda in the column's `Edit` fragment |
+| Pick a drop-down / picker, change type, tax, dimension, deferral, description, lot, notes, header field | the line object is written; `AutoSave.EditedNow()` (saves at once) | page lambda / `Pick*` / `SetKind` methods |
+| Leave a field | `@onfocusout` on the div around `DocLines` and `DocFooter` calls `AutoSave.Flush()` | page |
+| Remove a line (x) | `RemoveLine` then `EditedNow()`; the x is shown only when `IsTyped(line)` | page |
+| Something is typed on the last row | after the next render `DocLines.OnAfterRender` sees `IsTyped(last)` and appends `NewLine(last)` (same type as the previous row), then `Appended` (page `StateHasChanged`). This was `OnAfterRender` of the invoice page before. | `DocLines` -> page |
+| The row count or `LayoutKey()` (which optional columns exist: quantity block = 1, tax base = 2, lot / serial = 4) differs from what the table was built with, and a row is being edited | `@key` is changed so `MudTable` is rebuilt (it does not redraw while a row is edited), and in the next `OnAfterRender` the edited row is put back into editing with `SetEditingItem`. | `DocLines` |
+| Screen narrower than 960px | the table is hidden by css (`ll-line-narrow`) and the notice (`NarrowText`) is shown. | css |
+
+`DocLines` re-renders whenever its page does (the `Columns` list is new on every render), so `OnAfterRender` runs on the same occasions as the page's own did before the extraction.
+
+## Documents
+
+Status of the entry design (header in FastTabs, `DocLines`, `DocFooter`, `PostPreviewDialog`) per document page. Filled in as each page is converted.
+
+| Document | Converted | Kept as it was and why |
+|---|---|---|
+| Sales / purchase invoice (`Pages/Trade/InvoicesPage.razor`) | reference | - |
