@@ -42,7 +42,7 @@ public static class PartyCards
     static void Agent(BcMaster m, string code, string name, string url, params (string Code, string Desc, string Time)[] services) =>
         PartyCardOps.PutLookup(m, "shipping-agents", code, new(name, Url: url, Services: services.Select(s => new AgentServiceReq(s.Code, s.Desc, s.Time)).ToList()));
 
-    static void Card(GlBook gl, string name, PartyCardReq r) => PartyCardOps.SetCard(gl, gl.M.Contacts.First(c => c.Name == name), r);
+    static void Card(GlBook gl, string name, PartyCardReq r) => PartyCardOps.SetCard(gl, gl.M.Contacts.ScanAll().First(c => c.Name == name), r);
 
     static void Countries(BcMaster m)
     {
@@ -177,7 +177,7 @@ public static class PartyCards
         var n = 0;
         foreach (var r in rows)
         {
-            var c = gl.M.Contacts.First(x => x.Name == r.Name);
+            var c = gl.M.Contacts.ScanAll().First(x => x.Name == r.Name);
             var person = gl.M.FiscalPositionById(c.FiscalPositionId)?.Code is "INDIVIDUAL" or "RES-IND";
             var abroad = c.Country != gl.Company.Country;
             var lang = r.Lang != "" ? r.Lang : abroad ? "ENU" : d.Lang;

@@ -163,7 +163,7 @@ public sealed class RateSourceService
 
     /// 账套最早一笔总账分录的日期（「按区间拉取」默认从这天起，补齐开账以来的汇率）；还没有分录时为 null。
     public DateTime? FirstEntryDate(Caller c) =>
-        _exec.Read(c, Permissions.SettingsManage, gl => gl.Entries.Count == 0 ? (DateTime?)null : gl.Entries.Min(e => e.Date));
+        _exec.Read(c, Permissions.SettingsManage, gl => gl.Entries.MinDate());
 
     static (string BookCurrency, DateTime RateDate, int CurrenciesAdded, int RatesRecorded, List<string> Synced) WriteRates(
         GlBook gl, IRateSourceProvider provider, IReadOnlyList<FetchedExchangeRate> fetched)

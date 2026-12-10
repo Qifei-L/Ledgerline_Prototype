@@ -288,6 +288,7 @@ else
     /// The draft being edited: from the address, or set when a new one is first saved (the address is then
     /// replaced without a page navigation, so this page keeps No = "new").
     string? _no;
+    int? _version;
     AutoSave? _auto;
 
     protected override void OnParametersSet()
@@ -296,9 +297,11 @@ else
         if (_shown == key) return;
         _shown = key; _err = null; _links = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         if (Find() is { } d)
         {
+            _version = d.Version;
             _date = DateTime.Parse(d.Date); _location = d.Location; _genBus = d.GenBusPostingGroup;
             _reason = d.ReasonCode; _memo = d.Memo; _dept = d.Dept; _project = d.Project;
             _docDate = d.DocumentDate == null ? null : DateTime.Parse(d.DocumentDate);
@@ -442,7 +445,7 @@ else
             return new InvDocLineReq(l.Item?.Name ?? "", l.Qty, IsReceipt ? l.Cost : null,
                 t.UsesLot() && track != "" ? track : null, t == TrackingCode.Serial && track != "" ? track : null,
                 IsReceipt && t == TrackingCode.LotExpiry ? l.Expiry : null, l.Dept, l.Project);
-        }).ToList(), _dept, _project, _docDate);
+        }).ToList(), _dept, _project, _docDate, _version);
 
     /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address).
     /// Returns null when saved, else the reason.
@@ -452,6 +455,7 @@ else
         InvDocView d;
         try { d = Inventory.SaveInvDoc(Book.Me, _no, Req()); }
         catch (Exception ex) { return ex.Message; }
+        _version = d.Version;
         if (_no == null)
         {
             _no = d.No;

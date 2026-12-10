@@ -12,6 +12,8 @@ public enum ApplicationDocStatus { Open, Posted, Unapplied }
 /// the entries it is applied to, and after posting the application it produced.
 public class ApplicationDoc
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public CvSide Side { get; set; }
@@ -41,13 +43,14 @@ public class ApplicationDocLine
 
 public partial class BcMaster
 {
-    public List<ApplicationDoc> ApplicationDocs { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IApplicationDocTable ApplicationDocs { get; set; } = new Ledgerline.Domain.Tables.MemApplicationDocTable();
 }
 
 public record ApplicationDocLineReq(int EntryNo, decimal? Amount = null);
 /// Save a 核销单 draft. Side: customer / vendor (fixed once the draft exists).
 public record ApplicationDocReq(string Side, DateTime Date, int? ContactId = null, int? EntryNo = null, string? Memo = null,
-    List<ApplicationDocLineReq>? Lines = null);
+    List<ApplicationDocLineReq>? Lines = null, int? Version = null);
 public record ApplicationDocUnapplyReq(DateTime? Date = null);
 
 public static class ApplicationDocOps
@@ -67,7 +70,7 @@ public static class ApplicationDocOps
     static string SideKey(CvSide s) => s == CvSide.Customer ? "customer" : "vendor";
 
     public static ApplicationDoc Find(BcMaster m, string no) =>
-        m.ApplicationDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到核销单：{no}");
+        m.ApplicationDocs.ByNo(no) ?? throw new ArgumentException($"找不到核销单：{no}");
 
     static ApplicationDoc OpenDoc(BcMaster m, string no)
     {
@@ -96,12 +99,13 @@ public static class ApplicationDocOps
         Dictionary<string, string?>? before = null;
         if (string.IsNullOrWhiteSpace(no))
         {
-            d = new ApplicationDoc { Id = m.NextId(), No = $"{Prefix}-{NextNo(m.ApplicationDocs.Select(x => x.No), Prefix):000}", Side = side };
+            d = new ApplicationDoc { Id = m.NextId(), No = $"{Prefix}-{m.ApplicationDocs.NextSeq(Prefix):000}", Side = side };
             m.ApplicationDocs.Add(d);
         }
         else
         {
             d = OpenDoc(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             if (d.Side != side) throw new ArgumentException($"{d.No} 是{d.Side.Text()}核销单");
             before = DraftLog.Snap(m, d);
         }
@@ -111,7 +115,7 @@ public static class ApplicationDocOps
         d.EntryNo = r.EntryNo ?? 0;
         d.Lines = lines;
         if (before == null) DraftLog.Created(m, Table, d.No);
-        else DraftLog.Changed(m, Table, d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, Table, d.No, before, d); }
         return d;
     }
 
@@ -166,7 +170,7 @@ public static class ApplicationDocOps
         var d = Find(gl.M, no);
         if (d.Status == ApplicationDocStatus.Open) throw new ArgumentException($"{no} 还没过账");
         if (d.Status == ApplicationDocStatus.Unapplied) throw new ArgumentException($"{no} 已冲销");
-        var dtl = gl.DtlEntries.Where(x => x.Side == d.Side && x.ApplicationNo == d.ApplicationNo && x.Type == DtlType.Application && !x.Unapplied).ToList();
+        var dtl = gl.DtlEntries.OfApplication(d.Side, d.ApplicationNo).Where(x => x.Type == DtlType.Application && !x.Unapplied).ToList();
         if (dtl.Count == 0) throw new ArgumentException($"{no} 的核销已经撤销过了");
         var took = d.Lines.Select(l => l.EntryNo).Prepend(d.EntryNo).First(n => dtl.Any(x => x.EntryNo == n));
         var e = gl.Cv(d.Side, took);
@@ -183,7 +187,7 @@ public static class ApplicationDocOps
         var (side, entryNo) = UnapplyTarget(gl, no);
         var app = gl.Unapply(side, entryNo, new UnapplyReq(r?.Date));
         d.Status = ApplicationDocStatus.Unapplied;
-        d.UnappliedDate = gl.DtlEntries.Where(x => x.Side == side && x.ApplicationNo == app && x.Unapplied && x.UnappliedByNo == x.No)
+        d.UnappliedDate = gl.DtlEntries.OfApplication(side, app).Where(x => x.Unapplied && x.UnappliedByNo == x.No)
             .Select(x => (DateTime?)x.Date).DefaultIfEmpty(r?.Date).Max();
         return d;
     }
@@ -191,5 +195,5 @@ public static class ApplicationDocOps
     /// The posted 核销单 that produced an application, if any.
     public static ApplicationDoc? ByApplication(BcMaster m, CvSide side, int applicationNo) =>
         applicationNo == 0 ? null
-            : m.ApplicationDocs.FirstOrDefault(x => x.Side == side && x.ApplicationNo == applicationNo && x.Status != ApplicationDocStatus.Open);
+            : m.ApplicationDocs.PostedOfApplication(side, applicationNo);
 }

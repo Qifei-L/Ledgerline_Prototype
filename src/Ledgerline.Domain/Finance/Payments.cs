@@ -46,7 +46,7 @@ public partial class GlBook
         if (!inv.Posted || (inv.Kind is not (GlKind.PurchaseInvoice or GlKind.SalesInvoice) && !IsBill(inv))) throw new ArgumentException($"{inv.No} 不是已过账的采购或销售发票、费用单");
         var sale = inv.Kind == GlKind.SalesInvoice || IsCustomerBill(inv);
         var side = sale ? CvSide.Customer : CvSide.Vendor;
-        var o = CvEntries.FirstOrDefault(e => e.Side == side && e.DocId == inv.Id && e.DocNo == inv.No) ?? throw new ArgumentException($"{inv.No} 没有{side.Text()}分类账分录");
+        var o = CvEntries.OfDoc(inv.Id, inv.No, side).FirstOrDefault() ?? throw new ArgumentException($"{inv.No} 没有{side.Text()}分类账分录");
         if (!o.Open) throw new ArgumentException($"{inv.No} 已经结清（{o.ClosedAt:yyyy-MM-dd}，结清分录 #{o.ClosedByNo}）");
         var contact = M.PostingContact(inv)!;
         var bank = Bank(r.Bank);
@@ -65,7 +65,7 @@ public partial class GlBook
         if (all.Count > 0 && o.Currency != "") throw new ArgumentException("外币发票的预扣税暂不支持");
         foreach (var (w, p) in all)
         {
-            var done = WhtEntries.Where(x => x.InvoiceNo == inv.No && x.TaxId == w.Id && x.RepIndex == p.Index).ToList();
+            var done = WhtEntries.OfInvoice(inv.No, w.Id, p.Index).ToList();
             var amt = closes ? p.Amount - done.Sum(x => x.Amount) : Money.Round(p.Amount * settled / Math.Abs(o.Amount));
             var bas = closes ? p.Base - done.Sum(x => x.Base) : Money.Round(p.Base * settled / Math.Abs(o.Amount));
             if (amt != 0 || bas != 0) wht.Add((w, p with { Base = bas, Amount = amt }));
@@ -106,14 +106,14 @@ public partial class GlBook
         if (Post(d) is { } err) throw new ArgumentException(err);
 
         // 4. WHT entries (one per repartition share); what we withheld gets a certificate number per form and month.
-        var txn = Entries.First(e => e.DocId == d.Id).TransactionNo;
+        var txn = Entries.OfDoc(d.Id).First().TransactionNo;
         foreach (var (w, p) in wht)
         {
-            var cert = sale ? "" : WhtEntries.LastOrDefault(x => x.TransactionNo == txn && x.TaxId == w.Id)?.CertificateNo
-                ?? $"{w.ReturnForm}-{r.Date:yyyyMM}-{WhtEntries.Where(x => x.Type == WhtEntryType.Purchase && x.ReturnForm == w.ReturnForm && x.Date.Year == r.Date.Year && x.Date.Month == r.Date.Month).Select(x => x.CertificateNo).Distinct().Count() + 1:000}";
+            var cert = sale ? "" : WhtEntries.LastOfTransaction(txn, w.Id)?.CertificateNo
+                ?? $"{w.ReturnForm}-{r.Date:yyyyMM}-{WhtEntries.PurchaseCertificateCount(w.ReturnForm, r.Date.Year, r.Date.Month) + 1:000}";
             WhtEntries.Add(new WhtEntry
             {
-                No = WhtEntries.Count + 1, Date = r.Date, DocNo = d.No, InvoiceNo = inv.No, Type = sale ? WhtEntryType.Sale : WhtEntryType.Purchase,
+                No = WhtEntries.NextNo, Date = r.Date, DocNo = d.No, InvoiceNo = inv.No, Type = sale ? WhtEntryType.Sale : WhtEntryType.Purchase,
                 ContactId = contact.Id, VatRegNo = contact.VatRegNo, TaxId = w.Id, TaxCode = w.Code, RevenueType = w.RevenueType,
                 ReturnForm = sale ? "被代扣" : w.ReturnForm, Base = p.Base, Percent = w.Rate * 100, Amount = p.Amount, AccountId = p.Rep.AccountId,
                 RepIndex = p.Index, Tags = p.Rep.Tags.ToList(), CertificateNo = cert, TransactionNo = txn
@@ -127,7 +127,7 @@ public partial class GlBook
     {
         if (r.Amount <= 0) throw new ArgumentException("收付款金额必须大于 0");
         var side = CvText.ParseSide(r.Side);
-        var contact = M.Contacts.FirstOrDefault(c => c.Name == r.Contact || c.Code == r.Contact)
+        var contact = M.Contacts.ByNameOrCode(r.Contact)
             ?? throw new ArgumentException($"找不到{side.Text()}：{r.Contact}");
         if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException($"{contact.Name} 不是客户");
         if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException($"{contact.Name} 不是供应商");
@@ -140,7 +140,7 @@ public partial class GlBook
         var targets = new List<ApplyTarget>();
         if (r.AppliesToDocNo is { Length: > 0 } docNo)
         {
-            var o = CvEntries.FirstOrDefault(e => e.Side == side && e.ContactId == contact.Id && e.Open && e.DocNo == docNo)
+            var o = CvEntries.OfParty(side, contact.Id).FirstOrDefault(e => e.Open && e.DocNo == docNo)
                 ?? throw new ArgumentException($"{contact.Name} 没有未结清的单据 {docNo}");
             targets.Add(new ApplyTarget(o));
         }
@@ -152,7 +152,7 @@ public partial class GlBook
                 targets.Add(new ApplyTarget(o));
             }
         if (targets.Count == 0 && contact.ApplyToOldest)
-            targets.AddRange(CvEntries.Where(e => e.Side == side && e.ContactId == contact.Id && e.Open && e.Currency == cur
+            targets.AddRange(CvEntries.OfParty(side, contact.Id).Where(e => e.Open && e.Currency == cur
                 && Math.Sign(e.Remaining) == (side == CvSide.Customer ? 1 : -1)).OrderBy(e => e.DueDate).ThenBy(e => e.No).Select(e => new ApplyTarget(e)));
 
         var d = NewDoc(GlKind.Journal, r.Date);
@@ -238,14 +238,14 @@ public partial class GlBook
             if (l.Side is { } side)
             {
                 if (side != partySide) throw new ArgumentException($"第 {n} 行：{table}的往来行只能是{partySide.Text()}");
-                var contact = M.Contacts.FirstOrDefault(c => c.Name == l.Code || c.Code == l.Code)
+                var contact = M.Contacts.ByNameOrCode(l.Code)
                     ?? throw new ArgumentException($"第 {n} 行找不到{side.Text()}：{l.Code}");
                 if (side == CvSide.Customer && !contact.IsCustomer) throw new ArgumentException($"第 {n} 行：{contact.Name} 不是客户");
                 if (side == CvSide.Vendor && !contact.IsVendor) throw new ArgumentException($"第 {n} 行：{contact.Name} 不是供应商");
                 var control = side == CvSide.Customer ? M.Receivables(contact) : M.Payables(contact);
                 var memo = l.Description ?? r.Description ?? $"{table} {contact.Name}";
                 // The party's own 部门 / 项目 when the line has none (the direct payment gets them through its document's party).
-                var cd = ContactDims.GetValueOrDefault(contact.Id);
+                var cd = ContactDims.Get(contact.Id);
                 d.Lines.Add(new GlLine
                 {
                     AccountId = AccountId.From(control.Id), Debit = s * aLcy > 0 ? s * aLcy : 0, Credit = s * aLcy < 0 ? -s * aLcy : 0,
@@ -306,7 +306,7 @@ public partial class GlBook
                     continue;
                 }
                 if (!p.Contact.ApplyToOldest) continue;
-                var targets = CvEntries.Where(e => e.Side == partySide && e.ContactId == p.Contact.Id && e.Open && e.Currency == cur
+                var targets = CvEntries.OfParty(partySide, p.Contact.Id).Where(e => e.Open && e.Currency == cur
                     && Math.Sign(e.Remaining) == (partySide == CvSide.Customer ? 1 : -1)).OrderBy(e => e.DueDate).ThenBy(e => e.No)
                     .Select(e => new ApplyTarget(e)).ToList();
                 if (targets.Count > 0) ApplySet(doc, n, targets, r.Date, NextApplicationNo());
@@ -321,7 +321,7 @@ public partial class GlBook
     {
         if (r.Amount <= 0) throw new ArgumentException("金额必须大于 0");
         var side = CvText.ParseSide(r.Side);
-        var contact = M.Contacts.FirstOrDefault(c => c.Name == r.Contact || c.Code == r.Contact)
+        var contact = M.Contacts.ByNameOrCode(r.Contact)
             ?? throw new ArgumentException($"找不到{side.Text()}：{r.Contact}");
         var accId = M.AccByCode(r.Account);
         if (InfoOf(accId).Type != AccType.Posting) throw new ArgumentException($"{r.Account} 不是过账科目");

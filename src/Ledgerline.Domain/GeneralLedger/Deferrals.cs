@@ -68,7 +68,8 @@ public class DeferralSchedule
 public partial class BcMaster
 {
     public List<DeferralTemplate> DeferralTemplates { get; set; } = new();
-    public List<DeferralSchedule> DeferralSchedules { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IDeferralScheduleTable DeferralSchedules { get; set; } = new Ledgerline.Domain.Tables.MemDeferralScheduleTable();
     /// 科目的默认递延模板：科目系统号 → 模板代码。行上选了这个科目时带出来，会计可以改、可以清掉。
     public Dictionary<int, string> AccountDeferrals { get; set; } = new();
     /// 允许递延过账起 / 止（空 = 没设）：递延分录的日期在这个范围内就能过账，不受「允许过账起 / 止」限制；已关账的月份仍然不行。
@@ -133,8 +134,8 @@ public static class DeferralOps
     {
         var m = gl.M;
         var t = m.DeferralTemplate(code) ?? throw new NotFoundDomainException($"找不到递延模板：{code}");
-        var used = m.InvoiceDrafts.Where(d => d.Status == InvoiceDraftStatus.Open && d.Lines.Any(l => l.DeferralCode == t.Code)).Select(d => d.No)
-            .Concat(m.PaymentDocs.Where(d => d.Status == BankDocStatus.Open && d.Lines.Any(l => l.DeferralCode == t.Code)).Select(d => d.No)).ToList();
+        var used = m.InvoiceDrafts.ScanAll().Where(d => d.Status == InvoiceDraftStatus.Open && d.Lines.Any(l => l.DeferralCode == t.Code)).Select(d => d.No)
+            .Concat(m.PaymentDocs.ScanAll().Where(d => d.Status == BankDocStatus.Open && d.Lines.Any(l => l.DeferralCode == t.Code)).Select(d => d.No)).ToList();
         if (used.Count > 0) throw new ArgumentException($"递延模板 {t.Code} 还有未过账的单据在用：{string.Join("、", used.Take(5))}");
         foreach (var acc in m.AccountDeferrals.Where(kv => kv.Value == t.Code).Select(kv => kv.Key).ToList()) m.AccountDeferrals.Remove(acc);
         m.DeferralTemplates.Remove(t);
@@ -341,7 +342,7 @@ public partial class GlBook
         if (lines.Count == 0) return;
         var decimals = M.Company.AmountDecimals;
         // 单据自己记在各行科目上的分录：递延分录跟它用同一个部门 / 项目。
-        var own = Entries.Where(e => e.DocId.Value == doc.Id && e.DocNo == doc.No).ToList();
+        var own = Entries.OfDoc(doc.Id).Where(e => e.DocNo == doc.No).ToList();
         var taken = new HashSet<int>();
         var plans = new List<(DeferralLine Line, DeferralTemplate T, DateTime Start, List<DeferralPeriod> Periods)>();
         foreach (var l in lines)
@@ -390,9 +391,9 @@ public partial class GlBook
     /// 原分录的日期已经不能过账（月份关账了、不在允许期间内）的，记在冲销日期。没有递延计划 = 什么也不做。
     internal void ReverseDeferrals(GlDoc doc, DateTime date, string? reason)
     {
-        var list = M.DeferralSchedules.Where(s => s.DocId == doc.Id && s.DocNo == doc.No && !s.Reversed).ToList();
+        var list = M.DeferralSchedules.ActiveOfDoc(doc.Id, doc.No).ToList();
         if (list.Count == 0) return;
-        var es = list.SelectMany(s => s.EntryNos).Select(n => Entries[n - 1]).ToList();
+        var es = list.SelectMany(s => s.EntryNos).Select(n => Entries.Find(n)!).ToList();
         foreach (var acc in es.Select(x => x.AccountId.Value).Distinct()) CheckPostable(acc);
         if (es.Any(x => !DeferralDateOpen(x.Date))) CheckDeferralDate(date);
         var reg = Open($"冲销递延 {doc.No}", "DEFERRAL");

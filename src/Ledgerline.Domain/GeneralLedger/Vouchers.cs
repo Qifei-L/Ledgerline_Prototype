@@ -9,6 +9,8 @@ public enum VoucherStatus { Open, Posted }
 /// 凭证单: date, 摘要, optional 原因代码, and lines the accountant enters (科目, 说明, 借方 or 贷方, 部门, 项目).
 public class VoucherDoc
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public DateTime Date { get; set; }
@@ -62,7 +64,8 @@ public class VoucherAlloc
 
 public partial class BcMaster
 {
-    public List<VoucherDoc> Vouchers { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IVoucherTable Vouchers { get; set; } = new Ledgerline.Domain.Tables.MemVoucherTable();
 }
 
 /// Bank = 银行账户代码（填了就是银行账户行，Account 不用）；TaxType = purchase / sale（进项 / 销项）带税；Taxes = 税种代码；
@@ -70,7 +73,7 @@ public partial class BcMaster
 public record VoucherLineReq(string Account, decimal Debit, decimal Credit, string? Description = null, string? Dept = null, string? Project = null,
     string? Bank = null, string? TaxType = null, List<string>? Taxes = null, decimal? VatBaseAmount = null, List<AllocReq>? Allocations = null);
 public record VoucherReq(DateTime Date, string? Memo = null, string? ReasonCode = null, List<VoucherLineReq>? Lines = null,
-    DateTime? VatDate = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null);
+    DateTime? VatDate = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null, int? Version = null);
 
 public static class VoucherOps
 {
@@ -95,12 +98,13 @@ public static class VoucherOps
         Dictionary<string, string?>? before = null;
         if (string.IsNullOrWhiteSpace(no))
         {
-            d = new VoucherDoc { Id = m.NextId(), No = $"{Prefix}-{NextNo(m.Vouchers.Select(x => x.No), Prefix):000}" };
+            d = new VoucherDoc { Id = m.NextId(), No = $"{Prefix}-{m.Vouchers.NextSeq(Prefix):000}" };
             m.Vouchers.Add(d);
         }
         else
         {
             d = OpenVoucher(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             before = DraftLog.Snap(m, d);
         }
         d.Date = r.Date.Date;
@@ -112,7 +116,7 @@ public static class VoucherOps
         d.Project = string.IsNullOrWhiteSpace(r.Project) ? null : r.Project.Trim();
         d.Lines = lines;
         if (before == null) DraftLog.Created(m, Table, d.No);
-        else DraftLog.Changed(m, Table, d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, Table, d.No, before, d); }
         return d;
     }
 
@@ -154,7 +158,7 @@ public static class VoucherOps
 
     static VoucherDoc OpenVoucher(BcMaster m, string no)
     {
-        var d = m.Vouchers.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到凭证单：{no}");
+        var d = m.Vouchers.ByNo(no) ?? throw new ArgumentException($"找不到凭证单：{no}");
         if (d.Status != VoucherStatus.Open) throw new ArgumentException($"{no} 已过账");
         return d;
     }

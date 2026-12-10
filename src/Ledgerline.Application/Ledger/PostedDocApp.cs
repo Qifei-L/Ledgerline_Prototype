@@ -75,11 +75,11 @@ public sealed class PostedDocApp(BookCommandExecutor exec, ApprovalService appro
             if (gl.Doc(no) is { } d)
             {
                 var by = PostedDocOps.ReversedBy(gl, d);
-                var amt = gl.Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).Sum(e => e.Debit);
+                var amt = gl.Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).Sum(e => e.Debit);
                 return (new PostedDocState(no, PostedDocOps.IsReversal(d, m), by?.No, by?.DocId ?? 0, open, null),
                     PostedDocOps.SourceOf(d), amt, m.Company.Currency);
             }
-            var ad = m.ApplicationDocs.FirstOrDefault(x => x.No == no);
+            var ad = m.ApplicationDocs.ByNo(no);
             var side = ad?.Side == CvSide.Vendor ? PostedSource.VendorApplication : PostedSource.CustomerApplication;
             return (new PostedDocState(no, false, ad?.Status == ApplicationDocStatus.Unapplied ? ad.UnappliedDate?.ToString("yyyy-MM-dd") ?? "" : null, 0, open, null),
                 side, 0m, m.Company.Currency);

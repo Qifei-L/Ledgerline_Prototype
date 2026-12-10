@@ -146,7 +146,7 @@ public sealed class SnapshotUpgradeStep5To6 : ISnapshotUpgradeStep
         }
 
         // Normalize item & charge TaxIds (non-null, valid positive IDs, deduplicated)
-        foreach (var item in snap.M.Items)
+        foreach (var item in snap.M.Items.ScanAll())
         {
             item.SalesTaxIds = NormalizeTaxIds(item.SalesTaxIds);
             item.PurchaseTaxIds = NormalizeTaxIds(item.PurchaseTaxIds);

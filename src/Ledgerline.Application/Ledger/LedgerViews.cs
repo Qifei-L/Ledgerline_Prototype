@@ -93,9 +93,24 @@ public sealed record NamesView(IReadOnlyDictionary<int, string> AccountLabels, I
 
     public static NamesView Of(GlBook gl) => new(
         gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Label), gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Code),
-        gl.M.Contacts.ToDictionary(x => (int)x.Id, x => x.Name), gl.M.Locations.ToDictionary(x => (int)x.Id, x => x.Name),
-        gl.M.Items.ToDictionary(x => (int)x.Id, x => x.Name),
+        gl.M.Contacts.NamesById(null), gl.M.Locations.ToDictionary(x => (int)x.Id, x => x.Name),
+        gl.M.Items.NamesById(null),
         gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Code), gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Name));
+
+    /// 只带页面上出现的商品和往来方的名称（别的名称对照照旧是全部）：大账套里不把全部商品 / 往来方的名称读出来。
+    public static NamesView Of(GlBook gl, IEnumerable<int> itemIds, IEnumerable<int> contactIds)
+    {
+        var items = itemIds.Where(i => i != 0).ToHashSet();
+        var contacts = contactIds.Where(i => i != 0).ToHashSet();
+        return new(
+            gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Label), gl.M.Accounts.ToDictionary(a => (int)a.Id, a => a.Code),
+            gl.M.Contacts.NamesById(contacts), gl.M.Locations.ToDictionary(x => (int)x.Id, x => x.Name),
+            gl.M.Items.NamesById(items),
+            gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Code), gl.M.Taxes.ToDictionary(x => (int)x.Id, x => x.Name));
+    }
+
+    /// 只用科目、仓库、税种名称的页面：不带商品和往来方。
+    public static NamesView OfSetup(GlBook gl) => Of(gl, [], []);
 }
 
 /// 总账分录表上的链接：调整成本改的原单据（单号 → 系统号），冲销关系里另一条分录的单据号（分录号 → 单号）。
@@ -197,8 +212,17 @@ public static class LedgerViews
         e.Currency == "" ? null : e.Currency, e.Currency == "" ? null : e.AmountFcy,
         e.Parallel?.ToDictionary(kv => gl.ParallelOf(kv.Key).Currency, kv => kv.Value), e.ParallelOnly);
 
+    /// 一批分录的视图：先一条 SQL 把这批分录用到的往来方读进来（之后每行取名字命中已载入的对象），不再每行查一次。
+    public static List<EntryView> Entries(GlBook gl, IEnumerable<GlEntry> entries)
+    {
+        var list = entries as IList<GlEntry> ?? entries.ToList();
+        var ids = list.Select(e => (int)e.ContactId).Where(i => i != 0).Distinct().ToList();
+        if (ids.Count > 1) gl.M.Contacts.ByIds(ids);
+        return list.Select(e => Entry(gl, e)).ToList();
+    }
+
     public static RegisterView Register(GlBook gl, GlRegister r) => new(r.No, r.What, r.SourceCode, r.From, r.To,
-        gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).Select(e => Entry(gl, e)).ToList());
+        Entries(gl, gl.Entries.RangeByNo(r.From, r.To)));
 
     public static VatEntryView Vat(GlBook gl, VatEntry v) => new(
         v.No, D(v.PostingDate), D(v.VatDate), v.DocType, v.DocNo, v.Type.Text(), v.Base, v.Amount, v.NonDeductible,
@@ -236,21 +260,21 @@ public static class LedgerViews
     public static DocView Doc(GlBook gl, GlDoc d) => new(
         d.No, d.Kind.Text(), D(d.Date), d.Currency == "" ? null : d.Currency, d.Currency == "" ? null : d.Rate, D(d.DueDate),
         D(d.PmtDiscDate), d.PmtDiscPct, d.ExtDocNo == "" ? null : d.ExtDocNo, d.Comment == "" ? null : d.Comment,
-        gl.CvEntries.Where(e => e.DocId == d.Id && e.DocNo == d.No).Select(e => Cv(gl, e)).ToList(),
+        gl.CvEntries.OfDoc(d.Id, d.No).Select(e => Cv(gl, e)).ToList(),
         gl.M.ContactById(d.ContactId)?.Name, d.LocationId == 0 ? null : gl.M.LocName(d.LocationId),
         d.ToLocationId == 0 ? null : gl.M.LocName(d.ToLocationId),
         d.AppliesToDocId == 0 ? null : gl.Doc(d.AppliesToDocId)?.No, gl.CorrectedBy(d)?.No,
         d.RegisterNo, D(d.VatDate ?? d.Date),
-        gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).Select(v => Vat(gl, v)).ToList(),
+        gl.VatEntries.OfDoc(d.Id, d.No).Select(v => Vat(gl, v)).ToList(),
         d.Lines.Select(l => new DocLineView(
             gl.M.ItemById(l.ItemId)?.Name, l.ChargeNo, l.Qty, l.Price,
-            l.ReceiptIleNo == 0 ? null : gl.Iles[l.ReceiptIleNo - 1].DocNo, l.ReceiptIleNo == 0 ? null : l.ReceiptIleNo,
+            l.ReceiptIleNo == 0 ? null : gl.Iles.Get(l.ReceiptIleNo).DocNo, l.ReceiptIleNo == 0 ? null : l.ReceiptIleNo,
             l.ChargeNo == null ? null : InventoryCostOps.MethodText(l.AssignMethod),
-            l.ChargeNo == null ? null : l.Assign.Select(a => new ChargeAssignmentView(a.IleNo.Value, gl.Iles[a.IleNo - 1].DocNo,
-                gl.M.ItemById(gl.Iles[a.IleNo - 1].ItemId)?.Name, a.Qty, a.Amount)).ToList(),
+            l.ChargeNo == null ? null : l.Assign.Select(a => new ChargeAssignmentView(a.IleNo.Value, gl.Iles.Get(a.IleNo).DocNo,
+                gl.M.ItemById(gl.Iles.Get(a.IleNo).ItemId)?.Name, a.Qty, a.Amount)).ToList(),
             l.TaxIds.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).Select(x => x!).ToList(),
             l.LotNo, l.SerialNo, D(l.Expiry), l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), l.Debit, l.Credit, l.LineDiscountPct)).ToList(),
-        gl.Entries.Where(e => e.DocId == d.Id).Select(e => Entry(gl, e)).ToList(), D(d.DocumentDate ?? d.Date), d.PricesIncludeTax, d.Salesperson, d.ShipTo, d.BillTo);
+        gl.Entries.OfDoc(d.Id).Select(e => Entry(gl, e)).ToList(), D(d.DocumentDate ?? d.Date), d.PricesIncludeTax, d.Salesperson, d.ShipTo, d.BillTo);
 
     /// Post through the domain and report how long it took and how much was appended.
     public static PostedView Timed(GlBook gl, Func<GlDoc> post)

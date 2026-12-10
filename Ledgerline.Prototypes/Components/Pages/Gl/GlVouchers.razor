@@ -345,6 +345,7 @@ else
     /// The draft being edited: from the address, or set when a new one is first saved (the address is then
     /// replaced without a page navigation, so this page keeps No = "new").
     string? _no;
+    int? _version;
     AutoSave? _auto;
 
     protected override void OnParametersSet()
@@ -353,9 +354,11 @@ else
         if (_shown == key) return;
         _shown = key; _err = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         if (Find() is { } d)
         {
+            _version = d.Version;
             _date = DateTime.Parse(d.Date); _reason = d.ReasonCode; _memo = d.Memo;
             _vatDate = d.VatDate == null ? null : DateTime.Parse(d.VatDate); _dept = d.Dept; _project = d.Project;
             _docDate = d.DocumentDate == null ? null : DateTime.Parse(d.DocumentDate);
@@ -538,7 +541,7 @@ else
             l.IsBank ? l.Bank : null, l.IsBank ? null : l.TaxType, l.IsBank || l.TaxType == null ? null : l.Taxes.ToList(),
             l.IsBank || l.TaxType == null ? null : l.VatBase,
             l.IsBank ? null : l.Allocs.Select(a => new AllocReq(a.Account ?? "", a.Percent, a.Dept, a.Project)).ToList())).ToList(),
-        _vatDate, _dept, _project, _docDate);
+        _vatDate, _dept, _project, _docDate, Version: _version);
 
     /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address).
     /// Returns null when saved, else the reason.
@@ -548,6 +551,7 @@ else
         VoucherView d;
         try { d = Ledger.SaveVoucher(Book.Me, _no, Req()); }
         catch (Exception ex) { return ex.Message; }
+        _version = d.Version;
         if (_no == null)
         {
             _no = d.No;

@@ -452,6 +452,7 @@ else
     string? _contact, _location, _currency, _ext, _orig, _reason, _dept, _project, _comment, _err;
     bool _exact = true;
     string? _shown, _no, _orderSide;
+    int? _version;
     AutoSave? _auto;
 
     protected override void OnParametersSet()
@@ -460,6 +461,7 @@ else
         if (_shown == key) return;
         _shown = key; _err = null; _listCols = null; _ctx = null; _rnc = null; _orderSide = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         Load();
     }
@@ -468,6 +470,7 @@ else
     {
         if (Find() is { } o)
         {
+            _version = o.Version;
             _orderSide = o.Side;
             _date = DateTime.Parse(o.Date);
             _contact = o.Contact; _location = o.Location == "" ? null : o.Location; _currency = o.Currency; _ext = o.ExternalDocumentNo;
@@ -652,7 +655,7 @@ else
                 t.UsesLot() && !string.IsNullOrEmpty(track) ? track : null, t == TrackingCode.Serial && !string.IsNullOrEmpty(track) ? track : null,
                 t == TrackingCode.LotExpiry ? l.Expiry : null, l.Unit, l.Variant, l.OrigLine >= 0 ? l.OrigLine : null, l.Disc == 0 ? null : l.Disc);
         }).ToList(),
-        _dept, _project, _vatDate, _comment, _docDate, string.IsNullOrEmpty(_currency) ? null : _rate, _incl, _person, _shipTo, _billTo);
+        _dept, _project, _vatDate, _comment, _docDate, string.IsNullOrEmpty(_currency) ? null : _rate, _incl, _person, _shipTo, _billTo, _version);
 
     string? SaveDraft()
     {
@@ -675,6 +678,7 @@ else
                 l.TaxFromItem = l.Taxes.Count > 0;
             }
         }
+        _version = o.Version;
         if (_no == null)
         {
             _no = o.No;

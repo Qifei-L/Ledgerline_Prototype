@@ -113,6 +113,7 @@ public sealed class PgCatalog(IReadOnlyDictionary<string, PgTableInfo> tables)
         "timestamp without time zone" or "timestamp" => NpgsqlDbType.Timestamp,
         "timestamp with time zone" or "timestamptz" => NpgsqlDbType.TimestampTz,
         "bytea" => NpgsqlDbType.Bytea,
+        "uuid" => NpgsqlDbType.Uuid,
         "jsonb" => NpgsqlDbType.Jsonb,
         _ => throw new NotSupportedException($"建表脚本里用了还没支持的列类型：{name}")
     };

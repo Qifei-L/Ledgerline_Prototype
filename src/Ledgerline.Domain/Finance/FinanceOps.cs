@@ -63,7 +63,7 @@ public static class FinanceOps
             if (amt <= 0 || rel <= 0 || x.AdjustmentRate <= 0) throw new ArgumentException("汇率金额、相关汇率金额都要大于 0");
             var rate = rel / amt;
             var key = $"{code} {x.StartingDate:yyyy-MM-dd}";
-            var r = m.ExchRates.FirstOrDefault(y => y.Currency == code && y.StartingDate == x.StartingDate);
+            var r = m.ExchRates.OfDate(code, x.StartingDate);
             var isNew = r == null;
             if (r == null)
             {
@@ -90,13 +90,13 @@ public static class FinanceOps
             if (oldRate != r.Rate) m.Log("货币汇率", key, "汇率", oldRate?.ToString("0.##########"), $"{r.Rate:0.##########}（{r.Text()}）", isNew ? "新增" : "修改");
         }
         m.ExchRates.Sort((a, b) => a.Currency != b.Currency ? string.CompareOrdinal(a.Currency, b.Currency) : a.StartingDate.CompareTo(b.StartingDate));
-        return m.ExchRates.Where(x => x.Currency == code).ToList();
+        return m.ExchRates.OfCurrency(code).ToList();
     }
 
     /// 清掉一天的手工值，改用自动下载值；那天没有自动下载值就不能清（清了就没有汇率了）。
     public static ExchRate ClearManualRate(BcMaster m, string code, DateTime date)
     {
-        var r = m.ExchRates.FirstOrDefault(y => y.Currency == code && y.StartingDate == date.Date)
+        var r = m.ExchRates.OfDate(code, date.Date)
             ?? throw new ArgumentException($"{code} 在 {date:yyyy-MM-dd} 没有汇率");
         if (r.Hand is not { } hand) throw new ArgumentException($"{code} {date:yyyy-MM-dd} 没有手工值");
         if (r.Auto is not { } auto) throw new ArgumentException($"{code} {date:yyyy-MM-dd} 没有自动下载值，清掉手工值这天就没有汇率了");
@@ -112,7 +112,7 @@ public static class FinanceOps
     /// 删掉一天的汇率（手工值、自动下载值一起）：那天起改用之前最近一天的。已过账的分录存的是金额，不受影响。
     public static ExchRate DeleteRate(BcMaster m, string code, DateTime date)
     {
-        var r = m.ExchRates.FirstOrDefault(y => y.Currency == code && y.StartingDate == date.Date)
+        var r = m.ExchRates.OfDate(code, date.Date)
             ?? throw new ArgumentException($"{code} 在 {date:yyyy-MM-dd} 没有汇率");
         m.ExchRates.Remove(r);
         m.Log("货币汇率", $"{code} {date:yyyy-MM-dd}", "汇率", $"{r.Rate:0.##########}（{r.Text()}）", null, "删除");
@@ -266,7 +266,7 @@ public static class FinanceOps
         if (r.BankAccountNo != null) b.BankAccountNo = r.BankAccountNo;
         if (r.CurrencyCode != null && r.CurrencyCode != b.Currency)
         {
-            if (gl.BankEntries.Any(e => e.BankAccountId == b.Id)) throw new ArgumentException($"银行账户 {b.Code} 已经有分录，不能改币种");
+            if (gl.BankEntries.AnyOnAccount(b.Id)) throw new ArgumentException($"银行账户 {b.Code} 已经有分录，不能改币种");
             Currency? cur = null;
             if (r.CurrencyCode != "")
                 cur = m.Currencies.FirstOrDefault(x => x.Code == r.CurrencyCode) ?? throw new ArgumentException($"找不到币种：{r.CurrencyCode}");
@@ -287,8 +287,8 @@ public static class FinanceOps
     public static BankAccount RenameBankCode(GlBook gl, int id, string newCode)
     {
         var b = GlOps.RenameCode(gl.M, gl.M.BankAccounts, id, newCode, "银行账户");
-        foreach (var e in gl.BankEntries.Where(x => x.BankAccountId == id)) e.Bank = b.Code;
-        foreach (var r in gl.BankRecs.Where(x => x.BankAccountId == id)) r.Bank = b.Code;
+        foreach (var e in gl.BankEntries.OfAccount(id)) e.Bank = b.Code;
+        foreach (var r in gl.BankRecs.OfBankAccount(id)) r.Bank = b.Code;
         return b;
     }
 }

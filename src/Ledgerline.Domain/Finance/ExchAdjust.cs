@@ -64,14 +64,13 @@ public record ExchAdjPending(int Slot, string AccountType, string Group, string 
 
 public partial class GlBook
 {
-    public List<ExchAdjRegister> ExchAdjRegisters { get; } = new();
+    public Ledgerline.Domain.Tables.IExchAdjTable ExchAdjRegisters { get; private set; } = new Ledgerline.Domain.Tables.MemExchAdjTable();
 
     const string BankType = "银行账户";
 
     /// The valuation in effect for a bucket on a key date: the latest run's (0 if none).
     decimal ValuationOn(DateTime keyDate, int slot, string type, string group, string currency, int accountId) =>
-        ExchAdjRegisters.LastOrDefault(x => x.EndDate == keyDate && x.Slot == slot && x.AccountType == type && x.Group == group && x.Currency == currency && x.AccountId == accountId)
-            ?.AdjustedAmount ?? 0;
+        ExchAdjRegisters.LastAdjustedAmount(keyDate, slot, type, group, currency, accountId);
 
     string ValuedInName(int slot) => slot == 0 ? M.Company.Currency : ParallelOf(slot).Currency;
 
@@ -101,8 +100,7 @@ public partial class GlBook
         var key = r.EndDate;
         var s = p.Slot;
         var lines = new List<ExchAdjLine>();
-        foreach (var e in CvEntries.Where(e => e.Date <= key && (e.Side == CvSide.Customer ? r.Customers : r.Vendors)
-                     && (r.Currencies == null || r.Currencies.Contains(e.Currency))).OrderBy(e => e.Side).ThenBy(e => e.No))
+        foreach (var e in CvEntries.UpTo(key, r.Customers, r.Vendors, r.Currencies))
         {
             var rem = RemainingAt(e, key);
             if (rem == 0) continue;
@@ -117,7 +115,7 @@ public partial class GlBook
         {
             var bal = BankBalance(b.Id, key);
             // The bank's G/L account holds the bank's amounts in the parallel currency (and the key date's earlier runs, left out).
-            var carry = Entries.Where(e => e.AccountId == b.AccountId && e.Date <= key).Sum(e => e.Par(s))
+            var carry = Entries.OfAccount(b.AccountId, to: key).Sum(e => e.Par(s))
                         - ValuationOn(key, s, BankType, b.Code, b.Currency, b.AccountId);
             if (bal == 0 && carry == 0) continue;
             if (M.BankAccounts.Count(x => x.AccountId == b.AccountId) > 1)
@@ -136,10 +134,9 @@ public partial class GlBook
         var curs = M.Currencies.Where(c => r.Currencies == null || r.Currencies.Contains(c.Code)).ToList();
         foreach (var c in curs)
         {
-            if (!M.ExchRates.Any(x => x.Currency == c.Code && x.StartingDate <= r.EndDate)) continue;
+            if (!M.ExchRates.AnyOnOrBefore(c.Code, r.EndDate)) continue;
             var rate = AdjRateAt(c.Code, r.EndDate);
-            foreach (var e in CvEntries.Where(e => e.Currency == c.Code && e.Date <= r.EndDate
-                         && (e.Side == CvSide.Customer ? r.Customers : r.Vendors)).OrderBy(e => e.Side).ThenBy(e => e.No))
+            foreach (var e in CvEntries.UpTo(r.EndDate, r.Customers, r.Vendors, new[] { c.Code }))
             {
                 var rem = RemainingAt(e, r.EndDate);
                 if (rem == 0) continue;
@@ -179,7 +176,7 @@ public partial class GlBook
         // Buckets, per currency type: the valuation now (N) against what the key date's earlier runs left in effect (P).
         var buckets = ExchAdjLinesAll(r).GroupBy(l => (l.Slot, l.AccountType, l.Group, l.Currency, l.ControlAccountId))
             .ToDictionary(g => g.Key, g => g.ToList());
-        foreach (var x in ExchAdjRegisters.Where(x => x.EndDate == key && slots.Contains(x.Slot)
+        foreach (var x in ExchAdjRegisters.OfEndDate(key).Where(x => slots.Contains(x.Slot)
                      && (r.Currencies == null || r.Currencies.Contains(x.Currency))
                      && (x.AccountType == BankType ? r.Banks : x.AccountType == CvSide.Customer.Text() ? r.Customers : r.Vendors)))
             buckets.TryAdd((x.Slot, x.AccountType, x.Group, x.Currency, x.AccountId), []);
@@ -203,11 +200,11 @@ public partial class GlBook
         CheckPeriodOpen(back);
         var changes = PendingExchAdj(r).Select(x => (Key: (x.Slot, x.AccountType, x.Group, x.Currency, x.ControlAccountId), x.Lines, N: x.Now, P: x.Posted)).ToList();
         if (changes.Count == 0)
-            throw new ArgumentException(ExchAdjRegisters.Any(x => x.EndDate == key)
+            throw new ArgumentException(ExchAdjRegisters.AnyOnEndDate(key)
                 ? $"{key:yyyy-MM-dd} 已经按当前汇率重估过，没有变化"
                 : $"截至 {key:yyyy-MM-dd} 没有要重估的外币余额");
 
-        var run = ExchAdjRegisters.Where(x => x.EndDate == key).Select(x => x.RegisterNo).Distinct().Count() + 1;
+        var run = ExchAdjRegisters.RunCount(key) + 1;
         var docNo = r.DocNo ?? $"FXV-{key:yyyyMMdd}{(run == 1 ? "" : $"-{run}")}";
         var d = new GlDoc { Id = 0, No = docNo, Date = key, Kind = GlKind.Journal };
         var dr = new GlDoc { Id = 0, No = $"{docNo}-R", Date = back, Kind = GlKind.Journal };
@@ -259,7 +256,7 @@ public partial class GlBook
         {
             var x = new ExchAdjRegister
             {
-                No = ExchAdjRegisters.Count + 1, PostingDate = key, EndDate = key, DocNo = docNo, AccountType = b.AccountType, Group = b.Group,
+                No = ExchAdjRegisters.NextNo, PostingDate = key, EndDate = key, DocNo = docNo, AccountType = b.AccountType, Group = b.Group,
                 Currency = b.Currency, Rate = ls.FirstOrDefault()?.Rate ?? CrossRate(b.Currency, b.Slot == 0 ? "" : ValuedInName(b.Slot), key, true),
                 AdjustedBase = ls.Sum(l => l.Remaining),
                 AdjustedBaseLcy = ls.Sum(l => l.RemainingLcy), AdjustedAmount = n, Change = n - p, Entries = ls.Count, RegisterNo = regNo,

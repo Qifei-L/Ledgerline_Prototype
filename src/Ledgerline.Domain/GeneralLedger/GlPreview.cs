@@ -47,6 +47,7 @@ public partial class GlBook
         List<WhtEntry> wht = [];
         _depth++;
         using var _ = Money.Scope(M.Company.AmountDecimals);
+        Exception? failed = null;
         try
         {
             post();
@@ -55,17 +56,26 @@ public partial class GlBook
         {
             error = e.Message;
         }
+        catch (Exception e)
+        {
+            failed = e;   // 别的异常照旧往外抛；下面的清理自己再失败时不能盖掉它（见 RollbackQuietly）
+            throw;
+        }
         finally
         {
-            entries = Entries.Skip(mark.Counts[1]).ToList();
-            vat = VatEntries.Skip(mark.Counts[5]).Select(v => v.Copy()).ToList();
-            iles = Iles.Skip(mark.Counts[2]).ToList();
-            cv = CvEntries.Skip(mark.Counts[6]).ToList();
-            dtl = DtlEntries.Skip(mark.Counts[7]).ToList();
-            bank = BankEntries.Skip(mark.Counts[8]).ToList();
-            values = Values.Skip(mark.Counts[3]).ToList();
-            wht = WhtEntries.Skip(mark.Counts[9]).ToList();
-            Rollback(mark, true);
+            try
+            {
+                entries = Entries.After(mark.Counts[1]).ToList();
+                vat = VatEntries.After(mark.Counts[5]).Select(v => v.Copy()).ToList();
+                iles = Iles.After(mark.Counts[2]).ToList();
+                cv = CvEntries.After(mark.Counts[6]).ToList();
+                dtl = DtlEntries.After(mark.Counts[7]).ToList();
+                bank = BankEntries.After(mark.Counts[8]).ToList();
+                values = Values.After(mark.Counts[3]).ToList();
+                wht = WhtEntries.After(mark.Counts[9]).ToList();
+                Rollback(mark, true);
+            }
+            catch when (failed != null) { }
             _depth--;
             _dryRuns--;
             if (_depth == 0) _undo.Clear();

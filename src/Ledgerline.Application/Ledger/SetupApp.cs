@@ -18,7 +18,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
         exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt("主数据维护"), AuditAction.SetupContactCreated, gl =>
         {
             var x = GlOps.AddContact(gl.M, r);
-            if (r.Dept != null || r.Project != null) gl.ContactDims[x.Id] = (r.Dept, r.Project);
+            if (r.Dept != null || r.Project != null) gl.ContactDims.Set(x.Id, (r.Dept, r.Project));
             return LedgerViews.Contact(gl, x);
         }, v => $"{v.Code} {v.Name}");
 
@@ -29,7 +29,7 @@ public sealed class SetupApp(BookCommandExecutor exec)
     public ContactView SetContact(Caller c, string name, ContactReq r) =>
         exec.Write(c, ContactWritePermission(r), ApprovalRequirement.Exempt("主数据维护"), AuditAction.SetupContactSaved, gl =>
         {
-            var x = GlOps.Named(gl.M.Contacts, k => k.Name, name, "往来方");
+            var x = GlOps.Named(gl.M.Contacts.ScanAll(), k => k.Name, name, "往来方");
             GlOps.SetContact(gl.M, x, r);
             return LedgerViews.Contact(gl, x);
         }, v => $"{v.Code} {v.Name}");
@@ -121,13 +121,13 @@ public sealed class SetupApp(BookCommandExecutor exec)
             return new PartyGroupListData(groups,
                 groups.Select(g => (int)g.AccountId).Distinct().ToDictionary(a => a, a => gl.M.AccLabel(a)),
                 groups.Select(g => g.Code).Distinct().ToDictionary(code => code, code => string.Join("、",
-                    gl.M.Contacts.Where(x => (side == CvSide.Customer ? x.CustomerGroup : x.VendorGroup) == code).Select(x => x.Name))));
+                    gl.M.Contacts.ScanAll().Where(x => (side == CvSide.Customer ? x.CustomerGroup : x.VendorGroup) == code).Select(x => x.Name))));
         });
 
     /// 一般过账设置页：设置行（按业务组、产品组排，界面只读）、一般业务 / 产品过账组、名称表（科目名和代码）。
     public GeneralSetupListData GeneralSetupList(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => new GeneralSetupListData(
-            gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd).ToList(), gl.M.GenBusGroups.ToList(), gl.M.GenProdGroups.ToList(), NamesView.Of(gl)));
+            gl.M.GeneralSetups.OrderBy(x => x.GenBus).ThenBy(x => x.GenProd).ToList(), gl.M.GenBusGroups.ToList(), gl.M.GenProdGroups.ToList(), NamesView.OfSetup(gl)));
 
     /// 付款条件 / 银行账户过账组页（界面只读）：银行过账组和银行账户、付款 / 催款 / 财务费用条件、付款容差、客户和供应商过账组、
     /// 每个付款条件用到它的往来方名（按条件代码）、名称表（科目名和代码）。
@@ -136,8 +136,8 @@ public sealed class SetupApp(BookCommandExecutor exec)
             gl.M.PaymentTermsList.ToList(), gl.M.ReminderTermsList.ToList(), gl.M.FinChargeTermsList.ToList(),
             gl.M.PaymentTolerancePct, gl.M.MaxPaymentTolerance, gl.M.CustomerGroups.ToList(), gl.M.VendorGroups.ToList(),
             gl.M.PaymentTermsList.Select(t => t.Code).Distinct().ToDictionary(code => code,
-                code => string.Join("、", gl.M.Contacts.Where(x => x.PaymentTerms == code).Select(x => x.Name))),
-            NamesView.Of(gl)));
+                code => string.Join("、", gl.M.Contacts.ScanAll().Where(x => x.PaymentTerms == code).Select(x => x.Name))),
+            NamesView.OfSetup(gl)));
 }
 
 /// 付款条件 / 银行账户过账组页（界面只读）：银行过账组、银行账户、付款 / 催款 / 财务费用条件、付款容差 % 和最大金额、

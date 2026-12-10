@@ -119,7 +119,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl => new NoteCardData(Parties(gl), gl.M.Locations.Select(l => l.Name).ToList(),
             gl.M.Currencies.Select(x => x.Code).ToList(), gl.M.Company.Currency, TaxPicks(gl), Reasons(gl),
             gl.M.ItemCharges.OrderBy(x => x.No).Select(x => new ItemChargePick(x.No, x.Description)).ToList(),
-            gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice && gl.Iles.Any(e => e.DocId == d.Id && e.Qty > 0m))
+            gl.Docs.Posted().Where(d => d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice && gl.Iles.AnyInboundOfDoc(d.Id))
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
                 .Select(d => new InboundDocPick(d.No, d.Kind.Text(), gl.M.ContactById(d.ContactId)?.Name ?? "", D(d.Date))).ToList(),
             InvoicePicks(gl), LedgerApp.DefaultPostDateOf(gl), DefaultLoc(gl)));
@@ -160,7 +160,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl =>
         {
             ReturnOrderSide? filter = string.IsNullOrWhiteSpace(side) ? null : ReturnOrderText.ParseSide(side);
-            return gl.M.ReturnOrders
+            return gl.M.ReturnOrders.ScanAll()
                 .Where(o => filter == null || o.Side == filter.Value)
                 .OrderByDescending(o => o.Date).ThenByDescending(o => o.Id)
                 .Select(o => ReturnOrderOf(gl, o)).ToList();
@@ -231,23 +231,23 @@ public sealed class NotesApp(BookCommandExecutor exec)
     public NotePageData NotePage(Caller c, bool isDebitNote) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
-            var drafts = gl.M.NoteDrafts.Where(n => n.Kind.IsDebitNote() == isDebitNote && n.Status == NoteStatus.Draft).ToList();
-            var posted = gl.Docs.Where(d => d.Posted && (isDebitNote
+            var drafts = gl.M.NoteDrafts.ScanAll().Where(n => n.Kind.IsDebitNote() == isDebitNote && n.Status == NoteStatus.Draft).ToList();
+            var posted = gl.Docs.Posted().Where(d => (isDebitNote
                 ? d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote
                 : d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo)).ToList();
             var cv = new Dictionary<int, CvEntry>();
             foreach (var d in posted)
-                if (gl.CvEntries.FirstOrDefault(e => e.DocId == d.Id && e.DocNo == d.No) is { } e) cv[d.Id] = e;
+                if (gl.CvEntries.OfDoc(d.Id, d.No).FirstOrDefault() is { } e) cv[d.Id] = e;
             var appliesTo = posted.Where(d => d.AppliesToDocId != 0).ToDictionary(d => (int)d.Id, d => gl.Doc(d.AppliesToDocId)?.No);
-            var invoices = gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
+            var invoices = gl.Docs.Posted().Where(d => d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
-            var inbound = gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice
-                    && gl.Iles.Any(e => e.DocId == d.Id && e.Qty > 0m))
+            var inbound = gl.Docs.Posted().Where(d => d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice
+                    && gl.Iles.AnyInboundOfDoc(d.Id))
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList();
             var accounts = gl.M.Accounts.Where(a => gl.InfoOf(a.Id).Type == AccType.Posting).OrderBy(a => a.Code, StringComparer.Ordinal).ToList();
-            var open = gl.CvEntries.Where(e => e.Open && !e.Reversed && e.DocType is CvDocType.Invoice or CvDocType.DebitNote && e.Remaining != 0m).ToList();
-            return new NotePageData(gl.Company.Name, drafts, posted, cv, appliesTo, gl.M.Contacts.ToList(), invoices, inbound, accounts,
-                gl.M.Items.Where(i => !i.Blocked).ToList(), gl.M.Taxes.Where(t => !t.Blocked).ToList(), gl.M.Locations.ToList(),
+            var open = gl.CvEntries.OpenWithBalance(CvDocType.Invoice, CvDocType.DebitNote).ToList();
+            return new NotePageData(gl.Company.Name, drafts, posted, cv, appliesTo, gl.M.Contacts.ScanAll().ToList(), invoices, inbound, accounts,
+                gl.M.Items.ScanAll().Where(i => !i.Blocked).ToList(), gl.M.Taxes.Where(t => !t.Blocked).ToList(), gl.M.Locations.ToList(),
                 gl.M.InvSetup.DefaultLocationId != 0 ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId) : gl.M.Locations.FirstOrDefault()?.Name,
                 gl.M.ItemCharges.ToList(), open, NamesView.Of(gl));
         });
@@ -258,14 +258,14 @@ public sealed class NotesApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.TradeRead, gl =>
         {
             var def = LedgerApp.DefaultPostDateOf(gl);
-            var maxDoc = gl.Docs.Where(d => d.Posted).Select(d => d.Date).DefaultIfEmpty(def).Max();
+            var maxDoc = gl.Docs.Posted().Select(d => d.Date).DefaultIfEmpty(def).Max();
             var date = asOf ?? (maxDoc > def ? maxDoc : def);
-            return new ReturnPageData(gl.Company.Name, gl.M.ReturnOrders.OrderByDescending(o => o.Date).ThenByDescending(o => o.Id).ToList(),
-                date, gl.ReturnedNotCredited(date), gl.M.Contacts.ToList(),
-                gl.Docs.Where(d => d.Posted).OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList(),
-                gl.M.Items.Where(i => i.Type == ItemType.Inventory && !i.Blocked).OrderBy(i => i.No).ToList(), gl.M.Locations.ToList(),
+            return new ReturnPageData(gl.Company.Name, gl.M.ReturnOrders.ScanAll().OrderByDescending(o => o.Date).ThenByDescending(o => o.Id).ToList(),
+                date, gl.ReturnedNotCredited(date), gl.M.Contacts.ScanAll().ToList(),
+                gl.Docs.Posted().OrderByDescending(d => d.Date).ThenByDescending(d => d.Id).ToList(),
+                gl.M.Items.ScanAll().Where(i => i.Type == ItemType.Inventory && !i.Blocked).OrderBy(i => i.No).ToList(), gl.M.Locations.ToList(),
                 gl.M.InvSetup.DefaultLocationId != 0 ? gl.M.LocName(gl.M.InvSetup.DefaultLocationId) : gl.M.Locations.FirstOrDefault()?.Name ?? "",
-                NamesView.Of(gl), gl.M.Items.ToDictionary(i => (int)i.Id, i => i.No));
+                NamesView.Of(gl), gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id, i => i.No));
         });
 
     // ---------- 权限、审批 ----------
@@ -351,7 +351,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         var result = new List<NoteView>();
         if (includeDrafts)
         {
-            var drafts = gl.M.NoteDrafts
+            var drafts = gl.M.NoteDrafts.ScanAll()
                 .Where(n => n.Kind.IsDebitNote() == isDebitNote
                     && n.Status == NoteStatus.Draft
                     && (wantSales == null || n.Kind.IsSales() == wantSales.Value))
@@ -360,7 +360,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
         }
         if (includePosted)
         {
-            var posted = gl.Docs
+            var posted = gl.Docs.ScanAll()
                 .Where(d => d.Posted
                     && (isDebitNote
                         ? d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote
@@ -374,7 +374,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
 
     static NoteView GetNote(GlBook gl, bool isDebitNote, string no)
     {
-        var draft = gl.M.NoteDrafts.FirstOrDefault(x => x.No.Equals(no, StringComparison.OrdinalIgnoreCase) && x.Kind.IsDebitNote() == isDebitNote);
+        var draft = gl.M.NoteDrafts.ByNo(no, true) is { } nd0 && nd0.Kind.IsDebitNote() == isDebitNote ? nd0 : null;
         if (draft != null)
         {
             if (draft.Status == NoteStatus.Posted && !string.IsNullOrWhiteSpace(draft.PostedDocNo) && gl.Doc(draft.PostedDocNo) is { } postedDoc)
@@ -394,7 +394,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
     static List<string> Taxes(GlBook gl, IEnumerable<int> ids) =>
         ids.Select(id => gl.M.Tax(id)?.Code).Where(x => x != null).Select(x => x!).ToList();
 
-    static List<PartyPick> Parties(GlBook gl) => gl.M.Contacts.Where(x => x.IsCustomer || x.IsVendor).OrderBy(x => x.Name)
+    static List<PartyPick> Parties(GlBook gl) => gl.M.Contacts.Parties().OrderBy(x => x.Name)
         .Select(x => new PartyPick(x.Id, x.Name, x.IsCustomer, x.IsVendor, x.Currency)).ToList();
 
     static List<TaxPick> TaxPicks(GlBook gl) =>
@@ -404,14 +404,14 @@ public sealed class NotesApp(BookCommandExecutor exec)
         gl.M.ReasonCodes.OrderBy(x => x.Code).Select(x => new ReasonPick(x.Code, x.Description)).ToList();
 
     static List<NoteInvoicePick> InvoicePicks(GlBook gl) =>
-        gl.Docs.Where(d => d.Posted && d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
+        gl.Docs.Posted().Where(d => d.Kind is GlKind.SalesInvoice or GlKind.PurchaseInvoice)
             .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
             .Select(d => new NoteInvoicePick(d.No, d.Kind == GlKind.SalesInvoice ? "sales" : "purchase", gl.M.ContactById(d.ContactId)?.Name ?? "",
                 D(d.Date), d.Currency == "" ? null : d.Currency, d.LocationId == 0 ? null : gl.M.LocName(d.LocationId))).ToList();
 
     static string? DefaultLoc(GlBook gl) => gl.M.DefaultLocationForNew != 0 ? gl.M.LocName(gl.M.DefaultLocationForNew) : null;
 
-    static DraftNoteView DraftOf(GlBook gl, NoteDraft n) => new(n.Id, n.No, n.Kind.ToString(), n.Kind.Text(), n.Kind.IsSales() ? "sales" : "purchase",
+    static DraftNoteView DraftOf(GlBook gl, NoteDraft n) => new DraftNoteView(n.Id, n.No, n.Kind.ToString(), n.Kind.Text(), n.Kind.IsSales() ? "sales" : "purchase",
         n.Status.ToString(), n.Status.Text(), true, n.ContactId.Value, gl.M.ContactById(n.ContactId.Value)?.Name, D(n.Date),
         n.LocationId.IsNone ? null : gl.M.LocName(n.LocationId.Value), n.Currency == "" ? null : n.Currency, n.ExtDocNo == "" ? null : n.ExtDocNo,
         n.AppliesToDocNo == "" ? null : n.AppliesToDocNo, n.ReasonCode == "" ? null : n.ReasonCode, n.ExactCostReversing,
@@ -421,13 +421,13 @@ public sealed class NotesApp(BookCommandExecutor exec)
             l.Amount, Taxes(gl, l.TaxIds), l.LotNo, l.SerialNo, D(l.Expiry), l.UnitOfMeasure, l.VariantCode, l.AssignToDocs.ToList(), l.AssignMethod == ChargeAssignMethod.None ? null : l.AssignMethod,
             l.OrigLine < 0 ? null : l.OrigLine + 1, l.OrigIleNo == 0 ? null : l.OrigIleNo, l.Dept, l.Project, l.LineDiscountPct)).ToList(),
         n.Dept, n.Project, D(n.VatDate), n.Comment == "" ? null : n.Comment, D(n.DueDate), D(n.DocumentDate), n.CurrencyRate, n.PricesIncludeTax, n.Salesperson, n.ShipTo, n.BillTo,
-        n.ParallelRates?.ToDictionary(kv => kv.Key, kv => kv.Value));
+        n.ParallelRates?.ToDictionary(kv => kv.Key, kv => kv.Value)) with { Version = n.Version };
 
     static PostedNoteView PostedOf(GlBook gl, GlDoc d)
     {
-        var draft = gl.M.NoteDrafts.FirstOrDefault(x => x.PostedDocNo.Equals(d.No, StringComparison.OrdinalIgnoreCase));
+        var draft = gl.M.NoteDrafts.ByPostedDocNo(d.No, true);
         var isSales = d.Kind is GlKind.SalesCreditMemo or GlKind.SalesDebitNote;
-        var cv = gl.CvEntries.FirstOrDefault(e => e.DocId == d.Id && e.DocNo == d.No);
+        var cv = gl.CvEntries.OfDoc(d.Id, d.No).FirstOrDefault();
         return new PostedNoteView(d.Id, d.No, draft?.No, d.Kind.ToString(), d.Kind.Text(), isSales ? "sales" : "purchase", "Posted", "已过账", false,
             d.ContactId.Value, gl.M.ContactById(d.ContactId)?.Name, D(d.Date), D(d.DueDate), d.LocationId == 0 ? null : gl.M.LocName(d.LocationId),
             d.Currency == "" ? null : d.Currency, d.Currency == "" ? null : d.Rate, d.ExtDocNo == "" ? null : d.ExtDocNo,
@@ -439,15 +439,15 @@ public sealed class NotesApp(BookCommandExecutor exec)
                 l.ItemId == 0 ? null : gl.M.ItemById(l.ItemId)?.Name, l.AccountId == 0 ? null : gl.M.AccLabel(l.AccountId), l.ChargeNo, l.Memo,
                 l.Qty, l.Price, l.NetAmount, Taxes(gl, l.TaxIds), l.LotNo, l.SerialNo, D(l.Expiry), l.UnitOfMeasure, l.VariantCode,
                 l.ReturnReceiptIleNo == 0 ? null : l.ReturnReceiptIleNo, l.ReturnShipmentIleNo == 0 ? null : l.ReturnShipmentIleNo,
-                l.ChargeNo == null ? null : l.Assign.Select(a => new ChargeAssignmentView(a.IleNo.Value, gl.Iles[a.IleNo - 1].DocNo,
-                    gl.M.ItemById(gl.Iles[a.IleNo - 1].ItemId)?.Name, a.Qty, a.Amount)).ToList())).ToList(),
-            gl.Entries.Where(e => e.DocId == d.Id).Select(e => new NoteGlEntryView(e.No, D(e.Date), e.DocNo, gl.M.AccLabel(e.AccountId),
+                l.ChargeNo == null ? null : l.Assign.Select(a => new ChargeAssignmentView(a.IleNo.Value, gl.Iles.Get(a.IleNo).DocNo,
+                    gl.M.ItemById(gl.Iles.Get(a.IleNo).ItemId)?.Name, a.Qty, a.Amount)).ToList())).ToList(),
+            gl.Entries.OfDoc(d.Id).Select(e => new NoteGlEntryView(e.No, D(e.Date), e.DocNo, gl.M.AccLabel(e.AccountId),
                 e.Debit, e.Credit, e.Memo, e.Source)).ToList(),
-            gl.VatEntries.Where(v => v.DocId == d.Id && v.DocNo == d.No).Select(v => new NoteVatEntryView(v.No, v.Type.Text(), gl.TaxCodeOf(v),
+            gl.VatEntries.OfDoc(d.Id, d.No).Select(v => new NoteVatEntryView(v.No, v.Type.Text(), gl.TaxCodeOf(v),
                 v.Base, v.Amount, v.NonDeductible, gl.M.AccLabel(v.AccountId))).ToList());
     }
 
-    static ReturnOrderView ReturnOrderOf(GlBook gl, ReturnOrder o) => new(o.Id, o.No, o.Side == ReturnOrderSide.SalesReturn ? "sales" : "purchase",
+    static ReturnOrderView ReturnOrderOf(GlBook gl, ReturnOrder o) => new ReturnOrderView(o.Id, o.No, o.Side == ReturnOrderSide.SalesReturn ? "sales" : "purchase",
         o.Side.Text(), o.ContactId.Value, gl.M.ContactById(o.ContactId.Value)?.Name, D(o.Date), gl.M.LocName(o.LocationId.Value),
         o.Currency == "" ? null : o.Currency, o.ExtDocNo == "" ? null : o.ExtDocNo, o.OrigInvoiceNo == "" ? null : o.OrigInvoiceNo,
         o.ReasonCode == "" ? null : o.ReasonCode, o.ExactCostReversing, o.Status.ToString(), o.Status.Text(), o.PostedDocs.ToList(),
@@ -457,8 +457,8 @@ public sealed class NotesApp(BookCommandExecutor exec)
             l.ReceiptsOrShipments.Select(rf => new ReturnFulfillmentView(rf.DocNo, rf.LineNo, rf.IleNo, rf.Qty, rf.QtyCredited, rf.QtyUndone, rf.OpenToCredit)).ToList(),
             l.OrigLine < 0 ? null : l.OrigLine + 1, l.LineDiscountPct
         )).ToList(),
-        o.Dept, o.Project, D(o.VatDate), o.Comment == "" ? null : o.Comment, o.Editable, D(o.DocumentDate), o.CurrencyRate, o.PricesIncludeTax, o.Salesperson, o.ShipTo, o.BillTo);
+        o.Dept, o.Project, D(o.VatDate), o.Comment == "" ? null : o.Comment, o.Editable, D(o.DocumentDate), o.CurrencyRate, o.PricesIncludeTax, o.Salesperson, o.ShipTo, o.BillTo) with { Version = o.Version };
 
     static ReturnDocView ReturnDoc(GlBook gl, GlDoc d) =>
-        new(d.No, d.Kind.ToString(), d.Kind.Text(), D(d.Date), d.RegisterNo, gl.Entries.Count(e => e.DocId == d.Id));
+        new(d.No, d.Kind.ToString(), d.Kind.Text(), D(d.Date), d.RegisterNo, gl.Entries.OfDoc(d.Id).Count);
 }

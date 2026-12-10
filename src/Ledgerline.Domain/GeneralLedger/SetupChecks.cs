@@ -152,7 +152,7 @@ public partial class GlBook
         // 超信用额度禁止过账: a customer whose balance (LCY) now exceeds a credit limit above 0 refuses the posting,
         // when this document raised that balance (invoices, debit notes). Payments, refunds and credit memos are never stopped.
         if (M.SalesSetup.BlockOverCreditLimit)
-            foreach (var g in CvEntries.Where(e => e.DocId == d.Id && e.Side == CvSide.Customer && e.DocType is CvDocType.Invoice or CvDocType.DebitNote)
+            foreach (var g in CvEntries.OfDocId(d.Id, CvSide.Customer).Where(e => e.DocType is CvDocType.Invoice or CvDocType.DebitNote)
                          .GroupBy(e => e.ContactId))
             {
                 var amount = g.Sum(e => e.AmountLcy);
@@ -166,10 +166,10 @@ public partial class GlBook
 
     /// An item's stock at a warehouse, all posted item ledger entries counted.
     public decimal OnHand(int itemId, int locationId) =>
-        Iles.Where(e => e.ItemId.Value == itemId && e.LocationId.Value == locationId).Sum(e => e.Qty);
+        Iles.Qty(itemId, locationId);
 
     /// A customer's overdue balance (LCY) on a date, as BC's Balance Due: the remaining amount of every open entry due before it
     /// (invoices and debit notes, less open payments and credit memos).
     public decimal OverdueLcy(int contactId, DateTime asOf) =>
-        CvEntries.Where(e => e.Side == CvSide.Customer && e.ContactId == contactId && e.Open && e.DueDate < asOf.Date).Sum(e => e.RemainingLcy);
+        CvEntries.OfParty(CvSide.Customer, contactId).Where(e => e.Open && e.DueDate < asOf.Date).Sum(e => e.RemainingLcy);
 }

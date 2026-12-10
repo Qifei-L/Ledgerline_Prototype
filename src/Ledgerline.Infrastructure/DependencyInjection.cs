@@ -54,12 +54,21 @@ public static class DependencyInjection
         services.AddStore<IJobQueueStore, InMemoryJobQueueStore, PostgresJobQueueStore>();
 
         // 账套库：账本本身 + 各业务模块的账套内存储
-        services.AddSingleton<IBookStore>(sp => StoreMode.IsPostgres(sp)
-            ? new PostgresBookStore(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<PgAppSettings>(), "current_company")
-            : new JsonBookStore(dataDirectory));
-        services.AddSingleton<IBookStoreFactory>(sp => StoreMode.IsPostgres(sp)
-            ? new PostgresBookStoreFactory(sp.GetRequiredService<PgDatabase>())
-            : new NoBookStoreFactory());
+        services.AddSingleton<IBookStore>(sp =>
+        {
+            if (StoreMode.IsDirect(sp) && int.TryParse(sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>()?["Ledgerline:Direct:SetupCacheBooks"], out var cap) && cap > 0)
+                DirectBookStore.SetupCacheBooks = cap;   // 设置缓存最多留多少个账套（默认 32）
+            return StoreMode.IsDirect(sp)
+                ? new DirectBookStore(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<PgAppSettings>(), "current_company")
+                : StoreMode.IsPostgres(sp)
+                    ? new PostgresBookStore(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<PgAppSettings>(), "current_company")
+                    : new JsonBookStore(dataDirectory);
+        });
+        services.AddSingleton<IBookStoreFactory>(sp => StoreMode.IsDirect(sp)
+            ? new DirectBookStoreFactory(sp.GetRequiredService<PgDatabase>())
+            : StoreMode.IsPostgres(sp)
+                ? new PostgresBookStoreFactory(sp.GetRequiredService<PgDatabase>())
+                : new NoBookStoreFactory());
         // 整本账套的生命周期（复制、重置、备份、恢复、改码、删）：postgres 模式带上所有模块表，其余模式什么都不做
         services.AddSingleton<IBookLifecycleStore>(sp => StoreMode.IsPostgres(sp)
             ? new PostgresBookLifecycle(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<IBlobStorage>())

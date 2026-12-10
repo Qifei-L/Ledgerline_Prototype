@@ -51,19 +51,19 @@ public record IssueReq(DateTime? PostingDate = null);
 
 public partial class GlBook
 {
-    public List<ReminderDoc> Reminders { get; } = new();
-    public List<ReminderDoc> FinChargeMemos { get; } = new();
+    public Tables.IReminderTable Reminders { get; private set; } = new Tables.MemReminderTable();
+    public Tables.IReminderTable FinChargeMemos { get; private set; } = new Tables.MemReminderTable();
 
     /// 创建催款单: one draft per customer and currency with something to remind (none if a draft for the customer is still open).
     public List<ReminderDoc> CreateReminders(CreateRemindersReq r) => Atomic(() =>
     {
         M.RequireTradeFeature(TradeFeature.Reminders);
         var made = new List<ReminderDoc>();
-        foreach (var c in M.Contacts.Where(c => c.IsCustomer && c.ReminderTerms != "" && (r.Customer == null || c.Name == r.Customer)))
+        foreach (var c in M.Contacts.ScanAll().Where(c => c.IsCustomer && c.ReminderTerms != "" && (r.Customer == null || c.Name == r.Customer)))
         {
             var t = M.ReminderTermsList.FirstOrDefault(x => x.Code == c.ReminderTerms) ?? throw new ArgumentException($"找不到催款条件：{c.ReminderTerms}");
-            if (Reminders.Any(x => !x.Issued && x.ContactId == c.Id)) continue;
-            foreach (var g in CvEntries.Where(e => e.Side == CvSide.Customer && e.ContactId == c.Id && e.Open && e.Remaining > 0 && e.DocType == CvDocType.Invoice && e.Date <= r.Date)
+            if (Reminders.AnyUnissuedOf(c.Id)) continue;
+            foreach (var g in CvEntries.OfParty(CvSide.Customer, c.Id).Where(e => e.Open && e.Remaining > 0 && e.DocType == CvDocType.Invoice && e.Date <= r.Date)
                          .GroupBy(e => e.Currency))
             {
                 var lines = new List<(CvEntry E, int Level)>();
@@ -105,11 +105,11 @@ public partial class GlBook
     {
         M.RequireTradeFeature(TradeFeature.Reminders);
         var made = new List<ReminderDoc>();
-        foreach (var c in M.Contacts.Where(c => c.IsCustomer && c.FinChargeTerms != "" && (r.Customer == null || c.Name == r.Customer)))
+        foreach (var c in M.Contacts.ScanAll().Where(c => c.IsCustomer && c.FinChargeTerms != "" && (r.Customer == null || c.Name == r.Customer)))
         {
             var t = M.FinChargeTermsList.FirstOrDefault(x => x.Code == c.FinChargeTerms) ?? throw new ArgumentException($"找不到财务费用条件：{c.FinChargeTerms}");
-            if (FinChargeMemos.Any(x => !x.Issued && x.ContactId == c.Id)) continue;
-            foreach (var g in CvEntries.Where(e => e.Side == CvSide.Customer && e.ContactId == c.Id && e.Open && e.Remaining > 0 && e.DocType == CvDocType.Invoice && e.Date <= r.Date)
+            if (FinChargeMemos.AnyUnissuedOf(c.Id)) continue;
+            foreach (var g in CvEntries.OfParty(CvSide.Customer, c.Id).Where(e => e.Open && e.Remaining > 0 && e.DocType == CvDocType.Invoice && e.Date <= r.Date)
                          .GroupBy(e => e.Currency))
             {
                 var doc = new ReminderDoc
@@ -146,7 +146,7 @@ public partial class GlBook
     });
 
     public ReminderDoc ReminderDocOf(string no) =>
-        Reminders.FirstOrDefault(x => x.No == no || x.IssuedNo == no) ?? FinChargeMemos.FirstOrDefault(x => x.No == no || x.IssuedNo == no)
+        Reminders.ByNoOrIssuedNo(no) ?? FinChargeMemos.ByNoOrIssuedNo(no)
         ?? throw new ArgumentException($"找不到催款单 / 财务费用通知单：{no}");
 
     /// 发出 (Issue): fee / interest to the customer (a ledger entry of type 催款单 / 财务费用通知单) and the posting group's account;
@@ -159,7 +159,7 @@ public partial class GlBook
         var date = r?.PostingDate ?? doc.PostingDate;
         CheckPeriodOpen(date);
         var list = doc.FinCharge ? FinChargeMemos : Reminders;
-        var issuedNo = $"{(doc.FinCharge ? "IFC" : "IRM")}-{list.Count(x => x.Issued) + 1:0000}";
+        var issuedNo = $"{(doc.FinCharge ? "IFC" : "IRM")}-{list.CountIssued() + 1:0000}";
         var total = doc.Total;
         if (total != 0)
         {
@@ -204,17 +204,17 @@ public partial class GlBook
     /// one on those invoices can be reversed (an earlier one's level is what a later one built on).
     public GlRegister ReverseIssued(string issuedNo, string? reason = null)
     {
-        var doc = Reminders.Concat(FinChargeMemos).FirstOrDefault(x => x.Issued && x.IssuedNo == issuedNo)
+        var doc = Reminders.ByIssuedNo(issuedNo) ?? FinChargeMemos.ByIssuedNo(issuedNo)
             ?? throw new ArgumentException($"找不到已发出的催款单 / 财务费用通知单：{issuedNo}");
         var d = Doc(issuedNo) ?? throw new ArgumentException($"{issuedNo} 没有过账（金额为 0），没有可冲销的分录");
         var what = doc.FinCharge ? "财务费用通知单" : "催款单";
         var list = doc.FinCharge ? FinChargeMemos : Reminders;
         var entryNos = doc.Lines.Where(l => l.EntryNo != 0).Select(l => l.EntryNo).ToHashSet();
         bool Reversed(ReminderDoc x) => Doc(x.IssuedNo) is { } xd && EntriesReversed(xd);
-        if (list.FirstOrDefault(x => x != doc && x.Issued && list.IndexOf(x) > list.IndexOf(doc) && !Reversed(x)
+        if (list.IssuedAfter(doc).FirstOrDefault(x => !Reversed(x)
                 && x.Lines.Any(l => entryNos.Contains(l.EntryNo))) is { } later)
             throw new ArgumentException($"后面还有{what} {later.IssuedNo} 催过同样的发票：先冲销它");
-        var mine = Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).ToList();
+        var mine = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         return Atomic(() =>
         {
             var reg = ReverseEntries(mine, $"冲销 {issuedNo}", CorrectionDefault, reason);
@@ -222,7 +222,7 @@ public partial class GlBook
             {
                 var e = Cv(CvSide.Customer, no);
                 // What the invoice had before: the previous issued one (not reversed) that included it.
-                var prev = list.LastOrDefault(x => x != doc && x.Issued && list.IndexOf(x) < list.IndexOf(doc) && !Reversed(x)
+                var prev = list.IssuedBefore(doc).LastOrDefault(x => !Reversed(x)
                     && x.Lines.Any(l => l.EntryNo == no));
                 Touch(e);
                 if (doc.FinCharge) e.LastFinChargeDate = prev?.DocumentDate;

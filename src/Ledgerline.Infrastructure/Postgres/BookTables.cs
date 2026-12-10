@@ -27,6 +27,13 @@ public sealed class BookTables
 
     public PgTableInfo Info(string table) => _catalog[table];
 
+    /// 一张列表表（含子表树）的映射节点：直连模式的行表用它读写子行。
+    public BookList<T> Node<T>(string table) where T : class =>
+        _roots.OfType<BookList<T>>().First(n => n.Name == table);
+
+    /// 一张顶层表和它所有子孙表的表名。
+    public IEnumerable<string> TreeOf(string root) => _roots.First(r => r.Name == root).Names;
+
     public BookTables(PgCatalog catalog)
     {
         _catalog = catalog;
@@ -69,8 +76,21 @@ public sealed class BookTables
         return rows;
     }
 
+    /// 读一个事务里的表：skip 返回 true 的表不读（调用方已经有它们的行，如直连模式的设置缓存）。
+    public RowSet Read(NpgsqlConnection conn, NpgsqlTransaction? tx, string schema, Func<string, bool>? skip)
+    {
+        var rows = new RowSet();
+        foreach (var n in _names)
+        {
+            if (skip != null && skip(n)) continue;
+            var t = _catalog[n];
+            rows[n] = PgRows.ReadAll(conn, schema, t, OrderBy(t), tx);
+        }
+        return rows;
+    }
+
     /// 列表按 pos 读回（子表按"父主键 + pos"），保证顺序和写进去时一样。
-    static string? OrderBy(PgTableInfo t)
+    public static string? OrderBy(PgTableInfo t)
     {
         if (t.TryIndex("pos") == null) return null;
         var k = t.KeyColumns;
@@ -85,6 +105,16 @@ public sealed class BookTables
     {
         var (get, set) = BookList<T>.Accessors(list);
         var node = new BookList<T>(table, s => get(s), (s, l) => set(s, l));
+        _roots.Add(node);
+        return node;
+    }
+
+    /// 表对象（M 里的单据、草稿、主数据）：读时复制成 List，写回时整表替换。
+    BookList<T> Top<T>(string table, Func<GlSnapshot, Ledgerline.Domain.Tables.IRowTable<T>> sel) where T : class
+    {
+        // 数据库实现的表对象（直连模式）：行在库里，不整表读写（它们自己在 Flush 时写）。
+        var node = new BookList<T>(table, s => sel(s) is Ledgerline.Domain.Tables.IDbBacked ? new List<T>() : sel(s).ScanAll().ToList(),
+            (s, l) => { if (sel(s) is not Ledgerline.Domain.Tables.IDbBacked) sel(s).ReplaceAll(l); });
         _roots.Add(node);
         return node;
     }
@@ -165,6 +195,10 @@ public sealed class BookTables
         Top<ShippingAgent>("shipping_agent", s => s.M.ShippingAgents)
             .Kid<AgentService>("agent_service", a => a.Services, "shipping_agent_id");
         Top<ParallelCurrency>("parallel_currency", s => s.M.ParallelCurrencies);
+        Top<DeferralTemplate>("deferral_template", s => s.M.DeferralTemplates);
+        _roots.Add(new AccountDeferralTable());
+        Top<DeferralSchedule>("deferral_schedule", s => s.M.DeferralSchedules)
+            .Kid<DeferralPeriod>("deferral_schedule_period", d => d.Periods, "schedule_id");
 
         // 三、财务报表定义、保存的视图
         Top<FrRowDef>("fin_row_def", s => s.M.FinRowDefs).Kid<FrRowLine>("fin_row_line", d => d.Lines, "row_def_name");
@@ -205,7 +239,9 @@ public sealed class BookTables
         // 六、业务单据和草稿
         Top<ApplicationDoc>("application_doc", s => s.M.ApplicationDocs)
             .Kid<ApplicationDocLine>("application_doc_line", d => d.Lines, "doc_id");
-        Top<PaymentDoc>("payment_doc", s => s.M.PaymentDocs).Kid<PaymentLine>("payment_line", d => d.Lines, "doc_id");
+        Top<PaymentDoc>("payment_doc", s => s.M.PaymentDocs)
+            .Kid<PaymentLine>("payment_line", d => d.Lines, "doc_id")
+            .Kid<PaymentApply>("payment_line_apply", l => l.Applies, "doc_id", "line_pos");
         Top<BankTransferDoc>("bank_transfer_doc", s => s.M.TransferDocs);
         Top<VoucherDoc>("voucher_doc", s => s.M.Vouchers)
             .Kid<VoucherLine>("voucher_line", d => d.Lines, "doc_id")
@@ -262,7 +298,8 @@ public sealed class BookTables
                 nameof(GlSnapshot.ClosedMonths), nameof(GlSnapshot.ShowReversed), nameof(GlSnapshot.CorrectionDefault), nameof(GlSnapshot.Notes)]);
             _master = new PgMap<BcMaster>(_info, only: [nameof(BcMaster.NextIdValue), nameof(BcMaster.PaymentTolerancePct),
                 nameof(BcMaster.MaxPaymentTolerance), nameof(BcMaster.SetupsWritten), nameof(BcMaster.Clock), nameof(BcMaster.ModulesOff),
-                nameof(BcMaster.ModuleFeaturesOff), nameof(BcMaster.InvFeaturesOff), nameof(BcMaster.TradeFeaturesOff)]);
+                nameof(BcMaster.ModuleFeaturesOff), nameof(BcMaster.InvFeaturesOff), nameof(BcMaster.TradeFeaturesOff),
+                nameof(BcMaster.DeferralAllowFrom), nameof(BcMaster.DeferralAllowTo)]);
         }
 
         public void Collect(GlSnapshot s, RowSet rows)
@@ -382,6 +419,45 @@ public sealed class BookTables
             var d = new Dictionary<int, DimPair>();
             foreach (var row in rows.Of(Name)) d[(int)row[_key]!] = new DimPair((string?)row[_dept], (string?)row[_project]);
             _set(s, d);
+        }
+    }
+
+    /// 科目的默认递延模板：科目系统号 → 模板代码。
+    sealed class AccountDeferralTable : IBookTable
+    {
+        PgTableInfo _info = null!;
+        int _account, _pos, _code;
+
+        public string Name => "account_deferral";
+        public IEnumerable<string> Names => [Name];
+
+        public void Seal(PgCatalog catalog)
+        {
+            _info = catalog[Name];
+            _account = _info.Index("account_id");
+            _pos = _info.Index("pos");
+            _code = _info.Index("template_code");
+        }
+
+        public void Collect(GlSnapshot s, RowSet rows)
+        {
+            var list = rows.Of(Name);
+            var i = 0;
+            foreach (var (account, code) in s.M.AccountDeferrals)
+            {
+                var row = _info.NewRow();
+                row[_account] = account;
+                row[_pos] = i++;
+                row[_code] = code;
+                list.Add(row);
+            }
+        }
+
+        public void Apply(GlSnapshot s, RowSet rows)
+        {
+            var d = new Dictionary<int, string>();
+            foreach (var row in rows.Of(Name)) d[(int)row[_account]!] = (string)row[_code]!;
+            s.M.AccountDeferrals = d;
         }
     }
 

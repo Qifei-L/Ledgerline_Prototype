@@ -303,10 +303,8 @@ public sealed class BankImportAndMatchService(
         var usedCvKeys = new HashSet<(CvSide Side, int EntryNo)>();
 
         {
-            var openCv = gl.CvEntries
-                .Where(e => e.Open && !e.Reversed && e.Remaining != 0m)
-                .ToList();
-            var contacts = gl.M.Contacts.ToDictionary(c => c.Id);
+            var openCv = gl.CvEntries.OpenWithBalance().ToList();
+            var contacts = gl.M.Contacts.ScanAll().ToDictionary(c => c.Id);
             var bankByCode = gl.M.BankAccounts.ToDictionary(b => b.Code, StringComparer.OrdinalIgnoreCase);
             var companyCcy = gl.M.Company.Currency;
 

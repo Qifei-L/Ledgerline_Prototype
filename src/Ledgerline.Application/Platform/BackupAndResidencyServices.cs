@@ -63,16 +63,16 @@ public sealed class InMemorySnapshotBackupService : IBackupService
         var rec = _registry.FindById(bookId)
             ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
 
-        var gl = _books.GetLiveBook(bookId);
-        byte[] payloadBytes;
-        byte[]? moduleData;
-        lock (gl)
+        byte[] payloadBytes = null!;
+        byte[]? moduleData = null;
+        _books.Read(bookId, gl =>
         {
             var snapshot = gl.ToSnapshot();
             payloadBytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, JsonOpts);
             // 数据库模式：账本快照以外的模块表内容和快照同一刻取（json 模式为 null）。
             moduleData = _lifecycle?.ExportModuleData(bookId);
-        }
+            return 0;
+        });
 
         var sha256 = Convert.ToHexString(SHA256.HashData(payloadBytes)).ToLowerInvariant();
         var createdAt = DateTime.UtcNow;

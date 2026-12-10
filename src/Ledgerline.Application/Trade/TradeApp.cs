@@ -20,7 +20,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
 
     public IReadOnlyList<OrderView> Orders(Caller c, string? type) =>
         exec.Read(c, Permissions.TradeRead, gl =>
-            gl.M.Orders.Where(o => type == null || o.Side == OrderText.ParseSide(type)).Select(o => TradeViews.Order(gl, o)).ToList());
+            gl.M.Orders.ScanAll().Where(o => type == null || o.Side == OrderText.ParseSide(type)).Select(o => TradeViews.Order(gl, o)).ToList());
 
     public OrderView Order(Caller c, string no) =>
         exec.Read(c, Permissions.TradeRead, gl => TradeViews.Order(gl, OrderOps.Order(gl.M, no)));
@@ -56,9 +56,9 @@ public sealed class TradeApp(BookCommandExecutor exec)
     /// 订单页、发票页（界面只读）：往来方、仓库、币种、税种、默认仓库、默认过账日期、默认收发货数量是不是空白。
     public TradeDocPageData TradeDocPage(Caller c) =>
         exec.Read(c, Permissions.TradeRead, gl => new TradeDocPageData(
-            gl.M.Contacts.Where(x => x.IsCustomer || x.IsVendor).OrderBy(x => x.Name)
+            gl.M.Contacts.Parties().OrderBy(x => x.Name)
                 .Select(x => new PartyPick(x.Id, x.Name, x.IsCustomer, x.IsVendor, x.Currency, x.PaymentTerms,
-                    gl.ContactDims.GetValueOrDefault(x.Id).Dept, gl.ContactDims.GetValueOrDefault(x.Id).Project,
+                    gl.ContactDims.Get(x.Id).Dept, gl.ContactDims.Get(x.Id).Project,
                     x.Cust.PaymentMethod, x.Cust.ShipmentMethod, x.Cust.ShippingAgent, x.Vend.PaymentMethod, x.Vend.ShipmentMethod,
                     x.GenBus, x.CustomerGroup, x.VendorGroup)).ToList(),
             gl.M.Locations.Select(l => l.Name).ToList(),
@@ -84,10 +84,10 @@ public sealed class TradeApp(BookCommandExecutor exec)
     public InvoiceChargePageData InvoiceChargePage(Caller c) =>
         exec.Read(c, Permissions.TradeRead, gl => new InvoiceChargePageData(
             gl.M.ItemCharges.OrderBy(x => x.No).Select(x => new ItemChargePick(x.No, x.Description)).ToList(),
-            gl.Docs.Where(d => d.Posted && d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice && gl.Iles.Any(e => e.DocId == d.Id && e.Qty > 0m))
+            gl.Docs.Posted().Where(d => d.Kind is GlKind.PurchaseReceipt or GlKind.PurchaseInvoice && gl.Iles.AnyInboundOfDoc(d.Id))
                 .OrderByDescending(d => d.Date).ThenByDescending(d => d.Id)
                 .Select(d => new InboundDocPick(d.No, d.Kind.Text(), gl.M.ContactById(d.ContactId)?.Name ?? "", D(d.Date))).ToList(),
-            gl.Iles.Where(e => e.Qty > 0m && gl.Doc(e.DocId) is { Posted: true, Kind: GlKind.PurchaseReceipt or GlKind.PurchaseInvoice })
+            gl.Iles.Inbound().Where(e => gl.Doc(e.DocId) is { Posted: true, Kind: GlKind.PurchaseReceipt or GlKind.PurchaseInvoice })
                 .OrderByDescending(e => e.No)
                 .Select(e => new InboundEntryPick(e.No, e.DocNo, gl.M.ItemById(e.ItemId)?.Name ?? "", e.Qty, D(e.Date))).ToList()));
 
@@ -96,7 +96,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
     public IReadOnlyList<SourceLinePick> InvoiceSourceLines(Caller c, string side, string contact, string? draftNo) =>
         exec.Read(c, Permissions.TradeRead, gl =>
         {
-            var ct = GlOps.Named(gl.M.Contacts, x => x.Name, contact, "往来方");
+            var ct = GlOps.Named(gl.M.Contacts.ScanAll(), x => x.Name, contact, "往来方");
             return InvoiceDraftOps.OpenSourceLines(gl, OrderText.ParseSide(side), ct.Id, draftNo)
                 .Select(x => new SourceLinePick(x.Doc.No, x.LineNo, D(x.Doc.Date), gl.M.ItemById(x.Line.ItemId)?.Name ?? "",
                     x.Line.LotNo ?? x.Line.SerialNo, x.Open, x.Line.Price)).ToList();
@@ -118,9 +118,10 @@ public sealed class TradeApp(BookCommandExecutor exec)
         {
             var d = InvoiceDraftOps.Draft(gl.M, no);
             if (d.PostedDocNo == "") return null;
-            var cv = gl.CvEntries.FirstOrDefault(e => e.DocNo == d.PostedDocNo && e.ReversalOfNo == 0);
+            if (gl.Doc(d.PostedDocNo) is not { } posted) return null;
+            var cv = gl.CvEntries.OfDoc(posted.Id, posted.No).FirstOrDefault(e => e.ReversalOfNo == 0);
             if (cv == null) return null;
-            var vat = gl.VatEntries.Where(v => v.DocId == cv.DocId).ToList();
+            var vat = gl.VatEntries.OfDoc(cv.DocId, cv.DocNo).ToList();
             var dtl = gl.DtlOf(cv).Where(x => x.Type == DtlType.InitialEntry).ToList();
             decimal gross = Math.Abs(cv.Amount), grossLcy = Math.Abs(cv.AmountLcy), taxLcy = Math.Abs(vat.Sum(v => v.Amount));
             var byCategory = vat.GroupBy(v => gl.M.Tax(v.TaxId)?.Category ?? TaxCategory.Vat).OrderBy(g => g.Key)
@@ -197,7 +198,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
     // ---------- 发票草稿（销售发票 / 采购发票：草稿 → 过账） ----------
 
     public IReadOnlyList<InvoiceDraftView> InvoiceDrafts(Caller c, string? side) =>
-        exec.Read(c, Permissions.TradeRead, gl => gl.M.InvoiceDrafts
+        exec.Read(c, Permissions.TradeRead, gl => gl.M.InvoiceDrafts.ScanAll()
             .Where(d => side == null || d.Side == OrderText.ParseSide(side)).Select(d => TradeViews.InvoiceDraft(gl, d)).ToList());
 
     public InvoiceDraftView InvoiceDraft(Caller c, string no) =>
@@ -235,14 +236,14 @@ public sealed class TradeApp(BookCommandExecutor exec)
     // ---------- 价目表 ----------
 
     public IReadOnlyList<PriceView> Prices(Caller c, string? type, string? item) =>
-        exec.Read(c, Permissions.TradeRead, gl => gl.M.PriceLines
+        exec.Read(c, Permissions.TradeRead, gl => gl.M.PriceLines.ScanAll()
             .Where(p => (type == null || p.Side == OrderText.ParseSide(type)) && (item == null || p.ItemId == GlOps.FindItem(gl.M, item).Id))
             .Select(p => Price(gl, p)).ToList());
 
     /// 价格表页（界面只读）：价格行、往来方（按名称排）、币种、用到的商品（按系统号）。
     public PriceListPageData PriceListPage(Caller c) =>
-        exec.Read(c, Permissions.TradeRead, gl => new PriceListPageData(gl.M.PriceLines.ToList(), gl.M.Contacts.OrderBy(x => x.Name).ToList(),
-            gl.M.Currencies.ToList(), gl.M.Items.ToDictionary(i => (int)i.Id)));
+        exec.Read(c, Permissions.TradeRead, gl => new PriceListPageData(gl.M.PriceLines.ScanAll().ToList(), gl.M.Contacts.ScanAll().OrderBy(x => x.Name).ToList(),
+            gl.M.Currencies.ToList(), gl.M.Items.ScanAll().ToDictionary(i => (int)i.Id)));
 
     public PriceView AddPrice(Caller c, PriceLineReq r) =>
         exec.Write(c, Permissions.TradeWrite, ApprovalRequirement.Exempt("主数据维护"), AuditAction.TradePriceCreated,

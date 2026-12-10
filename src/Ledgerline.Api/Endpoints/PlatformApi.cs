@@ -146,7 +146,7 @@ public static class PlatformApi
                 var uid = PlatformHttp.RequireUserId(http);
                 return exec.Read(new Caller(uid, id, ActorChannel.Api, PlatformHttp.ClientIp(http)), Permissions.GlRead, gl =>
                 {
-                    var rec = mgr.ResolveBook(id, null).Record;
+                    var rec = mgr.ResolveRecord(id, null);
                     return new
                     {
                         bookId = rec.Id,
@@ -155,10 +155,10 @@ public static class PlatformApi
                         currency = gl.Company.Currency,
                         allowFrom = gl.AllowFrom,
                         allowTo = gl.AllowTo,
-                        postedDocs = gl.Docs.Count(d => d.Posted),
+                        postedDocs = gl.Docs.CountPosted(),
                         entries = gl.Entries.Count,
-                        totalDebit = gl.Entries.Sum(e => e.Debit),
-                        totalCredit = gl.Entries.Sum(e => e.Credit),
+                        totalDebit = gl.Entries.Totals().Debit,
+                        totalCredit = gl.Entries.Totals().Credit,
                         accounts = gl.M.Accounts.Count,
                         taxes = gl.M.Taxes.Count,
                         fiscalPositions = gl.M.FiscalPositions.Count,

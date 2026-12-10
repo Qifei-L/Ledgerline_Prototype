@@ -654,7 +654,7 @@ public sealed class TradeExtService(
                 {
                     // Roll back any partially created POs if a later group fails
                     if (gl.M.Orders.Count > ordersBefore)
-                        gl.M.Orders.RemoveRange(ordersBefore, gl.M.Orders.Count - ordersBefore);
+                        gl.M.Orders.RemoveAfter(ordersBefore);
                     throw;
                 }
 
@@ -740,7 +740,7 @@ public sealed class TradeExtService(
                     if (!string.IsNullOrWhiteSpace(req.SalesOrderNo))
                     {
                         soNo = req.SalesOrderNo.Trim();
-                        var existingSo = gl.M.Orders.FirstOrDefault(o => o.No.Equals(soNo, StringComparison.OrdinalIgnoreCase));
+                        var existingSo = gl.M.Orders.ByNo(soNo, true);
                         if (existingSo != null && existingSo.Side != OrderSide.Sales)
                             throw new ArgumentException($"{soNo} 不是销售订单");
                     }
@@ -756,7 +756,7 @@ public sealed class TradeExtService(
                     if (!string.IsNullOrWhiteSpace(req.PurchaseOrderNo))
                     {
                         poNo = req.PurchaseOrderNo.Trim();
-                        var existingPo = gl.M.Orders.FirstOrDefault(o => o.No.Equals(poNo, StringComparison.OrdinalIgnoreCase));
+                        var existingPo = gl.M.Orders.ByNo(poNo, true);
                         if (existingPo != null && existingPo.Side != OrderSide.Purchase)
                             throw new ArgumentException($"{poNo} 不是采购订单");
                     }
@@ -773,7 +773,7 @@ public sealed class TradeExtService(
                 catch
                 {
                     if (gl.M.Orders.Count > ordersBefore)
-                        gl.M.Orders.RemoveRange(ordersBefore, gl.M.Orders.Count - ordersBefore);
+                        gl.M.Orders.RemoveAfter(ordersBefore);
                     throw;
                 }
             }
@@ -827,8 +827,8 @@ public sealed class TradeExtService(
                 var currency = NormalizeBookCurrency(gl, link.Currency);
 
                 // Snapshot matching orders so any rollback restores order quantities too
-                var poOrder = gl.M.Orders.FirstOrDefault(o => o.Side == OrderSide.Purchase && o.No.Equals(link.PurchaseOrderNo, StringComparison.OrdinalIgnoreCase));
-                var soOrder = gl.M.Orders.FirstOrDefault(o => o.Side == OrderSide.Sales && o.No.Equals(link.SalesOrderNo, StringComparison.OrdinalIgnoreCase));
+                var poOrder = gl.M.Orders.ByNo(link.PurchaseOrderNo, true) is { Side: OrderSide.Purchase } po0 ? po0 : null;
+                var soOrder = gl.M.Orders.ByNo(link.SalesOrderNo, true) is { Side: OrderSide.Sales } so0 ? so0 : null;
                 var poSnap = poOrder != null ? JsonSerializer.Serialize(poOrder) : null;
                 var soSnap = soOrder != null ? JsonSerializer.Serialize(soOrder) : null;
 
@@ -1444,7 +1444,7 @@ public sealed class TradeExtService(
         lock (_opLock)
         {
             {
-                order = gl.M.Orders.FirstOrDefault(o => o.No.Equals(orderNo, StringComparison.OrdinalIgnoreCase))
+                order = gl.M.Orders.ByNo(orderNo, true)
                     ?? throw new NotFoundDomainException($"找不到订单：{orderNo}");
 
                 var line = order.Lines.FirstOrDefault(l => l.LineNo == req.LineNo)
@@ -1668,10 +1668,10 @@ public sealed class TradeExtService(
     }
 
     static Contact? TryResolveContact(BcMaster m, string key) =>
-        m.Contacts.FirstOrDefault(c => c.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Contacts.FirstOrDefault(c => c.Cust.No.Equals(key, StringComparison.OrdinalIgnoreCase) || c.Vend.No.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Contacts.FirstOrDefault(c => c.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Contacts.FirstOrDefault(c => c.Name.Contains(key, StringComparison.OrdinalIgnoreCase));
+        m.Contacts.ByCodeIgnoreCase(key)
+        ?? m.Contacts.ScanAll().FirstOrDefault(c => c.Cust.No.Equals(key, StringComparison.OrdinalIgnoreCase) || c.Vend.No.Equals(key, StringComparison.OrdinalIgnoreCase))
+        ?? m.Contacts.ByNameIgnoreCase(key)
+        ?? m.Contacts.ScanAll().FirstOrDefault(c => c.Name.Contains(key, StringComparison.OrdinalIgnoreCase));
 
     static Item ResolveItem(BcMaster m, string codeOrName)
     {
@@ -1681,10 +1681,10 @@ public sealed class TradeExtService(
     }
 
     static Item? TryResolveItem(BcMaster m, string key) =>
-        m.Items.FirstOrDefault(i => i.No.Equals(key, StringComparison.OrdinalIgnoreCase))
+        m.Items.ByNoIgnoreCase(key)
         ?? m.ItemByName(key)
-        ?? m.Items.FirstOrDefault(i => i.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Items.FirstOrDefault(i => i.Name.Contains(key, StringComparison.OrdinalIgnoreCase));
+        ?? m.Items.ByNameIgnoreCase(key)
+        ?? m.Items.ScanAll().FirstOrDefault(i => i.Name.Contains(key, StringComparison.OrdinalIgnoreCase));
 
     static string? ResolveLocationName(BcMaster m, string? codeOrName)
     {
@@ -1776,22 +1776,14 @@ public sealed class TradeExtService(
     {
         if (store.FindPriceRuleLine(bookId, rule.Id) is int plId)
         {
-            var byId = gl.M.PriceLines.FirstOrDefault(p => p.Id == plId);
+            var byId = gl.M.PriceLines.ById(plId);
             if (byId != null) return byId;
         }
 
         if (!TryBuildPriceLineFields(gl, rule, out var side, out var itemId, out var contactId, out var currency, out var netUnitPrice))
             return null;
 
-        return gl.M.PriceLines.LastOrDefault(p =>
-            p.Side == side &&
-            p.ItemId == itemId &&
-            p.ContactId == contactId &&
-            p.Currency == currency &&
-            p.MinQty == rule.MinQty &&
-            p.UnitPrice == netUnitPrice &&
-            p.StartDate == rule.ValidFrom?.Date &&
-            p.EndDate == rule.ValidTo?.Date);
+        return gl.M.PriceLines.LastMatching(side, itemId, contactId, currency, rule.MinQty, netUnitPrice, rule.ValidFrom?.Date, rule.ValidTo?.Date);
     }
 
     static bool TryBuildPriceLineFields(

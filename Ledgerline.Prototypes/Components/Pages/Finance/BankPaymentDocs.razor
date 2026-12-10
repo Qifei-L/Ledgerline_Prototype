@@ -443,6 +443,7 @@ else
     string? _shown;
     /// The draft being edited: from the address, or set when a new one is first saved.
     string? _no;
+    int? _version;
     AutoSave? _auto;
 
     protected override void OnParametersSet()
@@ -451,6 +452,7 @@ else
         if (_shown == key) return;
         _shown = key; _err = null; _listCols = null; _links = null; _refs = null; _decimals = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         _known = new();
         _applyOpen = false; _applyLine = null;
@@ -459,6 +461,7 @@ else
         catch (Exception) { _deferrals = null; }
         if (Find() is { } d)
         {
+            _version = d.Version;
             _date = DateTime.Parse(d.Date); _bank = d.Bank; _currency = d.Currency ?? ""; _reason = d.ReasonCode;
             _desc = d.Description; _ext = d.ExtDocNo; _docDate = d.DocumentDate == null ? null : DateTime.Parse(d.DocumentDate);
             _rate = d.CurrencyRate;
@@ -644,7 +647,7 @@ else
             l.IsAccount ? null : PartyCode(l.ContactId), l.IsAccount ? l.Account : null, l.Amount, l.Description, l.Dept, l.Project,
             l.IsAccount || l.Applies.Count == 0 ? null : l.Applies.Select(a => new ApplyEntryReq(a.EntryNo, a.Amount)).ToList(),
             l.IsAccount ? l.Deferral : null, l.IsAccount ? l.DeferralStart : null, l.IsAccount ? l.DeferralPeriods : null)).ToList(),
-        DocumentDate: _docDate, CurrencyRate: _currency == "" ? null : _rate);
+        DocumentDate: _docDate, CurrencyRate: _currency == "" ? null : _rate, Version: _version);
 
     /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address).
     /// Returns null when saved, else the reason.
@@ -654,6 +657,7 @@ else
         PaymentDocView d;
         try { d = Bank.SavePaymentDoc(Book.Me, Dir, _no, Req()); }
         catch (Exception ex) { return ex.Message; }
+        _version = d.Version;
         if (_no == null)
         {
             _no = d.No;

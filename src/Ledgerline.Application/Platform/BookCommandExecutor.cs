@@ -56,14 +56,13 @@ public sealed class BookCommandExecutor(
     }
 
     public int ResolveBookId(int? bookId, string? bookCode) =>
-        books.ResolveBook(bookId, bookCode).Record.Id;
+        books.ResolveRecord(bookId, bookCode).Id;
 
     public T Read<T>(int actorUserId, int bookId, string requiredPermission, Func<GlBook, T> query)
     {
         access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, requiredPermission);
-        var gl = books.GetLiveBook(bookId);
-        lock (gl)
+        return books.Read(bookId, gl =>
         {
             var prevClock = gl.M.Clock;
             gl.M.Clock = clock.NowInBook(bookId);
@@ -76,7 +75,7 @@ public sealed class BookCommandExecutor(
             {
                 gl.M.Clock = prevClock;
             }
-        }
+        });
     }
 
     public T Write<T>(
@@ -94,15 +93,14 @@ public sealed class BookCommandExecutor(
         ArgumentNullException.ThrowIfNull(context);
         var actor = access.RequireActiveUser(actorUserId);
         access.RequirePermission(actorUserId, bookId, requiredPermission);
-        var gl = books.GetLiveBook(bookId);
         var userWindow = userPostingWindows?.GetWindow(bookId, actorUserId);
         // 交给账本的操作人：有人点的写当时的名称；后台任务记「系统」加任务名。
         var bookActor = channel == ActorChannel.Job
             ? new BookActor(null, string.IsNullOrWhiteSpace(jobName) ? "系统" : $"系统 · {jobName}", channel)
             : new BookActor(actor.Id, actor.DisplayName != "" ? actor.DisplayName : actor.Username, channel);
 
-        T result;
-        lock (gl)
+        // 一次写 = 一本账上的一个单元：json / postgres 模式是活账本加锁；直连模式是一个数据库事务（见 MultiBookManager.Write）。
+        var result = books.Write(bookId, gl =>
         {
             var prevClock = gl.M.Clock;
             var prevActor = gl.M.Actor;
@@ -122,15 +120,16 @@ public sealed class BookCommandExecutor(
                 foreach (var hook in _preWriteHooks)
                     hook.BeforeWrite(bookId, gl, context);
 
-                result = command(gl);
+                var r = command(gl);
                 books.Save(bookId, gl);
+                return r;
             }
             finally
             {
                 gl.M.Clock = prevClock;
                 gl.M.Actor = prevActor;
             }
-        }
+        });
 
         if (auditAction is { } action && action != AuditAction.None)
             access.Log(actor, bookId, action, auditTarget ?? "", $"{action.Code()} {auditTarget}".Trim(), true, ip);

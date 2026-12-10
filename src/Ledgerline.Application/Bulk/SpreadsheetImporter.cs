@@ -129,8 +129,8 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
     {
         var errors = new List<ImportRowError>();
         var preview = new List<string>();
-        var existingNames = gl.M.Contacts.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var existingCodes = gl.M.Contacts.Select(c => c.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existingNames = gl.M.Contacts.ScanAll().Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existingCodes = gl.M.Contacts.ScanAll().Select(c => c.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seenCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -282,7 +282,7 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
     {
         var errors = new List<ImportRowError>();
         var preview = new List<string>();
-        var existingNames = gl.M.Items.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existingNames = gl.M.Items.ScanAll().Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         int valid = 0, imported = 0, skipped = 0;

@@ -216,9 +216,9 @@ public static class Analysis
         return page switch
         {
             "items" => ItemFilter.From(filters).Apply(gl),
-            "ile" => gl.Iles.Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
-            "values" => gl.Values.Where(v => gl.ShowReversed || !gl.Hidden(v, cancelled)),
-            "gl-entries" => gl.Entries.Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
+            "ile" => gl.Iles.ScanAll().Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
+            "values" => gl.Values.ScanAll().Where(v => gl.ShowReversed || !gl.Hidden(v, cancelled)),
+            "gl-entries" => gl.Entries.ScanAll().Where(e => gl.ShowReversed || !gl.Hidden(e, cancelled)),
             _ => throw new ArgumentException($"没有这个列表：{page}")
         };
     }
@@ -262,8 +262,11 @@ public static class Analysis
 
     static AnaSet IleSet(GlBook gl)
     {
-        var cost = gl.Values.GroupBy(v => v.IleNo).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
-        var kinds = gl.Docs.ToDictionary(d => d.Id, d => d.Kind.Text());
+        // 每行用到才查（成本合计按分录、单据种类按单据），不把全部价值分录 / 单据读进来。
+        var costOf = new Dictionary<int, decimal>();
+        decimal Cost(int ileNo) { if (!costOf.TryGetValue(ileNo, out var c)) costOf[ileNo] = c = gl.Values.OfIle(ileNo).Sum(v => v.Amount); return c; }
+        var kindOf = new Dictionary<int, string?>();
+        string? KindText(int docId) { if (!kindOf.TryGetValue(docId, out var k)) kindOf[docId] = k = gl.Docs.ById(docId)?.Kind.Text(); return k; }
         var cats = CatPaths(gl);
         Ile E(object o) => (Ile)o;
         return new AnaSet
@@ -272,14 +275,14 @@ public static class Analysis
             Fields =
             [
                 new("过账日期", o => E(o).Date.ToString("yyyy-MM-dd")), new("年", o => E(o).Date.Year.ToString()), new("月份", o => Month(E(o).Date)),
-                new("单据", o => E(o).DocNo), new("单据类型", o => kinds.GetValueOrDefault(E(o).DocId) ?? "（无）"),
+                new("单据", o => E(o).DocNo), new("单据类型", o => KindText(E(o).DocId) ?? "（无）"),
                 new("商品", o => gl.M.ItemById(E(o).ItemId)?.Name ?? ""),
                 new("商品类别", o => gl.M.ItemById(E(o).ItemId)?.Category ?? "（无）"), new("一级类别", o => Level(cats(E(o).ItemId), 0)),
                 new("仓库", o => gl.M.LocName(E(o).LocationId)), new("入库/出库", o => E(o).Qty > 0 ? "入库" : "出库"),
                 new("批号", o => E(o).LotNo ?? "（无）"), new("序列号", o => E(o).SerialNo ?? "（无）"),
                 new("存货科目", o => gl.M.AccLabel(E(o).InvAccountId)), new("来源代码", o => E(o).SourceCode),
                 new("数量", o => E(o).Qty.ToString("0.###"), o => E(o).Qty),
-                new("成本金额", o => cost.GetValueOrDefault(IleNo.From(E(o).No)).ToString("N2"), o => cost.GetValueOrDefault(IleNo.From(E(o).No))),
+                new("成本金额", o => Cost(E(o).No).ToString("N2"), o => Cost(E(o).No)),
             ]
         };
     }
@@ -382,7 +385,12 @@ public class ItemFilter
         var none = Category == NoCategory;
         var cats = Category == null || none ? null : gl.M.CategoryAndBelow(Category);
         var s = Search?.Trim();
-        return gl.M.Items.Where(i =>
+        // 数据库先筛掉能筛的条件（只多不少），下面照旧在内存里按全部条件过一遍：结果和整表过滤一样，但大账套不读不相干的商品。
+        var candidates = gl.M.Items.Candidates(new Ledgerline.Domain.Tables.ItemPrefilter(s, cats?.ToArray(), none,
+            Type == null ? null : Enum.GetValues<ItemType>().Where(t => t.Text() == Type).ToArray(),
+            Costing == null ? null : Enum.GetValues<CostingMethod>().Where(t => t.Text() == Costing).ToArray(),
+            Blocked, GenProd, InvGroup));
+        return candidates.Where(i =>
             (string.IsNullOrEmpty(s) || i.No.Contains(s, StringComparison.OrdinalIgnoreCase) || i.Name.Contains(s, StringComparison.OrdinalIgnoreCase) || (i.Barcode != "" && i.Barcode == s)) &&
             (none ? i.Category == null : cats == null || (i.Category != null && cats.Contains(i.Category))) &&
             (Type == null || i.Type.Text() == Type) &&

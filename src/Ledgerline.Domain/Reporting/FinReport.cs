@@ -509,7 +509,7 @@ public class FrCalc
             }
             return list;
         }
-        foreach (var e in _gl.Entries.Where(e => accs.ContainsKey(e.AccountId) && range.Has(e) && DimsMatch(row, col, e.Dept, e.Project)))
+        foreach (var e in accs.Keys.SelectMany(a => _gl.Entries.OfAccount(a)).OrderBy(e => e.No).Where(e => range.Has(e) && DimsMatch(row, col, e.Dept, e.Project)))
         {
             // In a parallel currency: the line's amount in it (signed, debit positive), split back into debit / credit.
             var (dr, cr) = _slot is int s ? (Math.Max(e.Par(s), 0), Math.Max(-e.Par(s), 0)) : (e.Debit, e.Credit);
@@ -643,7 +643,7 @@ public class FrCalc
         if (r.IsEmpty) return "—";
         var inside = lines.Where(l => l.Entry!.Closing).Select(l => l.Entry!.Date).Distinct().Order().ToList();
         var text = inside.Count == 0 ? "不含结转分录" : "含 " + string.Join("、", inside.Select(x => $"C{x:yyyy-MM-dd}"));
-        if (!r.ToC && _gl.Entries.Any(e => e.Closing && e.Date == r.To)) text += $"；不含 C{r.To:yyyy-MM-dd}（日期筛选没写到 C 日期）";
+        if (!r.ToC && _gl.Entries.AnyClosingOn(r.To)) text += $"；不含 C{r.To:yyyy-MM-dd}（日期筛选没写到 C 日期）";
         return text;
     }
 }

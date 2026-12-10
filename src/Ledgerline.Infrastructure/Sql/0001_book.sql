@@ -10,6 +10,24 @@
 --   * 数量金额用不限定小数位的 numeric，保证和内存里的小数完全一样；日期用 date，带时刻的用 timestamp，UTC 时刻用 timestamptz。
 --   * 总账分录、商品分录等账本分录表主要是追加；索引只建查询用的几个（单据号、科目、往来方、商品、过账日期）。
 
+-- 直连模式（Ledgerline:Store=direct）的设置缓存版本：写入时只要有"设置类"表发生变化（或整本重写），同一个事务里把 setup_version 加一。
+-- setup_epoch 在 schema 建好时生成一次（删掉重建、改码后新建都会换），进程内的设置缓存按 (schema, epoch, setup_version) 取用。
+-- 这张表不在 BookTables 登记里（不属于账本快照），也不是业务模块表（PostgresBookLifecycle 排除它）。
+create table if not exists book_version (
+    id             smallint primary key check (id = 1),
+    setup_epoch    uuid not null default gen_random_uuid(),
+    setup_version  integer not null default 0
+);
+insert into book_version (id) values (1) on conflict (id) do nothing;
+
+-- 直连模式：号码计数器（单据 id doc_id、交易号 last_txn、各类凭证的流水号 doc_seq:<类型>）上次留下的值。
+-- 操作失败回滚后，号码已经用掉的位置不退回（和一直留在内存里的账本一样），所以失败的操作也把它们写进来；成功的操作写它们当前的值。
+-- 载入时和从分录算出来的值取较大者。这张表不在 BookTables 登记里，也不是业务模块表（PostgresBookLifecycle 排除它）。
+create table if not exists book_counter (
+    name   text primary key,
+    value  integer not null
+);
+
 -- ===================================================================================================
 -- 一、单行表：账本的设置（id 固定为 1）
 -- ===================================================================================================
@@ -28,6 +46,8 @@ create table if not exists book_setting (
     max_payment_tolerance   numeric,
     setups_written          boolean,
     clock                   timestamp,
+    deferral_allow_from     date,
+    deferral_allow_to       date,
     modules_off             text[],
     module_features_off     text[],
     inv_features_off        text[],
@@ -220,17 +240,17 @@ create table if not exists fiscal_position_tax_map (
 );
 
 create table if not exists customer_group (
-    id integer primary key, pos integer not null, code text, account_id integer, pmt_disc_debit_acc_id integer,
+    id integer primary key, pos integer not null, code text, description text, alternatives text[], account_id integer, pmt_disc_debit_acc_id integer,
     pmt_disc_credit_acc_id integer, pmt_tol_debit_acc_id integer, pmt_tol_credit_acc_id integer,
     interest_acc_id integer, add_fee_acc_id integer, inv_rounding_acc_id integer
 );
 create table if not exists vendor_group (
-    id integer primary key, pos integer not null, code text, account_id integer, pmt_disc_debit_acc_id integer,
+    id integer primary key, pos integer not null, code text, description text, alternatives text[], account_id integer, pmt_disc_debit_acc_id integer,
     pmt_disc_credit_acc_id integer, pmt_tol_debit_acc_id integer, pmt_tol_credit_acc_id integer,
     interest_acc_id integer, add_fee_acc_id integer, inv_rounding_acc_id integer
 );
 create table if not exists bank_group (
-    id integer primary key, pos integer not null, code text, account_id integer, pmt_disc_debit_acc_id integer,
+    id integer primary key, pos integer not null, code text, description text, alternatives text[], account_id integer, pmt_disc_debit_acc_id integer,
     pmt_disc_credit_acc_id integer, pmt_tol_debit_acc_id integer, pmt_tol_credit_acc_id integer,
     interest_acc_id integer, add_fee_acc_id integer, inv_rounding_acc_id integer
 );
@@ -248,7 +268,8 @@ create table if not exists currency (
 
 create table if not exists exch_rate (
     pos integer primary key, currency_id integer, currency text, starting_date date, rate numeric, adjustment_rate numeric,
-    updated_at_utc timestamptz, source text, provider text, downloaded_rate numeric, manual_rate numeric
+    updated_at_utc timestamptz, source text, provider text, downloaded_rate numeric, manual_rate numeric,
+    downloaded_amount numeric, downloaded_relational numeric, manual_amount numeric, manual_relational numeric
 );
 create index if not exists exch_rate_ix on exch_rate (currency_id, starting_date);
 
@@ -277,9 +298,13 @@ create table if not exists change_log (
     channel text, "table" text, record text, field text, old text, new text, type text
 );
 
+create index if not exists change_log_table_ix on change_log ("table");
+
 create table if not exists time_register (
     pos integer primary key, "user" text, date date, first_at timestamp, last_at timestamp, postings integer
 );
+
+create index if not exists time_register_user_ix on time_register ("user", date);
 
 create table if not exists return_rate (
     pos integer primary key, currency text, date date, rate numeric, source text
@@ -317,6 +342,25 @@ create table if not exists agent_service (
 create table if not exists parallel_currency (
     slot integer primary key, pos integer not null, currency text, decimals integer, source text, date text,
     rounding_gain_account_id integer, rounding_loss_account_id integer
+);
+
+-- 递延（BC: Deferrals）：模板、科目的默认模板、已过账单据的递延计划（每期一行）。
+create table if not exists deferral_template (
+    id integer primary key, pos integer not null, code text, description text, account_id integer, periods integer, start text
+);
+create table if not exists account_deferral (
+    account_id integer primary key, pos integer not null, template_code text
+);
+create table if not exists deferral_schedule (
+    id integer primary key, pos integer not null, doc_no text, doc_id integer, source_table text, source_no text, line_no integer,
+    contact_id integer, description text, template_code text, deferral_account_id integer, account_id integer,
+    posting_date date, start_date date, amount numeric, entry_nos integer[], reversed boolean
+);
+create index if not exists deferral_schedule_doc_ix on deferral_schedule (doc_no);
+create table if not exists deferral_schedule_period (
+    schedule_id integer not null references deferral_schedule (id) on delete cascade, pos integer not null,
+    date date, amount numeric,
+    primary key (schedule_id, pos)
 );
 
 -- ===================================================================================================
@@ -381,9 +425,10 @@ create table if not exists gl_doc (
     location_id integer, to_location_id integer, posted boolean, posted_at_utc timestamptz, posted_by_user_id integer,
     posted_by text, applies_to_doc_id integer, register_no integer, dept text, project text, origin text, reason_code text,
     correction boolean, vat_date date, document_date date, currency text, rate numeric, entered_rate numeric,
-    prices_include_tax boolean, salesperson text, ship_to text, bill_to text, payment_terms text, due_date date,
+    prices_include_tax boolean, salesperson text, ship_to jsonb, bill_to jsonb, payment_terms text, due_date date,
     pmt_disc_date date, pmt_disc_pct numeric, ext_doc_no text, original_doc_no text, comment text,
-    parallel_rates jsonb   -- 单据上手填的平行币种汇率：{币种: 汇率}，没有 = 空
+    parallel_rates jsonb,   -- 单据上手填的平行币种汇率：{币种: 汇率}，没有 = 空
+    gen_bus text, party_group text   -- 单据上改的一般业务过账组、客户 / 供应商过账组（空 = 往来方卡片上的）
 );
 create index if not exists gl_doc_no_ix on gl_doc (no);
 create index if not exists gl_doc_date_ix on gl_doc (date);
@@ -403,12 +448,18 @@ create table if not exists gl_line (
     primary key (doc_id, pos)
 );
 
+create index if not exists gl_line_receipt_ile_ix on gl_line (receipt_ile_no) where receipt_ile_no is not null;
+create index if not exists gl_line_shipment_ile_ix on gl_line (shipment_ile_no) where shipment_ile_no is not null;
+create index if not exists gl_line_return_receipt_ile_ix on gl_line (return_receipt_ile_no) where return_receipt_ile_no is not null;
+create index if not exists gl_line_return_shipment_ile_ix on gl_line (return_shipment_ile_no) where return_shipment_ile_no is not null;
+
 create table if not exists gl_line_charge_assign (
     doc_id integer not null, line_pos integer not null, pos integer not null,
     ile_no integer, qty numeric, amount numeric,
     primary key (doc_id, line_pos, pos),
     foreign key (doc_id, line_pos) references gl_line (doc_id, pos) on delete cascade
 );
+create index if not exists gl_line_charge_assign_ile_ix on gl_line_charge_assign (ile_no);
 
 -- ===================================================================================================
 -- 五、分录和登记（追加为主）
@@ -426,6 +477,15 @@ create index if not exists gl_entry_doc_ix on gl_entry (doc_id);
 create index if not exists gl_entry_contact_ix on gl_entry (contact_id);
 create index if not exists gl_entry_date_ix on gl_entry (date);
 create index if not exists gl_entry_txn_ix on gl_entry (transaction_no);
+create index if not exists gl_entry_register_ix on gl_entry (register_no);
+create index if not exists gl_entry_docno_ix on gl_entry (doc_no);
+create index if not exists gl_entry_docno_lower_ix on gl_entry (lower(doc_no));
+create index if not exists gl_entry_source_ix on gl_entry (source_code);
+create index if not exists gl_entry_reason_ix on gl_entry (reason_code) where reason_code is not null;
+create index if not exists gl_entry_dept_ix on gl_entry (dept) where dept is not null;
+create index if not exists gl_entry_project_ix on gl_entry (project) where project is not null;
+create index if not exists gl_entry_closing_ix on gl_entry (date) where closing;
+create index if not exists gl_entry_nodoc_ix on gl_entry (no) where doc_id = 0;
 
 -- 平行币种金额：每个平行币种槽位一行
 create table if not exists gl_entry_parallel (
@@ -439,6 +499,8 @@ create table if not exists gl_register (
     posted_at_utc timestamptz, posted_by_user_id integer, posted_by text
 );
 
+create index if not exists gl_register_source_ix on gl_register (source_code);
+
 create table if not exists ile (
     no integer primary key, pos integer not null, date date, doc_id integer, doc_no text, item_id integer,
     location_id integer, qty numeric, fixed_amount numeric, apply_from_ile integer, inv_account_id integer,
@@ -448,6 +510,9 @@ create table if not exists ile (
 );
 create index if not exists ile_item_ix on ile (item_id, date);
 create index if not exists ile_doc_ix on ile (doc_id);
+create index if not exists ile_docno_ix on ile (doc_no);
+create index if not exists ile_apply_ix on ile (apply_from_ile);
+create index if not exists ile_loc_ix on ile (location_id, date);
 
 create table if not exists value_entry (
     no integer primary key, pos integer not null, ile_no integer, date date, doc_no text, item_id integer, amount numeric,
@@ -457,6 +522,8 @@ create table if not exists value_entry (
 );
 create index if not exists value_entry_ile_ix on value_entry (ile_no);
 create index if not exists value_entry_item_ix on value_entry (item_id, date);
+create index if not exists value_entry_docno_ix on value_entry (doc_no);
+create index if not exists value_entry_charge_ix on value_entry (charge_no);
 
 create table if not exists vat_entry (
     no integer primary key, pos integer not null, posting_date date, vat_date date, doc_id integer, doc_no text,
@@ -509,6 +576,9 @@ create table if not exists cv_entry (
 create index if not exists cv_entry_contact_ix on cv_entry (contact_id, side);
 create index if not exists cv_entry_doc_ix on cv_entry (doc_no);
 create index if not exists cv_entry_open_ix on cv_entry (contact_id) where open;
+create unique index if not exists cv_entry_pos_ix on cv_entry (pos);
+create index if not exists cv_entry_side_ix on cv_entry (side, pos);
+create index if not exists cv_entry_txn_ix on cv_entry (transaction_no);
 
 create table if not exists dtl_entry (
     no integer not null, pos integer not null, side text not null, entry_no integer, type text, date date, doc_type text,
@@ -520,6 +590,8 @@ create table if not exists dtl_entry (
 );
 create index if not exists dtl_entry_entry_ix on dtl_entry (side, entry_no);
 create index if not exists dtl_entry_application_ix on dtl_entry (application_no);
+create unique index if not exists dtl_entry_no_ix on dtl_entry (no);
+create index if not exists dtl_entry_party_ix on dtl_entry (side, contact_id);
 
 create table if not exists dtl_entry_parallel (
     side text not null, entry_no integer not null, slot integer not null, pos integer not null,
@@ -527,6 +599,8 @@ create table if not exists dtl_entry_parallel (
     primary key (side, entry_no, slot),
     foreign key (side, entry_no) references dtl_entry (side, no) on delete cascade
 );
+
+create index if not exists dtl_entry_parallel_entry_ix on dtl_entry_parallel (entry_no);
 
 create table if not exists bank_entry (
     no integer primary key, pos integer not null, bank_account_id integer, bank text, date date, doc_type text,
@@ -583,7 +657,8 @@ create table if not exists exch_adj_register (
 
 create table if not exists application_doc (
     id integer primary key, pos integer not null, no text, side text, contact_id integer, date date, memo text,
-    entry_no integer, status text, application_no integer, unapplied_date date, corrects_doc_no text
+    entry_no integer, status text, application_no integer, unapplied_date date, corrects_doc_no text,
+    version integer not null default 1
 );
 create table if not exists application_doc_line (
     doc_id integer not null references application_doc (id) on delete cascade, pos integer not null,
@@ -595,25 +670,34 @@ create table if not exists payment_doc (
     id integer primary key, pos integer not null, no text, direction text, date date, document_date date,
     bank_account_id integer, currency text, currency_rate numeric, description text, ext_doc_no text, reason_code text,
     status text, posted_doc_no text, corrects_doc_no text, contact_id integer, amount numeric, dept text, project text,
-    posted_entry_no integer
+    posted_entry_no integer,
+    version integer not null default 1
 );
 create table if not exists payment_line (
     doc_id integer not null references payment_doc (id) on delete cascade, pos integer not null,
     line_no integer, kind text, contact_id integer, account_id integer, description text, amount numeric, dept text,
     project text, posted_entry_no integer,
-    applies jsonb,   -- 这一行核销的往来分录：[{EntryNo, Amount}]，没有 = 空
+    deferral_code text, deferral_start date, deferral_periods integer,
     primary key (doc_id, pos)
+);
+create table if not exists payment_line_apply (
+    doc_id integer not null, line_pos integer not null, pos integer not null,
+    entry_no integer, amount numeric,
+    primary key (doc_id, line_pos, pos),
+    foreign key (doc_id, line_pos) references payment_line (doc_id, pos) on delete cascade
 );
 
 create table if not exists bank_transfer_doc (
     id integer primary key, pos integer not null, no text, date date, document_date date, from_bank_account_id integer,
     to_bank_account_id integer, amount numeric, amount_in numeric, description text, reason_code text, dept text,
-    project text, status text, posted_doc_no text, corrects_doc_no text
+    project text, status text, posted_doc_no text, corrects_doc_no text,
+    version integer not null default 1
 );
 
 create table if not exists voucher_doc (
     id integer primary key, pos integer not null, no text, date date, document_date date, reason_code text, memo text,
-    status text, posted_doc_no text, corrects_doc_no text, vat_date date, dept text, project text
+    status text, posted_doc_no text, corrects_doc_no text, vat_date date, dept text, project text,
+    version integer not null default 1
 );
 create table if not exists voucher_line (
     doc_id integer not null references voucher_doc (id) on delete cascade, pos integer not null,
@@ -630,7 +714,8 @@ create table if not exists voucher_alloc (
 
 create table if not exists inv_doc (
     id integer primary key, pos integer not null, no text, kind text, date date, document_date date, location_id integer,
-    gen_bus text, reason_code text, memo text, dept text, project text, status text, posted_doc_no text, corrects_doc_no text
+    gen_bus text, reason_code text, memo text, dept text, project text, status text, posted_doc_no text, corrects_doc_no text,
+    version integer not null default 1
 );
 create table if not exists inv_doc_line (
     doc_id integer not null references inv_doc (id) on delete cascade, pos integer not null,
@@ -642,7 +727,8 @@ create table if not exists inv_doc_line (
 create table if not exists warehouse_transfer (
     id integer primary key, pos integer not null, no text, date date, receipt_date date, document_date date,
     from_location_id integer, to_location_id integer, in_transit_location_id integer, memo text, reason_code text,
-    dept text, project text, status text, ship_doc_no text, receive_doc_no text, corrects_doc_no text
+    dept text, project text, status text, ship_doc_no text, receive_doc_no text, corrects_doc_no text,
+    version integer not null default 1
 );
 create table if not exists warehouse_transfer_line (
     transfer_id integer not null references warehouse_transfer (id) on delete cascade, pos integer not null,
@@ -653,7 +739,8 @@ create table if not exists warehouse_transfer_line (
 create table if not exists reval_draft (
     id integer primary key, pos integer not null, no text, date date, location_id integer, reason_code text,
     variance_account text, reason text, dept text, project text, update_standard_cost boolean, status text,
-    posted_doc_nos text[]
+    posted_doc_nos text[],
+    version integer not null default 1
 );
 create table if not exists reval_draft_line (
     draft_id integer not null references reval_draft (id) on delete cascade, pos integer not null,
@@ -663,7 +750,8 @@ create table if not exists reval_draft_line (
 
 create table if not exists phys_count (
     id integer primary key, pos integer not null, no text, date date, location_id integer, status text,
-    posted_doc_no text, reason_code text, dept text, project text, offset_account_id integer
+    posted_doc_no text, reason_code text, dept text, project text, offset_account_id integer,
+    version integer not null default 1
 );
 create table if not exists phys_count_line (
     count_id integer not null references phys_count (id) on delete cascade, pos integer not null,
@@ -690,10 +778,12 @@ create table if not exists item_planning (
 
 create table if not exists invoice_draft (
     id integer primary key, pos integer not null, no text, side text, contact_id integer, date date, document_date date,
-    due_date date, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to text, bill_to text,
+    due_date date, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to jsonb, bill_to jsonb,
     location_id integer, currency text, ext_doc_no text, comment text, reason_code text, vat_date date, payment_terms text,
-    dept text, project text, status text, posted_doc_no text, corrects_doc_no text,
-    parallel_rates jsonb   -- 草稿上手填的平行币种汇率：{币种: 汇率}，没有 = 空
+    dept text, project text, status text, posted_doc_no text, corrects_doc_no text, parallel_rates jsonb,
+    payment_method text, shipment_method text, shipping_agent text, package_tracking_no text, invoice_discount_pct numeric,
+    gen_bus text, party_group text,
+    version integer not null default 1
 );
 create table if not exists invoice_draft_line (
     draft_id integer not null references invoice_draft (id) on delete cascade, pos integer not null,
@@ -701,6 +791,7 @@ create table if not exists invoice_draft_line (
     assign_method text, description text, qty numeric, unit_price numeric, line_discount_pct numeric, amount numeric,
     tax_ids integer[], lot_no text, serial_no text, expiry date, dept text, project text, vat_base_amount numeric,
     source_doc_no text, source_line_no integer,
+    deferral_code text, deferral_start date, deferral_periods integer,
     primary key (draft_id, pos)
 );
 create table if not exists invoice_draft_assign_req (
@@ -712,10 +803,10 @@ create table if not exists invoice_draft_assign_req (
 
 create table if not exists note_draft (
     id integer primary key, pos integer not null, no text, kind text, contact_id integer, date date, document_date date,
-    location_id integer, currency text, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to text,
-    bill_to text, ext_doc_no text, applies_to_doc_no text, reason_code text, exact_cost_reversing boolean, dept text,
-    project text, vat_date date, comment text, due_date date, status text, posted_doc_no text, corrects_doc_no text,
-    parallel_rates jsonb   -- 草稿上手填的平行币种汇率：{币种: 汇率}，没有 = 空
+    location_id integer, currency text, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to jsonb,
+    bill_to jsonb, ext_doc_no text, applies_to_doc_no text, reason_code text, exact_cost_reversing boolean, dept text,
+    project text, vat_date date, comment text, due_date date, status text, posted_doc_no text, corrects_doc_no text, parallel_rates jsonb,
+    version integer not null default 1
 );
 create table if not exists note_draft_line (
     draft_id integer not null references note_draft (id) on delete cascade, pos integer not null,
@@ -728,9 +819,10 @@ create table if not exists note_draft_line (
 
 create table if not exists return_order (
     id integer primary key, pos integer not null, no text, side text, contact_id integer, date date, document_date date,
-    location_id integer, currency text, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to text,
-    bill_to text, ext_doc_no text, orig_invoice_no text, reason_code text, exact_cost_reversing boolean, dept text,
-    project text, vat_date date, comment text, status text, posted_docs text[]
+    location_id integer, currency text, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to jsonb,
+    bill_to jsonb, ext_doc_no text, orig_invoice_no text, reason_code text, exact_cost_reversing boolean, dept text,
+    project text, vat_date date, comment text, status text, posted_docs text[],
+    version integer not null default 1
 );
 create table if not exists return_order_line (
     order_id integer not null references return_order (id) on delete cascade, pos integer not null,
@@ -748,9 +840,10 @@ create table if not exists return_fulfillment_ref (
 
 create table if not exists trade_order (
     id integer primary key, pos integer not null, no text, side text, contact_id integer, date date, document_date date,
-    location_id integer, currency text, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to text,
-    bill_to text, ext_doc_no text, prepayment_pct numeric, comment text, reason_code text, payment_terms text,
-    due_date date, vat_date date, dept text, project text, status text, posted_docs text[]
+    location_id integer, currency text, currency_rate numeric, prices_include_tax boolean, salesperson text, ship_to jsonb,
+    bill_to jsonb, ext_doc_no text, prepayment_pct numeric, comment text, reason_code text, payment_terms text,
+    due_date date, vat_date date, dept text, project text, status text, posted_docs text[],
+    version integer not null default 1
 );
 create index if not exists trade_order_no_ix on trade_order (no);
 create table if not exists order_line (
@@ -777,6 +870,50 @@ create table if not exists price_line (
     id integer primary key, pos integer not null, side text, item_id integer, contact_id integer, currency text,
     min_qty numeric, unit_price numeric, start_date date, end_date date
 );
+
+-- 行表（单据、草稿、订单）的查询形状用的索引（直连模式）
+create index if not exists gl_doc_nolower_ix on gl_doc (lower(no));
+create index if not exists gl_doc_posted_ix on gl_doc (kind, date) where posted;
+create index if not exists gl_doc_applies_ix on gl_doc (applies_to_doc_id) where applies_to_doc_id <> 0;
+create index if not exists vat_return_status_ix on vat_return (status);
+create index if not exists bank_rec_statement_ix on bank_rec (bank_account_id, statement_no);
+create index if not exists reminder_doc_contact_ix on reminder_doc (contact_id);
+create index if not exists reminder_doc_issued_ix on reminder_doc (issued_no) where issued;
+create index if not exists fin_charge_memo_contact_ix on fin_charge_memo (contact_id);
+create index if not exists fin_charge_memo_issued_ix on fin_charge_memo (issued_no) where issued;
+create index if not exists application_doc_no_ix on application_doc (no);
+create index if not exists payment_doc_no_ix on payment_doc (no);
+create index if not exists bank_transfer_doc_no_ix on bank_transfer_doc (no);
+create index if not exists voucher_doc_no_ix on voucher_doc (no);
+create index if not exists inv_doc_no_ix on inv_doc (no);
+create index if not exists warehouse_transfer_no_ix on warehouse_transfer (no);
+create index if not exists reval_draft_no_ix on reval_draft (no);
+create index if not exists phys_count_no_ix on phys_count (no);
+create index if not exists assembly_record_no_ix on assembly_record (no);
+create index if not exists invoice_draft_no_ix on invoice_draft (no);
+create index if not exists note_draft_no_ix on note_draft (no);
+create index if not exists return_order_no_ix on return_order (no);
+create index if not exists trade_order_status_ix on trade_order (status, side);
+create index if not exists item_name_ix on item (name);
+create index if not exists item_namelower_ix on item (lower(name));
+create index if not exists item_nolower_ix on item (lower(no));
+create index if not exists item_barcode_ix on item (barcode) where barcode <> '';
+create index if not exists item_category_ix on item (category_id);
+create index if not exists item_type_ix on item (type);
+create index if not exists contact_name_ix on contact (name);
+create index if not exists contact_code_ix on contact (code);
+create index if not exists contact_codelower_ix on contact (lower(code));
+create index if not exists contact_namelower_ix on contact (lower(name));
+create index if not exists contact_customer_ix on contact (pos) where is_customer;
+create index if not exists contact_vendor_ix on contact (pos) where is_vendor;
+create index if not exists exch_rate_cur_ix on exch_rate (currency, starting_date);
+create index if not exists bom_parent_ix on bom (parent_item_id);
+create index if not exists price_line_item_ix on price_line (item_id);
+create index if not exists trade_order_posted_ix on trade_order using gin (posted_docs);
+create index if not exists order_receipt_doc_ix on order_receipt (doc_no);
+create index if not exists order_shipment_doc_ix on order_shipment (doc_no);
+create index if not exists return_fulfillment_doc_ix on return_fulfillment_ref (doc_no);
+
 
 -- ===================================================================================================
 -- 二、业务模块表（原来各 InMemory*Store 里的数据）：银行对账、文件、固定资产、编号与审批、生产、售后、项目与资源、高级购销、仓库。

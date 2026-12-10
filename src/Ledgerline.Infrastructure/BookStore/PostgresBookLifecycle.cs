@@ -308,6 +308,8 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
         {
             if (_modules != null) return _modules;
             var gl = db.BookTables.Names.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            gl.Add(DirectBookStore.VersionTable); // 直连模式的设置缓存版本，不是业务模块表
+            gl.Add(DirectBookStore.CounterTable); // 直连模式的号码计数器，同上
             var all = db.BookCatalog.Tables.Keys.Where(n => !gl.Contains(n)).OrderBy(n => n, StringComparer.Ordinal).ToList();
 
             var parents = all.ToDictionary(n => n, _ => new HashSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);

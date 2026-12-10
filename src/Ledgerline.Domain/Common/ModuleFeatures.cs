@@ -106,13 +106,13 @@ public partial class GlBook
             ModuleFeature.Budget => Budget.Count > 0 ? [$"已有 {Budget.Count} 条预算"] : [],
             ModuleFeature.ParallelCurrency => few(m.ParallelCurrencies.Select(p => $"平行币种 {p.Currency}")),
             ModuleFeature.DimensionRules => few(Info.Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => $"科目 {m.Code(x.Key)} 的默认维度")
-                .Concat(ItemDims.Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => $"商品 {m.ItemById(x.Key)?.Name} 的默认维度"))
-                .Concat(ContactDims.Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => $"往来方 {m.ContactById(x.Key)?.Name} 的默认维度"))
-                .Concat(m.Contacts.Where(c => c.DimRules.Count > 0).Select(c => $"往来方 {c.Name} 的维度过账规则"))),
+                .Concat(ItemDims.ScanAll().Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => $"商品 {m.ItemById(x.Key)?.Name} 的默认维度"))
+                .Concat(ContactDims.ScanAll().Where(x => x.Value.Dept != null || x.Value.Project != null).Select(x => $"往来方 {m.ContactById(x.Key)?.Name} 的默认维度"))
+                .Concat(m.Contacts.ScanAll().Where(c => c.DimRules.Count > 0).Select(c => $"往来方 {c.Name} 的维度过账规则"))),
             ModuleFeature.Withholding => few(m.Taxes.Where(t => t.IsWithholding && !t.Blocked).Select(t => $"预扣税税码 {t.Code}（先冻结）")),
             ModuleFeature.TaxMapping => few(m.FiscalPositions.Select(p => $"税务映射规则 {p.Code}")),
             ModuleFeature.ReverseCharge => few(m.Taxes.Where(t => t.IsReverseCharge && !t.Blocked).Select(t => $"反向征税税码 {t.Code}（先冻结）")),
-            ModuleFeature.VatReturns => few(VatReturns.Where(r => r.Status != VatReturnStatus.Submitted).Select(r => $"未提交的申报表 {r.No}")),
+            ModuleFeature.VatReturns => few(VatReturns.NotSubmitted().Select(r => $"未提交的申报表 {r.No}")),
             ModuleFeature.Assembly => m.Boms.Count > 0 ? [$"已有 {m.Boms.Count} 个组装物料清单"] : [],
             _ => []
         };

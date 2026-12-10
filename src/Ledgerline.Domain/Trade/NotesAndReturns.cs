@@ -83,6 +83,8 @@ public static class NoteText
 
 public class NoteDraft
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public NoteDocKind Kind { get; set; }
@@ -215,6 +217,8 @@ public class ReturnOrderLine
 
 public class ReturnOrder
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public ReturnOrderSide Side { get; set; }
@@ -251,8 +255,10 @@ public class ReturnOrder
 
 public partial class BcMaster
 {
-    public List<NoteDraft> NoteDrafts { get; set; } = new();
-    public List<ReturnOrder> ReturnOrders { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.INoteDraftTable NoteDrafts { get; set; } = new Ledgerline.Domain.Tables.MemNoteDraftTable();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IReturnOrderTable ReturnOrders { get; set; } = new Ledgerline.Domain.Tables.MemReturnOrderTable();
 }
 
 // ---------- Request DTOs ----------
@@ -303,7 +309,7 @@ public record NoteDraftReq(
     string? Salesperson = null,
     DocAddress? ShipTo = null,
     DocAddress? BillTo = null,
-    Dictionary<string, decimal>? ParallelRates = null);
+    Dictionary<string, decimal>? ParallelRates = null, int? Version = null);
 
 public record CopyFromInvoiceReq(
     string InvoiceNo,
@@ -362,7 +368,7 @@ public record ReturnOrderReq(
     bool? PricesIncludeTax = null,
     string? Salesperson = null,
     DocAddress? ShipTo = null,
-    DocAddress? BillTo = null);
+    DocAddress? BillTo = null, int? Version = null);
 
 public record ReturnActionLineReq(
     int LineNo,
@@ -383,11 +389,7 @@ public static class NoteOps
 {
     static int NextDraftNo(BcMaster m, NoteDocKind kind)
     {
-        var prefix = kind.DraftPrefix() + "-";
-        return m.NoteDrafts
-            .Where(x => x.No.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            .Select(x => int.TryParse(x.No[prefix.Length..], out var n) ? n : 0)
-            .DefaultIfEmpty(0).Max() + 1;
+        return m.NoteDrafts.NextSeq(kind.DraftPrefix(), true);
     }
 
     /// 更正 of a posted note: a new draft copied from the draft it was posted from (same kind, party, date, invoice and lines).
@@ -405,7 +407,7 @@ public static class NoteOps
     }
 
     public static NoteDraft Draft(BcMaster m, string no) =>
-        m.NoteDrafts.FirstOrDefault(x => x.No.Equals(no, StringComparison.OrdinalIgnoreCase))
+        m.NoteDrafts.ByNo(no, true)
         ?? throw new NotFoundDomainException($"找不到单据草稿：{no}");
 
     /// 原因代码要是账套里有的（空 = 不填），和其他单据一样。
@@ -428,6 +430,7 @@ public static class NoteOps
         if (!string.IsNullOrWhiteSpace(no))
         {
             draft = Draft(m, no);
+            DraftVersion.Check(draft.Version, r.Version);
             if (draft.Status != NoteStatus.Draft)
                 throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}，仅草稿可以修改");
             if (draft.Kind != kind) throw new ValidationDomainException($"{draft.No} 是{draft.Kind.Text()}");
@@ -472,7 +475,7 @@ public static class NoteOps
         draft.DueDate = kind.IsDebitNote() ? r.DueDate?.Date : null;
         draft.Lines = lines;
         if (before == null) DraftLog.Created(m, kind.Text(), draft.No);
-        else DraftLog.Changed(m, kind.Text(), draft.No, before, draft);
+        else { draft.Version++; DraftLog.Changed(m, kind.Text(), draft.No, before, draft); }
         return draft;
     }
 
@@ -595,9 +598,8 @@ public static class NoteOps
 
     static Contact ResolveContact(BcMaster m, string key, bool isSales)
     {
-        var c = m.Contacts.FirstOrDefault(x => x.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
-                    || x.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
-                ?? GlOps.Named(m.Contacts, x => x.Name, key, isSales ? "客户" : "供应商");
+        var c = m.Contacts.ByNameOrCodeIgnoreCase(key)
+                ?? GlOps.NamedContact(m.Contacts, key, isSales ? "客户" : "供应商");
         if (isSales && !c.IsCustomer) throw new ValidationDomainException($"{c.Name} 不是客户");
         if (!isSales && !c.IsVendor) throw new ValidationDomainException($"{c.Name} 不是供应商");
         return c;
@@ -941,6 +943,7 @@ public static class NoteOps
     {
         var m = gl.M;
         var draft = Draft(m, no);
+            DraftVersion.Check(draft.Version, r.Version);
         if (draft.Status != NoteStatus.Draft)
             throw new ValidationDomainException($"{draft.No} 状态为{draft.Status.Text()}，仅草稿可以修改");
 
@@ -980,6 +983,7 @@ public static class NoteOps
         draft.Comment = r.Comment?.Trim() ?? "";
         draft.DueDate = draft.Kind.IsDebitNote() ? r.DueDate?.Date : null;
         draft.Lines = lines;
+        draft.Version++;
         DraftLog.Changed(m, draft.Kind.Text(), draft.No, before, draft);
         return draft;
     }
@@ -1204,7 +1208,7 @@ public static class NoteOps
 
         // Allow passing either the posted SCM/PCM number or the draft SCMD/PCMD number once posted.
         var resolvedNo = docNo.Trim();
-        var maybeDraft = gl.M.NoteDrafts.FirstOrDefault(x => x.No.Equals(resolvedNo, StringComparison.OrdinalIgnoreCase));
+        var maybeDraft = gl.M.NoteDrafts.ByNo(resolvedNo, true);
         if (maybeDraft != null)
         {
             if (maybeDraft.Status != NoteStatus.Posted || string.IsNullOrWhiteSpace(maybeDraft.PostedDocNo))
@@ -1217,7 +1221,7 @@ public static class NoteOps
             throw new ValidationDomainException($"{cmDoc.No} 不是已过账的销售或采购贷项通知单");
 
         var side = cmDoc.Kind == GlKind.SalesCreditMemo ? CvSide.Customer : CvSide.Vendor;
-        var cmEntry = gl.CvEntries.FirstOrDefault(e => e.Side == side && e.DocId == cmDoc.Id && e.DocNo == cmDoc.No)
+        var cmEntry = gl.CvEntries.OfDoc(cmDoc.Id, cmDoc.No, side).FirstOrDefault()
             ?? throw new NotFoundDomainException($"找不到 {cmDoc.No} 对应的{side.Text()}分类账分录");
         if (!cmEntry.Open || cmEntry.Remaining == 0m)
             throw new ValidationDomainException($"{cmDoc.No} 已经全部核销结清");
@@ -1233,7 +1237,7 @@ public static class NoteOps
             else if (!string.IsNullOrWhiteSpace(t.DocNo))
             {
                 var targetDocNo = t.DocNo.Trim();
-                targetEntry = gl.CvEntries.FirstOrDefault(e => e.Side == side && e.DocNo.Equals(targetDocNo, StringComparison.OrdinalIgnoreCase) && e.Open)
+                targetEntry = gl.CvEntries.OfSide(side).FirstOrDefault(e => e.DocNo.Equals(targetDocNo, StringComparison.OrdinalIgnoreCase) && e.Open)
                     ?? throw new NotFoundDomainException($"找不到未结清的{side.Text()}单据分录：{targetDocNo}");
             }
             else
@@ -1265,15 +1269,11 @@ public static class ReturnOrderOps
 {
     static int NextNo(BcMaster m, ReturnOrderSide side)
     {
-        var prefix = side.Prefix() + "-";
-        return m.ReturnOrders
-            .Where(o => o.No.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            .Select(o => int.TryParse(o.No[prefix.Length..], out var n) ? n : 0)
-            .DefaultIfEmpty(0).Max() + 1;
+        return m.ReturnOrders.NextSeq(side.Prefix(), true);
     }
 
     public static ReturnOrder Order(BcMaster m, string no) =>
-        m.ReturnOrders.FirstOrDefault(o => o.No.Equals(no, StringComparison.OrdinalIgnoreCase))
+        m.ReturnOrders.ByNo(no, true)
         ?? throw new NotFoundDomainException($"找不到退货订单：{no}");
 
     static ReturnOrder OpenOrder(BcMaster m, string no, ReturnOrderSide? expectedSide = null)
@@ -1342,9 +1342,8 @@ public static class ReturnOrderOps
         if (!string.IsNullOrWhiteSpace(r.Contact))
         {
             var key = r.Contact.Trim();
-            contact = m.Contacts.FirstOrDefault(c => c.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
-                          || c.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
-                      ?? GlOps.Named(m.Contacts, c => c.Name, key, isSales ? "客户" : "供应商");
+            contact = m.Contacts.ByNameOrCodeIgnoreCase(key)
+                      ?? GlOps.NamedContact(m.Contacts, key, isSales ? "客户" : "供应商");
         }
         else if (orig != null)
         {
@@ -1508,6 +1507,7 @@ public static class ReturnOrderOps
         if (!string.IsNullOrWhiteSpace(no))
         {
             o = Order(m, no);
+            DraftVersion.Check(o.Version, r.Version);
             if (o.Side != side) throw new ValidationDomainException($"{o.No} 是{o.Side.Text()}");
             if (!o.Editable) throw new ValidationDomainException($"{o.No} 已经收货 / 发货或开过贷项，不能再改");
         }
@@ -1531,9 +1531,8 @@ public static class ReturnOrderOps
         if (!string.IsNullOrWhiteSpace(r.Contact))
         {
             var key = r.Contact.Trim();
-            contact = m.Contacts.FirstOrDefault(c => c.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
-                          || c.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
-                      ?? GlOps.Named(m.Contacts, c => c.Name, key, isSales ? "客户" : "供应商");
+            contact = m.Contacts.ByNameOrCodeIgnoreCase(key)
+                      ?? GlOps.NamedContact(m.Contacts, key, isSales ? "客户" : "供应商");
             if (isSales && !contact.IsCustomer) throw new ValidationDomainException($"{contact.Name} 不是客户");
             if (!isSales && !contact.IsVendor) throw new ValidationDomainException($"{contact.Name} 不是供应商");
         }
@@ -1642,7 +1641,7 @@ public static class ReturnOrderOps
         o.Comment = r.Comment?.Trim() ?? "";
         o.Lines = lines;
         if (before == null) DraftLog.Created(m, "退货订单", o.No);
-        else DraftLog.Changed(m, "退货订单", o.No, before, o);
+        else { o.Version++; DraftLog.Changed(m, "退货订单", o.No, before, o); }
         return o;
     }
 
@@ -1848,7 +1847,7 @@ public static class ReturnOrderOps
             throw new ValidationDomainException($"{receiptNo} 本身是撤销单，不能再次撤销");
 
         var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
-        var orders = gl.M.ReturnOrders.Where(o => o.Lines.Any(l => l.ReceiptsOrShipments.Any(x => x.DocNo.Equals(srr.No, StringComparison.OrdinalIgnoreCase)))).ToList();
+        var orders = gl.M.ReturnOrders.OfFulfilmentDoc(srr.No).ToList();
         var before = orders.Select(o => JsonSerializer.Serialize(o)).ToList();
         try
         {
@@ -1858,8 +1857,8 @@ public static class ReturnOrderOps
                     ? partialLines.ToDictionary(x => x.LineNo, x => x.Qty)
                     : Enumerable.Range(1, srr.Lines.Count).ToDictionary(i => i, i =>
                     {
-                        var ile = gl.Iles[srr.Lines[i - 1].IleNo - 1];
-                        return ile.Qty - gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty);
+                        var ile = gl.Iles.Get(srr.Lines[i - 1].IleNo);
+                        return ile.Qty - gl.Values.OfIle(ile.No).Sum(v => v.InvoicedQty);
                     });
 
                 var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0m)
@@ -1914,7 +1913,7 @@ public static class ReturnOrderOps
             throw new ValidationDomainException($"{shipmentNo} 本身是撤销单，不能再次撤销");
 
         var partialLines = r?.Lines is { Count: > 0 } ? r.Lines : null;
-        var orders = gl.M.ReturnOrders.Where(o => o.Lines.Any(l => l.ReceiptsOrShipments.Any(x => x.DocNo.Equals(prs.No, StringComparison.OrdinalIgnoreCase)))).ToList();
+        var orders = gl.M.ReturnOrders.OfFulfilmentDoc(prs.No).ToList();
         var before = orders.Select(o => JsonSerializer.Serialize(o)).ToList();
         try
         {
@@ -1924,8 +1923,8 @@ public static class ReturnOrderOps
                     ? partialLines.ToDictionary(x => x.LineNo, x => x.Qty)
                     : Enumerable.Range(1, prs.Lines.Count).ToDictionary(i => i, i =>
                     {
-                        var ile = gl.Iles[prs.Lines[i - 1].IleNo - 1];
-                        return Math.Abs(ile.Qty) - Math.Abs(gl.Values.Where(v => v.IleNo == ile.No).Sum(v => v.InvoicedQty));
+                        var ile = gl.Iles.Get(prs.Lines[i - 1].IleNo);
+                        return Math.Abs(ile.Qty) - Math.Abs(gl.Values.OfIle(ile.No).Sum(v => v.InvoicedQty));
                     });
 
                 var effectivePartial = partialLines ?? undoByLine.Where(kv => kv.Value > 0m)

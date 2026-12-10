@@ -18,6 +18,8 @@ public enum InvoiceDraftStatus { Open, Posted }
 /// 发票草稿：往来方、日期、到期日（空 = 按往来方的付款条件）、仓库、币种、外部单据号、备注和行。
 public class InvoiceDraft
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public OrderSide Side { get; set; }
@@ -110,7 +112,8 @@ public class InvoiceDraftLine
 
 public partial class BcMaster
 {
-    public List<InvoiceDraft> InvoiceDrafts { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IInvoiceDraftTable InvoiceDrafts { get; set; } = new Ledgerline.Domain.Tables.MemInvoiceDraftTable();
 }
 
 /// SourceDoc / SourceLine：从已过账收货单 / 发货单的第几行带入；VatBaseAmount：全额税行的税基；Assignments：附加费逐条分摊。
@@ -129,7 +132,7 @@ public record InvoiceDraftReq(string Side, string? Contact = null, DateTime? Dat
     DateTime? DocumentDate = null, decimal? CurrencyRate = null, bool? PricesIncludeTax = null, string? Salesperson = null,
     DocAddress? ShipTo = null, DocAddress? BillTo = null, Dictionary<string, decimal>? ParallelRates = null,
     string? PaymentMethodCode = null, string? ShipmentMethodCode = null, string? ShippingAgentCode = null, string? PackageTrackingNo = null,
-    decimal? InvoiceDiscountPct = null, string? GenBus = null, string? PartyGroup = null);
+    decimal? InvoiceDiscountPct = null, string? GenBus = null, string? PartyGroup = null, int? Version = null);
 
 public static class InvoiceDraftOps
 {
@@ -151,13 +154,11 @@ public static class InvoiceDraftOps
 
     static int NextNo(BcMaster m, OrderSide side)
     {
-        var prefix = DraftPrefix(side) + "-";
-        return m.InvoiceDrafts.Where(x => x.No.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            .Select(x => int.TryParse(x.No[prefix.Length..], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
+        return m.InvoiceDrafts.NextSeq(DraftPrefix(side), true);
     }
 
     public static InvoiceDraft Draft(BcMaster m, string no) =>
-        m.InvoiceDrafts.FirstOrDefault(x => x.No.Equals(no, StringComparison.OrdinalIgnoreCase))
+        m.InvoiceDrafts.ByNo(no, true)
         ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到发票草稿：{no}");
 
     static InvoiceDraft OpenDraft(BcMaster m, string no)
@@ -179,13 +180,14 @@ public static class InvoiceDraftOps
         if (!string.IsNullOrWhiteSpace(no))
         {
             d = OpenDraft(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             if (d.Side != side) throw new ArgumentException($"{d.No} 是{Table(d.Side)}");
         }
         m.CheckCurrency(r.CurrencyCode, Table(side));
         Contact? c = null;
         if (!string.IsNullOrWhiteSpace(r.Contact))
         {
-            c = GlOps.Named(m.Contacts, x => x.Name, r.Contact.Trim(), side == OrderSide.Sales ? "客户" : "供应商");
+            c = GlOps.NamedContact(m.Contacts, r.Contact.Trim(), side == OrderSide.Sales ? "客户" : "供应商");
             if (side == OrderSide.Sales && !c.IsCustomer) throw new ArgumentException($"{c.Name} 不是客户");
             if (side == OrderSide.Purchase && !c.IsVendor) throw new ArgumentException($"{c.Name} 不是供应商");
         }
@@ -254,7 +256,7 @@ public static class InvoiceDraftOps
                 {
                     foreach (var a in l.Assignments ?? [])
                     {
-                        if (a.Entry < 1 || a.Entry > gl.Iles.Count) throw new ArgumentException($"第 {n} 行：没有商品分类账分录 {a.Entry}");
+                        if (gl.Iles.Find(a.Entry) == null) throw new ArgumentException($"第 {n} 行：没有商品分类账分录 {a.Entry}");
                         if (a.Qty < 0) throw new ArgumentException($"第 {n} 行：分摊数量不能小于 0");
                     }
                     line.Assignments = (l.Assignments ?? []).Where(a => a.Qty != 0).ToList();
@@ -326,7 +328,7 @@ public static class InvoiceDraftOps
         (d.GenBus, d.PartyGroup) = (gBus, gParty);
         d.Lines = lines;
         if (before == null) DraftLog.Created(m, Table(side), d.No);
-        else DraftLog.Changed(m, Table(side), d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, Table(side), d.No, before, d); }
         return d;
     }
 
@@ -347,16 +349,16 @@ public static class InvoiceDraftOps
     {
         var kind = side == OrderSide.Purchase ? GlKind.PurchaseReceipt : GlKind.SalesShipment;
         var invoiced = gl.InvoicedQtys();
-        var taken = gl.M.InvoiceDrafts.Where(x => x.Status == InvoiceDraftStatus.Open && x.Side == side && x.No != exceptDraftNo)
+        var taken = gl.M.InvoiceDrafts.OpenOfSide(side).Where(x => x.No != exceptDraftNo)
             .SelectMany(x => x.Lines).Where(x => x.SourceDocNo != null)
             .GroupBy(x => (x.SourceDocNo!, x.SourceLineNo ?? 1)).ToDictionary(g => g.Key, g => g.Sum(x => x.Qty));
         var list = new List<(GlDoc, int, GlLine, decimal)>();
-        foreach (var doc in gl.Docs.Where(x => x.Posted && x.Kind == kind && x.ContactId.Value == contactId).OrderBy(x => x.Date).ThenBy(x => x.Id))
+        foreach (var doc in gl.Docs.Posted().Where(x => x.Kind == kind && x.ContactId.Value == contactId).OrderBy(x => x.Date).ThenBy(x => x.Id))
             for (var i = 0; i < doc.Lines.Count; i++)
             {
                 var l = doc.Lines[i];
                 if (l.IleNo == 0 || l.ItemId.Value == 0) continue;
-                var open = Math.Abs(gl.Iles[l.IleNo - 1].Qty) - Math.Abs(invoiced.GetValueOrDefault(l.IleNo)) - taken.GetValueOrDefault((doc.No, i + 1));
+                var open = Math.Abs(gl.Iles.Get(l.IleNo).Qty) - Math.Abs(invoiced.GetValueOrDefault(l.IleNo)) - taken.GetValueOrDefault((doc.No, i + 1));
                 if (open > 0) list.Add((doc, i + 1, l, open));
             }
         return list;

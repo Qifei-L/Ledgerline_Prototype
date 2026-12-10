@@ -10,13 +10,106 @@ public partial class GlBook
 {
     /// Business Central master data and posting setup. Read at posting time; changes affect new postings only.
     public BcMaster M { get; private set; } = null!;
-    public List<GlDoc> Docs { get; } = new();
-    public List<GlEntry> Entries { get; } = new();
-    public List<GlRegister> Registers { get; } = new();
-    public List<Ile> Iles { get; } = new();
-    public List<ValueEntry> Values { get; } = new();
+    public Tables.IDocsTable Docs { get; private set; } = new Tables.MemDocsTable();
+    public Ledgerline.Domain.Tables.IEntryTable Entries { get; private set; } = new Ledgerline.Domain.Tables.MemEntryTable();
+    public Ledgerline.Domain.Tables.IRegisterTable Registers { get; private set; } = new Ledgerline.Domain.Tables.MemRegisterTable();
+
+    /// 直连模式：载入（行在库里）时，M 里的大表换成数据库实现（M 是随快照整个换掉的，所以每次载入都要换一遍）。恢复 / 复制（行在快照里）不调。
+    public Action<BcMaster>? BindMaster { get; set; }
+
+    /// 直连模式：这次操作里的账本把这些表换成数据库实现（没给的表仍是内存实现）。要在 FromSnapshot 之前调。
+    public void UseTables(Ledgerline.Domain.Tables.GlTableSet set)
+    {
+        if (set.Entries != null) Entries = set.Entries;
+        if (set.CvEntries != null) CvEntries = set.CvEntries;
+        if (set.DtlEntries != null) DtlEntries = set.DtlEntries;
+        if (set.Registers != null) Registers = set.Registers;
+        if (set.ExchAdjRegisters != null) ExchAdjRegisters = set.ExchAdjRegisters;
+        if (set.WhtEntries != null) WhtEntries = set.WhtEntries;
+        if (set.VatEntries != null) VatEntries = set.VatEntries;
+        if (set.BankEntries != null) BankEntries = set.BankEntries;
+        if (set.Iles != null) Iles = set.Iles;
+        if (set.Values != null) Values = set.Values;
+        if (set.Docs != null) Docs = set.Docs;
+        if (set.ItemDims != null) ItemDims = set.ItemDims;
+        if (set.ContactDims != null) ContactDims = set.ContactDims;
+        if (set.VatPeriods != null) VatPeriods = set.VatPeriods;
+        if (set.VatReturns != null) VatReturns = set.VatReturns;
+        if (set.BankRecs != null) BankRecs = set.BankRecs;
+        if (set.Reminders != null) Reminders = set.Reminders;
+        if (set.FinChargeMemos != null) FinChargeMemos = set.FinChargeMemos;
+    }
+
+    /// 换回内存实现（空表）：换公司时离开的公司的数据留在库里，新公司没有数据时按起始数据重建用。
+    public void UnbindTables()
+    {
+        if (Entries is Ledgerline.Domain.Tables.IDbBacked) Entries = new Ledgerline.Domain.Tables.MemEntryTable();
+        if (CvEntries is Ledgerline.Domain.Tables.IDbBacked) CvEntries = new Ledgerline.Domain.Tables.MemCvTable();
+        if (DtlEntries is Ledgerline.Domain.Tables.IDbBacked) DtlEntries = new Ledgerline.Domain.Tables.MemDtlTable();
+        if (Registers is Ledgerline.Domain.Tables.IDbBacked) Registers = new Ledgerline.Domain.Tables.MemRegisterTable();
+        if (ExchAdjRegisters is Ledgerline.Domain.Tables.IDbBacked) ExchAdjRegisters = new Ledgerline.Domain.Tables.MemExchAdjTable();
+        if (WhtEntries is Ledgerline.Domain.Tables.IDbBacked) WhtEntries = new Ledgerline.Domain.Tables.MemWhtTable();
+        if (VatEntries is Ledgerline.Domain.Tables.IDbBacked) VatEntries = new Ledgerline.Domain.Tables.MemVatTable();
+        if (BankEntries is Ledgerline.Domain.Tables.IDbBacked) BankEntries = new Ledgerline.Domain.Tables.MemBankEntryTable();
+        if (Iles is Ledgerline.Domain.Tables.IDbBacked) Iles = new Ledgerline.Domain.Tables.MemIleTable();
+        if (Values is Ledgerline.Domain.Tables.IDbBacked) Values = new Ledgerline.Domain.Tables.MemValueTable();
+        if (Docs is Ledgerline.Domain.Tables.IDbBacked) Docs = new Ledgerline.Domain.Tables.MemDocsTable();
+        if (ItemDims is Ledgerline.Domain.Tables.IDbBacked) ItemDims = new Ledgerline.Domain.Tables.MemDimTable();
+        if (ContactDims is Ledgerline.Domain.Tables.IDbBacked) ContactDims = new Ledgerline.Domain.Tables.MemDimTable();
+        if (VatPeriods is Ledgerline.Domain.Tables.IDbBacked) VatPeriods = new Ledgerline.Domain.Tables.MemVatPeriodTable();
+        if (VatReturns is Ledgerline.Domain.Tables.IDbBacked) VatReturns = new Ledgerline.Domain.Tables.MemVatReturnTable();
+        if (BankRecs is Ledgerline.Domain.Tables.IDbBacked) BankRecs = new Ledgerline.Domain.Tables.MemBankRecTable();
+        if (Reminders is Ledgerline.Domain.Tables.IDbBacked) Reminders = new Ledgerline.Domain.Tables.MemReminderTable();
+        if (FinChargeMemos is Ledgerline.Domain.Tables.IDbBacked) FinChargeMemos = new Ledgerline.Domain.Tables.MemReminderTable();
+    }
+
+    /// 载入快照时：数据库实现的表不灌行（它的行在库里，按需查）。
+    static void Load<T>(Ledgerline.Domain.Tables.IAppendTable<T> table, IEnumerable<T> rows, bool rowsInStore) where T : class
+    {
+        if (!(rowsInStore && table is Ledgerline.Domain.Tables.IDbBacked)) table.ReplaceAll(rows);
+    }
+
+    static void Load<T>(Ledgerline.Domain.Tables.IRowTable<T> table, IEnumerable<T> rows, bool rowsInStore) where T : class
+    {
+        if (!(rowsInStore && table is Ledgerline.Domain.Tables.IDbBacked)) table.ReplaceAll(rows);
+    }
+
+    static List<T> Rows<T>(Ledgerline.Domain.Tables.IRowTable<T> table, bool skipDbBacked) where T : class =>
+        skipDbBacked && table is Ledgerline.Domain.Tables.IDbBacked ? new() : table.ScanAll().ToList();
+
+    /// 导出快照时：数据库实现的表在 skipDbBacked 时给空（直连存储自己写它们）。
+    static List<T> Rows<T>(Ledgerline.Domain.Tables.IAppendTable<T> table, bool skipDbBacked) where T : class =>
+        skipDbBacked && table is Ledgerline.Domain.Tables.IDbBacked ? new() : table.ScanAll().ToList();
+    public Ledgerline.Domain.Tables.IIleTable Iles { get; private set; } = new Ledgerline.Domain.Tables.MemIleTable();
+    public Ledgerline.Domain.Tables.IValueTable Values { get; private set; } = new Ledgerline.Domain.Tables.MemValueTable();
     /// Cost application links between inbound and outbound ILEs (recomputed deterministically by Replay).
-    public List<ItemApplication> Applications { get; } = new();
+    readonly List<ItemApplication> _apps = new();
+    bool _appsStale;
+    /// 直连载入不再整本重放：用到时才重放一次（Replay 记下的核销只由重放产生）。
+    /// 核销编号（ItemApplication.No）是读视图里的显示号，不存库：一律按「整本重放」的顺序（商品按重放顺序，同商品按产生顺序）从 1 编。
+    /// 部分重放（过账后只重放受影响的商品）把那些商品的核销追加在最后，所以读的时候（有部分重放过才）整理一次，
+    /// 这样活账本、重启后重放、直连每次新账本读到的号相同，不再随进程的历史而变。
+    public List<ItemApplication> Applications
+    {
+        get
+        {
+            if (_appsStale) { _appsStale = false; _appsReorder = false; Replay(); }
+            else if (_appsReorder) { _appsReorder = false; RenumberApplications(); }
+            return _apps;
+        }
+    }
+    bool _appsReorder;
+
+    void RenumberApplications()
+    {
+        var rank = OrderItemsForReplay(null).Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+        var sorted = _apps.Select((a, i) => (a, i))
+            .OrderBy(x => Iles.Find(x.a.InboundIleNo) is { } inb ? rank.GetValueOrDefault(inb.ItemId, int.MaxValue) : int.MaxValue)
+            .ThenBy(x => x.i).Select(x => x.a).ToList();
+        _apps.Clear();
+        _apps.AddRange(sorted);
+        for (var i = 0; i < _apps.Count; i++) _apps[i].No = i + 1;
+    }
     public DateTime AllowFrom { get; set; }
     public DateTime AllowTo { get; set; }
     /// Closed accounting months (format "yyyy-MM"). Posting into any closed month is rejected with PeriodClosedDomainException.
@@ -28,23 +121,33 @@ public partial class GlBook
     readonly Dictionary<GlKind, int> _seq = new();
     /// Each item's ledger entries in (date, entry no.) order, kept sorted on insert.
     readonly Dictionary<int, List<Ile>> _byItem = new();
+    /// 直连载入：_byItem 按商品用到才从库里取（行是这个程序写的、按号排），不整表扫。
+    bool _lazyIles;
+    List<Ile>? ItemList(int id)
+    {
+        if (_byItem.TryGetValue(id, out var l)) return l;
+        if (!_lazyIles) return null;
+        return _byItem[id] = Iles.OfItem(id).OrderBy(e => e.Date).ToList();
+    }
 
     /// A new book holds the open company's starter data. A stored book is loaded over it with FromSnapshot by the application.
-    public GlBook(ICompanyCatalog? companies = null, string companyCode = "DEMO")
+    /// seedStarterData = false: only the basic setup (no starter data) — for a book that is loaded over right away (direct mode builds
+    /// a new book for every operation and loads it from the database).
+    public GlBook(ICompanyCatalog? companies = null, string companyCode = "DEMO", bool seedStarterData = true)
     {
         _companies = companies ?? new BasicCompanyCatalog();
         _companyCode = companyCode;
-        Reset(false);
+        Reset(!seedStarterData);
     }
 
     public IReadOnlyList<CompanyDef> Companies => _companies.All;
     /// The open company's code in the catalog (the key the application stores this book's snapshot under).
     public string CompanyCode => _companyCode;
 
-    public GlDoc? Doc(string no) => Docs.FirstOrDefault(d => d.No.Equals(no, StringComparison.OrdinalIgnoreCase));
-    public GlDoc? Doc(int id) => Docs.FirstOrDefault(d => d.Id == id);
+    public GlDoc? Doc(string no) => Docs.ByNo(no);
+    public GlDoc? Doc(int id) => Docs.ById(id);
     public GlDoc? Doc(DocId id) => Doc(id.Value);
-    public Ile? Ile(IleNo no) => no.Value >= 1 && no.Value <= Iles.Count ? Iles[no.Value - 1] : null;
+    public Ile? Ile(IleNo no) => Iles.Find(no.Value);
     public decimal RoundLcy(decimal v) => Money.Round(v, M.Company.AmountDecimals);
     public bool IsMonthClosed(DateTime d) => ClosedMonths.Contains(d.ToString("yyyy-MM"));
     static readonly AsyncLocal<(DateTime? From, DateTime? To, string? User)?> _userPostingWindow = new();
@@ -80,7 +183,7 @@ public partial class GlBook
     {
         if (_postingUser.Value is not { } u || !(u.RegisterTime || M.GlSetup.RegisterTime)) return;
         var now = BookNow;
-        var e = M.TimeRegister.FirstOrDefault(x => x.User == u.User && x.Date == now.Date);
+        var e = M.TimeRegister.OfUserDate(u.User, now.Date);
         if (e == null) M.TimeRegister.Add(e = new TimeRegisterEntry { User = u.User, Date = now.Date, FirstAt = now });
         e.LastAt = now;
         e.Postings++;
@@ -173,29 +276,50 @@ public partial class GlBook
     }
 
     /// After loading: next document id, number series per kind, and the per-item entry index.
-    void RestoreCounters()
+    /// The number counters that move forward even when an operation fails and is rolled back (a book kept in memory loses the numbers
+    /// a failed posting used; it does not give them back): document id, document number per kind, transaction number.
+    public sealed record NumberCounters(int DocId, IReadOnlyDictionary<GlKind, int> DocSeq, int LastTxn);
+
+    public NumberCounters Counters() => new(_id, new Dictionary<GlKind, int>(_seq), _lastTxn);
+
+    /// Never lower a counter: the values the store kept from earlier operations (failed ones included) count too.
+    public void RaiseCounters(NumberCounters c)
     {
-        _id = Docs.Select(d => d.Id).DefaultIfEmpty(0).Max() + 1;
-        _lastTxn = Entries.Select(e => e.TransactionNo).DefaultIfEmpty(0).Max();
+        if (c.DocId > _id) _id = c.DocId;
+        if (c.LastTxn > _lastTxn) _lastTxn = c.LastTxn;
+        foreach (var (k, v) in c.DocSeq) if (v > _seq.GetValueOrDefault(k)) _seq[k] = v;
+    }
+
+    /// rowsInStore（直连存储载入）：行是这个程序自己写进库的，客户 / 供应商分录的剩余金额和银行分录的账户号不用再重算 / 补一遍（老数据导入走 rowsInStore = false，照旧补）。
+    void RestoreCounters(bool rowsInStore = false)
+    {
+        _id = Docs.MaxId() + 1;
+        _lastTxn = Entries.MaxTransactionNo();
         _seq.Clear();
         _version++;
-        M.EnsureIds();
+        if (!rowsInStore) M.EnsureIds();   // 直连载入：行是这个程序写的，Id 都在，NextIdValue 随设置行存着，不用再扫一遍
         // Backfill BankAccountId on older ledger/rec records if loaded from legacy data.
-        foreach (var e in BankEntries) if (e.BankAccountId == 0 && e.Bank != "") e.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == e.Bank)?.Id ?? 0;
-        foreach (var r in BankRecs) if (r.BankAccountId == 0 && r.Bank != "") r.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank)?.Id ?? 0;
+        if (!rowsInStore) foreach (var e in BankEntries.ScanAll()) if (e.BankAccountId == 0 && e.Bank != "") e.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == e.Bank)?.Id ?? 0;
+        if (!rowsInStore) foreach (var r in BankRecs.ScanAll()) if (r.BankAccountId == 0 && r.Bank != "") r.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank)?.Id ?? 0;
         // Older books: give items without a number one, in creation order.
-        for (var i = 0; i < M.Items.Count; i++) if (M.Items[i].No == "") M.Items[i].No = (10001 + i).ToString();
-        foreach (var d in Docs)
-            if (int.TryParse(d.No.Split('-').Last(), out var n) && n > _seq.GetValueOrDefault(d.Kind)) _seq[d.Kind] = n;
+        if (!rowsInStore) for (var i = 0; i < M.Items.Count; i++) if (M.Items.At(i).No == "") M.Items.At(i).No = (10001 + i).ToString();
+        foreach (var (kind, n) in Docs.MaxSeqByKind()) _seq[kind] = n;
         _byItem.Clear();
-        foreach (var e in Iles) Index(e);
-        RecalcRemaining();
-        Applications.Clear();
-        if (Iles.Count > 0) Replay();
+        _apps.Clear();
+        _appsStale = false; _appsReorder = false;
+        _lazyIles = rowsInStore;
+        if (!rowsInStore)
+        {
+            foreach (var e in Iles.ScanAll()) Index(e);
+            RecalcRemaining();
+            if (Iles.Count > 0) Replay();
+        }
+        else _appsStale = Iles.Count > 0;
     }
 
     void Index(Ile e)
     {
+        if (_lazyIles && !_byItem.ContainsKey(e.ItemId)) return;   // 这个商品的列表还没取；取的时候库里已有这行
         if (!_byItem.TryGetValue(e.ItemId, out var list)) _byItem[e.ItemId] = list = new();
         var i = list.Count;
         while (i > 0 && (list[i - 1].Date > e.Date)) i--;
@@ -233,7 +357,7 @@ public partial class GlBook
             SourceCode = _reg!.SourceCode, ReasonCode = line?.ReasonCode ?? d.ReasonCode, Correction = d.Correction,
             Currency = cur, AmountFcy = amountF, Parallel = ParallelFor(d, date, cur, amountF, dmc, exact)
         });
-        BankFromGl(Entries[^1], d, dmc);
+        BankFromGl(Entries.Last()!, d, dmc);
     }
 
     /// Debit/credit for an amount (+ debit, − credit). A correction (red ink) keeps the amount on the side
@@ -253,7 +377,7 @@ public partial class GlBook
         _cvGlUsed.Clear();
         return _reg = new GlRegister
         {
-            No = Registers.Count + 1, What = what, From = Entries.Count + 1, SourceCode = sourceCode,
+            No = Registers.NextNo, What = what, From = Entries.Count + 1, SourceCode = sourceCode,
             PostedAtUtc = DateTime.UtcNow, PostedByUserId = M.Actor?.UserId, PostedBy = M.Actor?.Name ?? ""
         };
     }
@@ -285,10 +409,10 @@ public partial class GlBook
     {
         if (reg.To < reg.From) return;
         decimal debit = 0m, credit = 0m;
-        for (var i = reg.From - 1; i < reg.To; i++)
+        foreach (var e in Entries.RangeByNo(reg.From, reg.To))
         {
-            debit += Entries[i].Debit;
-            credit += Entries[i].Credit;
+            debit += e.Debit;
+            credit += e.Credit;
         }
         if (debit != credit)
             throw new Ledgerline.Domain.Platform.UnbalancedEntryDomainException(
@@ -337,8 +461,8 @@ public partial class GlBook
         catch
         {
             // Any other exception (NotFoundDomainException, ForbiddenDomainException, unexpected error) MUST also roll back completely before propagating.
-            Rollback(mark, false);
-            Docs.Remove(d);
+            // 回滚自己也失败（数据库事务已被出错的语句中止）时不能盖掉原来的异常。
+            try { Rollback(mark, false); Docs.Remove(d); } catch { }
             d.Posted = false;
             throw;
         }
@@ -352,7 +476,7 @@ public partial class GlBook
         if (_dryRuns > 0) return;
         NoteEnteredParallelRates(d);
         if (d.Currency == "" || d.EnteredRate is not { } rate) return;
-        if (M.ExchRates.FirstOrDefault(r => r.Currency == d.Currency && r.StartingDate == d.Date.Date) is { Hand: not null }) return;
+        if (M.ExchRates.OfDate(d.Currency, d.Date.Date) is { Hand: not null }) return;
         FinanceOps.PutRates(M, d.Currency, [new ExchRateReq(d.Date.Date, rate)]);
         M.Log("货币汇率", $"{d.Currency} {d.Date:yyyy-MM-dd}", "手工值来源", null, $"单据 {d.No} 手填", "新增");
     }
@@ -365,7 +489,7 @@ public partial class GlBook
         {
             if (ParRateOf(d, p) is not { } x) continue;
             var date = TranslationDate(p, d, d.Date).Date;
-            if (M.ExchRates.FirstOrDefault(r => r.Currency == p.Currency && r.StartingDate == date) is { Hand: not null }) continue;
+            if (M.ExchRates.OfDate(p.Currency, date) is { Hand: not null }) continue;
             FinanceOps.PutRates(M, p.Currency, [ExchRateReq.Pair(date, x, 1m)]);
             M.Log("货币汇率", $"{p.Currency} {date:yyyy-MM-dd}", "手工值来源", null, $"单据 {d.No} 手填平行币种汇率 1 {M.Company.Currency} = {x:0.######} {p.Currency}", "新增");
         }
@@ -461,7 +585,7 @@ public partial class GlBook
                     {
                         Gl(d, d.Date, new Cell(l.AccountId, d.Origin == "" ? "手工凭证" : d.Origin), g * (vres.NetAmount + vres.IntoLine), l.Memo, 0, 0, l,
                             vresF == null ? null : g * (vresF.NetAmount + vresF.IntoLine));
-                        var ge = Entries[^1];
+                        var ge = Entries.Last()!;
                         ge.GenPostingType = pt; ge.TaxCode = string.Join(", ", vres.Calcs.Select(c => c.Tax.Code)); ge.VatAmount = g * vres.Calcs.Sum(c => c.TaxAmount);
                     }
                     for (var i = 0; i < glDrafts.Count; i++) Gl(d, d.Date, glDrafts[i].Acc, glDrafts[i].Amount, glDrafts[i].Memo, 0, 0, l, glDraftsF?[i].Amount);
@@ -628,7 +752,7 @@ public partial class GlBook
             var inv = M.Inventory(item, d.LocationId);
             var ile = new Ile
             {
-                No = Iles.Count + newIles.Count + 1, Date = d.Date, DocId = DocId.From(d.Id), DocNo = d.No, ItemId = ItemId.From(item.Id),
+                No = Iles.NextNo + newIles.Count, Date = d.Date, DocId = DocId.From(d.Id), DocNo = d.No, ItemId = ItemId.From(item.Id),
                 LocationId = d.LocationId, InvAccountId = AccountId.From(inv.Id), SourceCode = reg.SourceCode,
                 LotNo = l.LotNo, SerialNo = l.SerialNo, Expiry = l.Expiry, VariantCode = l.VariantCode
             };
@@ -683,7 +807,7 @@ public partial class GlBook
                     ile.Qty = -l.Qty;
                     if (srcNo != 0)
                     {
-                        var src = Iles[srcNo - 1];
+                        var src = Iles.Get(srcNo);
                         ile.ApplyFromIle = src.No;
                         ile.InvAccountId = src.InvAccountId;
                     }
@@ -708,8 +832,8 @@ public partial class GlBook
                 case GlKind.PurchaseReceipt when ol != null:
                 {
                     // 撤销收货 (Undo Receipt — full or partial quantity): reverses exact proportional expected cost & interim GL.
-                    var src = Iles[ol.IleNo - 1];
-                    var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+                    var src = Iles.Get(ol.IleNo);
+                    var srcValues = Values.OfIle(src.No).ToList();
                     // A charge assigned and since reversed (冲销 of its invoice) nets to 0 and no longer stops the undo.
                     if (srcValues.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo).Any(g => g.Sum(v => v.Amount) != 0))
                         throw new ArgumentException($"{orig!.No} 的 {item.Name} 已经分摊过附加费，不能撤销收货");
@@ -717,8 +841,7 @@ public partial class GlBook
                     var undoQty = l.Qty > 0 ? l.Qty : openQty;
                     if (openQty <= 0) throw new ArgumentException($"{orig!.No} 的 {item.Name} 已全部开票或撤销，没有可撤销的数量");
                     if (undoQty > openQty) throw new ArgumentException($"{orig!.No} 的 {item.Name} 未开票数量只有 {openQty:0.####}，不能撤销 {undoQty:0.####}");
-                    var onHand = Iles.Where(e => e.ItemId == src.ItemId && e.LocationId == src.LocationId
-                        && (src.LotNo == null || e.LotNo == src.LotNo) && (src.SerialNo == null || e.SerialNo == src.SerialNo)).Sum(e => e.Qty);
+                    var onHand = Iles.Qty(src.ItemId, src.LocationId, src.LotNo, src.SerialNo);
                     if (onHand < undoQty) throw new ArgumentException($"{item.Name} 在库只有 {onHand:0.####}，不够撤销 {orig!.No} 收的 {undoQty:0.####}");
                     var undoneExp = UndoneReceiptExpected(src.No);
                     var expOpen = srcValues.Sum(v => v.ExpectedAmount) + undoneExp.Expected;
@@ -746,8 +869,8 @@ public partial class GlBook
                 case GlKind.SalesShipment when ol != null:
                 {
                     // 撤销销售发货 (Undo Sales Shipment — full or partial quantity before invoicing): restores stock & reverses expected COGS.
-                    var src = Iles[ol.IleNo - 1];
-                    var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+                    var src = Iles.Get(ol.IleNo);
+                    var srcValues = Values.OfIle(src.No).ToList();
                     var shippedAbs = Math.Abs(src.Qty);
                     var invoicedAbs = Math.Abs(srcValues.Sum(v => v.InvoicedQty));
                     var openQty = shippedAbs - invoicedAbs;
@@ -778,14 +901,13 @@ public partial class GlBook
                 case GlKind.SalesReturnReceipt when ol != null:
                 {
                     // 撤销销售退货收货 (Undo Sales Return Receipt — full or partial before crediting)
-                    var src = Iles[ol.IleNo - 1];
-                    var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+                    var src = Iles.Get(ol.IleNo);
+                    var srcValues = Values.OfIle(src.No).ToList();
                     var openQty = src.Qty - srcValues.Sum(v => v.InvoicedQty);
                     var undoQty = l.Qty > 0 ? l.Qty : openQty;
                     if (openQty <= 0) throw new ArgumentException($"{orig!.No} 的 {item.Name} 已全部开贷项或撤销，没有可撤销的数量");
                     if (undoQty > openQty) throw new ArgumentException($"{orig!.No} 的 {item.Name} 未开贷项数量只有 {openQty:0.####}，不能撤销 {undoQty:0.####}");
-                    var onHand = Iles.Where(e => e.ItemId == src.ItemId && e.LocationId == src.LocationId
-                        && (src.LotNo == null || e.LotNo == src.LotNo) && (src.SerialNo == null || e.SerialNo == src.SerialNo)).Sum(e => e.Qty);
+                    var onHand = Iles.Qty(src.ItemId, src.LocationId, src.LotNo, src.SerialNo);
                     if (onHand < undoQty) throw new ArgumentException($"{item.Name} 在库只有 {onHand:0.####}，不够撤销 {orig!.No} 退货收货的 {undoQty:0.####}");
                     var undoneExp = UndoneReturnReceiptExpected(src.No);
                     var expOpen = srcValues.Sum(v => v.ExpectedAmount) + undoneExp.Expected;
@@ -812,8 +934,8 @@ public partial class GlBook
                 case GlKind.PurchaseReturnShipment when ol != null:
                 {
                     // 撤销采购退货发货 (Undo Purchase Return Shipment — full or partial before crediting)
-                    var src = Iles[ol.IleNo - 1];
-                    var srcValues = Values.Where(v => v.IleNo == src.No).ToList();
+                    var src = Iles.Get(ol.IleNo);
+                    var srcValues = Values.OfIle(src.No).ToList();
                     var shippedAbs = Math.Abs(src.Qty);
                     var creditedAbs = Math.Abs(srcValues.Sum(v => v.InvoicedQty));
                     var openQty = shippedAbs - creditedAbs;
@@ -834,7 +956,7 @@ public partial class GlBook
                     ile.Qty = -l.Qty; ile.FromReturnShipment = true;
                     if (l.ApplyFromIleNo != 0)
                     {
-                        var src = Iles[l.ApplyFromIleNo - 1];
+                        var src = Iles.Get(l.ApplyFromIleNo);
                         ile.ApplyFromIle = src.No;
                         ile.InvAccountId = src.InvAccountId;
                     }
@@ -880,7 +1002,7 @@ public partial class GlBook
             PartyEntry(d, orig, contact!, gross, fcy ? grossF : gross);
 
         // Inventory value: purchases at their invoiced amount (or StandardCost + Variance); everything else at the cost the replay gives now.
-        Iles.AddRange(newIles);
+        foreach (var e in newIles) Iles.Add(e);
         foreach (var e in newIles) Index(e);
         var exp = Replay(newIles.Select(e => (int)e.ItemId).Distinct());
         foreach (var ile in newIles)
@@ -955,14 +1077,14 @@ public partial class GlBook
             // The returned goods' share of the indirect cost their purchase put into inventory goes back to 已分摊间接费用.
             foreach (var e in newIles.Where(e => e.ApplyFromIle != 0 && e.Qty < 0))
             {
-                var src = Iles[e.ApplyFromIle - 1];
-                var srcInd = Values.Where(v => v.IleNo == src.No && v.EntryType == ValueEntryType.IndirectCost).Sum(v => v.Amount);
+                var src = Iles.Get(e.ApplyFromIle);
+                var srcInd = Values.OfIle(src.No).Where(v => v.EntryType == ValueEntryType.IndirectCost).Sum(v => v.Amount);
                 if (srcInd == 0 || src.Qty == 0) continue;
                 var item = M.ItemById(e.ItemId)!;
                 var share = RoundLcy(srcInd * -e.Qty / src.Qty);
                 Gl(d, d.Date, M.OverheadApplied(item, contact), share, $"{item.Name} 退货冲回已分摊间接费用（{src.DocNo}）", e.LocationId, item.Id, d.Lines.FirstOrDefault(x => x.IleNo == e.No));
             }
-            var diff = Entries.Where(e => e.RegisterNo == reg.No).Sum(e => e.Debit - e.Credit);
+            var diff = Entries.OfRegisterNo(reg.No).Sum(e => e.Debit - e.Credit);
             if (diff != 0) Gl(d, d.Date, new Cell(newIles[0].OffsetAccountId, "采购退货成本差额"), -diff, "采购退货成本差额");
         }
         var hook = _hook;
@@ -1016,7 +1138,7 @@ public partial class GlBook
         if (type is CvDocType.Invoice or CvDocType.DebitNote) { d.DueDate = due; d.PmtDiscDate = discDate; d.PmtDiscPct = pct; }
         var e = NewCv(side, d, contact, type, grossF, gross, control, $"{d.Kind.Text()} {d.No}", due, discDate, pct);
         if (orig != null && type == CvDocType.CreditMemo
-            && CvEntries.FirstOrDefault(x => x.Side == side && x.DocId == orig.Id && x.DocNo == orig.No && x.Open) is { } inv && e.Remaining != 0)
+            && CvEntries.OfDoc(orig.Id, orig.No, side).FirstOrDefault(x => x.Open) is { } inv && e.Remaining != 0)
             ApplySet(d, e, [new ApplyTarget(inv)], d.Date, NextApplicationNo());
     }
 
@@ -1096,7 +1218,7 @@ public partial class GlBook
     {
         var v = new ValueEntry
         {
-            No = Values.Count + 1, IleNo = IleNo.From(ile.No), Date = date, DocNo = d.No, ItemId = ile.ItemId,
+            No = Values.NextNo, IleNo = IleNo.From(ile.No), Date = date, DocNo = d.No, ItemId = ile.ItemId,
             Amount = amount, InvAccountId = AccountId.From(acc), OffsetAccountId = AccountId.From(offset), IsAdjustment = adj, ValuationDate = ile.Date,
             SourceCode = _reg!.SourceCode
         };
@@ -1154,13 +1276,13 @@ public partial class GlBook
         // Build dependency graph: componentItemId -> parentItemIds (from ILEs with SourceIleNos)
         var dependents = new Dictionary<int, HashSet<int>>();
         var prereqs = new Dictionary<int, HashSet<int>>();
-        foreach (var ile in Iles)
+        foreach (var ile in Iles.WithSources())
         {
             if (ile.SourceIleNos is not { Count: > 0 }) continue;
             foreach (var srcNo in ile.SourceIleNos)
             {
-                if (srcNo < 1 || srcNo > Iles.Count) continue;
-                var compItem = Iles[srcNo - 1].ItemId;
+                if (Iles.Find(srcNo) is not { } srcIle) continue;
+                var compItem = srcIle.ItemId;
                 if (compItem == ile.ItemId) continue;
                 if (!dependents.TryGetValue(compItem, out var ds)) dependents[compItem] = ds = [];
                 ds.Add(ile.ItemId);
@@ -1172,7 +1294,7 @@ public partial class GlBook
         HashSet<int> scope;
         if (requested == null)
         {
-            scope = _byItem.Keys.ToHashSet();
+            scope = _lazyIles ? Iles.ItemIds().ToHashSet() : _byItem.Keys.ToHashSet();
         }
         else
         {
@@ -1219,28 +1341,27 @@ public partial class GlBook
             exp[(no, acc)] = exp.GetValueOrDefault((no, acc)) + v;
             totals[no] = totals.GetValueOrDefault(no) + v;
         }
-        bool Get(int no, out Ile e) { e = no >= 1 && no <= Iles.Count ? Iles[no - 1] : null!; return e != null; }
+        bool Get(int no, out Ile e) { e = Iles.Find(no)!; return e != null; }
         GetIle getIle = Get;
 
-        var direct = DirectCosts();
-        var indirect = IndirectCosts();
+        // 只重放一部分商品时，直接成本只取这些商品的分录上的（数据库里不读整张价值分录表）。
+        var orderedIds = OrderItemsForReplay(itemIds);
+        var itemSet = orderedIds.ToHashSet();
+        var (direct, indirect) = itemIds == null ? (DirectCosts(), IndirectCosts()) : Values.DirectCostsOf(itemSet);
         decimal Fixed(Ile e, decimal f) => direct.TryGetValue(e.No, out var posted) ? posted : f;
 
         // Index revaluation ValueEntries per item for chronological interleaving
-        var revalsByItem = Values
-            .Where(v => v.EntryType == ValueEntryType.Revaluation && (upToDate == null || v.Date <= upToDate.Value))
+        var revalsByItem = Values.Revaluations(itemIds == null ? null : itemSet, upToDate)
             .GroupBy(v => v.ItemId)
             .ToDictionary(g => g.Key, g => g.OrderBy(v => v.Date).ThenBy(v => v.No).ToList());
-
-        var orderedIds = OrderItemsForReplay(itemIds);
         var recordApps = upToDate == null;
-        var itemSet = orderedIds.ToHashSet();
-        if (recordApps) Applications.RemoveAll(a => a.InboundIleNo >= 1 && a.InboundIleNo <= Iles.Count && itemSet.Contains(Iles[a.InboundIleNo - 1].ItemId));
-        var nextAppNo = Applications.Count == 0 ? 1 : Applications.Max(a => a.No) + 1;
+        if (recordApps && itemIds != null && !_appsStale) _appsReorder = true;   // 部分重放：核销编号等读的时候整理（Applications）
+        if (recordApps) _apps.RemoveAll(a => Iles.Find(a.InboundIleNo) is { } inb && itemSet.Contains(inb.ItemId));
+        var nextAppNo = _apps.Count == 0 ? 1 : _apps.Max(a => a.No) + 1;
         void AddApp(int inb, int outb, decimal qty, decimal cost, bool fillsNeg = false)
         {
             if (!recordApps || qty <= 0) return;
-            Applications.Add(new ItemApplication { No = nextAppNo++, InboundIleNo = IleNo.From(inb), OutboundIleNo = IleNo.From(outb), Qty = qty, CostAllocated = cost, FillsNegative = fillsNeg });
+            _apps.Add(new ItemApplication { No = nextAppNo++, InboundIleNo = IleNo.From(inb), OutboundIleNo = IleNo.From(outb), Qty = qty, CostAllocated = cost, FillsNegative = fillsNeg });
         }
 
         // Helper: resolve inbound cost from SourceIleNos (assembly/mfg rollup), FixedAmount, ApplyFromIle, or fallback
@@ -1263,7 +1384,7 @@ public partial class GlBook
         foreach (var id in orderedIds)
         {
             var item = M.ItemById(id) ?? throw new Ledgerline.Domain.Platform.NotFoundDomainException($"找不到商品 #{id}");
-            var g = (_byItem.GetValueOrDefault(id) ?? []).Where(e => upToDate == null || e.Date <= upToDate.Value).ToList();
+            var g = (ItemList(id) ?? []).Where(e => upToDate == null || e.Date <= upToDate.Value).ToList();
             var revals = revalsByItem.GetValueOrDefault(ItemId.From(id)) ?? [];
 
             switch (item.Costing)
@@ -1311,7 +1432,7 @@ public partial class GlBook
             while (rvIdx < revals.Count && revals[rvIdx].Date < date)
             {
                 var rv = revals[rvIdx++];
-                var ile = Iles[rv.IleNo - 1];
+                var ile = Iles.Get(rv.IleNo);
                 var p = P(ile.LocationId, rv.InvAccountId);
                 p.Value += rv.Amount;
                 add(rv.IleNo, rv.InvAccountId, rv.Amount);
@@ -1424,7 +1545,7 @@ public partial class GlBook
             if (layer != null) layer.ValRem += rv.Amount;
             else
             {
-                var ile = Iles[rv.IleNo - 1];
+                var ile = Iles.Get(rv.IleNo);
                 var fallback = layers.LastOrDefault(l => l.Loc == ile.LocationId && l.QtyRem > 0);
                 if (fallback != null) fallback.ValRem += rv.Amount;
             }
@@ -1564,7 +1685,7 @@ public partial class GlBook
         var stdCost = item.StandardCost;
         if (revals.Count > 0)
         {
-            var firstDirect = Values.FirstOrDefault(v => v.ItemId == item.Id && v.EntryType == ValueEntryType.DirectCost && v.IleQty > 0);
+            var firstDirect = Values.FirstDirectWithQty(item.Id);
             if (firstDirect != null && firstDirect.IleQty != 0)
                 stdCost = Math.Round(firstDirect.Amount / firstDirect.IleQty, 4, MidpointRounding.AwayFromZero);
         }
@@ -1606,7 +1727,7 @@ public partial class GlBook
 
         void ApplyOneReval(ValueEntry rv)
         {
-            var ile = Iles[rv.IleNo - 1];
+            var ile = Iles.Get(rv.IleNo);
             var key = (ile.LocationId, ile.SerialNo ?? ile.LotNo ?? "");
             if (buckets.TryGetValue(key, out var b))
                 buckets[key] = (b.Qty, b.Value + rv.Amount, b.Acc, b.InbIle);
@@ -1660,11 +1781,8 @@ public partial class GlBook
     public List<Pending> PendingAdjustments(HashSet<int>? items = null)
     {
         var exp = Replay(items);
-        var expItems = exp.Keys.Select(k => Iles[k.Ile - 1].ItemId).ToHashSet();
-        var act = Values
-            .Where(v => v.EntryType != ValueEntryType.Variance && (items == null || expItems.Contains(v.ItemId)))
-            .GroupBy(v => ((int)v.IleNo, (int)v.InvAccountId))
-            .ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
+        var expItems = exp.Keys.Select(k => Iles.Get(k.Ile).ItemId).ToHashSet();
+        var act = Values.ActualByIleAccount(items == null ? null : expItems.Select(i => i.Value).ToList());
         var list = new List<Pending>();
         DateTime? firstOpen = null;
         foreach (var key in exp.Keys.Union(act.Keys).OrderBy(k => k.Item1))
@@ -1672,7 +1790,7 @@ public partial class GlBook
             if (key.Item2 == 0) continue;
             var diff = exp.GetValueOrDefault(key) - act.GetValueOrDefault(key);
             if (diff == 0) continue;
-            var ile = Iles[key.Item1 - 1];
+            var ile = Iles.Get(key.Item1);
             var targetDate = InRange(ile.Date) ? ile.Date : (firstOpen ??= FirstOpenDate());
             list.Add(new(ile, key.Item2, diff, targetDate));
         }
@@ -1711,8 +1829,7 @@ public partial class GlBook
     public Dictionary<int, decimal> ReturnedQtys(GlDoc orig)
     {
         var map = new Dictionary<int, decimal>();
-        foreach (var cm in Docs.Where(x => x.Posted && x.AppliesToDocId == orig.Id
-            && x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) && !EntriesReversed(x)))
+        foreach (var cm in Docs.PostedAppliedTo(orig.Id).Where(x => x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) && !EntriesReversed(x)))
             foreach (var l in cm.Lines.Where(l => l.OrigLine >= 0))
                 map[l.OrigLine] = map.GetValueOrDefault(l.OrigLine) + Math.Abs(l.Qty);
         return map;
@@ -1873,16 +1990,14 @@ public partial class GlBook
         line.Memo = string.IsNullOrWhiteSpace(l.Memo) ? note : $"{note} {l.Memo}";
     }
 
-    public GlDoc? CorrectedBy(GlDoc d) => Docs.FirstOrDefault(x => x.Posted && x.AppliesToDocId == d.Id
-        && x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) && !EntriesReversed(x));
+    public GlDoc? CorrectedBy(GlDoc d) => Docs.PostedAppliedTo(d.Id).FirstOrDefault(x => x.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) && !EntriesReversed(x));
 
     // ---------- views ----------
-    public Dictionary<int, decimal> Balances(DateTime asOf) => Entries.Where(e => e.Date <= asOf)
-        .GroupBy(e => (int)e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
+    public Dictionary<int, decimal> Balances(DateTime asOf) => Entries.BalancesAsOf(asOf);
 
-    public decimal ItemQty(int itemId) => _byItem.GetValueOrDefault(itemId)?.Sum(i => i.Qty) ?? 0;
+    public decimal ItemQty(int itemId) => ItemList(itemId)?.Sum(i => i.Qty) ?? 0;
     public decimal ItemQty(ItemId itemId) => ItemQty(itemId.Value);
-    public IReadOnlyList<Ile> ItemIles(int itemId) => _byItem.GetValueOrDefault(itemId) ?? [];
+    public IReadOnlyList<Ile> ItemIles(int itemId) => ItemList(itemId) ?? [];
     public decimal ItemValue(int itemId) => ItemValues().GetValueOrDefault(itemId);
     public decimal ItemValue(ItemId itemId) => ItemValue(itemId.Value);
 
@@ -1893,14 +2008,11 @@ public partial class GlBook
     public Dictionary<int, decimal> ItemValues()
     {
         if (_valueByItem != null && _valueKey == (Values.Count, _version)) return _valueByItem;
-        var d = new Dictionary<int, decimal>();
-        foreach (var v in Values)
-            if (v.EntryType != ValueEntryType.Variance)
-                d[v.ItemId] = d.GetValueOrDefault(v.ItemId) + v.Amount;
+        var d = Values.AmountByItem();
         _valueKey = (Values.Count, _version);
         return _valueByItem = d;
     }
-    public Dictionary<int, decimal> ItemValueByAccount(int itemId) => Values.Where(v => v.ItemId == itemId && v.EntryType != ValueEntryType.Variance && v.InvAccountId != 0)
+    public Dictionary<int, decimal> ItemValueByAccount(int itemId) => Values.OfItem(itemId).Where(v => v.EntryType != ValueEntryType.Variance && v.InvAccountId != 0)
         .GroupBy(v => (int)v.InvAccountId).ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
 
     // ---------- demo ----------
@@ -1918,18 +2030,25 @@ public partial class GlBook
     public void Reset(bool empty)
     {
         var def = _companies.Find(_companyCode);
+        // 直连模式：更改日志、时间登记是数据库表对象，重置要清空它们的行（不能换成内存空表，否则库里的旧行还在）。
+        var dbLog = M?.ChangeLog as Tables.IDbBacked is not null ? M!.ChangeLog : null;
+        var dbTime = M?.TimeRegister as Tables.IDbBacked is not null ? M!.TimeRegister : null;
+        var old = M;
         M = def.Basic();
+        M.KeepDbTables(old);
+        if (dbLog != null) { dbLog.ReplaceAll([]); M.ChangeLog = dbLog; }
+        if (dbTime != null) { dbTime.ReplaceAll([]); M.TimeRegister = dbTime; }
         M.Company = def.Info();
         M.WriteSetupDefaults();
         def.Setups?.Invoke(M);
         using var _ = Money.Scope(M.Company.AmountDecimals);
-        Docs.Clear(); Entries.Clear(); Registers.Clear(); Iles.Clear(); Values.Clear(); Applications.Clear();
+        Docs.ReplaceAll([]); Entries.ReplaceAll([]); Registers.ReplaceAll([]); Iles.ReplaceAll([]); Values.ReplaceAll([]); _apps.Clear(); _appsStale = false; _appsReorder = false;
         ClosedMonths.Clear();
-        _seq.Clear(); _byItem.Clear(); _lastTxn = 0; _version++;
+        _seq.Clear(); _byItem.Clear(); _lazyIles = false; _lastTxn = 0; _version++;
         Views.Clear(); Analyses.Clear();
-        VatEntries.Clear(); VatPeriods.Clear(); VatReturns.Clear(); WhtEntries.Clear();
-        CvEntries.Clear(); DtlEntries.Clear(); BankEntries.Clear(); BankRecs.Clear(); Reminders.Clear(); FinChargeMemos.Clear(); ExchAdjRegisters.Clear();
-        _dtlIdx = null; _undo.Clear();
+        VatEntries.ReplaceAll([]); VatPeriods.ReplaceAll([]); VatReturns.ReplaceAll([]); WhtEntries.ReplaceAll([]);
+        CvEntries.ReplaceAll([]); DtlEntries.ReplaceAll([]); BankEntries.ReplaceAll([]); BankRecs.ReplaceAll([]); Reminders.ReplaceAll([]); FinChargeMemos.ReplaceAll([]); ExchAdjRegisters.ReplaceAll([]);
+        _undo.Clear();
         ResetFeatures();
         _id = 1;
         AllowFrom = def.AllowFrom;

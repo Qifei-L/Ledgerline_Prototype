@@ -43,35 +43,36 @@ public class GlSnapshot
 
 public partial class GlBook
 {
-    public GlSnapshot ToSnapshot() => new()
+    public GlSnapshot ToSnapshot(bool skipDbBacked = false) => new()
     {
-        M = M, Docs = Docs, Entries = Entries, Registers = Registers, Iles = Iles, Values = Values,
+        M = M, Docs = Rows(Docs, skipDbBacked), Entries = Rows(Entries, skipDbBacked), Registers = Rows(Registers, skipDbBacked), Iles = Rows(Iles, skipDbBacked), Values = Rows(Values, skipDbBacked),
         AllowFrom = AllowFrom, AllowTo = AllowTo, ClosedMonths = ClosedMonths.OrderBy(x => x).ToList(), Info = Info,
-        ItemDims = ItemDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
-        ContactDims = ContactDims.ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
+        ItemDims = skipDbBacked && ItemDims is Tables.IDbBacked ? new() : ItemDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
+        ContactDims = skipDbBacked && ContactDims is Tables.IDbBacked ? new() : ContactDims.ScanAll().ToDictionary(kv => kv.Key, kv => new DimPair(kv.Value.Dept, kv.Value.Project)),
         Budget = Budget, ShowReversed = ShowReversed, CorrectionDefault = CorrectionDefault, Notes = Notes,
         Views = Views, Analyses = Analyses, ColumnPrefs = ColumnPrefs,
-        VatEntries = VatEntries, VatPeriods = VatPeriods, VatReturns = VatReturns, WhtEntries = WhtEntries,
-        CvEntries = CvEntries, DtlEntries = DtlEntries, BankEntries = BankEntries, BankRecs = BankRecs, Reminders = Reminders,
-        FinChargeMemos = FinChargeMemos, ExchAdjRegisters = ExchAdjRegisters, Format = GlSnapshot.CurrentFormat
+        VatEntries = Rows(VatEntries, skipDbBacked), VatPeriods = Rows(VatPeriods, skipDbBacked), VatReturns = Rows(VatReturns, skipDbBacked), WhtEntries = Rows(WhtEntries, skipDbBacked),
+        CvEntries = skipDbBacked && CvEntries is Tables.IDbBacked ? new() : CvEntries.ScanAll().ToList(), DtlEntries = Rows(DtlEntries, skipDbBacked), BankEntries = Rows(BankEntries, skipDbBacked), BankRecs = Rows(BankRecs, skipDbBacked), Reminders = Rows(Reminders, skipDbBacked),
+        FinChargeMemos = Rows(FinChargeMemos, skipDbBacked), ExchAdjRegisters = Rows(ExchAdjRegisters, skipDbBacked), Format = GlSnapshot.CurrentFormat
     };
 
-    public void FromSnapshot(GlSnapshot s)
+    /// rowsInStore：直连存储载入时用——数据库表对象的行本来就在库里，不往里灌（也不清）。其余调用（恢复备份、复制账套）要把快照里的行写进表。
+    public void FromSnapshot(GlSnapshot s, bool rowsInStore = false)
     {
         M = s.M;
-        M.NoteDrafts ??= new();
-        M.ReturnOrders ??= new();
+        M.NoteDrafts ??= new Tables.MemNoteDraftTable();
+        M.ReturnOrders ??= new Tables.MemReturnOrderTable();
         M.WriteSetupDefaults();
-        Docs.Clear(); Docs.AddRange(s.Docs);
-        Entries.Clear(); Entries.AddRange(s.Entries);
-        Registers.Clear(); Registers.AddRange(s.Registers);
-        Iles.Clear(); Iles.AddRange(s.Iles);
-        Values.Clear(); Values.AddRange(s.Values);
+        Load(Docs, s.Docs, rowsInStore);
+        Load(Entries, s.Entries, rowsInStore);
+        Load(Registers, s.Registers, rowsInStore);
+        Load(Iles, s.Iles, rowsInStore);
+        Load(Values, s.Values, rowsInStore);
         AllowFrom = s.AllowFrom; AllowTo = s.AllowTo;
         ClosedMonths.Clear(); foreach (var m in s.ClosedMonths ?? []) ClosedMonths.Add(m);
         Info.Clear(); foreach (var (k, v) in s.Info) Info[k] = v;
-        ItemDims.Clear(); foreach (var (k, v) in s.ItemDims) ItemDims[k] = (v.Dept, v.Project);
-        ContactDims.Clear(); foreach (var (k, v) in s.ContactDims) ContactDims[k] = (v.Dept, v.Project);
+        if (!(rowsInStore && ItemDims is Tables.IDbBacked)) ItemDims.ReplaceAll(s.ItemDims.Select(kv => KeyValuePair.Create(kv.Key, (kv.Value.Dept, kv.Value.Project))));
+        if (!(rowsInStore && ContactDims is Tables.IDbBacked)) ContactDims.ReplaceAll(s.ContactDims.Select(kv => KeyValuePair.Create(kv.Key, (kv.Value.Dept, kv.Value.Project))));
         Budget.Clear(); Budget.AddRange(s.Budget);
         ShowReversed = s.ShowReversed;
         CorrectionDefault = s.CorrectionDefault;
@@ -79,20 +80,21 @@ public partial class GlBook
         Views.Clear(); Views.AddRange(s.Views ?? []);
         Analyses.Clear(); Analyses.AddRange(s.Analyses ?? []);
         ColumnPrefs.Clear(); foreach (var (k, v) in s.ColumnPrefs ?? new()) ColumnPrefs[k] = v;
-        VatEntries.Clear(); VatEntries.AddRange(s.VatEntries ?? []);
-        VatPeriods.Clear(); VatPeriods.AddRange(s.VatPeriods ?? []);
-        VatReturns.Clear(); VatReturns.AddRange(s.VatReturns ?? []);
-        WhtEntries.Clear(); WhtEntries.AddRange(s.WhtEntries ?? []);
-        CvEntries.Clear(); CvEntries.AddRange(s.CvEntries ?? []);
-        DtlEntries.Clear(); DtlEntries.AddRange(s.DtlEntries ?? []);
-        BankEntries.Clear(); BankEntries.AddRange(s.BankEntries ?? []);
-        BankRecs.Clear(); BankRecs.AddRange(s.BankRecs ?? []);
-        Reminders.Clear(); Reminders.AddRange(s.Reminders ?? []);
-        FinChargeMemos.Clear(); FinChargeMemos.AddRange(s.FinChargeMemos ?? []);
-        ExchAdjRegisters.Clear(); ExchAdjRegisters.AddRange(s.ExchAdjRegisters ?? []);
+        Load(VatEntries, s.VatEntries ?? [], rowsInStore);
+        Load(VatPeriods, s.VatPeriods ?? [], rowsInStore);
+        Load(VatReturns, s.VatReturns ?? [], rowsInStore);
+        Load(WhtEntries, s.WhtEntries ?? [], rowsInStore);
+        if (!(rowsInStore && CvEntries is Tables.IDbBacked)) CvEntries.ReplaceAll(s.CvEntries ?? []);
+        Load(DtlEntries, s.DtlEntries ?? [], rowsInStore);
+        Load(BankEntries, s.BankEntries ?? [], rowsInStore);
+        Load(BankRecs, s.BankRecs ?? [], rowsInStore);
+        Load(Reminders, s.Reminders ?? [], rowsInStore);
+        Load(FinChargeMemos, s.FinChargeMemos ?? [], rowsInStore);
+        Load(ExchAdjRegisters, s.ExchAdjRegisters ?? [], rowsInStore);
         _undo.Clear();
+        if (rowsInStore) BindMaster?.Invoke(M);
         using var _ = Money.Scope(M.Company.AmountDecimals);
-        RestoreCounters();
+        RestoreCounters(rowsInStore);
         FinReports.Seed(this);
     }
 }

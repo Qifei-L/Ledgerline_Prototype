@@ -5,17 +5,20 @@ namespace Ledgerline.Infrastructure.Postgres;
 /// 对一张表的整行读写：读整张表、批量插入（COPY）、按主键批量更新和删除。行就是和列同序的 object?[]。
 public static class PgRows
 {
+    /// date 列读回来是 DateOnly；程序里的日期（和 PgMap 生成的行）是 DateTime 零点：读行时就换成 DateTime，行比较才对得上。
+    public static object Norm(object v) => v is DateOnly d ? d.ToDateTime(TimeOnly.MinValue) : v;
+
     public static string Q(string schema, string table) => "\"" + schema + "\".\"" + table + "\"";
 
     /// 读整张表，按给定列排序（列表顺序靠 pos 列）。
-    public static List<object?[]> ReadAll(NpgsqlConnection conn, string schema, PgTableInfo t, string? orderBy)
+    public static List<object?[]> ReadAll(NpgsqlConnection conn, string schema, PgTableInfo t, string? orderBy, NpgsqlTransaction? tx = null)
     {
         var rows = new List<object?[]>();
         var sql = $"select {t.ColumnList} from {Q(schema, t.Name)}" + (orderBy == null ? "" : " order by " + orderBy);
-        using var cmd = new NpgsqlCommand(sql, conn);
+        using var cmd = new NpgsqlCommand(sql, conn, tx);
         using var r = cmd.ExecuteReader();
         var n = t.Columns.Length;
-        while (r.Read())
+        while (PgStats.Read(r))
         {
             var row = new object?[n];
             for (var i = 0; i < n; i++) row[i] = r.IsDBNull(i) ? null : r.GetValue(i);
@@ -106,5 +109,21 @@ public static class PgRows
             else if (!x.Equals(y)) return false;
         }
         return true;
+    }
+}
+
+public static class PgRowDiff
+{
+    /// 两行不一样的列名（调试输出用）。
+    public static string Cols(PgTableInfo t, object?[] a, object?[] b)
+    {
+        var res = new List<string>();
+        for (var i = 0; i < a.Length; i++)
+        {
+            var one = new object?[] { a[i] };
+            var two = new object?[] { b[i] };
+            if (!PgRows.Same(one, two)) res.Add($"{t.Columns[i].Name}({a[i]?.GetType().Name}:{a[i]} -> {b[i]?.GetType().Name}:{b[i]})");
+        }
+        return string.Join(", ", res);
     }
 }

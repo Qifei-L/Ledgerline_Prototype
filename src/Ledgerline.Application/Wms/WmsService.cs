@@ -884,8 +884,8 @@ public sealed class WmsService(
             return d.Date;
 
         var defaultDate = DefaultPostingDate(gl, bookId);
-        var latestIle = gl.Iles
-            .Where(e => e.ItemId == itemId && (!requireInRange || gl.InRange(e.Date)))
+        var latestIle = gl.Iles.OfItem(itemId)
+            .Where(e => (!requireInRange || gl.InRange(e.Date)))
             .Select(e => e.Date.Date)
             .DefaultIfEmpty(defaultDate)
             .Max();
@@ -1127,7 +1127,7 @@ public sealed class WmsService(
     static Item? FindGlItem(GlBook gl, string codeOrName)
     {
         var key = codeOrName.Trim();
-        return gl.M.Items.FirstOrDefault(i =>
+        return gl.M.Items.ScanAll().FirstOrDefault(i =>
             i.No.Equals(key, StringComparison.OrdinalIgnoreCase) ||
             i.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
     }

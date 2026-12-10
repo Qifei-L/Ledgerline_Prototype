@@ -13,7 +13,7 @@ public partial class GlBook
     public List<EnteredLine> EnteredLines(GlDoc d)
     {
         if (d.Kind != GlKind.Journal) return [];
-        var cvs = CvEntries.Where(e => e.DocId == d.Id && e.DocNo == d.No).ToList();
+        var cvs = CvEntries.OfDoc(d.Id, d.No).ToList();
         return FromDocLines(d, cvs);
     }
 
@@ -43,7 +43,7 @@ public partial class GlBook
     EnteredLine Entered(LineAccountType t, string no, decimal lcy, string currency, decimal amount, string memo, string applies, string vat, string? dept, string? project,
         int accountId, BankAccount? bankAcc)
     {
-        var c = t is LineAccountType.Customer or LineAccountType.Vendor ? M.Contacts.FirstOrDefault(x => x.Name == no) : null;
+        var c = t is LineAccountType.Customer or LineAccountType.Vendor ? M.Contacts.ByName(no) : null;
         var b = t == LineAccountType.Bank ? (bankAcc ?? M.BankAccounts.FirstOrDefault(x => x.Code == no)) : null;
         var a = t == LineAccountType.GL ? (M.Acc(accountId) ?? M.Accounts.FirstOrDefault(x => x.Code == no)) : null;
         var resolvedNo = t == LineAccountType.GL && a != null ? a.Code : t == LineAccountType.Bank && b != null ? b.Code : no;

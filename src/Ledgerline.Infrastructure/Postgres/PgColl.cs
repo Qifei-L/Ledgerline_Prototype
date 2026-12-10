@@ -56,7 +56,7 @@ public sealed class PgColl<T> where T : class
         using (var r = cmd.ExecuteReader())
         {
             var n = info.Columns.Length;
-            while (r.Read())
+            while (PgStats.Read(r))
             {
                 var row = new object?[n];
                 for (var i = 0; i < n; i++) row[i] = r.IsDBNull(i) ? null : r.GetValue(i);
@@ -216,7 +216,7 @@ sealed class PgKid<TP, TC> : IPgKid<TP> where TC : class
         cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Integer, Value = parents.Keys.ToArray() });
         using var r = cmd.ExecuteReader();
         var n = info.Columns.Length;
-        while (r.Read())
+        while (PgStats.Read(r))
         {
             var row = new object?[n];
             for (var i = 0; i < n; i++) row[i] = r.IsDBNull(i) ? null : r.GetValue(i);

@@ -43,7 +43,7 @@ public static class DemoBook
         gl.ReleaseReturn(r.No);
         gl.M.Clock = p.End.AddDays(10).AddHours(16);
         gl.SubmitReturn(r.No);
-        if (gl.VatEntries.Any(v => !v.Closed && v.Type != VatEntryType.Settlement && v.VatDate >= p.Start && v.VatDate <= p.End))
+        if (gl.VatEntries.VatDateBetween(p.Start, p.End).Any(v => !v.Closed && v.Type != VatEntryType.Settlement))
             gl.SettleVat(p.Start, p.End, p.End, null, true);
         else p.Status = VatPeriodStatus.Closed;
         gl.M.Clock = keep;
@@ -89,7 +89,7 @@ public static class DemoBook
         // Adjust Cost now: the 2025-12-05 sale's difference lands on the first allowed date, 2026-01-01.
         var before = gl.Values.Count;
         gl.AdjustCost();
-        var adj = gl.Values.Skip(before).FirstOrDefault(v => v.ValuationDate.Year == 2025);
+        var adj = gl.Values.After(before).FirstOrDefault(v => v.ValuationDate.Year == 2025);
         if (adj != null) gl.Notes.Add($"2025-12-05 那笔白银销售的成本差额 {adj.Amount:N2}，2026 年调整成本时记在 {adj.Date:yyyy-MM-dd}（2025 年已关账）。");
 
         // ---------- 2026 ----------
@@ -275,10 +275,10 @@ public static class DemoBook
         FinanceOps.PutBankGroup(m, new("美元户", "100202"));
         FinanceOps.PutBank(gl, "中行美元户", new("中国银行 美元账户", "4567-8901-USD", "USD", "美元户"));
         FinanceOps.PutBank(gl, "工行", new("工商银行 基本户", "1001-2026-0001"));
-        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "华东机械"), new(PaymentTermsCode: "2%10天净30", ReminderTermsCode: "标准", FinChargeTermsCode: "1.5%月", CreditLimit: 200000));
-        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "Pacific Trading"), new(PaymentTermsCode: "60天", ApplicationMethod: "apply-to-oldest"));
-        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "上海钢材供应"), new(PaymentTermsCode: "60天"));
-        FinanceOps.SetFinance(m, m.Contacts.First(c => c.Name == "Global Soft Ltd"), new(PaymentTermsCode: "COD"));
+        FinanceOps.SetFinance(m, m.Contacts.ScanAll().First(c => c.Name == "华东机械"), new(PaymentTermsCode: "2%10天净30", ReminderTermsCode: "标准", FinChargeTermsCode: "1.5%月", CreditLimit: 200000));
+        FinanceOps.SetFinance(m, m.Contacts.ScanAll().First(c => c.Name == "Pacific Trading"), new(PaymentTermsCode: "60天", ApplicationMethod: "apply-to-oldest"));
+        FinanceOps.SetFinance(m, m.Contacts.ScanAll().First(c => c.Name == "上海钢材供应"), new(PaymentTermsCode: "60天"));
+        FinanceOps.SetFinance(m, m.Contacts.ScanAll().First(c => c.Name == "Global Soft Ltd"), new(PaymentTermsCode: "COD"));
         // A USD customer (cross-border services: exempt 0%, not on the CN statement) and a USD vendor (freight).
         GlOps.AddContact(m, new("Lakeside Engineering Inc.", GenBusPostingGroup: "出口", FiscalPosition: "CROSS-BORDER", CustomerPostingGroup: "国外客户",
             VatRegistrationNo: "US-DEMO-0005", Country: "US", CurrencyCode: "USD", PaymentTermsCode: "30天"));
@@ -289,16 +289,16 @@ public static class DemoBook
     }
 
     static List<int> OpenNos(GlBook gl, CvSide side, string name, DateTime upTo) =>
-        gl.CvEntries.Where(e => e.Side == side && e.Open && e.Date <= upTo && gl.M.ContactById(e.ContactId)!.Name == name).Select(e => e.No).ToList();
+        gl.CvEntries.OfSide(side).Where(e => e.Open && e.Date <= upTo && gl.M.ContactById(e.ContactId)!.Name == name).Select(e => e.No).ToList();
 
-    static CvEntry Entry(GlBook gl, CvSide side, string docNo) => gl.CvEntries.First(e => e.Side == side && e.DocNo == docNo);
+    static CvEntry Entry(GlBook gl, CvSide side, string docNo) => gl.CvEntries.OfSide(side).First(e => e.DocNo == docNo);
 
     /// Year end: each customer pays, and each vendor is paid, what is open (direct receipt / payment voucher applied to all open entries).
     static void SettleYear(GlBook gl, int y)
     {
         var date = D(y, 12, 20);
         foreach (var (side, type) in new[] { (CvSide.Customer, "customer"), (CvSide.Vendor, "vendor") })
-            foreach (var g in gl.CvEntries.Where(e => e.Side == side && e.Open && e.Date <= date).GroupBy(e => e.ContactId).ToList())
+            foreach (var g in gl.CvEntries.OfSide(side).Where(e => e.Open && e.Date <= date).GroupBy(e => e.ContactId).ToList())
             {
                 var net = g.Sum(e => e.Remaining);
                 var payAmt = side == CvSide.Customer ? net : -net;
@@ -315,8 +315,8 @@ public static class DemoBook
     {
         var m = gl.M;
         DateTime d(int mo, int dd) => D(2026, mo, dd);
-        string Si(int mo, int dd, string who) => gl.Docs.First(x => x.Posted && x.Kind == GlKind.SalesInvoice && x.Date == d(mo, dd) && m.ContactById(x.ContactId)!.Name == who).No;
-        string Pi(int mo, int dd, string who) => gl.Docs.First(x => x.Posted && x.Kind == GlKind.PurchaseInvoice && x.Date == d(mo, dd) && m.ContactById(x.ContactId)!.Name == who).No;
+        string Si(int mo, int dd, string who) => gl.Docs.Posted().First(x => x.Kind == GlKind.SalesInvoice && x.Date == d(mo, dd) && m.ContactById(x.ContactId)!.Name == who).No;
+        string Pi(int mo, int dd, string who) => gl.Docs.Posted().First(x => x.Kind == GlKind.PurchaseInvoice && x.Date == d(mo, dd) && m.ContactById(x.ContactId)!.Name == who).No;
 
         // 1. USD rates (the rate on each date; the adjustment rate is the same).
         gl.M.Clock = d(8, 1).AddHours(9);
@@ -330,7 +330,7 @@ public static class DemoBook
         Receipt(gl, d(9, 15), "华东机械", 3000, "收华东机械 8 月服务费（部分）", aug);
         // 10-16: 2,120 meant for September was applied to August by mistake; unapplied the next day and applied to September.
         var wrong = Receipt(gl, d(10, 16), "华东机械", 2120, "收华东机械 9 月服务费", aug);
-        var wrongEntry = gl.CvEntries.First(e => e.Side == CvSide.Customer && e.DocNo == wrong && e.DocType == CvDocType.Payment);
+        var wrongEntry = gl.CvEntries.OfSide(CvSide.Customer).First(e => e.DocNo == wrong && e.DocType == CvDocType.Payment);
         gl.Unapply(CvSide.Customer, wrongEntry.No, new(d(10, 17)));
         gl.PostApplication(new("customer", wrongEntry.No, [new(Entry(gl, CvSide.Customer, sep).No)], d(10, 17)));
 
@@ -353,11 +353,11 @@ public static class DemoBook
         Receipt(gl, d(11, 19), "杭州设计院", 3390, "收杭州设计院设计费（一半）", hz.No);
 
         // 7. Vendor: the June payment's remainder (a prepayment) applied to November invoices; due invoices settled in October.
-        var junePay = gl.CvEntries.First(e => e.Side == CvSide.Vendor && e.Date == d(6, 30) && e.DocType == CvDocType.Payment);
-        var novInv = gl.CvEntries.Where(e => e.Side == CvSide.Vendor && e.Open && e.DocType == CvDocType.Invoice && e.Date >= d(11, 1) && e.Date <= d(11, 2)
+        var junePay = gl.CvEntries.OfSide(CvSide.Vendor).First(e => e.Date == d(6, 30) && e.DocType == CvDocType.Payment);
+        var novInv = gl.CvEntries.OfSide(CvSide.Vendor).Where(e => e.Open && e.DocType == CvDocType.Invoice && e.Date >= d(11, 1) && e.Date <= d(11, 2)
             && m.ContactById(e.ContactId)!.Name == "上海钢材供应").Select(e => new ApplyEntryReq(e.No)).ToList();
         gl.PostApplication(new("vendor", junePay.No, novInv, d(11, 10)));
-        foreach (var e in gl.CvEntries.Where(e => e.Side == CvSide.Vendor && e.Open && e.Remaining < 0 && e.Date <= d(10, 15) && e.DueDate <= d(10, 31)
+        foreach (var e in gl.CvEntries.OfSide(CvSide.Vendor).Where(e => e.Open && e.Remaining < 0 && e.Date <= d(10, 15) && e.DueDate <= d(10, 31)
                      && m.ContactById(e.ContactId)!.Name == "上海钢材供应").OrderBy(e => e.DueDate).ThenBy(e => e.No).ToList())
             gl.PostDirectPayment(new("vendor", "上海钢材供应", d(10, 15), gl.DueOn(e, d(10, 15)), "工行", $"付 {e.DocNo}", AppliesToEntries: [e.No]));
 
@@ -396,7 +396,7 @@ public static class DemoBook
     static void BankStatements(GlBook gl)
     {
         string Lines(string bank, DateTime from, DateTime to, params StmtLineReq[] extra) => System.Text.Json.JsonSerializer.Serialize(
-            gl.BankEntries.Where(e => e.BankAccountId == gl.Bank(bank).Id && e.Open && !e.Reversed && e.Amount != 0 && e.Date >= from && e.Date <= to)
+            gl.BankEntries.OfAccount(gl.Bank(bank).Id).Where(e => e.Open && !e.Reversed && e.Amount != 0 && e.Date >= from && e.Date <= to)
                 .Select(e => new StmtLineReq(e.Date, e.Description, e.Amount, e.DocNo)).Concat(extra).OrderBy(x => x.Date).ToList(),
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
         void Statement(string bank, string no, DateTime from, DateTime to, bool post, params StmtLineReq[] extra)
@@ -414,7 +414,7 @@ public static class DemoBook
 
         // USD, November: the bank file in CSV; the payment reconciliation journal matches Lakeside and Global Freight by name / doc. no.
         gl.NewRec(new("中行美元户", "2026-11", D(2026, 11, 30), gl.Bank("中行美元户").BalanceLastStatement + 6000 - 3000 - 15, "payment"));
-        var si = gl.Docs.Where(x => x.Posted && x.Kind == GlKind.SalesInvoice && x.ContactId == gl.M.Contacts.First(c => c.Name == "Lakeside Engineering Inc.").Id).OrderBy(x => x.Date).First().No;
+        var si = gl.Docs.Posted().Where(x => x.Kind == GlKind.SalesInvoice && x.ContactId == gl.M.Contacts.ScanAll().First(c => c.Name == "Lakeside Engineering Inc.").Id).OrderBy(x => x.Date).First().No;
         gl.ImportStatement("中行美元户", "2026-11", $"""
             date,description,amount,reference,name
             2026-11-15,LAKESIDE ENGINEERING INC PAYMENT {si} BALANCE,6000.00,TT2611150012,Lakeside Engineering Inc.
@@ -489,7 +489,7 @@ public static class DemoBook
             B(0, 3600, "电费")
         ]));
         var dup = GlOps.Post(gl, new("manual", D(y, 11, 20), null, null, null, [J("6602", 450, 0, "重复录入的快递费"), B(0, 450, "重复录入的快递费")]));
-        gl.ReverseTransaction(gl.Entries.First(e => e.DocId == dup.Id).No, reason: "CORRECT");
+        gl.ReverseTransaction(gl.Entries.OfDoc(dup.Id).First().No, reason: "CORRECT");
 
         // Direct mid-year receipts, payments, bank fee voucher, and year-end wage accrual voucher
         var mid = D(y, 6, 30);
@@ -558,7 +558,7 @@ public static class DemoBook
         ]));
         // Two reversals to compare turnover: opposite side (credit 500) and red ink (debit −800).
         var dup = GlOps.Post(gl, new("manual", D(2026, 11, 12), null, null, null, [J("6602", 500, 0, "重复录入的快递费"), B(0, 500, "重复录入的快递费")]));
-        gl.ReverseTransaction(gl.Entries.First(e => e.DocId == dup.Id).No, correction: false, reason: "CORRECT");
+        gl.ReverseTransaction(gl.Entries.OfDoc(dup.Id).First().No, correction: false, reason: "CORRECT");
         var batch = GlOps.Post(gl, new("manual", D(2026, 11, 13), null, null, null, [J("6602", 800, 0, "错误的批次"), J("2241", 0, 800, "错误的批次")]));
         gl.ReverseRegister(batch.RegisterNo, correction: true, reason: "CORRECT");
         // 2026 mid-year receipts and payments (direct payment vouchers)

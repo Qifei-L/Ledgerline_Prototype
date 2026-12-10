@@ -89,7 +89,7 @@ public sealed class DeferralApp(BookCommandExecutor exec)
         {
             var m = gl.M;
             var day = asOf.Date;
-            var rows = m.DeferralSchedules.Where(s => s.PostingDate <= day).OrderByDescending(s => s.PostingDate).ThenByDescending(s => s.Id).Select(s =>
+            var rows = m.DeferralSchedules.PostedUpTo(day).Select(s =>
             {
                 var sign = s.Amount < 0 ? -1 : 1;
                 var total = s.Reversed ? 0 : sign * s.Amount;
@@ -100,12 +100,12 @@ public sealed class DeferralApp(BookCommandExecutor exec)
                     s.Periods.Select((p, i) => new DeferralPeriodView(i + 1, p.Date, sign * p.Amount)).ToList());
             }).ToList();
             // 递延科目：模板上现在的，加上已过账计划用过的。同一方向为正：预收（收入一边）按贷方余额，待摊按借方余额。
-            var accounts = m.DeferralSchedules.Select(s => s.DeferralAccountId).Concat(m.DeferralTemplates.Select(t => t.AccountId)).Distinct()
+            var accounts = m.DeferralSchedules.DeferralAccountIds().Concat(m.DeferralTemplates.Select(t => t.AccountId)).Distinct()
                 .Where(id => m.Acc(id) != null).OrderBy(id => m.Code(id), StringComparer.Ordinal).Select(id =>
                 {
-                    var open = m.DeferralSchedules.Where(s => s.DeferralAccountId == id && !s.Reversed && s.PostingDate <= day)
+                    var open = m.DeferralSchedules.ActiveOfAccount(id, day)
                         .Sum(s => s.Amount - s.RecognizedAt(day));
-                    var balance = gl.Entries.Where(e => e.AccountId.Value == id && e.Date <= day).Sum(e => e.Debit - e.Credit);
+                    var balance = gl.Entries.Balance(id, day);
                     var sign = open < 0 || (open == 0 && balance < 0) ? -1 : 1;
                     return new DeferralAccountView(m.AccLabel(id), m.Code(id) ?? "", sign * open, sign * balance);
                 }).ToList();

@@ -108,8 +108,8 @@ public record BudgetEntry(int AccountId, DateTime Month, decimal Amount, string?
 public partial class GlBook
 {
     public Dictionary<int, AccInfo> Info { get; } = new();
-    public Dictionary<int, (string? Dept, string? Project)> ItemDims { get; } = new();
-    public Dictionary<int, (string? Dept, string? Project)> ContactDims { get; } = new();
+    public Tables.IDimTable ItemDims { get; private set; } = new Tables.MemDimTable();
+    public Tables.IDimTable ContactDims { get; private set; } = new Tables.MemDimTable();
     public List<BudgetEntry> Budget { get; } = new();
     /// Lists show reversed pairs (struck through) when on; hide them when off.
     public bool ShowReversed { get; set; }
@@ -122,6 +122,13 @@ public partial class GlBook
         if (Info.TryGetValue(accId, out var i)) return i;
         var kind = AccKindText.FromCode(M.Acc(accId)?.Code ?? "", false);
         return Info[accId] = new AccInfo { Kind = kind, IncomeStatement = kind.IsPnl() };
+    }
+
+    /// A book kept in memory fills in the default of an account's Info the first time anything asks for it, and keeps it. A book
+    /// built for one operation (direct mode) would lose what a read-only operation filled in, so it fills in all of them when loaded.
+    public void MaterializeAccountInfo()
+    {
+        foreach (var a in M.Accounts.ToList()) InfoOf(a.Id);
     }
 
     /// 科目类型 of a posting account: the one set on it, else what its code suggests (a book saved before types existed).
@@ -208,7 +215,7 @@ public partial class GlBook
     /// Basic setup: extra accounts and the chart's headings and totals.
     void ResetFeatures()
     {
-        Info.Clear(); ItemDims.Clear(); ContactDims.Clear(); Budget.Clear(); Notes.Clear();
+        Info.Clear(); ItemDims.ReplaceAll([]); ContactDims.ReplaceAll([]); Budget.Clear(); Notes.Clear();
         // Setup data: show reversed pairs by default; reversals post on the opposite side by default.
         ShowReversed = true;
         CorrectionDefault = false;
@@ -271,13 +278,11 @@ public partial class GlBook
     /// Debit and credit turnover in [from, to], per account (red-ink corrections reduce the side they sit on).
     public (Dictionary<int, decimal> Debit, Dictionary<int, decimal> Credit) Turnover(DateTime from, DateTime to, bool withClosing)
     {
-        var es = Entries.Where(e => e.Date >= from && e.Date <= to && (withClosing || !e.Closing)).GroupBy(e => (int)e.AccountId).ToList();
-        return (es.ToDictionary(g => g.Key, g => g.Sum(e => e.Debit)), es.ToDictionary(g => g.Key, g => g.Sum(e => e.Credit)));
+        return Entries.TurnoverByAccount(from, to, withClosing);
     }
 
     public (Dictionary<int, decimal> Net, Dictionary<int, decimal> Bal) Sums(DateTime from, DateTime to, bool withClosing) =>
-        (Entries.Where(e => e.Date >= from && e.Date <= to && (withClosing || !e.Closing)).GroupBy(e => (int)e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit)),
-         Entries.Where(e => e.Date <= to).GroupBy(e => (int)e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit)));
+        (Entries.NetByAccount(from, to, withClosing), Entries.BalancesAsOf(to));
 
     /// Entries whose account matches a code, a "a..b" range or "a|b".
     public bool AccountMatches(GlEntry e, string filter)
@@ -290,8 +295,8 @@ public partial class GlBook
     /// Line, then document, then contact, then item, then account default.
     (string?, string?) Dims(GlDoc d, GlLine? l, int item, int acc)
     {
-        var c = ContactDims.GetValueOrDefault(d.ContactId);
-        var it = ItemDims.GetValueOrDefault(item);
+        var c = ContactDims.Get(d.ContactId);
+        var it = ItemDims.Get(item);
         var a = Info.TryGetValue(acc, out var ai) ? (ai.Dept, ai.Project) : (null, null);
         return (l?.Dept ?? d.Dept ?? c.Dept ?? it.Dept ?? a.Item1,
                 l?.Project ?? d.Project ?? c.Project ?? it.Project ?? a.Item2);
@@ -305,15 +310,15 @@ public partial class GlBook
 
     public GlRegister ReverseTransaction(int entryNo, bool? correction = null, string? reason = null)
     {
-        var e = Entries.ElementAtOrDefault(entryNo - 1) ?? throw new ArgumentException($"没有分录 #{entryNo}");
-        return ReverseEntries(Entries.Where(x => x.TransactionNo == e.TransactionNo).ToList(), $"冲销交易 #{e.TransactionNo}", correction ?? CorrectionDefault, reason);
+        var e = Entries.Find(entryNo) ?? throw new ArgumentException($"没有分录 #{entryNo}");
+        return ReverseEntries(Entries.OfTransaction(e.TransactionNo).ToList(), $"冲销交易 #{e.TransactionNo}", correction ?? CorrectionDefault, reason);
     }
 
     public GlRegister ReverseRegister(int regNo, bool? correction = null, string? reason = null)
     {
-        var r = Registers.FirstOrDefault(x => x.No == regNo) ?? throw new ArgumentException($"没有过账记录 #{regNo}");
+        var r = Registers.Find(regNo) ?? throw new ArgumentException($"没有过账记录 #{regNo}");
         // Lines a parallel currency added later gave the register are kept after it (same register no.).
-        var es = Entries.Skip(r.From - 1).Take(r.To - r.From + 1).Concat(Entries.Skip(r.To).Where(e => e.RegisterNo == regNo)).ToList();
+        var es = Entries.RangeByNo(r.From, r.To).Concat(Entries.OfRegisterNo(regNo).Where(e => e.No > r.To)).ToList();
         return ReverseEntries(es, $"冲销过账记录 #{regNo}", correction ?? CorrectionDefault, reason);
     }
 
@@ -374,21 +379,21 @@ public partial class GlBook
         var title = $"{d.Kind.Text()} {d.No}";
         if (d.Kind is not (GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo or GlKind.SalesDebitNote or GlKind.PurchaseDebitNote) || !d.Posted)
             throw new ArgumentException($"{no} 不是已过账的贷项通知单或借项通知单");
-        if (Iles.Any(i => i.DocId == d.Id))
+        if (Iles.AnyOfDoc(d.Id))
             throw new ArgumentException($"{title} 有商品退回入库 / 出库：没有一种单据能按原成本把这些商品反向出入库，请录一张反向的单据");
-        if (Values.Any(v => v.DocNo == d.No && v.ChargeNo == null && !v.IsAdjustment))
+        if (Values.OfDocNo(d.No).Any(v => v.ChargeNo == null && !v.IsAdjustment))
             throw new ArgumentException($"{title} 动过存货价值：没有现成的冲销");
-        var mine = Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).ToList();
+        var mine = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         if (mine.Count == 0) throw new ArgumentException($"{title} 没有分录");
         var txns = mine.Select(e => e.TransactionNo).Distinct().ToList();
-        if (txns.Count != 1 || Entries.Any(e => e.TransactionNo == txns[0] && e.DocId.Value != d.Id))
+        if (txns.Count != 1 || Entries.AnyOtherDocInTransaction(txns[0], d.Id))
             throw new ArgumentException($"{title} 和别的单据在同一笔交易里过账：不能单独冲销");
-        var charges = Values.Where(v => v.DocNo == d.No && v.ChargeNo != null && !v.IsAdjustment).ToList();
+        var charges = Values.OfDocNo(d.No).Where(v => v.ChargeNo != null && !v.IsAdjustment).ToList();
         return ReverseEntries(mine, $"冲销 {d.No}", CorrectionDefault, reason, notes: true, after: () =>
         {
             foreach (var ve in charges)
             {
-                var rv = AddValue(d, Iles[ve.IleNo - 1], ve.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
+                var rv = AddValue(d, Iles.Get(ve.IleNo),ve.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
                 rv.EntryType = ve.EntryType;
                 rv.ChargeNo = ve.ChargeNo;
             }
@@ -398,7 +403,7 @@ public partial class GlBook
     /// Every entry a document posted (not its reversals) is reversed: a 冲销 by transaction (ReverseTransaction / ReverseNote) did it.
     public bool EntriesReversed(GlDoc d)
     {
-        var es = Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).ToList();
+        var es = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         return es.Count > 0 && es.All(e => e.Reversed);
     }
 
@@ -408,8 +413,9 @@ public partial class GlBook
     {
         var set = new HashSet<int>();
         // A credit memo that was itself reversed (ReverseNote) corrects nothing any more.
-        var fixesOf = Docs.Where(x => x.Posted && x.AppliesToDocId != 0 && !EntriesReversed(x)).ToLookup(x => x.AppliesToDocId);
-        foreach (var o in Docs.Where(d => d.Posted && d.AppliesToDocId == 0))
+        var fixesOf = Docs.PostedCorrections().Where(x => !EntriesReversed(x)).ToLookup(x => x.AppliesToDocId);
+        // 只看有更正单的原单（按编号取，不读全部已过账凭证）。
+        foreach (var o in fixesOf.Select(g => Docs.ById(g.Key.Value)).Where(x => x != null && x.Posted && x.AppliesToDocId == 0).Select(x => x!))
         {
             var fixes = fixesOf[DocId.From(o.Id)].ToList();
             if (fixes.Count == 0) continue;
@@ -420,15 +426,14 @@ public partial class GlBook
             foreach (var f in fixes) set.Add(f.Id);
         }
         // Journals reversed entry by entry ("冲销交易" / "冲销过账记录"): every entry of the document reversed.
-        foreach (var g in Entries.Where(e => e.DocId != 0).GroupBy(e => e.DocId))
-            if (g.All(e => e.Reversed)) set.Add(g.Key);
+        foreach (var id in Entries.FullyReversedDocs()) set.Add(id);
         return set;
     }
 
     /// Hidden by default: entries marked reversed, and entries of documents that cancel out.
     public bool Hidden(GlEntry e, HashSet<int> cancelled) => e.Reversed || (e.DocId != 0 && cancelled.Contains(e.DocId));
     public bool Hidden(Ile e, HashSet<int> cancelled) => cancelled.Contains(e.DocId);
-    public bool Hidden(ValueEntry v, HashSet<int> cancelled) => v.IleNo >= 1 && v.IleNo <= Iles.Count && cancelled.Contains(Iles[v.IleNo - 1].DocId);
+    public bool Hidden(ValueEntry v, HashSet<int> cancelled) => Iles.Find(v.IleNo) is { } ile && cancelled.Contains(ile.DocId);
 
     // ---------- allocation ----------
     /// Split an amount by percentages; the rounding remainder goes to the last share.
@@ -448,10 +453,10 @@ public partial class GlBook
     {
         var date = new DateTime(year, 12, 31);
         CheckPeriodOpen(date);
-        var runs = Registers.Count(r => r.SourceCode == "CLOSEINC" && Entries.Skip(r.From - 1).Take(r.To - r.From + 1).Any(e => e.Date.Year == year));
+        var runs = Registers.OfSource("CLOSEINC").Count(r =>Entries.RangeByNo(r.From, r.To).Any(e => e.Date.Year == year));
         // In LCY and in each parallel currency: an account with a balance in either is closed.
         var slots = M.ParallelCurrencies.Select(p => p.Slot).ToList();
-        var bal = Entries.Where(e => e.Date.Year == year && InfoOf(e.AccountId).IncomeStatement)
+        var bal = Entries.Between(new DateTime(year, 1, 1), new DateTime(year, 12, 31)).Where(e => InfoOf(e.AccountId).IncomeStatement)
             .GroupBy(e => e.AccountId)
             .Select(g => (Acc: g.Key, Bal: g.Sum(e => e.Debit - e.Credit), Par: slots.ToDictionary(s => s, s => g.Sum(e => e.Par(s)))))
             .Where(x => x.Bal != 0 || x.Par.Values.Any(v => v != 0)).ToList();

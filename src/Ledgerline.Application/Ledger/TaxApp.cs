@@ -143,7 +143,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
 
     public IReadOnlyList<VatEntryView> VatEntries(Caller c, DateTime? from, DateTime? to, string? type, string? taxCode, bool? closed, string? doc, string? tag) =>
         exec.Read(c, Permissions.TaxRead, gl =>
-            gl.VatEntries.Where(v => (from == null || v.VatDate >= from) && (to == null || v.VatDate <= to))
+            gl.VatEntries.VatDateBetween(from, to)
                 .Where(v => (type == null || v.Type.Text() == type || v.Type.ToString().Equals(type, StringComparison.OrdinalIgnoreCase))
                     && (taxCode == null || gl.TaxCodeOf(v).Equals(taxCode, StringComparison.OrdinalIgnoreCase))
                     && (closed == null || v.Closed == closed) && (doc == null || v.DocNo == doc) && (tag == null || v.Tags.Contains(tag)))
@@ -169,9 +169,9 @@ public sealed class TaxApp(BookCommandExecutor exec)
     /// 增值税申报报表页的抬头（界面只读）：报表模板、申报期间、默认期间（第一个有增值税分录的未关闭期间，否则最后一个期间，
     /// 再否则工作日期的年份）、工作日期、可选的币种（本位币和各平行币种）。
     public VatStatementPageHead StatementPageHead(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => new VatStatementPageHead(gl.M.VatStatementNames.ToList(), gl.VatPeriods.ToList(),
-            (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed && gl.VatEntries.Any(v => v.VatDate >= p.Start && v.VatDate <= p.End))
-                ?? gl.VatPeriods.LastOrDefault())?.No ?? gl.WorkDate.Year.ToString(),
+        exec.Read(c, Permissions.TaxRead, gl => new VatStatementPageHead(gl.M.VatStatementNames.ToList(), gl.VatPeriods.ScanAll().ToList(),
+            (gl.VatPeriods.ScanAll().FirstOrDefault(p => p.Status != VatPeriodStatus.Closed && gl.VatEntries.VatDateBetween(p.Start, p.End).Any())
+                ?? gl.VatPeriods.Last())?.No ?? gl.WorkDate.Year.ToString(),
             gl.WorkDate, [gl.Company.Currency, .. gl.M.ParallelCurrencies.Select(p => p.Currency)]));
 
     /// 增值税申报报表页的结果（界面只读）：金额的币种和小数位、各行金额。currency 是本位币（或空）时按本位币；
@@ -200,14 +200,14 @@ public sealed class TaxApp(BookCommandExecutor exec)
     // ---------- 申报期间、申报、结转 ----------
 
     public IReadOnlyList<VatPeriodView> Periods(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => gl.VatPeriods.Select(Period).ToList());
+        exec.Read(c, Permissions.TaxRead, gl => gl.VatPeriods.ScanAll().Select(Period).ToList());
 
     public IReadOnlyList<VatPeriodView> CreatePeriods(Caller c, VatPeriodsReq r) =>
         exec.Write(c, Permissions.TaxReturn, ApprovalRequirement.Exempt("期间管理"), AuditAction.TaxVatPeriodsCreated,
             gl => gl.CreateVatPeriods(r.Year).Select(Period).ToList(), _ => $"{r.Year}");
 
     public IReadOnlyList<VatReturnView> Returns(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => gl.VatReturns.Select(Return).ToList());
+        exec.Read(c, Permissions.TaxRead, gl => gl.VatReturns.ScanAll().Select(Return).ToList());
 
     public VatReturnView Return(Caller c, string no) =>
         exec.Read(c, Permissions.TaxRead, gl => Return(gl.Return(no)));
@@ -246,7 +246,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
             : exec.Read(c, Permissions.TaxRead, gl => Settle(gl, gl.SettleVat(r.From, r.To, r.PostingDate ?? r.To, r.DocNo, false)));
 
     public IReadOnlyList<RegisterView> Settlements(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => gl.Registers.Where(x => x.SourceCode == "VATSTMT").Select(x => LedgerViews.Register(gl, x)).ToList());
+        exec.Read(c, Permissions.TaxRead, gl => gl.Registers.OfSource("VATSTMT").Select(x => LedgerViews.Register(gl, x)).ToList());
 
     // ---------- 界面 ----------
 
@@ -254,7 +254,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
     public TaxListData TaxList(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl => new TaxListData(gl.M.Taxes.ToList(),
             gl.M.Taxes.ToDictionary(t => (int)t.Id, t => GlOps.RepText(gl.M, t.Repartition)),
-            gl.M.Taxes.ToDictionary(t => (int)t.Id, t => gl.VatEntries.Count(e => e.TaxId == t.Id) + gl.WhtEntries.Count(e => e.TaxId == t.Id)),
+            gl.M.Taxes.ToDictionary(t => (int)t.Id, t => gl.VatEntries.CountOfTax(t.Id) + gl.WhtEntries.CountOfTax(t.Id)),
             gl.M.Taxes.SelectMany(t => t.Repartition).Select(r => (int)r.AccountId).Where(a => a != 0).Distinct().ToDictionary(a => a, a => gl.M.AccLabel(a))));
 
     /// 增值税分录列表页：按筛选取增值税分录（界面只读）。从增值税报表行钻取时（template / name / line / from / to 都有）
@@ -268,8 +268,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
                 try { return new VatEntryListData(gl.DrillStatement(f.Template, f.Name, f.Line.Value, f.From.Value, f.To.Value, f.Sel ?? "all").ToList(), true, l?.RowNo, l?.Description, null); }
                 catch (ArgumentException e) { return new VatEntryListData([], true, l?.RowNo, l?.Description, e.Message); }
             }
-            return new VatEntryListData(gl.VatEntries.Where(v => (f.No == null || v.No == f.No)
-                    && (f.From == null || v.VatDate >= f.From) && (f.To == null || v.VatDate <= f.To)
+            return new VatEntryListData(gl.VatEntries.VatDateBetween(f.From, f.To).Where(v => (f.No == null || v.No == f.No)
                     && (f.Type == null || v.Type.Text() == f.Type)
                     && (f.TaxCode == null || gl.TaxCodeOf(v).Equals(f.TaxCode, StringComparison.OrdinalIgnoreCase))
                     && (f.Closed == null || v.Closed == (f.Closed == "true"))
@@ -282,14 +281,14 @@ public sealed class TaxApp(BookCommandExecutor exec)
     public VatSettlementPageData SettlementPage(Caller c, string period) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
-            var def = (gl.VatPeriods.FirstOrDefault(p => p.Status != VatPeriodStatus.Closed) ?? gl.VatPeriods.LastOrDefault())?.No ?? "";
-            var per = gl.VatPeriods.FirstOrDefault(p => p.No == period);
-            var regs = gl.Registers.Where(x => x.SourceCode == "VATSTMT").OrderByDescending(x => x.No).ToList();
-            return new VatSettlementPageData(gl.VatPeriods.OrderByDescending(p => p.Start).ToList(), def, per,
+            var def = (gl.VatPeriods.FirstNotClosed() ?? gl.VatPeriods.Last())?.No ?? "";
+            var per = gl.VatPeriods.ByNo(period);
+            var regs = gl.Registers.OfSource("VATSTMT").OrderByDescending(x => x.No).ToList();
+            return new VatSettlementPageData(gl.VatPeriods.OrderedByStartDesc(), def, per,
                 per == null ? null : gl.SettleVat(per.Start, per.End, per.End, null, false),
                 gl.M.AccLabel(gl.M.Vat.SettlementAccountId), gl.M.Vat.SettlementAccountId,
-                regs, regs.ToDictionary(r => (int)r.No, r => gl.Entries.Skip(r.From - 1).Take(r.To - r.From + 1).ToList()),
-                regs.ToDictionary(r => (int)r.No, r => gl.Entries.ElementAtOrDefault(r.From - 1)),
+                regs, regs.ToDictionary(r => (int)r.No, r => gl.Entries.RangeByNo(r.From, r.To).ToList()),
+                regs.ToDictionary(r => (int)r.No, r => gl.Entries.Find(r.From)),
                 gl.M.Taxes.ToDictionary(t => (int)t.Id, t => t.Label), NamesView.Of(gl));
         });
 
@@ -307,28 +306,28 @@ public sealed class TaxApp(BookCommandExecutor exec)
 
     /// 预扣税页默认看的日期：最后一条预扣税分录的日期，没有时为允许过账的第一天。
     public DateTime WhtLastDate(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => gl.WhtEntries.Select(w => (DateTime?)w.Date).Max() ?? gl.AllowFrom);
+        exec.Read(c, Permissions.TaxRead, gl => gl.WhtEntries.MaxDate() ?? gl.AllowFrom);
 
     /// 增值税申报卡片：申报（界面只读）、它的申报期间、报表行、期间内的增值税分录（不含结算）、本位币；没有时为 null。
     public VatReturnCardData? ReturnCard(Caller c, string no) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
-            if (gl.VatReturns.FirstOrDefault(r => r.No == no) is not { } r) return null;
-            return new VatReturnCardData(r, gl.VatPeriods.FirstOrDefault(x => x.No == r.PeriodNo), gl.StatementLines(r.Template, r.Statement),
-                gl.VatEntries.Where(v => v.Type != VatEntryType.Settlement && v.VatDate >= r.Start && v.VatDate <= r.End).ToList(), gl.Company.Currency);
+            if (gl.VatReturns.ByNo(no) is not { } r) return null;
+            return new VatReturnCardData(r, gl.VatPeriods.ByNo(r.PeriodNo), gl.StatementLines(r.Template, r.Statement),
+                gl.VatEntries.VatDateBetween(r.Start, r.End).Where(v => v.Type != VatEntryType.Settlement).ToList(), gl.Company.Currency);
         });
 
     /// 增值税申报列表：新的在前（界面只读）。
     public IReadOnlyList<VatReturn> ReturnList(Caller c) =>
-        exec.Read(c, Permissions.TaxRead, gl => gl.VatReturns.OrderByDescending(r => r.Start).ToList());
+        exec.Read(c, Permissions.TaxRead, gl => gl.VatReturns.ScanAll().OrderByDescending(r => r.Start).ToList());
 
     /// 增值税申报期间列表：新的在前（界面只读），以及每个期间里未结的增值税分录条数（按期间编号）。
     public VatPeriodListData PeriodList(Caller c) =>
         exec.Read(c, Permissions.TaxRead, gl =>
         {
-            var periods = gl.VatPeriods.OrderByDescending(p => p.Start).ToList();
+            var periods = gl.VatPeriods.OrderedByStartDesc();
             return new VatPeriodListData(periods, periods.ToDictionary(p => p.No,
-                p => gl.VatEntries.Count(v => !v.Closed && v.Type != VatEntryType.Settlement && v.VatDate >= p.Start && v.VatDate <= p.End)));
+                p => gl.VatEntries.VatDateBetween(p.Start, p.End).Count(v => !v.Closed && v.Type != VatEntryType.Settlement)));
         });
 
     // ---------- 抄出只读数据 ----------
@@ -387,7 +386,7 @@ public sealed class TaxApp(BookCommandExecutor exec)
     {
         var inv = gl.Doc(r.Invoice);
         var amount = r.Amount ?? (inv != null
-            ? Math.Abs(gl.CvEntries.Where(e => e.DocId == inv.Id && e.DocNo == inv.No).Sum(e => e.Remaining))
+            ? Math.Abs(gl.CvEntries.OfDoc(inv.Id, inv.No).Sum(e => e.Remaining))
             : 0m);
         var currency = inv != null && !string.IsNullOrWhiteSpace(inv.Currency) ? inv.Currency : gl.M.Company.Currency;
         return new PostingApprovalCheck(ApprovalDocType.DirectPayment, r.DocNo ?? r.Invoice, amount, currency);

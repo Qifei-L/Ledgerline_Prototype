@@ -173,18 +173,20 @@ else
     void SaveHeader(CountView c, Func<PhysCountHeaderReq, PhysCountHeaderReq> change)
     {
         _err = null;
-        var req = change(new PhysCountHeaderReq(c.ReasonCode, c.Dept, c.Project, c.OffsetAccount));
-        try { Inventory.SetPhysCountHeader(Book.Me, c.No, req); }
+        var req = change(new PhysCountHeaderReq(c.ReasonCode, c.Dept, c.Project, c.OffsetAccount, _version));
+        try { _version = Inventory.SetPhysCountHeader(Book.Me, c.No, req).Version; }
         catch (Exception ex) { _err = ex.Message; }
     }
 
     string LocName(int id) => _look.Locations.FirstOrDefault(l => l.Id == id).Name ?? "";
 
     AutoSave? _auto;
+    /// 页面载入这张盘点单时的版本；保存时带回去，别人先改过就拒绝。
+    int? _version;
 
     protected override void OnParametersSet()
     {
-        if (_shown != No) { _counted.Clear(); _costs.Clear(); _err = null; _onlyDiff = false; _shown = No; _auto?.Reset(); }
+        if (_shown != No) { _version = null; _counted.Clear(); _costs.Clear(); _err = null; _onlyDiff = false; _shown = No; _auto?.Reset(); }
     }
 
     // ---------- 列表 ----------
@@ -284,6 +286,7 @@ else
     {
         var d = Inventory.PhysCountPage(Book.Me);
         if (d.Counts.FirstOrDefault(c => c.No == No) is not { } c) return null;
+        _version ??= c.Version;
         var lines = c.Lines.Select(l =>
         {
             var item = d.Items.GetValueOrDefault((int)l.ItemId);
@@ -445,7 +448,7 @@ else
         if (LoadCount() is not { } c) return null;
         var changes = Changes(c);
         if (changes.Count == 0) { _counted.Clear(); _costs.Clear(); return null; }
-        try { Inventory.SetPhysCountLines(Book.Me, c.No, changes); }
+        try { _version = Inventory.SetPhysCountLines(Book.Me, c.No, changes, _version).Version; }
         catch (Exception ex) { return ex.Message; }
         _counted.Clear();
         _costs.Clear();
@@ -463,7 +466,7 @@ else
         try
         {
             // 万一还有没存上的实盘数，和过账一起：一处出错整笔退回。
-            postedDocNo = Inventory.SaveAndPostPhysCount(Book.Me, c.No, changes).PostedDocument ?? "";
+            postedDocNo = Inventory.SaveAndPostPhysCount(Book.Me, c.No, changes, _version).PostedDocument ?? "";
         }
         catch (Exception ex) { _err = ex.Message; return; }
         _counted.Clear();

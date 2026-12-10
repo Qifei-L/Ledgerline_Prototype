@@ -12,6 +12,8 @@ public enum RevalDraftStatus { Open, Posted }
 /// 存货重估: header for the whole batch, one line per item.
 public class RevalDraft
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public DateTime Date { get; set; }
@@ -42,12 +44,13 @@ public class RevalDraftLine
 
 public partial class BcMaster
 {
-    public List<RevalDraft> RevalDrafts { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IRevalDraftTable RevalDrafts { get; set; } = new Ledgerline.Domain.Tables.MemRevalDraftTable();
 }
 
 public record RevalDraftLineReq(string Item, decimal NewUnitCost, int? ApplyToIleNo = null);
 public record RevalDraftReq(DateTime Date, string? Location = null, string? ReasonCode = null, string? VarianceAccount = null,
-    List<RevalDraftLineReq>? Lines = null, string? Reason = null, string? Dept = null, string? Project = null, bool UpdateStandardCost = false);
+    List<RevalDraftLineReq>? Lines = null, string? Reason = null, string? Dept = null, string? Project = null, bool UpdateStandardCost = false, int? Version = null);
 
 public static class RevalDraftOps
 {
@@ -83,12 +86,13 @@ public static class RevalDraftOps
         Dictionary<string, string?>? before = null;
         if (string.IsNullOrWhiteSpace(no))
         {
-            d = new RevalDraft { Id = m.NextId(), No = $"{Prefix}-{NextNo(m.RevalDrafts.Select(x => x.No), Prefix):000}" };
+            d = new RevalDraft { Id = m.NextId(), No = $"{Prefix}-{m.RevalDrafts.NextSeq(Prefix):000}" };
             m.RevalDrafts.Add(d);
         }
         else
         {
             d = OpenDraft(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             before = DraftLog.Snap(m, d);
         }
         d.Date = r.Date.Date;
@@ -101,13 +105,13 @@ public static class RevalDraftOps
         d.UpdateStandardCost = r.UpdateStandardCost;
         d.Lines = lines;
         if (before == null) DraftLog.Created(m, Table, d.No);
-        else DraftLog.Changed(m, Table, d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, Table, d.No, before, d); }
         return d;
     }
 
     static RevalDraft OpenDraft(BcMaster m, string no)
     {
-        var d = m.RevalDrafts.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到存货重估：{no}");
+        var d = m.RevalDrafts.ByNo(no) ?? throw new ArgumentException($"找不到存货重估：{no}");
         if (d.Status != RevalDraftStatus.Open) throw new ArgumentException($"{no} 已过账");
         return d;
     }

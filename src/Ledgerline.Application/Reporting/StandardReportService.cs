@@ -39,7 +39,7 @@ public sealed class StandardReportService(
             var defaultFrom = gl.AllowFrom != default
                 ? gl.AllowFrom
                 : new DateTime(bookToday.Year, 1, 1);
-            var maxEntryDate = gl.Entries.Count > 0 ? gl.Entries.Max(e => e.Date) : defaultFrom;
+            var maxEntryDate = gl.Entries.MaxDate() ?? defaultFrom;
             var defaultTo = gl.AllowTo != default
                 ? (maxEntryDate > gl.AllowTo ? maxEntryDate : gl.AllowTo)
                 : (gl.Entries.Count > 0 ? maxEntryDate : bookToday);
@@ -102,12 +102,8 @@ public sealed class StandardReportService(
             new("endingCredit", "Ending Credit", "right", "currency")
         };
 
-        var openingByAcc = gl.Entries.Where(e => e.Date < from)
-            .GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit - e.Credit));
-        var periodDebitByAcc = gl.Entries.Where(e => e.Date >= from && e.Date <= to)
-            .GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Debit));
-        var periodCreditByAcc = gl.Entries.Where(e => e.Date >= from && e.Date <= to)
-            .GroupBy(e => e.AccountId).ToDictionary(g => g.Key, g => g.Sum(e => e.Credit));
+        var openingByAcc = gl.Entries.BalancesAsOf(from.AddTicks(-1));
+        var (periodDebitByAcc, periodCreditByAcc) = gl.Entries.TurnoverByAccount(from, to, true);
 
         var rows = new List<Dictionary<string, object?>>();
         decimal tOpen = 0, tDr = 0, tCr = 0, tNet = 0, tEndDr = 0, tEndCr = 0;
@@ -116,7 +112,7 @@ public sealed class StandardReportService(
                      .Where(a => gl.InfoOf(a.Id).Type == AccType.Posting)
                      .OrderBy(a => a.Code, StringComparer.Ordinal))
         {
-            var accKey = AccountId.From(acc.Id);
+            var accKey = (int)acc.Id;
             var open = Round(openingByAcc.GetValueOrDefault(accKey), dec);
             var dr = Round(periodDebitByAcc.GetValueOrDefault(accKey), dec);
             var cr = Round(periodCreditByAcc.GetValueOrDefault(accKey), dec);
@@ -177,8 +173,8 @@ public sealed class StandardReportService(
                      .Where(a => gl.InfoOf(a.Id).Type == AccType.Posting)
                      .OrderBy(a => a.Code, StringComparer.Ordinal))
         {
-            var open = Round(gl.Entries.Where(e => e.AccountId == acc.Id && e.Date < from).Sum(e => e.Debit - e.Credit), dec);
-            var inPeriod = gl.Entries.Where(e => e.AccountId == acc.Id && e.Date >= from && e.Date <= to)
+            var open = Round(gl.Entries.Balance(acc.Id, from.AddTicks(-1)), dec);
+            var inPeriod = gl.Entries.OfAccount(acc.Id, from, to)
                 .OrderBy(e => e.Date).ThenBy(e => e.No).ToList();
             if (open == 0 && inPeriod.Count == 0) continue;
 
@@ -262,19 +258,20 @@ public sealed class StandardReportService(
         var totals = new Dictionary<string, object?> { ["opening"] = 0m, ["endingBalance"] = 0m };
         foreach (var p in periods) totals[p.Key] = 0m;
 
+        // 按科目 / 期间在数据库里汇总：期初 = 期间开始前的余额，每个月 = 当月净发生额。
+        var openBy = gl.Entries.BalancesAsOf(startMonth.AddTicks(-1));
+        var netBy = periods.Select(p => gl.Entries.NetByAccount(p.Start, p.End, true)).ToList();
         foreach (var acc in gl.M.Accounts
                      .Where(a => gl.InfoOf(a.Id).Type == AccType.Posting)
                      .OrderBy(a => a.Code, StringComparer.Ordinal))
         {
-            var accEntries = gl.Entries.Where(e => e.AccountId == acc.Id).ToList();
-            var open = Round(accEntries.Where(e => e.Date < startMonth).Sum(e => e.Debit - e.Credit), dec);
+            var open = Round(openBy.GetValueOrDefault(acc.Id), dec);
             var periodVals = new decimal[periods.Count];
             var anyActivity = open != 0;
 
             for (var i = 0; i < periods.Count; i++)
             {
-                var p = periods[i];
-                var v = Round(accEntries.Where(e => e.Date >= p.Start && e.Date <= p.End).Sum(e => e.Debit - e.Credit), dec);
+                var v = Round(netBy[i].GetValueOrDefault(acc.Id), dec);
                 periodVals[i] = v;
                 if (v != 0) anyActivity = true;
             }
@@ -369,14 +366,13 @@ public sealed class StandardReportService(
             new("totalCredit", "Total Credit", "right", "currency")
         };
 
-        var byReg = gl.Entries.GroupBy(e => e.RegisterNo).ToDictionary(g => g.Key, g => g.ToList());
         var rows = new List<Dictionary<string, object?>>();
         int totalEntries = 0;
         decimal tDr = 0, tCr = 0;
 
-        foreach (var r in gl.Registers.OrderBy(x => x.No))
+        foreach (var r in gl.Registers.ScanAll().OrderBy(x => x.No))
         {
-            var es = byReg.GetValueOrDefault(r.No) ?? [];
+            var es = gl.Entries.OfRegisterNo(r.No);
             var dt = es.Count > 0 ? es[0].Date : (DateTime?)null;
             if (dt is DateTime d && (d < from || d > to)) continue;
 
@@ -488,7 +484,7 @@ public sealed class StandardReportService(
 
         var sideEntries = gl.CvOf(side).Where(e => e.Date <= asOf).ToList();
         var contactIds = sideEntries.Select(e => e.ContactId)
-            .Union(gl.M.Contacts.Where(c => side == CvSide.Customer ? c.IsCustomer : c.IsVendor).Select(c => c.Id))
+            .Union((side == CvSide.Customer ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).Select(c => c.Id))
             .Distinct();
 
         var rows = new List<Dictionary<string, object?>>();
@@ -525,8 +521,7 @@ public sealed class StandardReportService(
 
         var controlAccounts = (side == CvSide.Customer ? gl.M.CustomerGroups : gl.M.VendorGroups)
             .Select(g => g.AccountId).Where(id => id != 0).Distinct().ToHashSet();
-        var glControlBal = Round(gl.Entries.Where(e => e.Date <= asOf && controlAccounts.Contains(e.AccountId))
-            .Sum(e => e.Debit - e.Credit), dec);
+        var glControlBal = Round(controlAccounts.Sum(a => gl.Entries.Balance(a, asOf)), dec);
 
         var totals = new Dictionary<string, object?>
         {
@@ -563,7 +558,7 @@ public sealed class StandardReportService(
             new("runningBalance", "Running Balance", "right", "currency")
         };
 
-        var contacts = gl.M.Contacts
+        var contacts = gl.M.Contacts.ScanAll()
             .Where(c => (side == CvSide.Customer ? c.IsCustomer : c.IsVendor) && MatchesParty(c, party))
             .OrderBy(c => c.Code, StringComparer.Ordinal)
             .ToList();
@@ -686,7 +681,7 @@ public sealed class StandardReportService(
 
             foreach (var app in apps)
             {
-                var target = gl.CvEntries.FirstOrDefault(x => x.Side == CvSide.Vendor && x.No == app.AppliedEntryNo);
+                var target = gl.CvEntries.OfSide(CvSide.Vendor).FirstOrDefault(x => x.No == app.AppliedEntryNo);
                 var disc = target == null
                     ? 0m
                     : gl.DtlOf(target)
@@ -760,8 +755,8 @@ public sealed class StandardReportService(
                     ["amount"] = r.Amount.HasValue ? Round(r.Amount.Value, dec) : (decimal?)null
                 });
             }
-            var netVat = gl.VatEntries
-                .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed && v.VatDate >= from && v.VatDate <= to)
+            var netVat = gl.VatEntries.VatDateBetween(from, to)
+                .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed)
                 .Sum(v => -v.Amount);
             totals["amount"] = Round(netVat, dec);
             return MakeReport(gl, def, $"Statement: {firstStmt.Template}/{firstStmt.Name} | {from:yyyy-MM-dd} to {to:yyyy-MM-dd}", cols, rows, totals);
@@ -770,8 +765,8 @@ public sealed class StandardReportService(
         // Fallback summary by posting type and tax code when no custom VAT statement template is configured
         decimal tAmt = 0;
         var idx = 10;
-        foreach (var g in gl.VatEntries
-                     .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed && v.VatDate >= from && v.VatDate <= to)
+        foreach (var g in gl.VatEntries.VatDateBetween(from, to)
+                     .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed)
                      .GroupBy(v => (v.Type, Code: gl.TaxCodeOf(v)))
                      .OrderBy(g => g.Key.Type).ThenBy(g => g.Key.Code))
         {
@@ -811,8 +806,8 @@ public sealed class StandardReportService(
         var rows = new List<Dictionary<string, object?>>();
         decimal tNet = 0, tVat = 0, tGross = 0;
 
-        foreach (var v in gl.VatEntries
-                     .Where(v => v.Type == VatEntryType.Sale && !v.Reversed && v.VatDate >= from && v.VatDate <= to)
+        foreach (var v in gl.VatEntries.VatDateBetween(from, to)
+                     .Where(v => v.Type == VatEntryType.Sale && !v.Reversed)
                      .OrderBy(v => v.VatDate).ThenBy(v => v.No))
         {
             var c = gl.M.ContactById(v.ContactId);
@@ -868,8 +863,8 @@ public sealed class StandardReportService(
         var rows = new List<Dictionary<string, object?>>();
         decimal tNet = 0, tVat = 0, tNd = 0, tGross = 0;
 
-        foreach (var v in gl.VatEntries
-                     .Where(v => v.Type == VatEntryType.Purchase && !v.Reversed && v.VatDate >= from && v.VatDate <= to)
+        foreach (var v in gl.VatEntries.VatDateBetween(from, to)
+                     .Where(v => v.Type == VatEntryType.Purchase && !v.Reversed)
                      .OrderBy(v => v.VatDate).ThenBy(v => v.No))
         {
             var c = gl.M.ContactById(v.ContactId);
@@ -928,8 +923,8 @@ public sealed class StandardReportService(
         var rows = new List<Dictionary<string, object?>>();
         decimal tBase = 0, tVat = 0, tNd = 0;
 
-        foreach (var v in gl.VatEntries
-                     .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed && v.VatDate >= from && v.VatDate <= to)
+        foreach (var v in gl.VatEntries.VatDateBetween(from, to)
+                     .Where(v => v.Type != VatEntryType.Settlement && !v.Reversed)
                      .OrderBy(v => v.Type).ThenBy(v => v.VatDate).ThenBy(v => v.No))
         {
             var c = gl.M.ContactById(v.ContactId);
@@ -1047,14 +1042,14 @@ public sealed class StandardReportService(
             new("unitCost", "Unit Cost", "right", "currency")
         };
 
-        var ileByNo = gl.Iles.ToDictionary(i => i.No);
+        var ileByNo = gl.Iles.ScanAll().ToDictionary(i => i.No);
         var rows = new List<Dictionary<string, object?>>();
         decimal tOpenQ = 0, tOpenV = 0, tIncQ = 0, tIncV = 0, tDecQ = 0, tDecV = 0, tEndQ = 0, tEndV = 0;
 
-        foreach (var item in gl.M.Items.Where(i => i.Type == ItemType.Inventory).OrderBy(i => i.No, StringComparer.Ordinal))
+        foreach (var item in gl.M.Items.Inventory().OrderBy(i => i.No, StringComparer.Ordinal))
         {
-            var iles = gl.Iles.Where(e => e.ItemId == item.Id).ToList();
-            var vals = gl.Values.Where(v => v.ItemId == item.Id).ToList();
+            var iles = gl.Iles.OfItem(item.Id).ToList();
+            var vals = gl.Values.OfItem(item.Id).ToList();
 
             var openQ = iles.Where(e => e.Date < from).Sum(e => e.Qty);
             var openV = Round(vals.Where(v => v.ValuationDate < from).Sum(v => v.Amount), dec);
@@ -1120,7 +1115,7 @@ public sealed class StandardReportService(
             new("pendingAdjustment", "Pending Cost Adj.", "right", "currency")
         };
 
-        var valsUpTo = gl.Values.Where(v => v.Date <= asOf).ToList();
+        var valsUpTo = gl.Values.UpTo(asOf).ToList();
         var pendingByAcc = gl.PendingAdjustments()
             .GroupBy(p => p.Acc).ToDictionary(g => g.Key, g => g.Sum(p => p.Diff));
 
@@ -1140,7 +1135,7 @@ public sealed class StandardReportService(
             var acc = gl.M.Acc(accId);
             var actual = Round(valsUpTo.Where(v => v.InvAccountId == accId).Sum(v => v.ActualAmount), dec);
             var expected = Round(valsUpTo.Where(v => v.InvAccountId == accId).Sum(v => v.ExpectedAmount), dec);
-            var glBal = Round(gl.Entries.Where(e => e.AccountId == accId && e.Date <= asOf).Sum(e => e.Debit - e.Credit), dec);
+            var glBal = Round(gl.Entries.Balance(accId, asOf), dec);
             var subTotal = Round(actual + expected, dec);
             var variance = Round(subTotal - glBal, dec);
             var pending = Round(pendingByAcc.GetValueOrDefault(accId), dec);
@@ -1199,7 +1194,7 @@ public sealed class StandardReportService(
             var rows = new List<Dictionary<string, object?>>();
             decimal tEnd = 0, tGl = 0, tDiff = 0;
 
-            foreach (var rec in gl.BankRecs.OrderBy(r => r.Bank).ThenBy(r => r.StatementNo))
+            foreach (var rec in gl.BankRecs.ScanAll().OrderBy(r => r.Bank).ThenBy(r => r.StatementNo))
             {
                 var linesTotal = Round(rec.Lines.Sum(l => l.Amount), dec);
                 var glBal = Round(gl.BankBalanceLcy(rec.BankAccountId, rec.StatementDate), dec);
@@ -1255,7 +1250,7 @@ public sealed class StandardReportService(
         {
             var bal = Round(gl.BankBalance(b.Id, asOf), dec);
             var balLcy = Round(gl.BankBalanceLcy(b.Id, asOf), dec);
-            var open = gl.BankEntries.Count(e => e.BankAccountId == b.Id && e.Open && !e.Reversed && e.Date <= asOf);
+            var open = gl.BankEntries.OfAccount(b.Id).Count(e => e.Open && !e.Reversed && e.Date <= asOf);
             totalLcy += balLcy;
             totalOpen += open;
 
@@ -1347,9 +1342,9 @@ public sealed class StandardReportService(
             new("closingCredit", "Closing Credit", "right", "currency")
         };
 
-        var alreadyClosed = gl.Entries.Any(e => e.Closing && e.Date.Year == year);
-        var pnl = gl.Entries
-            .Where(e => e.Date.Year == year && gl.InfoOf(e.AccountId).IncomeStatement)
+        var alreadyClosed = gl.Entries.AnyClosing(year);
+        var pnl = gl.Entries.Between(new DateTime(year, 1, 1), new DateTime(year, 12, 31))
+            .Where(e => gl.InfoOf(e.AccountId).IncomeStatement)
             .GroupBy(e => e.AccountId)
             .Select(g => (Acc: gl.M.Acc(g.Key), Bal: Round(g.Sum(e => e.Debit - e.Credit), dec)))
             .Where(x => x.Bal != 0)
@@ -1425,9 +1420,9 @@ public sealed class StandardReportService(
             var start = new DateTime(year, m, 1);
             var end = start.AddMonths(1).AddDays(-1);
             var code = $"{year}-{m:00}";
-            var count = gl.Entries.Count(e => e.Date >= start && e.Date <= end);
+            var count = gl.Entries.Between(start, end).Count;
             totalEntries += count;
-            var vatPeriod = gl.VatPeriods.FirstOrDefault(p => p.No == code);
+            var vatPeriod = gl.VatPeriods.ByNo(code);
             var allowed = end >= gl.AllowFrom && start <= gl.AllowTo ? "Open" : "Outside Allow Range";
 
             rows.Add(new Dictionary<string, object?>
@@ -1515,8 +1510,7 @@ public sealed class StandardReportService(
         int tCnt = 0;
         decimal tAct = 0, tExp = 0, tPosted = 0, tUnposted = 0;
 
-        foreach (var g in gl.Values
-                     .Where(v => v.Date >= from && v.Date <= to)
+        foreach (var g in gl.Values.Between(from, to)
                      .GroupBy(v => (v.ItemId, v.InvAccountId)))
         {
             var item = gl.M.ItemById(g.Key.ItemId);
@@ -1572,9 +1566,9 @@ public sealed class StandardReportService(
             new("convertedTotal", "Amount in Parallel Currency", "right", "currency")
         };
 
-        var glEntries = gl.Entries.Where(e => e.Date >= from && e.Date <= to).ToList();
-        var vatEntries = gl.VatEntries.Where(v => v.Type != VatEntryType.Settlement && v.VatDate >= from && v.VatDate <= to).ToList();
-        var whtEntries = gl.WhtEntries.Where(w => w.Date >= from && w.Date <= to).ToList();
+        var glEntries = gl.Entries.Between(from, to).ToList();
+        var vatEntries = gl.VatEntries.VatDateBetween(from, to).Where(v => v.Type != VatEntryType.Settlement).ToList();
+        var whtEntries = gl.WhtEntries.Between(from, to).ToList();
 
         var glAmt = Round(glEntries.Sum(e => e.Debit), dec);
         var vatAmt = Round(vatEntries.Sum(v => Math.Abs(v.Amount)), dec);
@@ -1634,7 +1628,7 @@ public sealed class StandardReportService(
         var rows = new List<Dictionary<string, object?>>();
         int tAll = 0, tPurge = 0, tProt = 0;
 
-        foreach (var g in gl.M.ChangeLog.GroupBy(c => c.Table).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var g in gl.M.ChangeLog.ScanAll().GroupBy(c => c.Table).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
             var isProt = g.Key.Equals("GL_ENTRY", StringComparison.OrdinalIgnoreCase);
             var all = g.Count();

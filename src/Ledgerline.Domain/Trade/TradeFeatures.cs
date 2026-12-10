@@ -81,19 +81,19 @@ public partial class GlBook
         var p = m.PurchaseSetup;
         return f switch
         {
-            TradeFeature.MultiCurrency => few(m.Contacts.Where(c => m.IsForeign(c.Currency)).Select(c => $"往来方 {c.Name}（{c.Currency}）")
+            TradeFeature.MultiCurrency => few(m.Contacts.ScanAll().Where(c => m.IsForeign(c.Currency)).Select(c => $"往来方 {c.Name}（{c.Currency}）")
                 .Concat(m.BankAccounts.Where(b => m.IsForeign(b.Currency)).Select(b => $"银行账户 {b.Code}（{b.Currency}）"))
-                .Concat(CvEntries.Any(e => e.Open && m.IsForeign(e.Currency)) ? ["还有未结清的外币往来分录"] : [])),
+                .Concat(CvEntries.OpenCurrencies().Any(c => m.IsForeign(c)) ? ["还有未结清的外币往来分录"] : [])),
             TradeFeature.PaymentDiscount => few(m.PaymentTermsList.Where(t => t.DiscountPct != 0).Select(t => $"付款条件 {t.Code}（折扣 {t.DiscountPct:0.##}%）")),
             TradeFeature.PaymentTolerance => m.PaymentTolerancePct != 0 || m.MaxPaymentTolerance != 0
                 ? [$"付款容差 {m.PaymentTolerancePct:0.##}% / 最多 {m.MaxPaymentTolerance:N2}（先改成 0）"] : [],
-            TradeFeature.Reminders => few(Reminders.Concat(FinChargeMemos).Where(r => !r.Issued).Select(r => $"未发出的 {r.No}")),
-            TradeFeature.Prepayment => few(m.Orders.Where(o => o.Status == OrderStatus.Open && o.PrepaymentPct > 0).Select(o => $"带预付款的未完成订单 {o.No}")),
-            TradeFeature.Orders => few(m.Orders.Where(o => o.Status == OrderStatus.Open).Select(o => $"未完成订单 {o.No}")
+            TradeFeature.Reminders => few(Reminders.Unissued().Concat(FinChargeMemos.Unissued()).Select(r => $"未发出的 {r.No}")),
+            TradeFeature.Prepayment => few(m.Orders.ScanAll().Where(o => o.Status == OrderStatus.Open && o.PrepaymentPct > 0).Select(o => $"带预付款的未完成订单 {o.No}")),
+            TradeFeature.Orders => few(m.Orders.Open().Select(o => $"未完成订单 {o.No}")
                 .Concat(!s.DefaultShipmentOnInvoice ? ["销售设置「开票时默认自动发货」是关的（关了订单就开不了发票）"] : [])
                 .Concat(!p.ReceiptOnInvoice ? ["采购设置「开票时默认自动收货」是关的（关了订单就开不了发票）"] : [])),
             TradeFeature.PriceLists => m.PriceLines.Count > 0 ? [$"已有 {m.PriceLines.Count} 条价格"] : [],
-            TradeFeature.ReturnOrders => few(m.ReturnOrders.Where(o => o.Status == ReturnOrderStatus.Open).Select(o => $"未完成退货订单 {o.No}")
+            TradeFeature.ReturnOrders => few(m.ReturnOrders.Open().Select(o => $"未完成退货订单 {o.No}")
                 .Concat(!s.ReturnReceiptOnCreditMemo ? ["销售设置「贷项通知单时自动退货收货」是关的"] : [])
                 .Concat(!p.ReturnShipmentOnCreditMemo ? ["采购设置「贷项通知单时自动退货发货」是关的"] : [])),
             _ => []

@@ -144,7 +144,7 @@ public partial class GlBook
 
         foreach (var layer in nonZeroLayers)
         {
-            var ile = Iles[layer.IleNo - 1];
+            var ile = Iles.Get(layer.IleNo);
             var ve = AddValue(doc, ile, r.Date.Date, layer.InventoryAccountId, varCell.Id, layer.RevalDelta, adj: false);
             ve.EntryType = ValueEntryType.Revaluation;
             ve.ValuationDate = r.Date.Date;
@@ -186,12 +186,12 @@ public partial class GlBook
         if (orig.Kind != GlKind.Revaluation || !orig.Posted) throw new ArgumentException($"{no} 不是已过账的存货重估");
         if (CorrectedBy(orig) is { } by) throw new ArgumentException($"{no} 已经被 {by.No} 冲销");
         if (reasonCode != null && M.ReasonCodes.All(x => x.Code != reasonCode)) throw new ArgumentException($"找不到原因代码：{reasonCode}");
-        var vs = Values.Where(v => v.DocNo == orig.No && v.EntryType == ValueEntryType.Revaluation && !v.IsAdjustment).ToList();
+        var vs = Values.OfDocNo(orig.No).Where(v => v.EntryType == ValueEntryType.Revaluation && !v.IsAdjustment).ToList();
         var item = vs.Count > 0 ? M.ItemById(vs[0].ItemId)! : null;
         if (item == null || item.Costing == CostingMethod.Standard)
             throw new ArgumentException($"{no} 改的是标准成本：改之前的标准成本没有记下，不能照原样冲销");
         var cancelled = CancelledDocs();
-        if (Values.FirstOrDefault(v => v.EntryType == ValueEntryType.Revaluation && v.ItemId == item.Id && v.No > vs.Max(x => x.No)
+        if (Values.OfItem(item.Id).FirstOrDefault(v => v.EntryType == ValueEntryType.Revaluation && v.No > vs.Max(x => x.No)
                 && v.DocNo != orig.No && Doc(v.DocNo) is { } later && !cancelled.Contains(later.Id) && later.AppliesToDocId == 0) is { } lv)
             throw new ArgumentException($"{item.Name} 后面还有存货重估 {lv.DocNo}：它是在这次重估的基础上算的，先冲销它");
         CheckPeriodOpen(date.Date);
@@ -206,7 +206,7 @@ public partial class GlBook
         d.RegisterNo = reg.No;
         foreach (var ve in vs)
         {
-            var ile = Iles[ve.IleNo - 1];
+            var ile = Iles.Get(ve.IleNo);
             var rv = AddValue(d, ile, date.Date, ve.InvAccountId, ve.OffsetAccountId, -ve.Amount, false);
             rv.EntryType = ValueEntryType.Revaluation;
             rv.ValuationDate = ve.ValuationDate;
@@ -239,7 +239,7 @@ public partial class GlBook
     /// Computes open inbound layers / location pools as of a revaluation date, strictly respecting costing method & prior revaluations.
     List<OpenLayerState> ComputeOpenLayersAsOf(Item item, DateTime asOf, int? locationId, int? applyToIleNo)
     {
-        var ilesUpTo = (_byItem.GetValueOrDefault(item.Id) ?? [])
+        var ilesUpTo = (ItemList(item.Id) ?? [])
             .Where(e => e.Date <= asOf.Date)
             .ToList();
         if (ilesUpTo.Count == 0) return [];
@@ -253,8 +253,8 @@ public partial class GlBook
             var drainedByInb = new Dictionary<int, (decimal Qty, decimal Cost)>();
             foreach (var app in Applications)
             {
-                var inb = Iles[app.InboundIleNo - 1];
-                var outb = Iles[app.OutboundIleNo - 1];
+                var inb = Iles.Get(app.InboundIleNo);
+                var outb = Iles.Get(app.OutboundIleNo);
                 if (inb.ItemId != item.Id || inb.Date > asOf.Date || outb.Date > asOf.Date) continue;
                 var cur = drainedByInb.GetValueOrDefault(app.InboundIleNo);
                 drainedByInb[app.InboundIleNo] = (cur.Qty + app.Qty, cur.Cost + app.CostAllocated);
@@ -268,7 +268,7 @@ public partial class GlBook
                 var drained = drainedByInb.GetValueOrDefault(inb.No);
                 var remQty = inb.Qty - drained.Qty;
                 if (remQty <= 0m) continue;
-                var inbTotal = Values.Where(v => v.IleNo == inb.No && v.Date <= asOf.Date && v.EntryType != ValueEntryType.Variance).Sum(v => v.Amount);
+                var inbTotal = Values.OfIle(inb.No).Where(v => v.Date <= asOf.Date && v.EntryType != ValueEntryType.Variance).Sum(v => v.Amount);
                 var remVal = inbTotal - drained.Cost;
                 layers.Add(new OpenLayerState(inb.No, inb.LocationId, inb.InvAccountId, remQty, remVal));
             }
@@ -292,8 +292,8 @@ public partial class GlBook
 
             // Compute actual subledger value at this location up to asOf
             var ileSet = locGrp.Select(e => e.No).ToHashSet();
-            var valByAcc = Values
-                .Where(v => v.ItemId == item.Id && v.Date <= asOf.Date && v.EntryType != ValueEntryType.Variance && ileSet.Contains(v.IleNo))
+            var valByAcc = Values.OfItem(item.Id, null, asOf.Date)
+                .Where(v => v.EntryType != ValueEntryType.Variance && ileSet.Contains(v.IleNo))
                 .GroupBy(v => v.InvAccountId)
                 .ToDictionary(g => g.Key, g => g.Sum(v => v.Amount));
 

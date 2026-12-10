@@ -49,7 +49,11 @@ public sealed record ApplicationView(int Application, IReadOnlyList<DtlEntryView
 /// 核销单：往来方、过账日期、摘要、核销分录、要核销到的分录（金额空 = 剩余全部），过账后是哪次核销（Application，未过账为 0）。
 public sealed record ApplicationDocView(int Id, string No, string Side, int? ContactId, string? Contact, string Date, string Memo,
     ApplicationEntryView? Entry, string Status, string? UnappliedDate, int Application, IReadOnlyList<ApplicationDocLineView> Lines,
-    decimal? EntryApplied = null);
+    decimal? EntryApplied = null)
+{
+    /// 版本：每保存一次加 1；保存时带回来，别人先改过就拒绝。
+    public int Version { get; init; } = 1;
+}
 /// 核销单的一行：分录、填的金额（空 = 剩余全部）、过账后实际核销到这条分录的金额。
 public sealed record ApplicationDocLineView(int LineNo, int EntryNo, decimal? Amount, ApplicationEntryView? Entry, decimal? Applied);
 /// 核销单上选分录用：客户 / 供应商分类账分录的单据、日期、到期日、币种、原始和剩余金额、可享付款折扣。
@@ -98,6 +102,8 @@ public sealed record PartyCardData(Contact Contact, DateTime AsOf, GlBook.CvStat
     IReadOnlyDictionary<string, string> Lookups);
 /// 客户 / 供应商列表（界面只读）：工作日期、往来方和统计。
 public sealed record PartyListData(DateTime AsOf, IReadOnlyList<(Contact Contact, GlBook.CvStats Stats)> Rows);
+/// 客户 / 供应商列表的一页：这一页的往来方和统计、符合筛选的总数。
+public sealed record PartyListPageData(DateTime AsOf, IReadOnlyList<(Contact Contact, GlBook.CvStats Stats)> Rows, int Total);
 /// 币种页（界面只读）：本位币、币种、按币种代码的汇率和（未结客户分录数, 未结供应商分录数, 银行账户数）、名称表。
 public sealed record CurrencyPageData(string BaseCurrency, List<Currency> Currencies, IReadOnlyDictionary<string, List<ExchRate>> Rates,
     IReadOnlyDictionary<string, (int OpenCustomer, int OpenVendor, int Banks)> Counts, NamesView Names);
@@ -139,7 +145,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public IReadOnlyList<CurrencyView> Currencies(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => gl.M.Currencies.Select(x => new CurrencyView(x.Id, x.Code, x.Description, x.Decimals,
             gl.M.Code(x.UnrealizedGainsAccId), gl.M.Code(x.RealizedGainsAccId), gl.M.Code(x.UnrealizedLossesAccId), gl.M.Code(x.RealizedLossesAccId),
-            gl.M.ExchRates.Where(r => r.Currency == x.Code).Select(r => RateView(c, r)).ToList())).ToList());
+            gl.M.ExchRates.OfCurrency(x.Code).Select(r => RateView(c, r)).ToList())).ToList());
 
     public string PutCurrency(Caller c, string code, CurrencyReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.FinanceCurrencySaved,
@@ -168,7 +174,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public RateBoardData RateBoard(Caller c, DateTime date) =>
         exec.Read(c, Permissions.SettingsRead, gl => new RateBoardData(gl.Company.Currency, date.Date, gl.M.Currencies.Select(x =>
         {
-            var r = gl.M.ExchRates.Where(y => y.Currency == x.Code && y.StartingDate <= date.Date).MaxBy(y => y.StartingDate);
+            var r = gl.M.ExchRates.LatestOnOrBefore(x.Code, date.Date);
             var v = r == null ? null : RateView(c, r);
             return new RateBoardRow(x.Code, x.Description, r?.Rate, r?.StartingDate, v?.UpdatedAt, v?.Source, r?.Pair.Amount, r?.Pair.Relational);
         }).ToList()));
@@ -180,10 +186,10 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             var x = gl.M.Currencies.FirstOrDefault(y => y.Code == code) ?? throw new ArgumentException($"找不到币种：{code}");
             var view = new CurrencyView(x.Id, x.Code, x.Description, x.Decimals,
                 gl.M.Code(x.UnrealizedGainsAccId), gl.M.Code(x.RealizedGainsAccId), gl.M.Code(x.UnrealizedLossesAccId), gl.M.Code(x.RealizedLossesAccId),
-                gl.M.ExchRates.Where(r => r.Currency == x.Code).OrderByDescending(r => r.StartingDate).Select(r => RateView(c, r)).ToList());
+                gl.M.ExchRates.OfCurrency(x.Code).OrderByDescending(r => r.StartingDate).Select(r => RateView(c, r)).ToList());
             return new CurrencyCardData(view,
-                gl.CvEntries.Count(e => e.Currency == x.Code && e.Open && e.Side == CvSide.Customer),
-                gl.CvEntries.Count(e => e.Currency == x.Code && e.Open && e.Side == CvSide.Vendor),
+                gl.CvEntries.CountOpen(x.Code, CvSide.Customer),
+                gl.CvEntries.CountOpen(x.Code, CvSide.Vendor),
                 gl.M.BankAccounts.Count(b => b.Currency == x.Code));
         });
 
@@ -260,7 +266,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public PartyView SetPartyFinance(Caller c, string name, PartyFinanceReq r) =>
         exec.Write(c, Permissions.SettingsManage, ApprovalRequirement.Exempt("主数据维护"), AuditAction.FinancePartyFinanceChanged, gl =>
         {
-            var x = gl.M.Contacts.FirstOrDefault(k => k.Name == name) ?? throw new ArgumentException($"找不到往来方：{name}");
+            var x = gl.M.Contacts.ByName(name) ?? throw new ArgumentException($"找不到往来方：{name}");
             FinanceOps.SetFinance(gl.M, x, r);
             return Party(gl, x, x.IsCustomer ? CvSide.Customer : CvSide.Vendor);
         }, v => $"{v.Code} {v.Name}");
@@ -268,11 +274,13 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     // ---------- 客户 / 供应商 ----------
 
     public IReadOnlyList<PartyView> Parties(Caller c, CvSide side) =>
-        exec.Read(c, ReadPerm(side), gl => gl.M.Contacts.Where(x => side == CvSide.Customer ? x.IsCustomer : x.IsVendor).Select(x => Party(gl, x, side)).ToList());
+        exec.Read(c, ReadPerm(side), gl => (side == CvSide.Customer ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).Select(x => Party(gl, x, side)).ToList());
 
     public IReadOnlyList<CvEntryView> LedgerEntries(Caller c, CvSide side, string? name, bool? open, DateTime? from, DateTime? to) =>
-        exec.Read(c, ReadPerm(side), gl => gl.CvOf(side)
-            .Where(e => (name == null || gl.M.ContactById(e.ContactId)?.Name == name) && (open == null || e.Open == open)
+        exec.Read(c, ReadPerm(side), gl => (name == null ? gl.CvOf(side)
+                // 按名称筛时只取这些往来方自己的分录（数据库里不必读整个分类账）。
+                : gl.M.Contacts.AllByName(name).SelectMany(x => gl.CvEntries.OfParty(side, x.Id)).OrderBy(e => e.No))
+            .Where(e => (open == null || e.Open == open)
                 && (from == null || e.Date >= from) && (to == null || e.Date <= to))
             .Select(e => LedgerViews.Cv(gl, e)).ToList());
 
@@ -286,7 +294,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     public IReadOnlyList<DtlEntryView> DetailedEntries(Caller c, CvSide side, int? entry) =>
         exec.Read(c, ReadPerm(side), gl =>
-            gl.DtlEntries.Where(x => x.Side == side && (entry == null || x.EntryNo == entry)).Select(x => LedgerViews.Dtl(gl, x)).ToList());
+            gl.DtlEntries.OfSide(side).Where(x => (entry == null || x.EntryNo == entry)).Select(x => LedgerViews.Dtl(gl, x)).ToList());
 
     public UnapplyView Unapply(Caller c, CvSide side, int no, UnapplyReq? r) =>
         exec.Write(c, ApplyPerm(side), ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceApplicationUnapplied,
@@ -331,7 +339,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         {
             var app = gl.PostApplication(r);
             var side = CvText.ParseSide(r.Side);
-            return new ApplicationView(app, gl.DtlEntries.Where(x => x.Side == side && x.ApplicationNo == app).Select(x => LedgerViews.Dtl(gl, x)).ToList());
+            return new ApplicationView(app, gl.DtlEntries.OfApplication(side, app).Select(x => LedgerViews.Dtl(gl, x)).ToList());
         }, v => $"#{r.EntryNo} application {v.Application}");
 
     public PreviewView ApplyPreview(Caller c, ApplyReq r) =>
@@ -342,7 +350,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     /// 这一边的核销单（新的在前）。
     public IReadOnlyList<ApplicationDocView> ApplicationDocs(Caller c, CvSide side) =>
-        exec.Read(c, ReadPerm(side), gl => gl.M.ApplicationDocs.Where(d => d.Side == side)
+        exec.Read(c, ReadPerm(side), gl => gl.M.ApplicationDocs.OfSide(side)
             .OrderByDescending(d => d.Date).ThenByDescending(d => d.No).Select(d => AppDoc(gl, d)).ToList());
 
     /// 一张核销单；读之前先看它是哪一边的，再按那一边的权限读。
@@ -415,7 +423,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     /// 这一边由核销单过账的核销：核销号 → 核销单编号（分录卡片上显示单号用）。
     public IReadOnlyDictionary<int, string> ApplicationDocNos(Caller c, CvSide side) =>
-        exec.Read(c, ReadPerm(side), gl => (IReadOnlyDictionary<int, string>)gl.M.ApplicationDocs
+        exec.Read(c, ReadPerm(side), gl => (IReadOnlyDictionary<int, string>)gl.M.ApplicationDocs.ScanAll()
             .Where(d => d.Side == side && d.Status != ApplicationDocStatus.Open && d.ApplicationNo != 0)
             .GroupBy(d => d.ApplicationNo).ToDictionary(g => g.Key, g => g.First().No));
 
@@ -430,7 +438,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         return new ApplicationDocView(d.Id, d.No, d.Side == CvSide.Customer ? "customer" : "vendor", d.ContactId == 0 ? null : d.ContactId,
             d.ContactId == 0 ? null : gl.M.ContactById(d.ContactId)?.Name, D(d.Date), d.Memo, E(d.EntryNo), d.Status.StatusText(), D(d.UnappliedDate),
             d.ApplicationNo, d.Lines.Select(l => new ApplicationDocLineView(l.LineNo, l.EntryNo, l.Amount, E(l.EntryNo), Applied(l.EntryNo))).ToList(),
-            d.EntryNo == 0 ? null : Applied(d.EntryNo));
+            d.EntryNo == 0 ? null : Applied(d.EntryNo)) with { Version = d.Version };
     }
 
     public PreviewView PaymentPreview(Caller c, WhtPaymentReq r) =>
@@ -439,14 +447,14 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     // ---------- 催款单 / 财务费用通知单 ----------
 
     public IReadOnlyList<ReminderView> Reminders(Caller c) =>
-        exec.Read(c, Permissions.ArRead, gl => gl.Reminders.Select(r => Reminder(gl, r)).ToList());
+        exec.Read(c, Permissions.ArRead, gl => gl.Reminders.ScanAll().Select(r => Reminder(gl, r)).ToList());
 
     public IReadOnlyList<ReminderView> CreateReminders(Caller c, CreateRemindersReq r) =>
         exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt("催款与计息"), AuditAction.FinanceRemindersCreated,
             gl => gl.CreateReminders(r).Select(x => Reminder(gl, x)).ToList(), v => string.Join(", ", v.Select(x => x.No)));
 
     public IReadOnlyList<ReminderView> FinChargeMemos(Caller c) =>
-        exec.Read(c, Permissions.ArRead, gl => gl.FinChargeMemos.Select(r => Reminder(gl, r)).ToList());
+        exec.Read(c, Permissions.ArRead, gl => gl.FinChargeMemos.ScanAll().Select(r => Reminder(gl, r)).ToList());
 
     public IReadOnlyList<ReminderView> CreateFinChargeMemos(Caller c, CreateRemindersReq r) =>
         exec.Write(c, Permissions.ArApply, ApprovalRequirement.Exempt("催款与计息"), AuditAction.FinanceFinanceChargeMemosCreated,
@@ -522,12 +530,12 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, Permissions.BankRead, gl =>
         {
             var bankId = bank == null ? (int?)null : gl.Bank(bank).Id;
-            return gl.BankEntries.Where(e => (bankId == null || e.BankAccountId == bankId) && (open == null || e.Open == open))
+            return gl.BankEntries.Filter(bankId, open, null, null, null, null)
                 .Select(e => LedgerViews.Bank(gl, e)).ToList();
         });
 
     public IReadOnlyList<BankRecView> BankRecs(Caller c) =>
-        exec.Read(c, Permissions.BankRead, gl => gl.BankRecs.Select(r => Rec(gl, r)).ToList());
+        exec.Read(c, Permissions.BankRead, gl => gl.BankRecs.ScanAll().Select(r => Rec(gl, r)).ToList());
 
     public BankRecView NewRec(Caller c, BankRecReq r) =>
         exec.Write(c, Permissions.BankReconcile, ApprovalRequirement.Exempt("核销/对账"), AuditAction.FinanceBankRecCreated,
@@ -588,7 +596,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             gl => Snapshot.CopyAll(gl.AdjustExchRates(r)), v => string.Join(", ", v.Select(x => x.DocNo).Distinct()));
 
     public IReadOnlyList<ExchAdjRegister> ExchAdjRegisters(Caller c) =>
-        exec.Read(c, Permissions.SettingsRead, gl => Snapshot.CopyAll(gl.ExchAdjRegisters));
+        exec.Read(c, Permissions.SettingsRead, gl => Snapshot.CopyAll(gl.ExchAdjRegisters.ScanAll().ToList()));
 
     // ---------- 界面 ----------
 
@@ -608,7 +616,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             var groups = side == CvSide.Customer ? gl.M.CustomerGroups : gl.M.VendorGroups;
             var accs = groups.Select(g => g.AccountId).Distinct().ToList();
             return new AgingDetailView(gl.Aging(side, asOf, days),
-                accs.Select(a => new AccountBalanceLine(gl.M.AccLabel(a), gl.Entries.Where(e => e.AccountId == a && e.Date <= asOf).Sum(e => e.Debit - e.Credit))).ToList());
+                accs.Select(a => new AccountBalanceLine(gl.M.AccLabel(a), gl.Entries.Balance(a, asOf))).ToList());
         });
 
     /// 银行账户卡片：按系统号或编号找；没有时为 null（界面只读）。
@@ -617,9 +625,9 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         {
             var b = (int.TryParse(code, out var bid) ? gl.M.BankById(bid) : null) ?? gl.M.BankAccounts.FirstOrDefault(x => x.Code == code);
             if (b == null) return null;
-            return new BankCardData(b, gl.BankEntries.Where(e => e.BankAccountId == b.Id).ToList(),
-                gl.Entries.Where(e => e.AccountId == b.AccountId).Sum(e => e.Debit - e.Credit),
-                gl.BankRecs.Where(r => r.BankAccountId == b.Id).OrderByDescending(r => r.StatementDate).Select(r => (r, gl.BankCodeOf(r))).ToList());
+            return new BankCardData(b, gl.BankEntries.OfAccount(b.Id).ToList(),
+                gl.Entries.Balance(b.AccountId),
+                gl.BankRecs.OfBankAccount(b.Id).OrderByDescending(r => r.StatementDate).Select(r => (r, gl.BankCodeOf(r))).ToList());
         });
 
     /// 银行账户列表：账户、余额（原币 / 本位币），按总账科目核对（科目、总账余额、银行分录本位币合计）。
@@ -628,15 +636,14 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             gl.M.BankAccounts.ToDictionary(b => (int)b.Id, b => gl.BankBalance(b.Id)),
             gl.M.BankAccounts.ToDictionary(b => (int)b.Id, b => gl.BankBalanceLcy(b.Id)),
             gl.M.BankAccounts.GroupBy(b => b.AccountId).Select(g => new BankCheckLine(gl.M.AccLabel(g.Key),
-                gl.Entries.Where(e => e.AccountId == g.Key).Sum(e => e.Debit - e.Credit), g.Sum(b => gl.BankBalanceLcy(b.Id)))).ToList()));
+                gl.Entries.Balance(g.Key), g.Sum(b => gl.BankBalanceLcy(b.Id)))).ToList()));
 
     /// 银行账户分类账分录列表：筛选后的分录（新的在前），各分录的银行账户编号、同笔过账的客户 / 供应商分录及其核销情况。
     public BankEntryListData BankEntryList(Caller c, string? bank, bool openOnly, DateTime? from, DateTime? to, string? docNo, DateTime? docDate) =>
         exec.Read(c, Permissions.BankRead, gl =>
         {
             var bankFilterId = bank == null ? (int?)null : gl.M.BankAccounts.FirstOrDefault(b => b.Code == bank || b.Id.ToString() == bank)?.Id;
-            var rows = gl.BankEntries.Where(e => (bankFilterId == null || e.BankAccountId == bankFilterId) && (!openOnly || e.Open) && (from == null || e.Date >= from) && (to == null || e.Date <= to)
-                    && (docNo == null || e.DocNo == docNo) && (docDate == null || e.Date == docDate))
+            var rows = gl.BankEntries.Filter(bankFilterId, openOnly ? true : null, from, to, docNo, docDate)
                 .OrderByDescending(e => e.No).ToList();
             var cv = rows.ToDictionary(e => e.No, e => (IReadOnlyList<CvEntry>)gl.CvOfBank(e).ToList());
             var applied = cv.Values.SelectMany(x => x).DistinctBy(e => (e.Side, e.No))
@@ -649,7 +656,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         exec.Read(c, ReadPerm(side), gl =>
         {
             var rows = gl.CvOf(side).OrderByDescending(e => e.No).ToList();
-            return new CvEntryListData(rows, gl.M.Contacts.Where(x => side == CvSide.Customer ? x.IsCustomer : x.IsVendor).ToList(),
+            return new CvEntryListData(rows, (side == CvSide.Customer ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).ToList(),
                 rows.ToDictionary(e => (e.Side, e.No), e => (IReadOnlyList<AppliedPart>)gl.AppliedOf(e).ToList()));
         });
 
@@ -672,18 +679,18 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public DtlEntryListData DtlEntryList(Caller c, CvSide side) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
-            var rows = gl.DtlEntries.Where(x => x.Side == side).OrderByDescending(x => x.No).ToList();
+            var rows = gl.DtlEntries.OfSide(side).OrderByDescending(x => x.No).ToList();
             var others = new Dictionary<int, CvEntry>();
             foreach (var x in rows.Where(x => x.AppliedEntryNo != 0))
                 if (!others.ContainsKey(x.AppliedEntryNo) && gl.CvOrNull(side, x.AppliedEntryNo) is { } o) others[x.AppliedEntryNo] = o;
-            return new DtlEntryListData(rows, gl.M.Contacts.ToList(), others);
+            return new DtlEntryListData(rows, gl.M.Contacts.ScanAll().ToList(), others);
         });
 
     /// 银行对账列表：对账单（未过账的在前、新的在前，界面只读）、各对账单的银行账户编号和未匹配行数。
     public BankRecListData BankRecList(Caller c) =>
         exec.Read(c, Permissions.BankRead, gl =>
         {
-            var recs = gl.BankRecs.OrderBy(r => r.Posted).ThenByDescending(r => r.StatementDate).ToList();
+            var recs = gl.BankRecs.ScanAll().OrderBy(r => r.Posted).ThenByDescending(r => r.StatementDate).ToList();
             return new BankRecListData(recs,
                 recs.ToDictionary(r => r, r => gl.BankCodeOf(r)),
                 recs.ToDictionary(r => r, r => r.Lines.Count(l => gl.LineDifference(r, l) != 0)));
@@ -693,7 +700,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public BankRecCardData? BankRecCard(Caller c, string bank, string no) =>
         exec.Read(c, Permissions.BankRead, gl =>
         {
-            var rec = gl.BankRecs.FirstOrDefault(r => (gl.BankCodeOf(r) == bank || r.BankAccountId.ToString() == bank) && r.StatementNo == no);
+            var rec = gl.BankRecs.OfStatementNo(no).FirstOrDefault(r => gl.BankCodeOf(r) == bank || r.BankAccountId.ToString() == bank);
             if (rec == null) return null;
             var cv = new Dictionary<(CvSide, int), CvEntry>();
             var bankEntries = new Dictionary<int, BankEntry>();
@@ -702,14 +709,14 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             {
                 var side = l.AccountType == "vendor" ? CvSide.Vendor : CvSide.Customer;
                 if (pay) foreach (var n in l.AppliesTo) cv[(side, n)] = gl.Cv(side, n);
-                else foreach (var n in l.BankEntryNos) bankEntries[n] = gl.BankEntries[n - 1];
+                else foreach (var n in l.BankEntryNos) bankEntries[n] = gl.BankEntries.Get(n);
             }
             var glAccounts = rec.Lines.Where(l => l.AccountType == "gl").Select(l => l.AccountNo).Distinct()
                 .ToDictionary(code => code, code => gl.M.Accounts.FirstOrDefault(a => a.Code == code)?.Label);
             return new BankRecCardData(rec, gl.BankById(rec.BankAccountId), rec.Posted ? new List<string>() : gl.RecErrors(rec),
                 rec.Lines.ToDictionary(l => l, l => gl.LineDifference(rec, l)),
                 cv, bankEntries, glAccounts,
-                gl.BankEntries.Where(e => e.BankAccountId == rec.BankAccountId && e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && e.Amount != 0).ToList(),
+                gl.BankEntries.OfAccount(rec.BankAccountId).Where(e => e.Open && !e.Reversed && e.StatementStatus == BankStmtStatus.Open && e.Amount != 0).ToList(),
                 gl.BankBalance(rec.BankAccountId, rec.StatementDate));
         });
 
@@ -732,19 +739,19 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             string Lk(List<GroupCode> list, string code) =>
                 code == "" ? "" : list.FirstOrDefault(g => g.Code == code) is { } g && g.Description != "" ? $"{g.Code} {g.Description}" : code;
             var entries = gl.CvOf(side).Where(e => e.ContactId == x.Id).ToList();
-            var dims = gl.ContactDims.GetValueOrDefault(x.Id);
+            var dims = gl.ContactDims.Get(x.Id);
             var accCodes = new Dictionary<int, string?>();
             if (group != null)
                 foreach (var a in new[] { group.PmtDiscDebitAccId, group.PmtDiscCreditAccId, group.PmtTolDebitAccId, group.PmtTolCreditAccId, group.InterestAccId, group.AddFeeAccId })
                     accCodes[a] = m.Code(a);
             var agent = m.ShippingAgents.FirstOrDefault(a => a.Code == s.ShippingAgent);
             return new PartyCardData(x, asOf, gl.Stats(side, x.Id, asOf), entries.Count, entries.Count(e => e.Open),
-                gl.DtlEntries.Count(d => d.Side == side && d.ContactId == x.Id), gl.Aging(side, asOf).FirstOrDefault(r => r.Contact.Id == x.Id),
-                gl.Reminders.Count(r => r.Issued && r.ContactId == x.Id), gl.FinChargeMemos.Count(r => r.Issued && r.ContactId == x.Id),
+                gl.DtlEntries.CountOfParty(side, x.Id), gl.Aging(side, asOf).FirstOrDefault(r => r.Contact.Id == x.Id),
+                gl.Reminders.CountIssuedOfContact(x.Id), gl.FinChargeMemos.CountIssuedOfContact(x.Id),
                 dims.Dept, dims.Project, m.Company.Currency,
                 group, group == null ? "" : m.AccLabel(group.AccountId), accCodes,
                 m.PaymentTermsList.FirstOrDefault(t => t.Code == x.PaymentTerms), m.Salespeople.FirstOrDefault(p => p.Code == s.PersonCode),
-                s.BillPayToNo == "" ? null : m.Contacts.FirstOrDefault(o => (cust ? o.Cust.No : o.Vend.No) == s.BillPayToNo),
+                s.BillPayToNo == "" ? null : m.Contacts.ScanAll().FirstOrDefault(o => (cust ? o.Cust.No : o.Vend.No) == s.BillPayToNo),
                 m.PaymentMethods.FirstOrDefault(p => p.Code == s.PaymentMethod), agent,
                 m.ReminderTermsList.FirstOrDefault(t => t.Code == x.ReminderTerms), m.FinChargeTermsList.FirstOrDefault(t => t.Code == x.FinChargeTerms),
                 m.ShipmentMethods.FirstOrDefault(g => g.Code == s.ShipmentMethod), m.FiscalPositionById(x.FiscalPositionId),
@@ -757,18 +764,41 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 });
         });
 
-    /// 客户 / 供应商列表：这一边的往来方（界面只读）和各自截至工作日期的统计。
+    /// 客户 / 供应商列表：这一边的往来方（界面只读）和各自截至工作日期的统计。统计一条 SQL 汇总，不是每个往来方两条。
     public PartyListData PartyList(Caller c, CvSide side) =>
         exec.Read(c, ReadPerm(side), gl =>
         {
             var asOf = gl.WorkDate;
-            return new PartyListData(asOf, gl.M.Contacts.Where(x => side == CvSide.Customer ? x.IsCustomer : x.IsVendor)
-                .Select(x => (x, gl.Stats(side, x.Id, asOf))).ToList());
+            var contacts = (side == CvSide.Customer ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).ToList();
+            var stats = gl.StatsOf(side, asOf, contacts.Select(x => (int)x.Id).ToList(), all: true);
+            return new PartyListData(asOf, contacts.Select(x => (x, stats[x.Id])).ToList());
+        });
+
+    /// 客户 / 供应商列表的一页：按编码或名称包含 search 筛（空 = 全部），排序 "name"（追加顺序，默认）或 "balance"（余额大的在前），
+    /// 跳过 skip 个取 take 个，并给出符合条件的总数。筛选、分页在数据库里做；按余额排序时一条 SQL 汇总全部往来方的余额，再只取这一页的往来方。
+    public PartyListPageData PartyListPage(Caller c, CvSide side, string? search, string? sort, int skip, int take) =>
+        exec.Read(c, ReadPerm(side), gl =>
+        {
+            var asOf = gl.WorkDate;
+            var customer = side == CvSide.Customer;
+            var q = search?.Trim() ?? "";
+            skip = Math.Max(0, skip); take = Math.Clamp(take, 1, 500);
+            if (sort != "balance")
+            {
+                var (rows, total) = gl.M.Contacts.Page(customer, q, skip, take);
+                var st = gl.StatsOf(side, asOf, rows.Select(x => (int)x.Id).ToList());
+                return new PartyListPageData(asOf, rows.Select(x => (x, st[x.Id])).ToList(), total);
+            }
+            var ids = gl.M.Contacts.PartyIds(customer, q);
+            var stAll = gl.StatsOf(side, asOf, ids, all: true);
+            var pageIds = ids.Select((id, i) => (id, i)).OrderByDescending(t => stAll[t.id].Balance).ThenBy(t => t.i).Skip(skip).Take(take).Select(t => t.id).ToList();
+            var byId = gl.M.Contacts.ByIds(pageIds).ToDictionary(x => (int)x.Id);
+            return new PartyListPageData(asOf, pageIds.Select(id => (byId[id], stAll[id])).ToList(), ids.Count);
         });
 
     /// 这一边的往来方（客户或供应商，界面只读）。
     public IReadOnlyList<Contact> PartyContacts(Caller c, CvSide side) =>
-        exec.Read(c, ReadPerm(side), gl => gl.M.Contacts.Where(x => side == CvSide.Customer ? x.IsCustomer : x.IsVendor).ToList());
+        exec.Read(c, ReadPerm(side), gl => (side == CvSide.Customer ? gl.M.Contacts.Customers() : gl.M.Contacts.Vendors()).ToList());
 
     /// 往来对账单页：往来方（按系统号，没有时为 null）和它在期间内每个币种的对账单（界面只读）。
     public StatementData StatementDetail(Caller c, CvSide side, int contactId, DateTime from, DateTime to) =>
@@ -780,7 +810,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
 
     /// 催款单 / 财务费用通知单页：已有的单据（新的在前，界面只读）。
     public IReadOnlyList<ReminderDoc> ReminderDocs(Caller c, bool finCharge) =>
-        exec.Read(c, Permissions.ArRead, gl => (finCharge ? gl.FinChargeMemos : gl.Reminders).OrderByDescending(r => r.PostingDate).ToList());
+        exec.Read(c, Permissions.ArRead, gl => (finCharge ? gl.FinChargeMemos : gl.Reminders).ScanAll().OrderByDescending(r => r.PostingDate).ToList());
 
     /// 「预览创建」：截至这天会创建哪些催款单 / 财务费用通知单，算完退回，不保存。
     public IReadOnlyList<ReminderDoc> SuggestReminderDocs(Caller c, bool finCharge, DateTime asOf) =>
@@ -802,10 +832,10 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     /// 币种页（界面只读）：本位币、币种、每个币种的汇率（起始日期新的在前）、未结清的客户 / 供应商分录数和银行账户数（按币种代码）、名称表（科目名）。
     public CurrencyPageData CurrencyPage(Caller c) =>
         exec.Read(c, Permissions.SettingsRead, gl => new CurrencyPageData(gl.Company.Currency, gl.M.Currencies.ToList(),
-            gl.M.Currencies.ToDictionary(x => x.Code, x => gl.M.ExchRates.Where(r => r.Currency == x.Code).OrderByDescending(r => r.StartingDate).ToList()),
-            gl.M.Currencies.ToDictionary(x => x.Code, x => (gl.CvEntries.Count(e => e.Currency == x.Code && e.Open && e.Side == CvSide.Customer),
-                gl.CvEntries.Count(e => e.Currency == x.Code && e.Open && e.Side == CvSide.Vendor), gl.M.BankAccounts.Count(b => b.Currency == x.Code))),
-            NamesView.Of(gl)));
+            gl.M.Currencies.ToDictionary(x => x.Code, x => gl.M.ExchRates.OfCurrency(x.Code).OrderByDescending(r => r.StartingDate).ToList()),
+            gl.M.Currencies.ToDictionary(x => x.Code, x => (gl.CvEntries.CountOpen(x.Code, CvSide.Customer),
+                gl.CvEntries.CountOpen(x.Code, CvSide.Vendor), gl.M.BankAccounts.Count(b => b.Currency == x.Code))),
+            NamesView.OfSetup(gl)));
 
     /// 汇率调整页的行（界面只读）：截至 end 的外币余额和重估差额。
     public IReadOnlyList<ExchAdjLine> ExchAdjLines(Caller c, DateTime end) =>
@@ -817,7 +847,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     public IReadOnlyList<ExchAdjListRow> ExchAdjList(Caller c, DateTime end) =>
         exec.Read(c, Permissions.SettingsRead, gl =>
         {
-            var n = NamesView.Of(gl);
+            var n = NamesView.OfSetup(gl);
             string Acc(int id) => id == 0 ? "（未设）" : n.Acc(id);
             string Offset(string cur, decimal valuation)
             {
@@ -826,14 +856,14 @@ public sealed class FinanceApp(BookCommandExecutor exec)
             }
             int PostAcc(string type, int acc) => type == "银行账户" ? acc : gl.InfoOf(acc).FxValuationAccountId;
             var key = end.Date;
-            var run = gl.ExchAdjRegisters.Where(x => x.EndDate == key).Select(x => x.RegisterNo).Distinct().Count() + 1;
+            var run = gl.ExchAdjRegisters.RunCount(key) + 1;
             var doc = $"FXV-{key:yyyyMMdd}{(run == 1 ? "" : $"-{run}")}";
             var list = new List<ExchAdjListRow>();
             foreach (var p in gl.PendingExchAdj(new ExchAdjReq(key)))
                 list.Add(new("待重估", doc, 0, 0, key, key, key.AddDays(1), p.AccountType, p.Group, p.Currency, p.ValuedIn, Acc(p.PostAccountId),
                     Offset(p.Currency == "" ? p.ValuedIn : p.Currency, p.Now), p.Lines.Sum(l => l.Remaining), p.Lines.Sum(l => l.RemainingLcy), p.Rate,
                     p.Now, p.Posted, p.Now - p.Posted, p.Lines.Count));
-            foreach (var r in gl.ExchAdjRegisters.OrderByDescending(r => r.No))
+            foreach (var r in gl.ExchAdjRegisters.ScanAll().OrderByDescending(r => r.No))
                 list.Add(new("已过账", r.DocNo, r.RegisterNo, r.ReversalRegisterNo, r.PostingDate, r.EndDate, r.ReversalDate, r.AccountType, r.Group, r.Currency,
                     r.ValuedIn == "" ? gl.M.Company.Currency : r.ValuedIn, Acc(PostAcc(r.AccountType, r.AccountId)),
                     Offset(r.Currency == "" ? r.ValuedIn : r.Currency, r.AdjustedAmount), r.AdjustedBase, r.AdjustedBaseLcy, r.Rate,
@@ -853,7 +883,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     // ---------- 抄出只读数据 ----------
 
     static Contact Party(GlBook gl, string name, CvSide side) =>
-        gl.M.Contacts.FirstOrDefault(x => x.Name == name && (side == CvSide.Customer ? x.IsCustomer : x.IsVendor))
+        gl.M.Contacts.ScanAll().FirstOrDefault(x => x.Name == name && (side == CvSide.Customer ? x.IsCustomer : x.IsVendor))
         ?? throw new ArgumentException($"找不到{side.Text()}：{name}");
 
     static PartyView Party(GlBook gl, Contact x, CvSide side)

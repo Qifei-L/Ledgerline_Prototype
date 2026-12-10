@@ -545,12 +545,14 @@ public partial class BcMaster
     public List<GroupCode> InvGroups { get; set; } = new();
     public List<ItemCategory> Categories { get; set; } = new();
     public List<Location> Locations { get; set; } = new();
-    public List<Item> Items { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IItemTable Items { get; set; } = new Ledgerline.Domain.Tables.MemItemTable();
     /// 商品附加费 (Item Charges) and 存货设置 (Inventory Setup).
     public List<ItemCharge> ItemCharges { get; set; } = new();
     public InventorySettings InvSetup { get; set; } = new();
     public List<ItemTemplate> Templates { get; set; } = new();
-    public List<Contact> Contacts { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IContactTable Contacts { get; set; } = new Ledgerline.Domain.Tables.MemContactTable();
     public List<GeneralSetup> GeneralSetups { get; set; } = new();
     public List<InventorySetup> InventorySetups { get; set; } = new();
     /// 纯配置化税种主数据 (Taxes) 与 税务映射规则 (Fiscal Positions).
@@ -563,7 +565,8 @@ public partial class BcMaster
     public List<PartyGroup> BankGroups { get; set; } = new();
     /// 币种 (Currencies) and 货币汇率 (Currency Exchange Rates).
     public List<Currency> Currencies { get; set; } = new();
-    public List<ExchRate> ExchRates { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IExchRateTable ExchRates { get; set; } = new Ledgerline.Domain.Tables.MemExchRateTable();
     /// 付款条件 (Payment Terms), 催款条件 (Reminder Terms), 财务费用条件 (Finance Charge Terms).
     public List<PaymentTerms> PaymentTermsList { get; set; } = new();
     public List<ReminderTerms> ReminderTermsList { get; set; } = new();
@@ -574,13 +577,15 @@ public partial class BcMaster
     /// 来源代码 (Source Codes) and 原因代码 (Reason Codes).
     public List<GroupCode> SourceCodes { get; set; } = new();
     public List<GroupCode> ReasonCodes { get; set; } = new();
-    public List<ChangeLogEntry> ChangeLog { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IChangeLogTable ChangeLog { get; set; } = new Ledgerline.Domain.Tables.MemChangeLogTable();
     /// 总账设置 / 销售与应收设置 / 采购与应付设置 (BC 表 98 / 311 / 312): the book's switches, written by the template when the book is made.
     public Ledgerline.Domain.BcConfig.GlSetup GlSetup { get; set; } = new();
     public Ledgerline.Domain.BcConfig.SalesReceivablesSetup SalesSetup { get; set; } = new();
     public Ledgerline.Domain.BcConfig.PurchasesPayablesSetup PurchaseSetup { get; set; } = new();
     /// 用户过账时间登记 (User Time Register), kept when 总账设置 or the user's setup turns 登记时间 on.
-    public List<TimeRegisterEntry> TimeRegister { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.ITimeRegisterTable TimeRegister { get; set; } = new Ledgerline.Domain.Tables.MemTimeRegisterTable();
     /// The setups above have been written for this book (when it was made, or once for a book made before they lived here).
     public bool SetupsWritten { get; set; }
     /// 模块开关: the modules turned off in this book (none listed = all on). Their documents don't post and their API refuses.
@@ -652,7 +657,7 @@ public partial class BcMaster
     {
         ChangeLog.Add(new ChangeLogEntry
         {
-            No = ChangeLog.Count + 1, Time = Clock ?? DateTime.UtcNow, AtUtc = DateTime.UtcNow,
+            No = ChangeLog.NextNo(), Time = Clock ?? DateTime.UtcNow, AtUtc = DateTime.UtcNow,
             UserId = Actor?.UserId, User = Actor?.Name ?? "", Channel = Actor?.Channel,
             Table = table, Record = record, Field = field, Old = old, New = @new, Type = type
         });
@@ -662,34 +667,38 @@ public partial class BcMaster
 
     public int NextId() => NextIdValue++;
 
+    /// 重置账本（M 换成新的起始数据）时：旧 M 里的数据库表对象（直连模式）保留，内容换成新 M 的起始数据行；内存表照旧用新的。
+    public void KeepDbTables(BcMaster? old)
+    {
+        if (old == null) return;
+        foreach (var p in typeof(BcMaster).GetProperties())
+        {
+            if (!p.CanRead || !p.CanWrite || p.GetIndexParameters().Length > 0) continue;
+            if (p.GetValue(old) is Ledgerline.Domain.Tables.IDbBacked and Ledgerline.Domain.Tables.IRowReplace db
+                && p.GetValue(this) is Ledgerline.Domain.Tables.IRowScan fresh)
+            {
+                db.ReplaceRows(fresh.ScanRows().ToList());
+                p.SetValue(this, db);
+            }
+        }
+    }
+
     // ---------- lookups ----------
     public Account? Acc(int id) => Accounts.FirstOrDefault(a => a.Id == id);
     public string AccLabel(int id) => Acc(id)?.Label ?? "（未设）";
     public int AccByCode(string code) => Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException($"找不到科目：{code}");
-    // Item lookups by id and exact name; grown when items are added, rebuilt after a delete or rename (ItemsChanged).
-    Dictionary<int, Item>? _itemById;
-    Dictionary<string, Item>? _itemByName;
-    int _itemIdxCount = -1;
-    void ItemIndex()
-    {
-        if (_itemIdxCount == Items.Count && _itemById != null) return;
-        // Items are only appended: index just the new ones (a shorter list means a new book: start over).
-        if (_itemById == null || _itemIdxCount > Items.Count) { _itemById = new(); _itemByName = new(); _itemIdxCount = 0; }
-        for (var k = _itemIdxCount; k < Items.Count; k++) { _itemById[Items[k].Id] = Items[k]; _itemByName!.TryAdd(Items[k].Name, Items[k]); }
-        _itemIdxCount = Items.Count;
-    }
-    public Item? ItemById(int id) { ItemIndex(); return _itemById!.GetValueOrDefault(id); }
-    public Item? ItemByName(string name) { ItemIndex(); return _itemByName!.GetValueOrDefault(name); }
+    // Item lookups by id and exact name live in the item table (cached there).
+    public Item? ItemById(int id) => Items.ById(id);
+    public Item? ItemByName(string name) => Items.ByName(name);
     /// After an item is removed or renamed: the lookups start over.
-    public void ItemsChanged() { _itemById = null; _itemByName = null; _itemIdxCount = -1; }
+    public void ItemsChanged() => Items.Changed();
     /// Next free item no.: one past the highest numeric no. (10001 for the first), so a deleted item's no. is never reused.
-    public string NextItemNo() =>
-        (Math.Max(10000, Items.Select(i => long.TryParse(i.No, out var n) ? n : 0).DefaultIfEmpty(0).Max()) + 1).ToString();
+    public string NextItemNo() => Items.NextNo();
 
     /// Items directly in each category, and including everything below it.
     public (Dictionary<string, int> Direct, Dictionary<string, int> Total) CategoryCounts()
     {
-        var direct = Items.Where(i => i.Category != null).GroupBy(i => i.Category!).ToDictionary(g => g.Key, g => g.Count());
+        var direct = Items.ScanAll().Where(i => i.Category != null).GroupBy(i => i.Category!).ToDictionary(g => g.Key, g => g.Count());
         var total = new Dictionary<string, int>();
         foreach (var (code, n) in direct)
             foreach (var c in CategoryPath(code)) total[c] = total.GetValueOrDefault(c) + n;
@@ -722,7 +731,7 @@ public partial class BcMaster
         }
         return path;
     }
-    public Contact? ContactById(int id) => Contacts.FirstOrDefault(c => c.Id == id);
+    public Contact? ContactById(int id) => Contacts.ById(id);
 
     /// 过账一张单据时用的往来方：卡片，换上单据上改的过账组（GlDoc.GenBus / PartyGroup；没改 = 卡片本身）。
     public Contact? PostingContact(GlDoc d)
@@ -799,7 +808,7 @@ public partial class BcMaster
             Accounts.Cast<IMasterEntity>()
                 .Concat(GenBusGroups).Concat(GenProdGroups).Concat(InvGroups)
                 .Concat(Taxes).Concat(FiscalPositions)
-                .Concat(Categories).Concat(Locations).Concat(Items).Concat(ItemCharges).Concat(Templates).Concat(Contacts)
+                .Concat(Categories).Concat(Locations).Concat(Items.ScanAll()).Concat(ItemCharges).Concat(Templates).Concat(Contacts.ScanAll())
                 .Concat(CustomerGroups).Concat(VendorGroups).Concat(BankAccounts).Concat(BankGroups)
                 .Concat(Currencies).Concat(PaymentTermsList).Concat(ReminderTermsList).Concat(FinChargeTermsList)
                 .Concat(SourceCodes).Concat(ReasonCodes).Concat(VatStatementTemplates)
@@ -821,16 +830,16 @@ public partial class BcMaster
             if (s.LocationId == 0 && s.Location != "") s.LocationId = Locations.FirstOrDefault(l => l.Name == s.Location || l.Code == s.Location)?.Id ?? 0;
         }
         foreach (var l in Locations) if (l.Code == "") l.Code = l.Name;
-        foreach (var c in Contacts) if (c.Code == "") c.Code = c.Cust.No != "" ? c.Cust.No : c.Vend.No != "" ? c.Vend.No : $"P{c.Id:00000}";
+        foreach (var c in Contacts.ScanAll()) if (c.Code == "") c.Code = c.Cust.No != "" ? c.Cust.No : c.Vend.No != "" ? c.Vend.No : $"P{c.Id:00000}";
         foreach (var cat in Categories) if (cat.ParentId == null && cat.Parent != null) cat.ParentId = Categories.FirstOrDefault(x => x.Code == cat.Parent)?.Id;
-        foreach (var it in Items) if (it.CategoryId == null && it.Category != null) it.CategoryId = Categories.FirstOrDefault(x => x.Code == it.Category)?.Id;
+        foreach (var it in Items.ScanAll()) if (it.CategoryId == null && it.Category != null) it.CategoryId = Categories.FirstOrDefault(x => x.Code == it.Category)?.Id;
         foreach (var t in Templates) if (t.CategoryId == null && t.Category != null) t.CategoryId = Categories.FirstOrDefault(x => x.Code == t.Category)?.Id;
         foreach (var b in BankAccounts)
         {
             if (b.PostingGroupId == 0 && b.PostingGroup != "") b.PostingGroupId = BankGroups.FirstOrDefault(g => g.Code == b.PostingGroup)?.Id ?? 0;
             if (b.CurrencyId == null && b.Currency != "") b.CurrencyId = Currencies.FirstOrDefault(c => c.Code == b.Currency)?.Id;
         }
-        foreach (var r in ExchRates) if (r.CurrencyId == 0 && r.Currency != "") r.CurrencyId = Currencies.FirstOrDefault(c => c.Code == r.Currency)?.Id ?? 0;
+        foreach (var r in ExchRates.ScanAll()) if (r.CurrencyId == 0 && r.Currency != "") r.CurrencyId = Currencies.FirstOrDefault(c => c.Code == r.Currency)?.Id ?? 0;
     }
 
     static string B(string s) => s == "" ? "（空）" : s;

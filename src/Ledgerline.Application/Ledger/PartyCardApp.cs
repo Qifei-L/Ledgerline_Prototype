@@ -59,7 +59,7 @@ public sealed class PartyCardApp(BookCommandExecutor exec)
             gl => Snapshot.Copy(PartyCardOps.PutLookup(gl.M, table, code, r)), _ => $"{table} / {code}");
 
     static Contact Named(GlBook gl, string name) =>
-        gl.M.Contacts.FirstOrDefault(x => x.Name == name) ?? throw new ArgumentException($"找不到往来方：{name}");
+        gl.M.Contacts.ByName(name) ?? throw new ArgumentException($"找不到往来方：{name}");
 
     static CustomerSideView Customer(PartySide s) => new(
         s.No, N(s.Blocked.Text()), N(s.PersonCode), N(s.ResponsibilityCenter), N(s.ServiceZone), N(s.DocSendingProfile),
@@ -77,7 +77,7 @@ public sealed class PartyCardApp(BookCommandExecutor exec)
 
     static PartyCardView Card(GlBook gl, Contact c)
     {
-        var dims = gl.ContactDims.GetValueOrDefault(c.Id);
+        var dims = gl.ContactDims.Get(c.Id);
         return new PartyCardView(
             c.Name, N(c.Name2), c.SearchName == "" ? c.Name.ToUpperInvariant() : c.SearchName,
             N(c.Address), N(c.Address2), N(c.City), N(c.PostCode), N(c.County), N(c.Country),

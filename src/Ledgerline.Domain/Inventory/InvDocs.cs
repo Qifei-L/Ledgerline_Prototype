@@ -11,6 +11,8 @@ public enum InvDocStatus { Open, Posted }
 /// 一般产品过账组 picks the 存货调整 account from 一般过账设置; the line never picks an account.
 public class InvDoc
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public InvDocKind Kind { get; set; }
@@ -54,6 +56,8 @@ public enum TransferStatus { Open, Shipped, Received }
 /// Two steps: 发货 moves it to the 在途仓库, 收货 moves it from there to 调入.
 public class TransferDoc
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     /// 发货日期 (Shipment Date); one-step transfers post on it.
@@ -91,8 +95,10 @@ public class TransferLine
 
 public partial class BcMaster
 {
-    public List<InvDoc> InvDocs { get; set; } = new();
-    public List<TransferDoc> Transfers { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IInvDocTable InvDocs { get; set; } = new Ledgerline.Domain.Tables.MemInvDocTable();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.ITransferOrderTable Transfers { get; set; } = new Ledgerline.Domain.Tables.MemTransferOrderTable();
 
     /// 存货调整 account for an item under a 一般业务过账组 (the blank group gives the same account as InvAdj).
     public Cell InvAdj(Item i, string genBus) => GenCell(genBus, i.GenProd, g => g.InvAdjAccountId, "存货调整");
@@ -101,10 +107,10 @@ public partial class BcMaster
 public record InvDocLineReq(string Item, decimal Qty, decimal? UnitCost = null, string? Lot = null, string? Serial = null, DateTime? Expiry = null,
     string? Dept = null, string? Project = null);
 public record InvDocReq(string Kind, DateTime Date, string Location, string? GenBus = null, string? ReasonCode = null, string? Memo = null,
-    List<InvDocLineReq>? Lines = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null);
+    List<InvDocLineReq>? Lines = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null, int? Version = null);
 public record TransferLineReq(string Item, decimal Qty, string? Lot = null, string? Serial = null, string? Dept = null, string? Project = null);
 public record TransferReq(DateTime Date, string From, string To, string? Memo = null, List<TransferLineReq>? Lines = null,
-    string? ReasonCode = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null);
+    string? ReasonCode = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null, int? Version = null);
 
 public static class InvDocOps
 {
@@ -146,12 +152,13 @@ public static class InvDocOps
         if (string.IsNullOrWhiteSpace(no))
         {
             var prefix = kind == InvDocKind.Receipt ? "IR" : "IS";
-            d = new InvDoc { Id = m.NextId(), No = $"{prefix}-{NextNo(m.InvDocs.Select(x => x.No), prefix):000}", Kind = kind };
+            d = new InvDoc { Id = m.NextId(), No = $"{prefix}-{m.InvDocs.NextSeq(prefix):000}", Kind = kind };
             m.InvDocs.Add(d);
         }
         else
         {
             d = OpenDoc(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             if (d.Kind != kind) throw new ArgumentException($"{d.No} 是{d.Kind.KindText()}，不能改成{kind.KindText()}");
             before = DraftLog.Snap(m, d);
         }
@@ -164,7 +171,7 @@ public static class InvDocOps
         d.Dept = Blank(r.Dept); d.Project = Blank(r.Project);
         d.Lines = lines;
         if (before == null) DraftLog.Created(m, kind.KindText(), d.No);
-        else DraftLog.Changed(m, kind.KindText(), d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, kind.KindText(), d.No, before, d); }
         return d;
     }
 
@@ -209,7 +216,7 @@ public static class InvDocOps
 
     static InvDoc OpenDoc(BcMaster m, string no)
     {
-        var d = m.InvDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到单据：{no}");
+        var d = m.InvDocs.ByNo(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (d.Status != InvDocStatus.Open) throw new ArgumentException($"{no} 已过账");
         return d;
     }
@@ -285,12 +292,13 @@ public static class InvDocOps
         Dictionary<string, string?>? before = null;
         if (string.IsNullOrWhiteSpace(no))
         {
-            t = new TransferDoc { Id = m.NextId(), No = $"TO-{NextNo(m.Transfers.Select(x => x.No), "TO"):000}" };
+            t = new TransferDoc { Id = m.NextId(), No = $"TO-{m.Transfers.NextSeq("TO"):000}" };
             m.Transfers.Add(t);
         }
         else
         {
             t = OpenTransfer(m, no);
+            DraftVersion.Check(t.Version, r.Version);
             before = DraftLog.Snap(m, t);
         }
         t.Date = r.Date.Date;
@@ -301,12 +309,12 @@ public static class InvDocOps
         t.ReasonCode = reason; t.Dept = Blank(r.Dept); t.Project = Blank(r.Project);
         t.Lines = lines;
         if (before == null) DraftLog.Created(m, "调拨单", t.No);
-        else DraftLog.Changed(m, "调拨单", t.No, before, t);
+        else { t.Version++; DraftLog.Changed(m, "调拨单", t.No, before, t); }
         return t;
     }
 
     static TransferDoc FindTransfer(BcMaster m, string no) =>
-        m.Transfers.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到调拨单：{no}");
+        m.Transfers.ByNo(no) ?? throw new ArgumentException($"找不到调拨单：{no}");
 
     static TransferDoc OpenTransfer(BcMaster m, string no)
     {

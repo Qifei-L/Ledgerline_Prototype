@@ -8,9 +8,11 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Application.Platform;
 
-/// Manages isolated live GlBook instances for all books in memory (no DB persistence yet).
+/// Manages isolated live GlBook instances for all books in memory (json / postgres store modes), or — in direct mode
+/// (store is an IDirectBookStore) — no book is kept: every Read / Write builds a new book from the database inside one transaction.
 /// Each book has an immutable integer Id and an editable business Code.
 /// 账本自己不保存：每本账的快照存储由这里持有，统一入口写完后调 Save，其余整本账的操作（建账、复制、重置、恢复、导入）也在这里或经这里保存。
+/// 所有人拿账本都走 Read / Write（不再有人直接拿到"活账本"）：json / postgres 模式是在活账本上加锁，直连模式是一次一个事务。
 public sealed class MultiBookManager(
     IBookRegistryStore registry,
     ICompanyCatalog templates,
@@ -24,6 +26,18 @@ public sealed class MultiBookManager(
     readonly ConcurrentDictionary<int, GlBook> _liveBooks = new();
     readonly ConcurrentDictionary<int, IBookStore> _stores = new();
     readonly object _createLock = new();
+    /// 直连模式：存储是直连存储。
+    readonly bool _direct = defaultBookStore is IDirectBookStore;
+    /// 直连模式：这个进程里已经确认"账套的数据在库里"的账套（没有就按模板建好存一份）。
+    readonly ConcurrentDictionary<int, bool> _ready = new();
+    /// 直连模式：用默认账本存储的那个账套（它的账本用全部国家的目录，其余账套用只有自己的目录）。
+    int _defaultBookId = -1;
+    readonly AsyncLocal<Frame?> _frame = new();
+
+    /// 直连模式下正在进行的一次操作：同一个异步调用流里再对同一本账 Read / Write 就并入它（和活账本上 lock 可重入一样）。
+    sealed record Frame(int BookId, GlBook Gl, bool Write, Frame? Parent);
+
+    public bool Direct => _direct;
 
     public IReadOnlyList<CompanyDef> Templates => templates.All;
 
@@ -40,6 +54,7 @@ public sealed class MultiBookManager(
         var target = gl.CatalogCode(code);
         if (target == gl.Company.Code && target == store.CurrentCompany) return;
         store.Save(gl);
+        gl.UnbindTables();   // 直连模式：离开的公司的数据库表对象不再用（数据留在库里）；新公司在 TryLoad 里重新绑
         store.CurrentCompany = target;
         gl.UseCompany(target);
         if (!store.TryLoad(gl)) gl.Reset(false);
@@ -57,8 +72,14 @@ public sealed class MultiBookManager(
         return gl;
     }
 
-    IBookStore StoreOf(int bookId) =>
-        _stores.TryGetValue(bookId, out var store) ? store : throw new NotFoundDomainException($"账套没有加载：#{bookId}");
+    IBookStore StoreOf(int bookId)
+    {
+        if (_stores.TryGetValue(bookId, out var store)) return store;
+        // 直连模式：存储只有一个当前公司代码，需要时才造。
+        if (_direct && registry.FindById(bookId) is { } rec)
+            return _stores.GetOrAdd(bookId, _ => storeFactory!.Create(rec.Code)!);
+        throw new NotFoundDomainException($"账套没有加载：#{bookId}");
+    }
 
     public BookRecord? FindRecord(int bookId) => registry.FindById(bookId);
 
@@ -69,39 +90,124 @@ public sealed class MultiBookManager(
         ?? registry.List(includeArchived: false).FirstOrDefault()
         ?? throw new NotFoundDomainException("尚未初始化任何活动账套");
 
-    /// Resolves a live isolated GlBook instance by immutable BookId (lazily instantiating from its template if needed).
-    public GlBook GetLiveBook(int bookId)
+    /// 活账本（json / postgres 模式）：按账套号找，第一次用时按模板建或从库里载入。直连模式没有活账本。
+    GlBook GetLiveBook(int bookId)
     {
         var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
         return _liveBooks.GetOrAdd(rec.Id, _ => BuildGlBook(rec, seedDemoData: true));
     }
 
-    /// 某个已加载的账本对象是哪个账套（按对象本身找，不按公司代码）：页面用的那本账就是启动时登记的那个账套，
-    /// 页面上切换公司只是换了这本账里的内容，账套号不变。找不到返回 null。
-    public int? BookIdOf(GlBook gl) =>
-        _liveBooks.FirstOrDefault(kv => ReferenceEquals(kv.Value, gl)) is { Value: not null } hit ? hit.Key : null;
+    /// 在一本账上读：json / postgres 模式在活账本上加锁；直连模式载入一本新账（可重复读的只读事务，不加锁），用完丢掉。
+    public T Read<T>(int bookId, Func<GlBook, T> f) => Run(bookId, write: false, f);
 
-    public (BookRecord Record, GlBook Book) ResolveBook(int? bookId, string? bookCode)
+    /// 在一本账上写：json / postgres 模式在活账本上加锁；直连模式开事务、按账套加锁、载入一本新账。
+    /// 保存仍由调用方在 f 里调 Save（统一入口就是这样）；f 正常返回后直连模式提交事务，抛异常回滚，什么都不留。
+    public T Write<T>(int bookId, Func<GlBook, T> f) => Run(bookId, write: true, f);
+
+    T Run<T>(int bookId, bool write, Func<GlBook, T> f)
     {
-        BookRecord? rec = null;
-        if (bookId is int id && id > 0)
-            rec = registry.FindById(id) ?? throw new NotFoundDomainException($"账套不存在：#{id}");
-        else if (!string.IsNullOrWhiteSpace(bookCode))
-            rec = registry.FindByCode(bookCode.Trim()) ?? throw new NotFoundDomainException($"账套代码不存在：{bookCode}");
-        else
-            rec = GetDefaultBookRecord();
+        if (!_direct)
+        {
+            var live = GetLiveBook(bookId);
+            lock (live) return f(live);
+        }
 
-        return (rec, GetLiveBook(rec.Id));
+        for (var fr = _frame.Value; fr != null; fr = fr.Parent)
+        {
+            if (fr.BookId != bookId) continue;
+            if (write && !fr.Write) throw new InvalidOperationException($"账套 #{bookId} 正在只读操作里，不能写");
+            return f(fr.Gl);
+        }
+
+        var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
+        EnsureReady(rec);
+        var store = (IDirectBookStore)StoreOf(rec.Id);
+        // 只读操作（含预览 / 试过账）：可重复读的事务里试过账会写行，别的写操作同时提交了同一批行就会冲突（40001 / 23505）。
+        // 只读操作永远回滚、没有副作用，所以冲突时从头再来：不占账套锁，也不会让写操作等预览。
+        // 每次重来换一个新快照；写操作连续提交时一次预览可能连输几次，所以最多 8 次，重试之间按次数等一小会儿（10 ms × 次数 + 随机 0–9 ms）错开。
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return RunOnce(rec, store, write, f); }
+            catch (Exception e) when (!write && attempt < MaxReadAttempts && store.IsConflict(e))
+            {
+                Thread.Sleep(10 * attempt + Random.Shared.Next(10));
+            }
+        }
+    }
+
+    const int MaxReadAttempts = 8;
+
+    T RunOnce<T>(BookRecord rec, IDirectBookStore store, bool write, Func<GlBook, T> f)
+    {
+        var bookId = rec.Id;
+        var gl = NewDirectBook(rec, store);
+        using var op = store.Begin(write);
+        var frame = new Frame(rec.Id, gl, write, _frame.Value);
+        _frame.Value = frame;
+        try
+        {
+            if (!store.TryLoad(gl)) throw new InvalidOperationException($"账套 #{bookId} 的数据载入不了（库里没有，或是旧的快照格式）");
+            var result = f(gl);
+            if (write) op.Commit();
+            return result;
+        }
+        catch
+        {
+            // 失败：这次操作写的数据全部撤销，只有已用掉的号码留下（和一直在内存里的账本一样，失败的过账不退号）。
+            if (write)
+            {
+                try { op.Abandon(gl); }
+                catch { /* 撤销本身出错时事务照样回滚，抛出原来的异常 */ }
+            }
+            throw;
+        }
+        finally { _frame.Value = frame.Parent; }
+    }
+
+    /// 直连模式每次操作用的新账本：只带基础设置，马上被库里的内容盖掉（不用建一遍演示数据）。
+    GlBook NewDirectBook(BookRecord rec, IBookStore store) =>
+        rec.Id == _defaultBookId
+            ? new GlBook(templates, store.CurrentCompany, seedStarterData: false)
+            : new GlBook(SingleCatalogOf(rec, seedDemoData: false), rec.Code, seedStarterData: false);
+
+    /// 直连模式：这个账套的数据在库里了吗？没有（新建的内置账套之外的、或库被清过）就按模板建好存一份。
+    void EnsureReady(BookRecord rec)
+    {
+        if (_ready.ContainsKey(rec.Id)) return;
+        lock (_createLock)
+        {
+            if (_ready.ContainsKey(rec.Id)) return;
+            var store = StoreOf(rec.Id);
+            if (!store.Exists(store.CurrentCompany)) BuildGlBook(rec, seedDemoData: true);
+            _ready[rec.Id] = true;
+        }
+    }
+
+    /// 账套登记（只读）：按账套号 / 代码 / 缺省找账套记录，不碰账本。
+    public BookRecord ResolveRecord(int? bookId, string? bookCode)
+    {
+        if (bookId is int id && id > 0)
+            return registry.FindById(id) ?? throw new NotFoundDomainException($"账套不存在：#{id}");
+        if (!string.IsNullOrWhiteSpace(bookCode))
+            return registry.FindByCode(bookCode.Trim()) ?? throw new NotFoundDomainException($"账套代码不存在：{bookCode}");
+        return GetDefaultBookRecord();
     }
 
     /// 模块开关的前置检查（API 在请求进端点之前调用，还没查用户）：路径上有账套号就按它找，否则按请求头/查询里的账套；
     /// 账套解析不了返回 null，交给端点用自己的话报错。
     public bool? ModuleOn(BookModule mod, int? routeBookId, int? bookId, string? bookCode)
     {
-        GlBook gl;
-        try { gl = routeBookId is { } id ? GetLiveBook(id) : ResolveBook(bookId, bookCode).Book; }
+        int id;
+        try { id = routeBookId is { } rid ? (registry.FindById(rid) ?? throw new NotFoundDomainException($"账套不存在：#{rid}")).Id : ResolveRecord(bookId, bookCode).Id; }
         catch (Exception) { return null; }
-        lock (gl) return gl.M.ModuleOn(mod);
+        if (_direct && !InFrame(id))
+        {
+            // 直连模式：只读 book_setting.modules_off，不载入账本。
+            var rec = registry.FindById(id)!;
+            EnsureReady(rec);
+            return !((IDirectBookStore)StoreOf(id)).ModulesOff().Contains(mod);
+        }
+        return Read(id, gl => gl.M.ModuleOn(mod));
     }
 
     public IReadOnlyList<BookSummaryView> ListBooks(int actorUserId, bool includeArchived = false)
@@ -186,7 +292,7 @@ public sealed class MultiBookManager(
 
             created = registry.Add(rec);
             var live = BuildGlBook(created, seedDemoData: req.SeedDemoData && tpl != null);
-            _liveBooks[created.Id] = live;
+            Remember(created.Id, live);
         }
 
         // Assign creator as owner of the new book
@@ -279,14 +385,12 @@ public sealed class MultiBookManager(
         if (code.Length > 24 || code.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_')))
             throw new ArgumentException("账套代码仅允许 1-24 位字母、数字、连字符或下划线");
 
-        var sourceBook = GetLiveBook(sourceBookId);
-        GlSnapshot snap;
-        lock (sourceBook)
+        var snap = Read(sourceBookId, sourceBook =>
         {
             var json = System.Text.Json.JsonSerializer.Serialize(sourceBook.ToSnapshot());
-            snap = System.Text.Json.JsonSerializer.Deserialize<GlSnapshot>(json)
+            return System.Text.Json.JsonSerializer.Deserialize<GlSnapshot>(json)
                 ?? throw new InvalidOperationException("无法序列化源账套快照");
-        }
+        });
 
         BookRecord created;
         lock (_createLock)
@@ -317,8 +421,8 @@ public sealed class MultiBookManager(
             // 账套登记之后任何一步失败，都要把已经建出来的半成品账套（schema 和管理库里的行）清掉，再把原来的异常抛出去。
             try
             {
-                var targetBook = BuildGlBook(created, seedDemoData: false);
-                lock (targetBook)
+                var built = BuildGlBook(created, seedDemoData: false);
+                WriteNew(created.Id, built, targetBook =>
                 {
                     if (req.IncludeTransactions)
                     {
@@ -348,8 +452,7 @@ public sealed class MultiBookManager(
                     Save(created.Id, targetBook);
                     // 账本快照以外的模块表（固定资产、审批、文件……）：数据库模式下一起复制，json 模式什么都不做。
                     lifecycle?.CopyModuleData(sourceBookId, created.Id, req.IncludeTransactions);
-                }
-                _liveBooks[created.Id] = targetBook;
+                });
             }
             catch
             {
@@ -394,6 +497,7 @@ public sealed class MultiBookManager(
         if (lifecycle is not { Persistent: true }) return;
         _liveBooks.TryRemove(bookId, out _);
         _stores.TryRemove(bookId, out _);
+        _ready.TryRemove(bookId, out _);
         try { lifecycle.DeleteBook(bookId); }
         catch { /* 保留原来的异常 */ }
     }
@@ -422,15 +526,15 @@ public sealed class MultiBookManager(
         access.RequirePermission(actorUserId, bookId, Permissions.BooksManage);
 
         var rec = registry.FindById(bookId) ?? throw new NotFoundDomainException($"账套不存在：#{bookId}");
-        var book = GetLiveBook(bookId);
-        lock (book)
+        Write(bookId, book =>
         {
             book.Reset(empty);
             ApplyCompanyInfo(book, rec);
             Save(bookId, book);
             // 模块表也清空（数据库模式）；json 模式什么都不做。
             lifecycle?.ClearModuleData(bookId);
-        }
+            return 0;
+        });
 
         access.Log(actor, rec.Id, AuditAction.BookReset, rec.Code, empty ? "清空账套业务数据（仅保留基础科目）" : "重置为模板演示数据", true, ip);
         return ToSummary(rec);
@@ -465,7 +569,7 @@ public sealed class MultiBookManager(
         });
 
         if (existingInstance != null) Register(created.Id, existingInstance, defaultBookStore);
-        else _liveBooks[created.Id] = BuildGlBook(created, seedDemoData: true);
+        else Remember(created.Id, BuildGlBook(created, seedDemoData: true));
         return created;
     }
 
@@ -473,13 +577,33 @@ public sealed class MultiBookManager(
     void Register(int bookId, GlBook gl, IBookStore store)
     {
         _stores[bookId] = store;
-        _liveBooks[bookId] = gl;
+        if (_direct) _defaultBookId = bookId;
+        Remember(bookId, gl);
     }
 
-    GlBook BuildGlBook(BookRecord rec, bool seedDemoData)
+    /// 建好 / 登记好的账本：json / postgres 模式放进活账本表；直连模式不留账本，只记下"数据已经在库里"。
+    void Remember(int bookId, GlBook gl)
+    {
+        if (_direct) _ready[bookId] = true;
+        else _liveBooks[bookId] = gl;
+    }
+
+    /// 新建账套的第二步（复制账套用）：json / postgres 模式在刚建好的活账本上做（并从此留着它）；直连模式在新账套上开一次写操作。
+    void WriteNew(int bookId, GlBook built, Action<GlBook> init)
+    {
+        if (_direct)
+        {
+            Write(bookId, gl => { init(gl); return 0; });
+            return;
+        }
+        lock (built) init(built);
+        _liveBooks[bookId] = built;
+    }
+
+    ICompanyCatalog SingleCatalogOf(BookRecord rec, bool seedDemoData)
     {
         var tpl = FindTemplateOrNull(rec.TemplateCode);
-        var singleCatalog = new SingleCompanyCatalog(new CompanyDef(
+        return new SingleCompanyCatalog(new CompanyDef(
             rec.Code,
             rec.Name,
             rec.Country,
@@ -492,21 +616,43 @@ public sealed class MultiBookManager(
             tpl?.AllowTo ?? new DateTime(2026, 12, 31),
             // The template's switch values; an empty book gets the SME values (docs/setup-switches.md).
             tpl != null ? tpl.Setups : Ledgerline.Application.Seeding.SetupSwitches.Sme()));
+    }
 
-        // 注册了账本存储工厂（postgres 模式）：每个账套用自己的存储，库里存过就载入，没有才用模板数据并存一份。
+    GlBook BuildGlBook(BookRecord rec, bool seedDemoData)
+    {
+        var singleCatalog = SingleCatalogOf(rec, seedDemoData);
+
+        // 注册了账本存储工厂（postgres / direct 模式）：每个账套用自己的存储，库里存过就载入，没有才用模板数据并存一份。
         // 没注册就一直是纯内存存储，和以前一样。
-        var external = storeFactory?.Create(rec.Code);
-        IBookStore store = external ?? new InMemoryBookStore { CurrentCompany = rec.Code };
+        IBookStore store;
+        IBookStore? external = null;
+        if (_direct) store = StoreOf(rec.Id);
+        else
+        {
+            external = storeFactory?.Create(rec.Code);
+            store = external ?? new InMemoryBookStore { CurrentCompany = rec.Code };
+            _stores[rec.Id] = store;
+        }
         var gl = new GlBook(singleCatalog, rec.Code);
-        _stores[rec.Id] = store;
         if (external != null && store.TryLoad(gl)) return gl;
         ApplyCompanyInfo(gl, rec);
-        store.Save(gl);
+        store.Save(gl);   // 直连模式：没有进行中的操作，整本写进库里
         return gl;
     }
 
     void SyncCompanyInfo(BookRecord rec)
     {
+        if (_direct)
+        {
+            // 直连模式没有"已加载"的账本：每次都在库里改。
+            Write(rec.Id, book =>
+            {
+                ApplyCompanyInfo(book, rec);
+                Save(rec.Id, book);
+                return 0;
+            });
+            return;
+        }
         if (_liveBooks.TryGetValue(rec.Id, out var book))
         {
             lock (book)
@@ -527,20 +673,28 @@ public sealed class MultiBookManager(
         gl.M.Company.VatDueDay = rec.VatDueDay;
     }
 
+    /// 账套的汇总数字：直连模式用几条聚合查询（不载入账本、不占账套锁）；这本账正在本线程的操作里时用操作里的账本（看得到还没提交的改动）。
+    (int PostedDocs, int Entries, int Taxes, int Contacts, int Items, decimal TotalDebit) CountsOf(BookRecord rec)
+    {
+        if (_direct && !InFrame(rec.Id))
+        {
+            EnsureReady(rec);
+            var c = ((IDirectBookStore)StoreOf(rec.Id)).Counts();
+            return (c.PostedDocs, c.Entries, c.Taxes, c.Contacts, c.Items, c.TotalDebit);
+        }
+        return Read(rec.Id, gl => (gl.Docs.CountPosted(), gl.Entries.Count, gl.M.Taxes.Count, gl.M.Contacts.Count, gl.M.Items.Count, gl.Entries.Totals().Debit));
+    }
+
+    /// 本线程的异步流里有没有一个这本账的操作在进行（直连模式）。
+    bool InFrame(int bookId)
+    {
+        for (var fr = _frame.Value; fr != null; fr = fr.Parent) if (fr.BookId == bookId) return true;
+        return false;
+    }
+
     BookSummaryView ToSummary(BookRecord rec, string? roleCode = null, string? roleName = null)
     {
-        var gl = GetLiveBook(rec.Id);
-        int postedDocs, entries, taxes, contacts, items;
-        decimal totalDebit;
-        lock (gl)
-        {
-            postedDocs = gl.Docs.Count(d => d.Posted);
-            entries = gl.Entries.Count;
-            taxes = gl.M.Taxes.Count;
-            contacts = gl.M.Contacts.Count;
-            items = gl.M.Items.Count;
-            totalDebit = gl.Entries.Sum(e => e.Debit);
-        }
+        var (postedDocs, entries, taxes, contacts, items, totalDebit) = CountsOf(rec);
 
         return new BookSummaryView(
             rec.Id, rec.Code, rec.Name, rec.Country, rec.Currency,

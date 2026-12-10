@@ -138,9 +138,9 @@ public record TaxPaymentReq(string Form, DateTime From, DateTime To, DateTime Da
 
 public partial class GlBook
 {
-    public List<VatEntry> VatEntries { get; } = new();
-    public List<VatReturnPeriod> VatPeriods { get; } = new();
-    public List<VatReturn> VatReturns { get; } = new();
+    public Ledgerline.Domain.Tables.IVatTable VatEntries { get; private set; } = new Ledgerline.Domain.Tables.MemVatTable();
+    public Tables.IVatPeriodTable VatPeriods { get; private set; } = new Tables.MemVatPeriodTable();
+    public Tables.IVatReturnTable VatReturns { get; private set; } = new Tables.MemVatReturnTable();
 
     DateTime Now => BookNow;
 
@@ -150,7 +150,7 @@ public partial class GlBook
     // ---------- posting ----------
     public void CheckVatPeriod(DateTime vatDate)
     {
-        var p = VatPeriods.FirstOrDefault(x => x.Start <= vatDate && vatDate <= x.End);
+        var p = VatPeriods.ForDate(vatDate);
         if (p is { Status: VatPeriodStatus.Closed }) throw new ArgumentException($"增值税日期 {vatDate:yyyy-MM-dd} 所在的申报期间 {p.No} 已关，不能再过账");
     }
 
@@ -163,11 +163,12 @@ public partial class GlBook
         var cur = f != null ? d.Currency : "";
         var (fb, fa, fn) = f != null ? (f.Base, f.Amount, f.NonDeductible) : (v.Base, v.Amount, v.NonDeductible);
         var par = VatParallel(M.ParallelCurrencies, d, vatDate ?? d.Date, cur, (fb, fa, fn), (v.Base, v.Amount, v.NonDeductible));
-        var last = VatEntries.LastOrDefault(x => x.TransactionNo == _txn && x.DocId == d.Id && x.DocNo == d.No && x.Type == v.Type
+        var last = VatEntries.OfTransaction(_txn).LastOrDefault(x => x.DocId == d.Id && x.DocNo == d.No && x.Type == v.Type
             && x.TaxId == v.Tax.Id && x.AccountId == v.AccountId && x.RepIndex == v.RepIndex && x.IsUnrealized == unreal && x.UnrealizedEntryNo == 0
             && x.Currency == cur);
         if (last != null)
         {
+            Dirty(last);
             last.Base += v.Base; last.Amount += v.Amount; last.NonDeductible += v.NonDeductible;
             last.BaseFcy += fb; last.AmountFcy += fa; last.NonDeductibleFcy += fn;
             last.ParBase = ParPlus(last.ParBase, par.Base); last.ParAmount = ParPlus(last.ParAmount, par.Amount);
@@ -178,7 +179,7 @@ public partial class GlBook
         }
         VatEntries.Add(new VatEntry
         {
-            No = VatEntries.Count + 1, PostingDate = d.Date, VatDate = vatDate ?? d.VatDate ?? d.Date, DocId = d.Id, DocNo = d.No, DocType = docType,
+            No = VatEntries.NextNo, PostingDate = d.Date, VatDate = vatDate ?? d.VatDate ?? d.Date, DocId = d.Id, DocNo = d.No, DocType = docType,
             Type = v.Type, Base = v.Base, Amount = v.Amount, NonDeductible = v.NonDeductible,
             Currency = cur, BaseFcy = fb, AmountFcy = fa, NonDeductibleFcy = fn, ParBase = par.Base, ParAmount = par.Amount, ParNonDeductible = par.NonDeductible,
             TaxId = v.Tax.Id, TaxCode = v.Tax.Code, TaxName = v.Tax.Name, AmountType = v.Tax.AmountType,
@@ -274,7 +275,7 @@ public partial class GlBook
 
     void CheckVatReversible(HashSet<int> txns)
     {
-        foreach (var v in VatEntries.Where(v => txns.Contains(v.TransactionNo) && v.Type != VatEntryType.Settlement))
+        foreach (var v in VatEntries.OfTransactions(txns).Where(v => v.Type != VatEntryType.Settlement))
         {
             if (v.Closed) throw new ArgumentException($"税务分录 #{v.No} 已经结算（结算分录 #{v.ClosedByNo}），不能冲销");
             if (v.IsUnrealized && v.RemainingUnrealizedAmount != v.UnrealizedAmount) throw new ArgumentException($"税务分录 #{v.No} 的未实现税额已经实现，不能冲销");
@@ -285,10 +286,10 @@ public partial class GlBook
 
     void ReverseVat(HashSet<int> txns)
     {
-        foreach (var v in VatEntries.Where(v => txns.Contains(v.TransactionNo) && v.Type != VatEntryType.Settlement && !v.Reversed).ToList())
+        foreach (var v in VatEntries.OfTransactions(txns).Where(v => v.Type != VatEntryType.Settlement && !v.Reversed).ToList())
         {
             var r = v.Copy();
-            r.No = VatEntries.Count + 1; r.Base = -v.Base; r.Amount = -v.Amount; r.NonDeductible = -v.NonDeductible;
+            r.No = VatEntries.NextNo; r.Base = -v.Base; r.Amount = -v.Amount; r.NonDeductible = -v.NonDeductible;
             NegateFcyAndPar(r);
             r.UnrealizedBase = -v.UnrealizedBase; r.UnrealizedAmount = -v.UnrealizedAmount;
             r.RemainingUnrealizedBase = 0; r.RemainingUnrealizedAmount = 0; v.RemainingUnrealizedBase = 0; v.RemainingUnrealizedAmount = 0;
@@ -302,7 +303,7 @@ public partial class GlBook
     /// 冲销 of a tax payment (缴税): the settlement entry it wrote and the unrealized tax it realized are its tax entries.
     void CheckTaxPaymentReversible(HashSet<int> txns)
     {
-        foreach (var v in VatEntries.Where(v => txns.Contains(v.TransactionNo)))
+        foreach (var v in VatEntries.OfTransactions(txns))
         {
             if (v.Reversed) throw new ArgumentException($"税务分录 #{v.No} 已冲销");
             if (v.Type != VatEntryType.Settlement && v.UnrealizedEntryNo == 0) throw new ArgumentException($"税务分录 #{v.No} 不是缴税写的分录，不能这样冲销");
@@ -314,19 +315,19 @@ public partial class GlBook
     /// again); the tax it realized mirrored, and the unrealized entries it came from unrealized again.
     void ReverseTaxPaymentVat(HashSet<int> txns)
     {
-        foreach (var v in VatEntries.Where(v => txns.Contains(v.TransactionNo) && !v.Reversed).ToList())
+        foreach (var v in VatEntries.OfTransactions(txns).Where(v => !v.Reversed).ToList())
         {
             var r = v.Copy();
-            r.No = VatEntries.Count + 1; r.Base = -v.Base; r.Amount = -v.Amount; r.NonDeductible = -v.NonDeductible;
+            r.No = VatEntries.NextNo; r.Base = -v.Base; r.Amount = -v.Amount; r.NonDeductible = -v.NonDeductible;
             NegateFcyAndPar(r);
             r.TransactionNo = _txn; r.RegisterNo = _reg?.No ?? 0; r.Reversed = true; r.ReversalOfNo = v.No; r.ReversedByNo = 0;
             VatEntries.Add(r);
             Touch(v); v.Reversed = true; v.ReversedByNo = r.No;
             if (v.Type == VatEntryType.Settlement)
-                foreach (var o in VatEntries.Where(o => o.ClosedByNo == v.No && o.No != v.No).ToList()) { Touch(o); o.Closed = false; o.ClosedByNo = 0; }
+                foreach (var o in VatEntries.ClosedBy(v.No).ToList()) { Touch(o); o.Closed = false; o.ClosedByNo = 0; }
             else if (v.UnrealizedEntryNo != 0)
             {
-                var u = VatEntries[v.UnrealizedEntryNo - 1];
+                var u = VatEntries.Get(v.UnrealizedEntryNo);
                 Touch(u); u.RemainingUnrealizedBase += v.Base; u.RemainingUnrealizedAmount += v.Amount + v.NonDeductible;
             }
         }
@@ -346,20 +347,19 @@ public partial class GlBook
             var tax = M.Tax(u.TaxId)!;
             AddVatEntry(d, docType, new VatDraft(u.Type, tax, u.RemainingUnrealizedBase, u.RealNonDeductible ? 0 : u.RemainingUnrealizedAmount,
                 u.RealNonDeductible ? u.RemainingUnrealizedAmount : 0, u.RealAccountId, u.RepIndex, u.Tags), date);
-            var e = VatEntries[^1];
+            var e = VatEntries.Last()!;
             e.UnrealizedEntryNo = u.No; e.ContactId = u.ContactId; e.VatRegNo = u.VatRegNo;
             u.RemainingUnrealizedBase = 0; u.RemainingUnrealizedAmount = 0;
         }
     }
 
-    public List<VatEntry> PendingAtPayment(GlDoc inv) => VatEntries.Where(v => v.DocId == inv.Id && v.DocNo == inv.No && v.RemainingUnrealizedAmount != 0
+    public List<VatEntry> PendingAtPayment(GlDoc inv) => VatEntries.OfDoc(inv.Id, inv.No).Where(v => v.RemainingUnrealizedAmount != 0
         && M.Tax(v.TaxId)?.Trigger == TaxTrigger.Payment).ToList();
 
     public GlDoc PostTaxPayment(TaxPaymentReq r)
     {
-        var owed = VatEntries.Where(v => v.PaidWith == r.Form && !v.IsUnrealized && !v.Closed && v.Type != VatEntryType.Settlement
-            && v.VatDate >= r.From && v.VatDate <= r.To).ToList();
-        var pending = VatEntries.Where(v => v.RemainingUnrealizedAmount != 0 && v.VatDate >= r.From && v.VatDate <= r.To
+        var owed = VatEntries.VatDateBetween(r.From, r.To).Where(v => v.PaidWith == r.Form && !v.IsUnrealized && !v.Closed && v.Type != VatEntryType.Settlement).ToList();
+        var pending = VatEntries.VatDateBetween(r.From, r.To).Where(v => v.RemainingUnrealizedAmount != 0
             && M.Tax(v.TaxId) is { Trigger: TaxTrigger.TaxPayment } t && t.TaxPaymentForm == r.Form).ToList();
         if (owed.Count == 0 && pending.Count == 0) throw new ArgumentException($"{r.From:yyyy-MM-dd} ~ {r.To:yyyy-MM-dd} 没有要用 {r.Form} 缴的税");
         CheckVatPeriod(r.Date);
@@ -385,7 +385,7 @@ public partial class GlBook
         {
             var s = new VatEntry
             {
-                No = VatEntries.Count + 1, PostingDate = r.Date, VatDate = r.Date, DocId = d.Id, DocNo = d.No, DocType = "缴税", Type = VatEntryType.Settlement,
+                No = VatEntries.NextNo, PostingDate = r.Date, VatDate = r.Date, DocId = d.Id, DocNo = d.No, DocType = "缴税", Type = VatEntryType.Settlement,
                 Base = -owed.Sum(v => v.Base), Amount = -owed.Sum(v => v.Amount), TaxId = owed[0].TaxId, TaxCode = TaxCodeOf(owed[0]), TaxName = owed[0].TaxName,
                 AmountType = owed[0].AmountType, AccountId = owed[0].AccountId, TransactionNo = _txn, RegisterNo = _reg?.No ?? 0, Closed = true, PaidWith = r.Form
             };
@@ -403,9 +403,9 @@ public partial class GlBook
     {
         var d = Doc(no) ?? throw new ArgumentException($"找不到单据：{no}");
         if (d.Kind != GlKind.Journal || !d.Posted || !d.Origin.StartsWith("缴税")) throw new ArgumentException($"{no} 不是已过账的缴税单");
-        var mine = Entries.Where(e => e.DocId.Value == d.Id && e.ReversalOfNo == 0).ToList();
+        var mine = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         var txns = mine.Select(e => e.TransactionNo).Distinct().ToList();
-        if (txns.Count != 1 || Entries.Any(e => e.TransactionNo == txns[0] && e.DocId.Value != d.Id))
+        if (txns.Count != 1 || Entries.AnyOtherDocInTransaction(txns[0], d.Id))
             throw new ArgumentException($"缴税 {no} 和别的单据在同一笔交易里过账：不能单独冲销");
         return ReverseEntries(mine, $"冲销 {d.No}", CorrectionDefault, reason, taxPayment: true);
     }
@@ -432,14 +432,14 @@ public partial class GlBook
     static bool CodeMatch(string code, string filter) => filter == "" || filter.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Contains(code);
 
     public IEnumerable<VatEntry> LineEntries(VatStatementLine l, DateTime from, DateTime to, string selection) =>
-        VatEntries.Where(v => v.Type != VatEntryType.Settlement && v.VatDate >= from && v.VatDate <= to && Selected(v, selection)
+        VatEntries.VatDateBetween(from, to).Where(v => v.Type != VatEntryType.Settlement && Selected(v, selection)
             && (l.PostingType == null || v.Type == l.PostingType)
             && (l.Type == VatStmtLineType.TagTotaling
                 ? TagMatch(v.Tags, l.Tags)
                 : CodeMatch(TaxCodeOf(v), l.TaxCodes)));
 
     public IEnumerable<WhtEntry> LineWhtEntries(VatStatementLine l, DateTime from, DateTime to) => l.Type != VatStmtLineType.TagTotaling ? [] :
-        WhtEntries.Where(w => w.Date >= from && w.Date <= to && TagMatch(w.Tags, l.Tags)
+        WhtEntries.Between(from, to).Where(w => TagMatch(w.Tags, l.Tags)
             && (l.PostingType == null || (l.PostingType == VatEntryType.Sale) == (w.Type == WhtEntryType.Sale)));
 
     /// 增值税报表 in LCY (slot null) or in one parallel currency: then each tax entry's own amount in it (translated at posting, at
@@ -466,7 +466,7 @@ public partial class GlBook
             {
                 VatStmtLineType.VatEntryTotaling or VatStmtLineType.TagTotaling =>
                     LineEntries(l, from, to, selection).Sum(Pick) + LineWhtEntries(l, from, to).Sum(PickWht),
-                VatStmtLineType.AccountTotaling => Entries.Where(e => !e.Closing && e.Date >= from && e.Date <= to && AccountMatches(e, l.AccountTotaling))
+                VatStmtLineType.AccountTotaling => Entries.Between(from, to, withClosing: false).Where(e => AccountMatches(e, l.AccountTotaling))
                     .Sum(e => par != null ? e.Par(par.Slot) : e.Debit - e.Credit),
                 VatStmtLineType.RowTotaling => lines.Where(x => x != l && x.RowNo != "" && RowMatch(x.RowNo, l.RowTotaling)).Sum(x => Calc(x, depth + 1)),
                 VatStmtLineType.Formula => Math.Round(new FormulaEval(l.Formula, row =>
@@ -484,8 +484,7 @@ public partial class GlBook
     /// amounts in LCY, and in another currency only when it was filed in it (returns made before the 申报币种 was removed).
     decimal CarriedBox(string template, string name, DateTime from, string box, string? currency)
     {
-        var prev = VatReturns.Where(r => r.Template == template && r.Statement == name && r.Status == VatReturnStatus.Submitted && r.End < from)
-            .OrderByDescending(r => r.End).FirstOrDefault();
+        var prev = VatReturns.LastSubmittedBefore(template, name, from);
         var line = prev?.Lines.FirstOrDefault(x => x.BoxNo == box);
         if (line == null) return 0;
         if (currency == null || line.AmountLcy == 0) return line.AmountLcy;
@@ -520,18 +519,18 @@ public partial class GlBook
         for (var m = 1; m <= 12; m++)
         {
             var no = $"{year}-{m:00}";
-            if (VatPeriods.Any(p => p.No == no)) continue;
+            if (VatPeriods.ByNo(no) != null) continue;
             var start = new DateTime(year, m, 1);
             var p = new VatReturnPeriod { No = no, Start = start, End = start.AddMonths(1).AddDays(-1), Due = start.AddMonths(1).AddDays(M.Company.VatDueDay - 1) };
             VatPeriods.Add(p);
             made.Add(p);
         }
-        VatPeriods.Sort((a, b) => a.Start.CompareTo(b.Start));
+        VatPeriods.SortByStart();
         return made;
     }
 
-    public VatReturnPeriod VatPeriod(string no) => VatPeriods.FirstOrDefault(p => p.No == no) ?? throw new ArgumentException($"没有增值税申报期间：{no}");
-    public VatReturn Return(string no) => VatReturns.FirstOrDefault(r => r.No == no) ?? throw new ArgumentException($"没有增值税申报：{no}");
+    public VatReturnPeriod VatPeriod(string no) => VatPeriods.ByNo(no) ?? throw new ArgumentException($"没有增值税申报期间：{no}");
+    public VatReturn Return(string no) => VatReturns.ByNo(no) ?? throw new ArgumentException($"没有增值税申报：{no}");
 
     public VatReturn CreateVatReturn(string periodNo, string? template = null, string? statement = null)
     {
@@ -592,8 +591,8 @@ public partial class GlBook
     }
 
     // ---------- Calc. and Post VAT Settlement ----------
-    IEnumerable<VatEntry> Settleable(DateTime from, DateTime to) => VatEntries.Where(v => !v.Closed && v.Type != VatEntryType.Settlement
-        && !v.IsUnrealized && v.PaidWith == "" && v.VatDate >= from && v.VatDate <= to);
+    IEnumerable<VatEntry> Settleable(DateTime from, DateTime to) => VatEntries.VatDateBetween(from, to).Where(v => !v.Closed && v.Type != VatEntryType.Settlement
+        && !v.IsUnrealized && v.PaidWith == "");
 
     public SettleResult SettleVat(DateTime from, DateTime to, DateTime postingDate, string? docNo, bool post)
     {
@@ -623,7 +622,7 @@ public partial class GlBook
                 var first = g.First();
                 var s = new VatEntry
                 {
-                    No = VatEntries.Count + 1, PostingDate = postingDate, VatDate = postingDate, DocNo = no, DocType = "结算", Type = VatEntryType.Settlement,
+                    No = VatEntries.NextNo, PostingDate = postingDate, VatDate = postingDate, DocNo = no, DocType = "结算", Type = VatEntryType.Settlement,
                     Base = -g.Sum(v => v.Base), Amount = -g.Sum(v => v.Amount), TaxId = first.TaxId, TaxCode = g.Key.Code, TaxName = first.TaxName,
                     AmountType = first.AmountType, AccountId = first.AccountId, TransactionNo = _txn, RegisterNo = reg.No, Closed = true
                 };
@@ -631,7 +630,7 @@ public partial class GlBook
                 VatEntries.Add(s);
                 foreach (var v in g) { Touch(v); v.Closed = true; v.ClosedByNo = s.No; }
             }
-            foreach (var p in VatPeriods.Where(p => p.Start >= from && p.End <= to)) { Touch(p); p.Status = VatPeriodStatus.Closed; }
+            foreach (var p in VatPeriods.Within(from, to)) { Touch(p); p.Status = VatPeriodStatus.Closed; }
             Close();
             return new SettleResult(lines, net, reg, no);
         });

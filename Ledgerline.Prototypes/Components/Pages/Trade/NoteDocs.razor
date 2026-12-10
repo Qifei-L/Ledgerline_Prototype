@@ -487,6 +487,37 @@ else
 
     static string TypeText(string t) => t switch { "Item" => "商品", "Charge" => "附加费", _ => "科目" };
 
+    /// 过账后的通知单行（只读）：和列表同一个 DataTable。
+    List<DataCol<DraftNoteLineView>> PostedCols(NoteCardData ctx, string? appliesTo) =>
+    [
+        DataCol<DraftNoteLineView>.Int("line", "行", l => l.LineNo, Id: true, MinWidth: 40),
+        DataCol<DraftNoteLineView>.Text("type", "类型", l => TypeText(l.LineType), MinWidth: 60),
+        DataCol<DraftNoteLineView>.Text("what", Debit ? "商品 / 附加费 / 科目" : "商品 / 科目", l => WhatOf(ctx, l),
+            MinWidth: 220, MaxWidth: 420, Cell: l => PostedWhatCell(l, appliesTo)),
+        DataCol<DraftNoteLineView>.Text("desc", "说明", l => l.Description),
+        DataCol<DraftNoteLineView>.Text("track", "批号 / 序列号", l => string.Join(" ", new[] { l.LotNo, l.SerialNo, l.Expiry, l.VariantCode }.Where(x => !string.IsNullOrEmpty(x)))),
+        DataCol<DraftNoteLineView>.Text("unit", "单位", l => l.UnitOfMeasure, MinWidth: 40),
+        DataCol<DraftNoteLineView>.Number("qty", "数量", l => l.LineType != "Account" ? l.Qty : 0, Format: "0.###", BlankZero: true),
+        DataCol<DraftNoteLineView>.Money("price", "单价", l => l.LineType != "Account" ? l.UnitPrice : 0, Sum: false, BlankZero: true),
+        DataCol<DraftNoteLineView>.Number("disc", "折扣%", l => l.LineDiscountPct, Format: "0.##", BlankZero: true),
+        DataCol<DraftNoteLineView>.Text("tax", "税", l => l.Taxes.Count == 0 ? "不带税" : string.Join("、", l.Taxes), MinWidth: 100),
+        DataCol<DraftNoteLineView>.Money("amount", "金额", l => l.Amount),
+        DataCol<DraftNoteLineView>.Text("dept", "部门", l => l.Dept),
+        DataCol<DraftNoteLineView>.Text("project", "项目", l => l.Project),
+    ];
+
+    static string? WhatOf(NoteCardData ctx, DraftNoteLineView l) => l.LineType switch { "Item" => l.Item, "Charge" => ChargeText(ctx, l.ChargeNo), _ => l.Account };
+
+    RenderFragment PostedWhatCell(DraftNoteLineView l, string? appliesTo) => __builder =>
+    {
+        @(l.LineType switch { "Item" => l.Item, "Charge" => ChargeText(_ctx!, l.ChargeNo), _ => l.Account })
+        @if (l.LineType == "Charge" && (l.AssignMethod != null || l.AssignToDocs.Count > 0))
+        {
+            <MudText Typo="Typo.caption">@MethodLabel(l.AssignMethod)@(l.AssignToDocs.Count > 0 ? $" · {string.Join("、", l.AssignToDocs)}" : "")</MudText>
+        }
+        @if (l.OrigLine is { } ol && appliesTo != null) { <MudText Typo="Typo.caption">@appliesTo 第 @ol 行</MudText> }
+    };
+
     static string ChargeText(NoteCardData ctx, string? no) =>
         no == null ? "" : ctx.Charges.FirstOrDefault(c => c.No == no) is { } c ? $"{c.No} {c.Description}" : no;
 
@@ -560,6 +591,7 @@ else
     string? _draftSide;
     /// The draft being edited: from the address, or set when a new one is first saved.
     string? _no;
+    int? _version;
     AutoSave? _auto;
     NoteTotalsView? _totals;
     PostedNoteView? _posted;
@@ -570,6 +602,7 @@ else
         if (_shown == key) return;
         _shown = key; _err = null; _listCols = null; _links = null; _ctx = null; _draftSide = null;
         _no = No is null or "new" ? null : No;
+        _version = null;
         _auto?.Reset();
         Load();
     }
@@ -580,6 +613,7 @@ else
         _totals = null; _posted = null;
         if (Find() is { } d)
         {
+            _version = d.Version;
             _draftSide = d.Side;
             _date = DateTime.Parse(d.Date);
             _contact = d.Contact; _location = d.Location; _currency = d.Currency; _ext = d.ExternalDocumentNo; _appliesTo = d.AppliesToDocNo;
@@ -862,7 +896,7 @@ else
                 OrigLine: l.OrigLine >= 0 ? l.OrigLine : null, OrigIleNo: l.OrigIleNo != 0 ? l.OrigIleNo : null, Dept: dept, Project: project,
                 LineDiscountPct: l.Disc == 0 ? null : l.Disc);
         }).ToList(),
-        false, _dept, _project, _vatDate, _comment, Debit ? _due : null, _docDate, string.IsNullOrEmpty(_currency) ? null : _rate, _incl, _person, _shipTo, _billTo, _parRates);
+        false, _dept, _project, _vatDate, _comment, Debit ? _due : null, _docDate, string.IsNullOrEmpty(_currency) ? null : _rate, _incl, _person, _shipTo, _billTo, _parRates, _version);
 
     /// AutoSave: save the draft (the first save creates it and gives the page the draft's own address); default prices,
     /// default taxes and units come back onto the page. Returns null when saved, else the reason.
@@ -886,6 +920,7 @@ else
                 l.TaxFromItem = l.Taxes.Count > 0;
             }
         }
+        _version = d.Version;
         if (_no == null)
         {
             _no = d.No;

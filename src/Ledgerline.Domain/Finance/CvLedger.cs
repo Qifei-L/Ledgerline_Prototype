@@ -140,17 +140,21 @@ public record UnapplyReq(DateTime? Date = null);
 
 public partial class GlBook
 {
-    public List<CvEntry> CvEntries { get; } = new();
-    public List<DtlEntry> DtlEntries { get; } = new();
+    public Ledgerline.Domain.Tables.ICvTable CvEntries { get; private set; } = new Ledgerline.Domain.Tables.MemCvTable();
+    public Ledgerline.Domain.Tables.IDtlTable DtlEntries { get; private set; } = new Ledgerline.Domain.Tables.MemDtlTable();
 
     // ---------- undo: everything a posting changes in place can be put back if it fails (or was only a preview) ----------
     readonly List<Action> _undo = new();
     int _depth;
     static readonly MethodInfo Mwc = typeof(object).GetMethod("MemberwiseClone", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
+    /// 直连模式：被 Touch 的行告诉数据库表对象"这一行可能变了"（见 PgAppendTable 的脏行）。
+    public Action<object>? OnTouched { get; set; }
+
     /// Remember an object's fields before changing them.
     internal void Touch<T>(T o) where T : class
     {
+        OnTouched?.Invoke(o);
         var copy = (T)Mwc.Invoke(o, null)!;
         _undo.Add(() =>
         {
@@ -159,9 +163,14 @@ public partial class GlBook
         });
     }
 
+    /// 原地改一行但不要撤销记录（它是这次过账里刚新增的，撤销靠裁掉追加的行）：只告诉数据库表对象这一行变了。
+    internal void Dirty(object o) => OnTouched?.Invoke(o);
+
     internal void OnUndo(Action a) => _undo.Add(a);
 
-    System.Collections.IList[] Appendable() =>
+    static Ledgerline.Domain.Tables.IAppendable L<T>(List<T> l) => new Ledgerline.Domain.Tables.ListAppendable<T>(l);
+
+    Ledgerline.Domain.Tables.IAppendable[] Appendable() =>
         [Docs, Entries, Iles, Values, Registers, VatEntries, CvEntries, DtlEntries, BankEntries, WhtEntries, Reminders, FinChargeMemos, BankRecs, ExchAdjRegisters];
 
     public record BookMark(int[] Counts, int Undo, int Id, Dictionary<GlKind, int> Seq, int Txn, int LastTxn);
@@ -172,15 +181,23 @@ public partial class GlBook
     public void Rollback(BookMark m, bool scalars)
     {
         var lists = Appendable();
-        for (var i = 0; i < lists.Length; i++) while (lists[i].Count > m.Counts[i]) lists[i].RemoveAt(lists[i].Count - 1);
+        for (var i = 0; i < lists.Length; i++) lists[i].TrimTo(m.Counts[i]);
         foreach (var list in _byItem.Values) list.RemoveAll(x => x.No > m.Counts[2]);
         for (var i = _undo.Count - 1; i >= m.Undo; i--) _undo[i]();
         _undo.RemoveRange(m.Undo, _undo.Count - m.Undo);
         if (scalars) { _id = m.Id; _seq.Clear(); foreach (var (k, v) in m.Seq) _seq[k] = v; _txn = m.Txn; _lastTxn = m.LastTxn; }
-        _dtlIdx = null;
         _version++;
-        Applications.Clear();
-        if (Iles.Count > 0) Replay();
+        _apps.Clear(); _appsStale = false;
+        if (_lazyIles) _appsStale = Iles.Count > 0;
+        else if (Iles.Count > 0) Replay();
+    }
+
+    /// 一个异常正在往外抛时回滚：回滚自己也失败（数据库模式下事务已被一条出错的语句中止，回滚要发的 SQL 会得到 25P02「事务已中止」）时，
+    /// 不能让它盖掉原来的异常，否则调用方认不出原来的错误（比如可重复读下的 40001 冲突不会被重试）。
+    void RollbackQuietly(BookMark mark)
+    {
+        try { Rollback(mark, false); }
+        catch { /* 原来的异常更有用，由调用方的 throw 继续往外抛 */ }
     }
 
     /// Run a write as one unit: if ANY exception is thrown (ArgumentException, DomainException, or unexpected),
@@ -191,43 +208,29 @@ public partial class GlBook
         _depth++;
         using var _ = Money.Scope(M.Company.AmountDecimals);
         try { return f(); }
-        catch { Rollback(mark, false); throw; }
+        catch { RollbackQuietly(mark); throw; }
         finally { _depth--; if (_depth == 0) { _undo.Clear(); _parExact = null; } }
     }
 
     // ---------- lookups ----------
-    Dictionary<(CvSide, int), List<DtlEntry>>? _dtlIdx;
-    int _dtlIdxCount;
+    public List<DtlEntry> DtlOf(CvEntry e) => DtlEntries.OfEntry(e.Side, e.No);
 
-    public List<DtlEntry> DtlOf(CvEntry e)
-    {
-        if (_dtlIdx == null || _dtlIdxCount > DtlEntries.Count) { _dtlIdx = new(); _dtlIdxCount = 0; }
-        for (; _dtlIdxCount < DtlEntries.Count; _dtlIdxCount++)
-        {
-            var x = DtlEntries[_dtlIdxCount];
-            if (!_dtlIdx.TryGetValue((x.Side, x.EntryNo), out var l)) _dtlIdx[(x.Side, x.EntryNo)] = l = new();
-            l.Add(x);
-        }
-        return _dtlIdx.GetValueOrDefault((e.Side, e.No)) ?? [];
-    }
-
-    public CvEntry Cv(CvSide side, int no) => CvEntries.FirstOrDefault(e => e.Side == side && e.No == no)
+    public CvEntry Cv(CvSide side, int no) => CvEntries.Find(side, no)
         ?? throw new ArgumentException($"没有{side.Text()}分类账分录 #{no}");
 
-    public IEnumerable<CvEntry> CvOf(CvSide side) => CvEntries.Where(e => e.Side == side);
+    public IEnumerable<CvEntry> CvOf(CvSide side) => CvEntries.OfSide(side);
 
     public decimal RemainingAt(CvEntry e, DateTime asOf) => DtlOf(e).Where(x => x.Date <= asOf).Sum(x => x.Amount);
     public decimal RemainingLcyAt(CvEntry e, DateTime asOf) => DtlOf(e).Where(x => x.Date <= asOf).Sum(x => x.AmountLcy);
 
     /// The contact's balance in LCY (all entries, or up to a date).
     public decimal BalanceLcy(CvSide side, int contactId, DateTime? asOf = null) =>
-        CvEntries.Where(e => e.Side == side && e.ContactId == contactId).Sum(e => asOf is { } d ? RemainingLcyAt(e, d) : e.RemainingLcy);
+        CvEntries.OfParty(side, contactId).Sum(e => asOf is { } d ? RemainingLcyAt(e, d) : e.RemainingLcy);
 
     /// After loading: Remaining amounts from the detailed entries.
     void RecalcRemaining()
     {
-        _dtlIdx = null;
-        foreach (var e in CvEntries)
+        foreach (var e in CvEntries.ScanAll())
         {
             var d = DtlOf(e);
             e.Remaining = d.Sum(x => x.Amount);
@@ -279,7 +282,7 @@ public partial class GlBook
         var group = side == CvSide.Customer ? c.CustomerGroup ?? "" : c.VendorGroup ?? "";
         var e = new CvEntry
         {
-            No = CvEntries.Count(x => x.Side == side) + 1, Side = side, ContactId = c.Id, Date = d.Date, DocumentDate = d.DocumentDate, Salesperson = d.Salesperson,
+            No = CvEntries.NextNo(side), Side = side, ContactId = c.Id, Date = d.Date, DocumentDate = d.DocumentDate, Salesperson = d.Salesperson,
             DocType = type, DocNo = d.No, DocId = d.Id,
             ExtDocNo = d.ExtDocNo, Description = description, Currency = d.Currency, Rate = d.Rate, AdjustedRate = d.Rate,
             Amount = amount, AmountLcy = amountLcy, DueDate = due ?? d.Date, PmtDiscDate = discDate, PaymentTerms = d.PaymentTerms,
@@ -307,7 +310,7 @@ public partial class GlBook
         e.RemainingLcy += lcy;
         var x = new DtlEntry
         {
-            No = DtlEntries.Count + 1, Side = e.Side, EntryNo = e.No, Type = t, Date = date, DocType = docType, DocNo = docNo, Currency = e.Currency,
+            No = DtlEntries.NextNo, Side = e.Side, EntryNo = e.No, Type = t, Date = date, DocType = docType, DocNo = docNo, Currency = e.Currency,
             Amount = amount, AmountLcy = lcy, ContactId = e.ContactId, AppliedEntryNo = applied, ApplicationNo = app, TransactionNo = _txn,
             RegisterNo = _reg?.No ?? 0, InitialDueDate = e.DueDate, InitialDocType = e.DocType, ControlAccountId = e.AccountId, OffsetAccountId = offset,
             Parallel = Clean(par)
@@ -342,7 +345,7 @@ public partial class GlBook
 
     decimal UnrealizedOf(CvEntry e) => DtlOf(e).Where(x => x.Type is DtlType.UnrealizedGain or DtlType.UnrealizedLoss).Sum(x => x.AmountLcy);
 
-    int NextApplicationNo() => DtlEntries.Select(x => x.ApplicationNo).DefaultIfEmpty(0).Max() + 1;
+    int NextApplicationNo() => DtlEntries.NextApplicationNo();
 
     // ---------- application ----------
     /// Apply the applying entry (and other entries of its sign) to entries of the opposite sign, oldest first.
@@ -377,7 +380,7 @@ public partial class GlBook
                 if (n == applying) total += a;
                 else if (o == applying) total += a + x;
             }
-        if (total == 0 && DtlEntries.All(x => x.ApplicationNo != appNo)) throw new ArgumentException("没有可以核销的金额（方向相反、未结清的分录才能互相核销）");
+        if (total == 0 && !DtlEntries.AnyOfApplication(appNo)) throw new ArgumentException("没有可以核销的金额（方向相反、未结清的分录才能互相核销）");
         return total;
     }
 
@@ -500,7 +503,7 @@ public partial class GlBook
     void RealizeVatPart(GlDoc d, CvEntry e, decimal applied, bool closing, DateTime date, int appNo)
     {
         if (e.DocId == 0 || e.Amount == 0) return;
-        var pending = VatEntries.Where(v => v.DocId == e.DocId && v.DocNo == e.DocNo && v.RemainingUnrealizedAmount != 0 && v.UnrealizedEntryNo == 0
+        var pending = VatEntries.OfDoc(e.DocId, e.DocNo).Where(v => v.RemainingUnrealizedAmount != 0 && v.UnrealizedEntryNo == 0
             && M.Tax(v.TaxId)?.Trigger == TaxTrigger.Payment).ToList();
         if (pending.Count == 0) return;
         CheckVatPeriod(date);
@@ -520,7 +523,7 @@ public partial class GlBook
             u.RemainingUnrealizedAmount -= amt; u.RemainingUnrealizedBase -= bas;
             AddVatEntry(d, "收付款", new VatDraft(u.Type, M.Tax(u.TaxId)!, bas, u.RealNonDeductible ? 0 : amt, u.RealNonDeductible ? amt : 0,
                 u.RealAccountId, u.RepIndex, u.Tags), date);
-            var r = VatEntries[^1];
+            var r = VatEntries.Last()!;
             r.UnrealizedEntryNo = u.No; r.ContactId = u.ContactId; r.VatRegNo = u.VatRegNo; r.CvApplicationNo = appNo;
         }
     }
@@ -553,7 +556,7 @@ public partial class GlBook
         var e0 = Cv(side, entryNo);
         var app = LatestApplication(e0);
         if (app == 0) throw new ArgumentException($"{side.Text()}分类账分录 #{entryNo} 没有可撤销的核销");
-        var dtl = DtlEntries.Where(x => x.Side == side && x.ApplicationNo == app && !x.Unapplied).ToList();
+        var dtl = DtlEntries.OfApplication(side, app).Where(x => !x.Unapplied).ToList();
         var entries = dtl.Select(x => x.EntryNo).Distinct().Select(no => Cv(side, no)).ToList();
         var last = dtl.Max(x => x.No);
         foreach (var e in entries)
@@ -578,16 +581,16 @@ public partial class GlBook
             if (x.OffsetAccountId != 0) DtlGl(d, date, e, -x.AmountLcy, x.OffsetAccountId, $"冲销核销：{x.Type.Text()} {e.DocNo}", Neg(x.Parallel));
             if (x.RemPmtDiscBefore is { } before) { Touch(e); e.RemPmtDiscPossible = before; }
         }
-        foreach (var v in VatEntries.Where(v => v.CvApplicationNo == app && !v.Reversed).ToList())
+        foreach (var v in VatEntries.OfCvApplication(app).Where(v => !v.Reversed).ToList())
         {
             if (v.Closed) throw new ArgumentException($"核销时实现的增值税分录 #{v.No} 已经结算，不能冲销核销");
             CheckVatPeriod(date);
-            var u = VatEntries[v.UnrealizedEntryNo - 1];
+            var u = VatEntries.Get(v.UnrealizedEntryNo);
             var amt = v.Amount + v.NonDeductible;
             Gl(d, date, new Cell(v.AccountId, "撤销实现增值税"), -amt, $"撤销实现增值税（分录 #{u.No}）");
             Gl(d, date, new Cell(u.AccountId, "未实现增值税"), amt, $"转回未实现增值税（分录 #{u.No}）");
             var rv = v.Copy();
-            rv.No = VatEntries.Count + 1; rv.Base = -v.Base; rv.Amount = -v.Amount; rv.NonDeductible = -v.NonDeductible; rv.PostingDate = date; rv.VatDate = date;
+            rv.No = VatEntries.NextNo; rv.Base = -v.Base; rv.Amount = -v.Amount; rv.NonDeductible = -v.NonDeductible; rv.PostingDate = date; rv.VatDate = date;
             NegateFcyAndPar(rv);
             rv.TransactionNo = _txn; rv.RegisterNo = _reg!.No; rv.Reversed = true; rv.ReversalOfNo = v.No; rv.DocNo = d.No; rv.DocId = 0;
             VatEntries.Add(rv);
@@ -617,21 +620,21 @@ public partial class GlBook
     /// close the originals (BC).
     void CheckCvReversible(HashSet<int> txns)
     {
-        foreach (var e in CvEntries.Where(e => txns.Contains(e.TransactionNo)))
+        foreach (var e in CvEntries.OfTransactions(txns))
             if (e.Reversed) throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No} 已冲销");
             else if (DtlOf(e).Any(x => x.Type != DtlType.InitialEntry && !x.Unapplied && x.ApplicationNo != 0 || x.Type is DtlType.UnrealizedGain or DtlType.UnrealizedLoss && x.ApplicationNo == 0))
                 throw new ArgumentException($"{e.Side.Text()}分类账分录 #{e.No}（{e.DocNo}）已核销或调整过汇率：先冲销核销再冲销");
-        foreach (var b in BankEntries.Where(b => txns.Contains(b.TransactionNo)))
+        foreach (var b in BankEntries.OfTransactions(txns))
             if (b.StatementStatus == BankStmtStatus.Closed) throw new ArgumentException($"银行分类账分录 #{b.No} 已对账（对账单 {b.StatementNo}），不能冲销");
     }
 
     void ReverseCv(HashSet<int> txns, DateTime? onDate = null)
     {
-        foreach (var e in CvEntries.Where(e => txns.Contains(e.TransactionNo) && !e.Reversed).ToList())
+        foreach (var e in CvEntries.OfTransactions(txns).Where(e => !e.Reversed).ToList())
         {
             var r = new CvEntry
             {
-                No = CvEntries.Count(x => x.Side == e.Side) + 1, Side = e.Side, ContactId = e.ContactId, Date = onDate ?? e.Date, DocType = e.DocType, DocNo = e.DocNo,
+                No = CvEntries.NextNo(e.Side), Side = e.Side, ContactId = e.ContactId, Date = onDate ?? e.Date, DocType = e.DocType, DocNo = e.DocNo,
                 DocId = e.DocId, Description = "冲销 " + e.Description, Currency = e.Currency, Rate = e.Rate, AdjustedRate = e.Rate, Amount = -e.Amount,
                 AmountLcy = -e.AmountLcy, DueDate = e.DueDate, AccountId = e.AccountId, PostingGroup = e.PostingGroup, TransactionNo = _txn,
                 RegisterNo = _reg!.No, Reversed = true, ReversalOfNo = e.No
@@ -657,22 +660,26 @@ public partial class GlBook
     public List<AgingRow> Aging(CvSide side, DateTime asOf, int days = 30, int periods = 3)
     {
         var rows = new List<AgingRow>();
-        foreach (var g in CvEntries.Where(e => e.Side == side && e.Date <= asOf).GroupBy(e => e.ContactId))
+        // 截至这一天还有余额的分录和余额。数据库实现一次取回（不读已结清的分录，也不是每条分录再查一次明细分录）。
+        var open = CvEntries is Ledgerline.Domain.Tables.ICvOpenAt bulk
+            ? bulk.OpenAt(side, asOf)
+            : CvEntries.OfSide(side).Where(e => e.Date <= asOf).Select(e => (Entry: e, Rem: RemainingAt(e, asOf)))
+                .Where(x => x.Rem != 0).Select(x => (x.Entry, x.Rem, RemLcy: RemainingLcyAt(x.Entry, asOf))).ToList();
+        var contacts = M.Contacts.ByIds(open.Select(x => x.Entry.ContactId).Distinct().ToList()).ToDictionary(c => (int)c.Id);
+        foreach (var g in open.GroupBy(x => x.Entry.ContactId))
         {
             var items = new List<AgingItem>();
-            foreach (var e in g)
+            foreach (var (e, rem, remLcy) in g)
             {
-                var rem = RemainingAt(e, asOf);
-                if (rem == 0) continue;
                 var over = (asOf - e.DueDate).Days;
                 var bucket = over <= 0 ? 0 : Math.Min(periods + 1, (over - 1) / days + 1);
-                items.Add(new AgingItem(e, rem, RemainingLcyAt(e, asOf), over, bucket));
+                items.Add(new AgingItem(e, rem, remLcy, over, bucket));
             }
             if (items.Count == 0) continue;
             var b = new decimal[periods + 2];
             foreach (var i in items) b[i.Bucket] += i.RemainingLcy;
             var curs = items.Select(i => i.Entry.Currency).Distinct().ToList();
-            rows.Add(new AgingRow(M.ContactById(g.Key)!, b, b.Sum(), curs.Count == 1 ? items.Sum(i => i.Remaining) : 0, curs.Count == 1 ? curs[0] : "*",
+            rows.Add(new AgingRow(contacts.GetValueOrDefault(g.Key) ?? M.ContactById(g.Key)!, b, b.Sum(), curs.Count == 1 ? items.Sum(i => i.Remaining) : 0, curs.Count == 1 ? curs[0] : "*",
                 items.OrderBy(i => i.Entry.DueDate).ToList()));
         }
         return rows.OrderBy(r => r.Contact.Name).ToList();
@@ -688,7 +695,7 @@ public partial class GlBook
     {
         var c = M.ContactById(contactId) ?? throw new ArgumentException("找不到往来方");
         var list = new List<Statement>();
-        foreach (var g in CvEntries.Where(e => e.Side == side && e.ContactId == contactId).GroupBy(e => e.Currency).OrderBy(g => g.Key))
+        foreach (var g in CvEntries.OfParty(side, contactId).GroupBy(e => e.Currency).OrderBy(g => g.Key))
         {
             var dtl = g.SelectMany(DtlOf).ToList();
             var opening = dtl.Where(x => x.Date < from).Sum(x => x.Amount);
@@ -716,16 +723,36 @@ public partial class GlBook
     /// The FactBox figures of a customer / vendor card (LCY), as of a date.
     public CvStats Stats(CvSide side, int contactId, DateTime asOf)
     {
-        var es = CvEntries.Where(e => e.Side == side && e.ContactId == contactId && !e.Reversed && e.ReversalOfNo == 0).ToList();
+        var all = CvEntries.OfParty(side, contactId);
+        var es = all.Where(e => !e.Reversed && e.ReversalOfNo == 0).ToList();
         var year = new DateTime(asOf.Year, 1, 1);
-        var bal = CvEntries.Where(e => e.Side == side && e.ContactId == contactId).Sum(e => RemainingLcyAt(e, asOf));
-        var due = es.Where(e => e.DueDate < asOf).Sum(e => RemainingLcyAt(e, asOf));
+        // 一次取出这个往来方所有分录的明细分录（不必每条分录查一次）。
+        var dtl = DtlEntries.OfEntries(side, all.Select(e => e.No).ToList()).ToLookup(x => x.EntryNo);
+        decimal RemLcy(CvEntry e) => dtl[e.No].Where(x => x.Date <= asOf).Sum(x => x.AmountLcy);
+        decimal Rem(CvEntry e) => dtl[e.No].Where(x => x.Date <= asOf).Sum(x => x.Amount);
+        var bal = all.Sum(e => RemLcy(e));
+        var due = es.Where(e => e.DueDate < asOf).Sum(e => RemLcy(e));
         var inv = es.Where(e => e.DocType is CvDocType.Invoice && e.Date >= year && e.Date <= asOf).Sum(e => e.AmountLcy);
         var pays = es.Where(e => e.DocType == CvDocType.Payment && e.Date <= asOf).ToList();
         var last = pays.MaxBy(e => e.Date);
-        var disc = es.SelectMany(DtlOf).Where(x => x.Type == DtlType.PaymentDiscount && x.Date >= year && x.Date <= asOf).Sum(x => x.AmountLcy);
+        var disc = es.SelectMany(e => dtl[e.No]).Where(x => x.Type == DtlType.PaymentDiscount && x.Date >= year && x.Date <= asOf).Sum(x => x.AmountLcy);
         return new CvStats(bal, due, inv, pays.Where(e => e.Date >= year).Sum(e => e.AmountLcy), last?.Date, last?.AmountLcy ?? 0,
-            es.Count(e => e.DocType == CvDocType.Invoice && RemainingAt(e, asOf) != 0),
-            es.Count(e => e.DocType == CvDocType.Invoice && RemainingAt(e, asOf) != 0 && e.DueDate < asOf), disc);
+            es.Count(e => e.DocType == CvDocType.Invoice && Rem(e) != 0),
+            es.Count(e => e.DocType == CvDocType.Invoice && Rem(e) != 0 && e.DueDate < asOf), disc);
+    }
+
+    static readonly CvStats NoStats = new(0, 0, 0, 0, null, 0, 0, 0, 0);
+
+    /// 一批往来方的 Stats（contactIds 为 null = 这一方全部往来方）。数据库实现一条 SQL 汇总；内存实现一个个算。没有分录的往来方给全零。
+    public Dictionary<int, CvStats> StatsOf(CvSide side, DateTime asOf, IReadOnlyCollection<int> contactIds, bool all = false)
+    {
+        if (CvEntries is Ledgerline.Domain.Tables.ICvPartyStats bulk)
+        {
+            var rows = bulk.PartyStats(side, asOf, all ? null : contactIds.ToArray());
+            return contactIds.Distinct().ToDictionary(id => id, id => rows.TryGetValue(id, out var r)
+                ? new CvStats(r.Balance, r.BalanceDue, r.InvoicedThisYear, r.PaidThisYear, r.LastPayment, r.LastPaymentAmount, r.OpenInvoices, r.OverdueInvoices, r.DiscountsThisYear)
+                : NoStats);
+        }
+        return contactIds.Distinct().ToDictionary(id => id, id => Stats(side, id, asOf));
     }
 }

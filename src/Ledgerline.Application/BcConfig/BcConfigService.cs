@@ -1407,60 +1407,44 @@ public sealed class BcConfigService(
         // Compute real live metrics from GlBook (the unified entry holds the book)
         LiveBookMetrics metrics;
         {
-            var openSalesOrders = gl.M.Orders.Count(o => o.Side == OrderSide.Sales && o.Status == OrderStatus.Open);
-            var openSalesAmount = gl.M.Orders
-                .Where(o => o.Side == OrderSide.Sales && o.Status == OrderStatus.Open)
+            var openSalesOrders = gl.M.Orders.OpenOfSide(OrderSide.Sales).Count;
+            var openSalesAmount = gl.M.Orders.OpenOfSide(OrderSide.Sales)
                 .SelectMany(o => o.Lines)
                 .Sum(l => (l.Qty - l.QtyInvoiced) * l.Price);
 
-            var openPurchaseOrders = gl.M.Orders.Count(o => o.Side == OrderSide.Purchase && o.Status == OrderStatus.Open);
-            var openPurchaseAmount = gl.M.Orders
-                .Where(o => o.Side == OrderSide.Purchase && o.Status == OrderStatus.Open)
+            var openPurchaseOrders = gl.M.Orders.OpenOfSide(OrderSide.Purchase).Count;
+            var openPurchaseAmount = gl.M.Orders.OpenOfSide(OrderSide.Purchase)
                 .SelectMany(o => o.Lines)
                 .Sum(l => (l.Qty - l.QtyInvoiced) * l.Price);
 
-            var rniLines = gl.M.Orders
-                .Where(o => o.Side == OrderSide.Purchase)
+            var rniLines = gl.M.Orders.WithDeliveredNotInvoiced(OrderSide.Purchase)
                 .SelectMany(o => o.Lines)
                 .Where(l => l.QtyDelivered > l.QtyInvoiced)
                 .ToList();
             var rniCount = rniLines.Count;
             var rniAmount = rniLines.Sum(l => (l.QtyDelivered - l.QtyInvoiced) * l.Price);
 
-            var sniLines = gl.M.Orders
-                .Where(o => o.Side == OrderSide.Sales)
+            var sniLines = gl.M.Orders.WithDeliveredNotInvoiced(OrderSide.Sales)
                 .SelectMany(o => o.Lines)
                 .Where(l => l.QtyDelivered > l.QtyInvoiced)
                 .ToList();
             var sniCount = sniLines.Count;
             var sniAmount = sniLines.Sum(l => (l.QtyDelivered - l.QtyInvoiced) * l.Price);
 
-            var overdueAr = gl.CvEntries
-                .Where(e => e.Side == CvSide.Customer && e.Open && !e.Reversed && e.RemainingLcy > 0m && e.DueDate < today)
-                .ToList();
-            var openArAmount = gl.CvEntries
-                .Where(e => e.Side == CvSide.Customer && e.Open && !e.Reversed)
-                .Sum(e => e.RemainingLcy);
+            var ar = gl.CvEntries.OpenStats(CvSide.Customer, today);
+            var ap = gl.CvEntries.OpenStats(CvSide.Vendor, today);
+            var openArAmount = ar.OpenAmount;
+            var openApAmount = Math.Abs(ap.OpenAmount);
 
-            var overdueAp = gl.CvEntries
-                .Where(e => e.Side == CvSide.Vendor && e.Open && !e.Reversed && e.RemainingLcy < 0m && e.DueDate < today)
-                .ToList();
-            var openApAmount = Math.Abs(gl.CvEntries
-                .Where(e => e.Side == CvSide.Vendor && e.Open && !e.Reversed)
-                .Sum(e => e.RemainingLcy));
+            var unpostedDrafts = gl.Docs.CountUnposted();
+            var unpostedReturns = gl.Docs.CountUnpostedOfKinds(GlKind.SalesCreditMemo, GlKind.PurchaseCreditMemo);
+            var openVatReturns = gl.VatReturns.NotSubmitted().Count();
+            var unpostedBankRecs = gl.BankRecs.CountUnposted();
+            var cashBalance = gl.BankEntries.CashBalanceLcy();
 
-            var unpostedDrafts = gl.Docs.Count(d => !d.Posted);
-            var unpostedReturns = gl.Docs.Count(d =>
-                !d.Posted && (d.Kind == GlKind.SalesCreditMemo || d.Kind == GlKind.PurchaseCreditMemo));
-            var openVatReturns = gl.VatReturns.Count(r => r.Status != VatReturnStatus.Submitted);
-            var unpostedBankRecs = gl.BankRecs.Count(r => !r.Posted);
-            var cashBalance = gl.BankEntries.Where(e => !e.Reversed).Sum(e => e.AmountLcy);
-
-            var toShipOrders = gl.M.Orders.Count(o =>
-                o.Side == OrderSide.Sales && o.Status == OrderStatus.Open && o.Lines.Any(l => l.OutstandingQty > 0m));
-            var toReceiveOrders = gl.M.Orders.Count(o =>
-                o.Side == OrderSide.Purchase && o.Status == OrderStatus.Open && o.Lines.Any(l => l.OutstandingQty > 0m));
-            var blockedItems = gl.M.Items.Count(i => i.Blocked || i.SalesBlocked || i.PurchaseBlocked);
+            var toShipOrders = gl.M.Orders.OpenOfSide(OrderSide.Sales).Count(o => o.Lines.Any(l => l.OutstandingQty > 0m));
+            var toReceiveOrders = gl.M.Orders.OpenOfSide(OrderSide.Purchase).Count(o => o.Lines.Any(l => l.OutstandingQty > 0m));
+            var blockedItems = gl.M.Items.CountBlocked();
 
             metrics = new LiveBookMetrics(
                 OpenSalesOrders: openSalesOrders,
@@ -1471,11 +1455,11 @@ public sealed class BcConfigService(
                 RniAmount: rniAmount,
                 SniCount: sniCount,
                 SniAmount: sniAmount,
-                OverdueArCount: overdueAr.Count,
-                OverdueArAmount: overdueAr.Sum(e => e.RemainingLcy),
+                OverdueArCount: ar.OverdueCount,
+                OverdueArAmount: ar.OverdueAmount,
                 OpenArAmount: openArAmount,
-                OverdueApCount: overdueAp.Count,
-                OverdueApAmount: Math.Abs(overdueAp.Sum(e => e.RemainingLcy)),
+                OverdueApCount: ap.OverdueCount,
+                OverdueApAmount: Math.Abs(ap.OverdueAmount),
                 OpenApAmount: openApAmount,
                 UnpostedDrafts: unpostedDrafts,
                 UnpostedReturns: unpostedReturns,
@@ -1584,43 +1568,40 @@ public sealed class BcConfigService(
 
     BookBcConfigState SeedBookState(int bookId)
     {
-        var gl = books.GetLiveBook(bookId);
         var bid = BookId.From(bookId);
 
-        HashSet<string> existingDepts;
-        HashSet<string> existingProjects;
-        List<(int Id, string No, string Unit, decimal GrossWeight)> existingItems;
+        HashSet<string> existingDepts = null!;
+        HashSet<string> existingProjects = null!;
+        List<(int Id, string No, string Unit, decimal GrossWeight)> existingItems = null!;
 
-        lock (gl)
+        books.Read(bookId, gl =>
         {
             existingDepts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             existingProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var e in gl.Entries)
-            {
-                if (!string.IsNullOrWhiteSpace(e.Dept)) existingDepts.Add(e.Dept.Trim());
-                if (!string.IsNullOrWhiteSpace(e.Project)) existingProjects.Add(e.Project.Trim());
-            }
+            foreach (var d in gl.Entries.DistinctDepts()) if (!string.IsNullOrWhiteSpace(d)) existingDepts.Add(d.Trim());
+            foreach (var p in gl.Entries.DistinctProjects()) if (!string.IsNullOrWhiteSpace(p)) existingProjects.Add(p.Trim());
             foreach (var ai in gl.Info.Values)
             {
                 if (!string.IsNullOrWhiteSpace(ai.Dept)) existingDepts.Add(ai.Dept.Trim());
                 if (!string.IsNullOrWhiteSpace(ai.Project)) existingProjects.Add(ai.Project.Trim());
             }
-            foreach (var (d, p) in gl.ItemDims.Values)
+            foreach (var (d, p) in gl.ItemDims.ScanAll().Select(kv => kv.Value))
             {
                 if (!string.IsNullOrWhiteSpace(d)) existingDepts.Add(d.Trim());
                 if (!string.IsNullOrWhiteSpace(p)) existingProjects.Add(p.Trim());
             }
-            foreach (var (d, p) in gl.ContactDims.Values)
+            foreach (var (d, p) in gl.ContactDims.ScanAll().Select(kv => kv.Value))
             {
                 if (!string.IsNullOrWhiteSpace(d)) existingDepts.Add(d.Trim());
                 if (!string.IsNullOrWhiteSpace(p)) existingProjects.Add(p.Trim());
             }
 
-            existingItems = gl.M.Items
+            existingItems = gl.M.Items.ScanAll()
                 .Select(i => (i.Id, string.IsNullOrWhiteSpace(i.No) ? i.Name : i.No, string.IsNullOrWhiteSpace(i.Unit) ? "PCS" : i.Unit.Trim(), i.GrossWeight))
                 .ToList();
-        }
+            return 0;
+        });
 
         // 总账 / 销售 / 采购设置 live in the book itself (BcMaster), written by the template when the book is made.
         var state = new BookBcConfigState();
@@ -2032,12 +2013,12 @@ public sealed class BcConfigService(
     }
 
     static Item? FindItemInBook(BcMaster m, string key) =>
-        m.Items.FirstOrDefault(i => i.No.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Items.FirstOrDefault(i => i.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+        m.Items.ByNoIgnoreCase(key)
+        ?? m.Items.ByNameIgnoreCase(key);
 
     static Contact? FindContactInBook(BcMaster m, string key) =>
-        m.Contacts.FirstOrDefault(c => c.Code.Equals(key, StringComparison.OrdinalIgnoreCase))
-        ?? m.Contacts.FirstOrDefault(c => c.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+        m.Contacts.ByCodeIgnoreCase(key)
+        ?? m.Contacts.ByNameIgnoreCase(key);
 
     static DimensionValueDef? FindDimensionValue(DimensionDef dim, string codeOrName) =>
         dim.Values.FirstOrDefault(v => v.Code.Equals(codeOrName, StringComparison.OrdinalIgnoreCase))

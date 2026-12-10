@@ -68,9 +68,12 @@ public sealed class GlobalSearchService(
         {
             if (term.Length == 0) return true;
             var lcy = gl.M.Company.Currency;
-            var contactsById = new Dictionary<int, Contact>();
-            foreach (var c in gl.M.Contacts)
-                contactsById[c.Id] = c;
+            var contactsById = new Dictionary<int, Contact?>();
+            Contact? ContactOf(int id)
+            {
+                if (!contactsById.TryGetValue(id, out var c)) contactsById[id] = c = gl.M.ContactById(id);
+                return c;
+            }
 
             // Accounts
             if (canGl && Wants(KindAccount))
@@ -94,10 +97,19 @@ public sealed class GlobalSearchService(
             // Posted Documents
             if (canGl && Wants(KindDocument))
             {
-                foreach (var d in gl.Docs)
+                var kindTexts = Enum.GetValues<GlKind>().Select(k => (k, k.Text())).ToList();
+                var candidates = gl.Docs.PostedSearchCandidates(term, tokens, kindTexts).Where(x => x.Posted).ToList();
+                // 这些单据的往来方一次取回（不是每个往来方单独查一次）。
+                var wanted = candidates.Select(x => (int)x.ContactId).Where(i => i != 0 && !contactsById.ContainsKey(i)).Distinct().ToList();
+                if (wanted.Count > 0)
+                {
+                    foreach (var ct in gl.M.Contacts.ByIds(wanted)) contactsById[ct.Id] = ct;
+                    foreach (var i in wanted) contactsById.TryAdd(i, null);
+                }
+                foreach (var d in candidates)
                 {
                     if (!d.Posted) continue;
-                    contactsById.TryGetValue(d.ContactId, out var contact);
+                    var contact = ContactOf(d.ContactId);
                     var title = $"{d.Kind.Text()} {d.No}";
                     var score = ComputeScore(
                         term,
@@ -131,7 +143,7 @@ public sealed class GlobalSearchService(
             // Contacts (Customers / Vendors)
             if ((canAr || canAp) && Wants(KindContact))
             {
-                foreach (var c in gl.M.Contacts)
+                foreach (var c in gl.M.Contacts.SearchCandidates(term, tokens))
                 {
                     if (!(canAr && canAp) && !((canAr && c.IsCustomer) || (canAp && c.IsVendor)))
                         continue;
@@ -177,7 +189,7 @@ public sealed class GlobalSearchService(
             // Items
             if (canInventory && Wants(KindItem))
             {
-                foreach (var item in gl.M.Items)
+                foreach (var item in gl.M.Items.SearchCandidates(term, tokens))
                 {
                     var score = ComputeScore(
                         term,

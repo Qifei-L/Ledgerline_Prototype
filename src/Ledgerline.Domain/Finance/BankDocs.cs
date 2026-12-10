@@ -19,6 +19,8 @@ public enum PaymentLineKind { Customer, Vendor, Account }
 /// 收款单 / 付款单: date, 银行账户, 币种, 说明, 外部单据号, 原因代码, and lines. Total = the lines' amounts.
 public class PaymentDoc
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public PaymentDirection Direction { get; set; }
@@ -86,6 +88,8 @@ public class PaymentApply
 /// what arrives on the 转入 account when the two accounts are in different currencies (blank when the same).
 public class BankTransferDoc
 {
+    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public DateTime Date { get; set; }
@@ -107,8 +111,10 @@ public class BankTransferDoc
 
 public partial class BcMaster
 {
-    public List<PaymentDoc> PaymentDocs { get; set; } = new();
-    public List<BankTransferDoc> TransferDocs { get; set; } = new();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.IPaymentDocTable PaymentDocs { get; set; } = new Ledgerline.Domain.Tables.MemPaymentDocTable();
+    [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
+    public Ledgerline.Domain.Tables.ITransferDocTable TransferDocs { get; set; } = new Ledgerline.Domain.Tables.MemTransferDocTable();
 }
 
 /// A line to save: Type "customer" / "vendor" / "account" (客户 / 供应商 / 科目; blank = account when Account is given, else
@@ -121,10 +127,10 @@ public record PaymentLineReq(string? Type = null, string? Contact = null, string
 
 public record PaymentDocReq(DateTime Date, string? Bank = null, string? Currency = null, string? Description = null,
     string? ExtDocNo = null, string? ReasonCode = null, List<PaymentLineReq>? Lines = null, DateTime? DocumentDate = null,
-    decimal? CurrencyRate = null);
+    decimal? CurrencyRate = null, int? Version = null);
 
 public record TransferDocReq(DateTime Date, string? FromBank = null, string? ToBank = null, decimal? Amount = null, decimal? AmountIn = null,
-    string? Description = null, string? ReasonCode = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null);
+    string? Description = null, string? ReasonCode = null, string? Dept = null, string? Project = null, DateTime? DocumentDate = null, int? Version = null);
 
 /// 转账单 posting: from one bank account to another on a date.
 public record BankTransferReq(string FromBank, string ToBank, DateTime Date, decimal Amount, decimal? AmountIn = null,
@@ -198,7 +204,7 @@ public static class BankDocOps
 
     /// Whether a saved draft has a G/L account line (posting it also needs the right to post to the general ledger).
     public static bool HasAccountLines(BcMaster m, string no) =>
-        m.PaymentDocs.FirstOrDefault(x => x.No == no) is { } d && LinesOf(d).Any(l => l.Kind == PaymentLineKind.Account);
+        m.PaymentDocs.ByNo(no) is { } d && LinesOf(d).Any(l => l.Kind == PaymentLineKind.Account);
 
     static List<PaymentLine> PaymentLines(BcMaster m, PaymentDirection dir, List<PaymentLineReq> req)
     {
@@ -224,7 +230,7 @@ public static class BankDocOps
             else if (Blank(l.Deferral) != null) throw new ArgumentException($"第 {n} 行：只有科目行能递延");
             else if (Blank(l.Contact) is { } cn)
             {
-                var c = m.Contacts.FirstOrDefault(c => c.Code == cn) ?? m.Contacts.FirstOrDefault(c => c.Name == cn)
+                var c = m.Contacts.ByCode(cn) ?? m.Contacts.ByName(cn)
                     ?? throw new ArgumentException($"第 {n} 行找不到{kind.KindText()}：{cn}");
                 if (kind == PaymentLineKind.Customer && !c.IsCustomer) throw new ArgumentException($"第 {n} 行：{c.Name} 不是客户");
                 if (kind == PaymentLineKind.Vendor && !c.IsVendor) throw new ArgumentException($"第 {n} 行：{c.Name} 不是供应商");
@@ -263,12 +269,13 @@ public static class BankDocOps
         if (string.IsNullOrWhiteSpace(no))
         {
             var prefix = dir == PaymentDirection.Receipt ? ReceiptPrefix : PaymentPrefix;
-            d = new PaymentDoc { Id = m.NextId(), Direction = dir, No = $"{prefix}-{NextNo(m.PaymentDocs.Select(x => x.No), prefix):000}" };
+            d = new PaymentDoc { Id = m.NextId(), Direction = dir, No = $"{prefix}-{m.PaymentDocs.NextSeq(prefix):000}" };
             m.PaymentDocs.Add(d);
         }
         else
         {
             d = OpenPayment(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             if (d.Direction != dir) throw new ArgumentException($"{no} 是{TableOf(d.Direction)}");
             before = DraftLog.Snap(m, d);
         }
@@ -284,13 +291,13 @@ public static class BankDocOps
         // An old one-line draft: its party and amount are in the lines now.
         (d.ContactId, d.Amount, d.Dept, d.Project) = (0, 0, null, null);
         if (before == null) DraftLog.Created(m, TableOf(dir), d.No);
-        else DraftLog.Changed(m, TableOf(dir), d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, TableOf(dir), d.No, before, d); }
         return d;
     }
 
     static PaymentDoc OpenPayment(BcMaster m, string no)
     {
-        var d = m.PaymentDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到收付款单：{no}");
+        var d = m.PaymentDocs.ByNo(no) ?? throw new ArgumentException($"找不到收付款单：{no}");
         if (d.Status != BankDocStatus.Open) throw new ArgumentException($"{no} 已过账");
         return d;
     }
@@ -380,12 +387,13 @@ public static class BankDocOps
         Dictionary<string, string?>? before = null;
         if (string.IsNullOrWhiteSpace(no))
         {
-            d = new BankTransferDoc { Id = m.NextId(), No = $"{TransferPrefix}-{NextNo(m.TransferDocs.Select(x => x.No), TransferPrefix):000}" };
+            d = new BankTransferDoc { Id = m.NextId(), No = $"{TransferPrefix}-{m.TransferDocs.NextSeq(TransferPrefix):000}" };
             m.TransferDocs.Add(d);
         }
         else
         {
             d = OpenTransfer(m, no);
+            DraftVersion.Check(d.Version, r.Version);
             before = DraftLog.Snap(m, d);
         }
         d.Date = r.Date.Date;
@@ -400,13 +408,13 @@ public static class BankDocOps
         d.Dept = Blank(r.Dept);
         d.Project = Blank(r.Project);
         if (before == null) DraftLog.Created(m, TransferTable, d.No);
-        else DraftLog.Changed(m, TransferTable, d.No, before, d);
+        else { d.Version++; DraftLog.Changed(m, TransferTable, d.No, before, d); }
         return d;
     }
 
     static BankTransferDoc OpenTransfer(BcMaster m, string no)
     {
-        var d = m.TransferDocs.FirstOrDefault(x => x.No == no) ?? throw new ArgumentException($"找不到转账单：{no}");
+        var d = m.TransferDocs.ByNo(no) ?? throw new ArgumentException($"找不到转账单：{no}");
         if (d.Status != BankDocStatus.Open) throw new ArgumentException($"{no} 已过账");
         return d;
     }

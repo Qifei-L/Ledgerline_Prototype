@@ -165,8 +165,8 @@ public sealed class InfraRuntimeApp(
         // 新账套登记之后任何一步失败，都要把这个半成品账套清掉（数据库模式），再抛原来的异常。
         try
         {
-        var targetGl = books.GetLiveBook(created.Id);
-        lock (targetGl)
+        postedDocs = 0; entries = 0;
+        books.Write(created.Id, targetGl =>
         {
             // 数据库模式的备份带着模块表内容：在新账套里一个事务装回去（账本快照下面照旧装）。
             if (source.ModuleData != null) lifecycle?.ImportModuleData(created.Id, source.ModuleData);
@@ -188,9 +188,10 @@ public sealed class InfraRuntimeApp(
             finally { targetGl.M.Actor = prevActor; }
             books.Save(created.Id, targetGl);
 
-            postedDocs = targetGl.Docs.Count(d => d.Posted);
+            postedDocs = targetGl.Docs.CountPosted();
             entries = targetGl.Entries.Count;
-        }
+            return 0;
+        });
 
         access.Log(
             actor,
@@ -306,7 +307,7 @@ public sealed class InfraRuntimeApp(
             return upgrades.Upgrade(provided, dryRun: true);
         }
 
-        var rec = books.ResolveBook(req?.BookId ?? routeBookId, bookCode).Record;
+        var rec = books.ResolveRecord(req?.BookId ?? routeBookId, bookCode);
         var snap = exec.Read(new Caller(userId, rec.Id, ActorChannel.Api, ip), Permissions.SettingsManage, gl => gl.ToSnapshot());
 
         if (req?.SimulatedFormat is int targetSimFmt)

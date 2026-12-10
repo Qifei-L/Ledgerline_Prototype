@@ -658,7 +658,7 @@ public sealed class ManufacturingService(
         var systemDemands = new List<(string ItemCode, decimal Qty, DateTime DueDate)>();
 
         {
-            foreach (var item in gl.M.Items)
+            foreach (var item in gl.M.Items.ScanAll())
             {
                 var noKey = string.IsNullOrWhiteSpace(item.No) ? "" : item.No.Trim().ToUpperInvariant();
                 var nameKey = string.IsNullOrWhiteSpace(item.Name) ? "" : item.Name.Trim().ToUpperInvariant();
@@ -682,7 +682,7 @@ public sealed class ManufacturingService(
                 onHandByItem[canonical] = Math.Max(0m, gl.ItemQty(item.Id));
             }
 
-            foreach (var p in gl.M.Plannings)
+            foreach (var p in gl.M.Plannings.ScanAll())
             {
                 if (!itemIdToCanonical.TryGetValue(p.ItemId, out var key)) continue;
                 safetyStockByItem[key] = Math.Max(0m, p.SafetyStock);
@@ -691,7 +691,7 @@ public sealed class ManufacturingService(
 
             if (includeSystemOrders)
             {
-                foreach (var so in gl.M.Orders.Where(o => o.Side == OrderSide.Sales && o.Status == OrderStatus.Open))
+                foreach (var so in gl.M.Orders.OpenOfSide(OrderSide.Sales))
                 {
                     var soDue = so.Date.Date;
                     foreach (var line in so.Lines)
@@ -702,7 +702,7 @@ public sealed class ManufacturingService(
                     }
                 }
 
-                foreach (var po in gl.M.Orders.Where(o => o.Side == OrderSide.Purchase && o.Status == OrderStatus.Open))
+                foreach (var po in gl.M.Orders.OpenOfSide(OrderSide.Purchase))
                 {
                     foreach (var line in po.Lines)
                     {
@@ -1144,8 +1144,8 @@ public sealed class ManufacturingService(
                             consumedDocNo = conDoc.No;
                             newIleNos.AddRange(conDoc.Lines.Select(l => l.IleNo).Where(n => n > 0).Distinct());
                             realMaterialCost = Round(
-                                -gl.Values
-                                    .Where(v => v.DocNo == conDoc.No && !v.IsAdjustment && v.EntryType != ValueEntryType.Variance)
+                                -gl.Values.OfDocNo(conDoc.No)
+                                    .Where(v => !v.IsAdjustment && v.EntryType != ValueEntryType.Variance)
                                     .Sum(v => v.Amount),
                                 decimals);
                         }
@@ -1252,7 +1252,7 @@ public sealed class ManufacturingService(
                     {
                         foreach (var ileNo in outIleNos)
                         {
-                            var ile = gl.Iles[ileNo - 1];
+                            var ile = gl.Iles.Get(ileNo);
                             ile.ExtraOutputCost = ile.SourceIleNos is { Count: > 0 }
                                 ? extraCost
                                 : Round(extraCost * (Math.Abs(ile.Qty) / order.QtyCompleted), decimals);
@@ -1484,7 +1484,7 @@ public sealed class ManufacturingService(
     static Dictionary<string, decimal> BuildLiveItemUnitCostMap(GlBook gl, int decimals)
     {
         var map = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in gl.M.Items)
+        foreach (var item in gl.M.Items.ScanAll())
         {
             decimal unitCost;
             if (item.StandardCost > 0m)
@@ -1695,7 +1695,7 @@ public sealed class ManufacturingService(
     {
         if (string.IsNullOrWhiteSpace(itemCode)) return null;
         var key = itemCode.Trim();
-        return m.Items.FirstOrDefault(i =>
+        return m.Items.ScanAll().FirstOrDefault(i =>
             i.No.Equals(key, StringComparison.OrdinalIgnoreCase) ||
             i.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
     }
