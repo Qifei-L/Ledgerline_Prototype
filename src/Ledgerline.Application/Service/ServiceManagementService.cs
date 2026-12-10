@@ -988,60 +988,60 @@ public sealed class ServiceManagementService(
     static decimal Round(decimal value, int precision) =>
         Math.Round(value, Math.Clamp(precision, 0, 4), MidpointRounding.AwayFromZero);
 
-    static ServicePriority ParsePriority(string raw) => raw.Trim().ToLowerInvariant() switch
+    static ServicePriority ParsePriority(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "low" or "低" => ServicePriority.Low,
-        "normal" or "中" or "普通" => ServicePriority.Normal,
-        "high" or "高" => ServicePriority.High,
-        "critical" or "紧急" => ServicePriority.Critical,
+        "low" or "Low" => ServicePriority.Low,
+        "normal" or "Medium" or "Regular" => ServicePriority.Normal,
+        "high" or "High" => ServicePriority.High,
+        "critical" or "Urgent" => ServicePriority.Critical,
         _ => throw new ArgumentException(L.T("Unsupported service priority: {0} (available: Low / Normal / High / Critical)", raw))
     };
 
-    static ServiceOrderStatus ParseOrderStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static ServiceOrderStatus ParseOrderStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "open" or "待处理" => ServiceOrderStatus.Open,
-        "dispatched" or "已派工" => ServiceOrderStatus.Dispatched,
-        "inprogress" or "in_progress" or "in-progress" or "处理中" => ServiceOrderStatus.InProgress,
-        "resolved" or "已解决" => ServiceOrderStatus.Resolved,
-        "invoiced" or "已开票" => ServiceOrderStatus.Invoiced,
-        "cancelled" or "canceled" or "已取消" => ServiceOrderStatus.Cancelled,
+        "open" or "Pending" => ServiceOrderStatus.Open,
+        "dispatched" or "Dispatched" => ServiceOrderStatus.Dispatched,
+        "inprogress" or "in_progress" or "in-progress" or "Processing" => ServiceOrderStatus.InProgress,
+        "resolved" or "Resolved" => ServiceOrderStatus.Resolved,
+        "invoiced" or "Invoiced" => ServiceOrderStatus.Invoiced,
+        "cancelled" or "canceled" or "Cancelled" => ServiceOrderStatus.Cancelled,
         _ => throw new ArgumentException(L.T("Unsupported service order status: {0} (available: Open / Dispatched / InProgress / Resolved / Invoiced / Cancelled)", raw))
     };
 
-    static ServiceContractStatus ParseContractStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static ServiceContractStatus ParseContractStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "quote" or "报价" => ServiceContractStatus.Quote,
-        "signed" or "已签约" or "生效" => ServiceContractStatus.Signed,
-        "expired" or "已过期" => ServiceContractStatus.Expired,
-        "cancelled" or "canceled" or "已取消" => ServiceContractStatus.Cancelled,
+        "quote" or "Quote" => ServiceContractStatus.Quote,
+        "signed" or "Signed" or "Effective" => ServiceContractStatus.Signed,
+        "expired" or "Expired" => ServiceContractStatus.Expired,
+        "cancelled" or "canceled" or "Cancelled" => ServiceContractStatus.Cancelled,
         _ => throw new ArgumentException(L.T("Unsupported service contract status: {0} (available: Quote / Signed / Expired / Cancelled)", raw))
     };
 
-    static ServiceItemStatus ParseServiceItemStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static ServiceItemStatus ParseServiceItemStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "installed" or "已安装" => ServiceItemStatus.Installed,
-        "temporarilyinstalled" or "temporarily_installed" or "临时安装" => ServiceItemStatus.TemporarilyInstalled,
-        "defective" or "故障" => ServiceItemStatus.Defective,
-        "own" or "自有" => ServiceItemStatus.Own,
-        "loaned" or "已借出" => ServiceItemStatus.Loaned,
-        "retired" or "已报废" => ServiceItemStatus.Retired,
+        "installed" or "Installed" => ServiceItemStatus.Installed,
+        "temporarilyinstalled" or "temporarily_installed" or "Temporarily installed" => ServiceItemStatus.TemporarilyInstalled,
+        "defective" or "Faulty" => ServiceItemStatus.Defective,
+        "own" or "Owned" => ServiceItemStatus.Own,
+        "loaned" or "Lent out" => ServiceItemStatus.Loaned,
+        "retired" or "Scrapped" => ServiceItemStatus.Retired,
         _ => throw new ArgumentException(L.T("Unsupported service item status: {0} (available: Installed / TemporarilyInstalled / Defective / Own / Loaned / Retired)", raw))
     };
 
-    static LoanerStatus ParseLoanerStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static LoanerStatus ParseLoanerStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "available" or "可用" => LoanerStatus.Available,
-        "lent" or "已借出" => LoanerStatus.Lent,
-        "maintenance" or "维护中" => LoanerStatus.Maintenance,
-        "retired" or "已报废" => LoanerStatus.Retired,
+        "available" or "Available" => LoanerStatus.Available,
+        "lent" or "Lent out" => LoanerStatus.Lent,
+        "maintenance" or "Under maintenance" => LoanerStatus.Maintenance,
+        "retired" or "Scrapped" => LoanerStatus.Retired,
         _ => throw new ArgumentException(L.T("Unsupported loaner status: {0} (available: Available / Lent / Maintenance / Retired)", raw))
     };
 
-    static ServiceOrderLineKind ParseLineKind(string raw) => raw.Trim().ToLowerInvariant() switch
+    static ServiceOrderLineKind ParseLineKind(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "labor" or "工时" or "人工" => ServiceOrderLineKind.Labor,
-        "part" or "sparepart" or "spare_part" or "配件" or "备件" => ServiceOrderLineKind.Part,
-        "fee" or "费用" => ServiceOrderLineKind.Fee,
+        "labor" or "Hours" or "Labor" => ServiceOrderLineKind.Labor,
+        "part" or "sparepart" or "spare_part" or "Accessories" or "Spare parts" => ServiceOrderLineKind.Part,
+        "fee" or "Expense" => ServiceOrderLineKind.Fee,
         _ => throw new ArgumentException(L.T("Unsupported service order line type: {0} (available: Labor / Part / Fee)", raw))
     };
 

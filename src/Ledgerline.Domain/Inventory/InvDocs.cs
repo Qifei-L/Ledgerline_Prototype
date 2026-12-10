@@ -127,10 +127,10 @@ public static class InvDocOps
         _ => L.T("Received")
     };
 
-    public static InvDocKind ParseKind(string k) => k.Trim().ToLowerInvariant() switch
+    public static InvDocKind ParseKind(string k) => L.Norm(k.Trim().ToLowerInvariant()) switch
     {
-        "receipt" or "收货" or "收货单" or "库存收货单" => InvDocKind.Receipt,
-        "shipment" or "发货" or "发货单" or "库存发货单" => InvDocKind.Shipment,
+        "receipt" or "Goods receipt" or "Receipt" or "Inventory receipt" => InvDocKind.Receipt,
+        "shipment" or "Shipping" or "Shipment" or "Inventory shipment" => InvDocKind.Shipment,
         _ => throw new ArgumentException(L.T("Unknown document type: {0} (receipt / shipment)", k))
     };
 

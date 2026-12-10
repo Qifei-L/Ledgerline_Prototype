@@ -223,9 +223,9 @@ public static class FinanceOps
         if (r.CreditLimit is { } cl) { m.Log(L.T("Customer/vendor"), c.Name, L.T("Credit limit (local currency)"), c.CreditLimit == 0 ? null : c.CreditLimit.ToString("N2"), cl.ToString("N2")); c.CreditLimit = cl; }
         if (r.ApplicationMethod != null)
         {
-            var oldest = r.ApplicationMethod switch
+            var oldest = L.Norm(r.ApplicationMethod) switch
             {
-                "manual" or "手动" => false, "apply-to-oldest" or "核销到最早" => true,
+                "manual" or ("By hand" or "Manually") => false, "apply-to-oldest" or ("Apply to oldest" or "Apply to the earliest") => true,
                 _ => throw new ArgumentException(L.T("Unknown application method: {0} (manual / apply-to-oldest)", r.ApplicationMethod))
             };
             m.Log(L.T("Customer/vendor"), c.Name, L.T("Application method"), c.ApplyToOldest ? L.T("Apply to oldest") : L.T("By hand"), oldest ? L.T("Apply to oldest") : L.T("By hand")); c.ApplyToOldest = oldest;

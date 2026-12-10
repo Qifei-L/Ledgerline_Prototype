@@ -648,7 +648,7 @@ public partial class BcMaster
     public void Log(string table, string record, string field, string? old, string? @new, string type = "修改")
     {
         if (old == @new || Quiet) return;
-        if (old == null && type == "修改") type = L.T("Created");
+        if (old == null && L.Norm(type) == "Changed") type = L.T("Created");
         AppendChange(table, record, field, old, @new, type);
     }
 

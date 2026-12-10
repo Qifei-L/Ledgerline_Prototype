@@ -774,10 +774,10 @@ public static class GlOps
         return m.ResolveTaxes(defaultTaxIds, contact, use).Select(t => t.Id).ToList();
     }
 
-    public static PostingGroupKind GroupKind(string kind) => kind switch
+    public static PostingGroupKind GroupKind(string kind) => L.Norm(kind) switch
     {
-        "gen-bus" or "一般业务过账组" => PostingGroupKind.GenBus, "gen-prod" or "一般产品过账组" => PostingGroupKind.GenProd,
-        "inventory" or "存货过账组" => PostingGroupKind.Inventory,
+        "gen-bus" or "Gen. business posting group" => PostingGroupKind.GenBus, "gen-prod" or ("Gen. product posting group" or "Gen. product posting group (alias)") => PostingGroupKind.GenProd,
+        "inventory" or ("Inventory posting group" or "Inventory posting group (alias)") => PostingGroupKind.Inventory,
         _ => throw new ArgumentException(L.T("Unknown kind: {0} (gen-bus / gen-prod / inventory)", kind))
     };
 
@@ -887,20 +887,20 @@ public static class GlOps
         var lines = r.Lines.Select((l, i) => new VatStatementLine
         {
             Template = template, Statement = name, LineNo = (i + 1) * 10000, RowNo = l.RowNo ?? "", Description = l.Description ?? "",
-            Type = l.Type switch
+            Type = L.Norm(l.Type) switch
             {
-                "account" or "科目汇总" => VatStmtLineType.AccountTotaling, "vat-entry" or "增值税分录汇总" => VatStmtLineType.VatEntryTotaling,
-                "row" or "行合计" => VatStmtLineType.RowTotaling, "description" or "说明" => VatStmtLineType.Description,
-                "tag" or "标签汇总" => VatStmtLineType.TagTotaling, "formula" or "公式" => VatStmtLineType.Formula,
-                "carry-forward" or "上期结转" => VatStmtLineType.CarryForward,
+                "account" or "Account totaling" => VatStmtLineType.AccountTotaling, "vat-entry" or "VAT entry totaling" => VatStmtLineType.VatEntryTotaling,
+                "row" or "Row totaling" => VatStmtLineType.RowTotaling, "description" or "Description" => VatStmtLineType.Description,
+                "tag" or "Tag totaling" => VatStmtLineType.TagTotaling, "formula" or "Formula" => VatStmtLineType.Formula,
+                "carry-forward" or "Carry forward" => VatStmtLineType.CarryForward,
                 _ => throw new ArgumentException(L.T("Unknown line type: {0} (account / vat-entry / tag / row / formula / carry-forward / description)", l.Type))
             },
             AccountTotaling = l.AccountTotaling ?? "", PostingType = VatText.ParsePostingType(l.PostingType),
             TaxCodes = l.TaxCodes ?? "",
-            AmountType = l.AmountType switch
+            AmountType = L.Norm(l.AmountType) switch
             {
-                null or "amount" or "税额" => VatAmountType.Amount, "base" or "税基" => VatAmountType.Base,
-                "non-deductible" or "不可抵扣税额" => VatAmountType.NonDeductible,
+                null or "amount" or "Tax amount" => VatAmountType.Amount, "base" or "Tax base" => VatAmountType.Base,
+                "non-deductible" or "Non-deductible tax amount" => VatAmountType.NonDeductible,
                 _ => throw new ArgumentException(L.T("Unknown amount type: {0} (base / amount / non-deductible)", l.AmountType))
             },
             RowTotaling = l.RowTotaling ?? "", CalcOpposite = l.CalcOppositeSign, Print = l.Print, BoxNo = l.BoxNo ?? "",
@@ -1149,15 +1149,15 @@ public static class GlOps
     // ---------- G/L features ----------
     public static Account AddGlAccount(GlBook gl, AccountReq r)
     {
-        if (r.Type is "end-total" or "合计止" or "total" or "合计" && string.IsNullOrWhiteSpace(r.Totaling))
+        if (L.Norm(r.Type) is "end-total" or "End-total" or "total" or "Total" && string.IsNullOrWhiteSpace(r.Totaling))
             throw new ArgumentException(L.T("End-total and total rows need a totaling range, e.g. 1000..1999"));
         var kind = string.IsNullOrWhiteSpace(r.Kind) ? (AccKind?)null : AccKindText.Parse(r.Kind.Trim());
         var a = AddAccount(gl.M, r);
         var i = gl.InfoOf(a.Id);
-        i.Type = r.Type switch
+        i.Type = L.Norm(r.Type) switch
         {
-            null or "posting" or "过账" => AccType.Posting, "heading" or "标题" => AccType.Heading,
-            "begin-total" or "合计起" => AccType.BeginTotal, "end-total" or "合计止" => AccType.EndTotal, "total" or "合计" => AccType.Total,
+            null or "posting" or "Posting" => AccType.Posting, "heading" or "Heading" => AccType.Heading,
+            "begin-total" or "Begin-total" => AccType.BeginTotal, "end-total" or "End-total" => AccType.EndTotal, "total" or "Total" => AccType.Total,
             _ => throw new ArgumentException(L.T("Unknown account type: {0}", r.Type))
         };
         i.Totaling = r.Totaling ?? "";

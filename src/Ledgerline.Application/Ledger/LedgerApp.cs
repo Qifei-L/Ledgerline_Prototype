@@ -726,7 +726,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
                 var re = es.FirstOrDefault(e => !gl.InfoOf(e.AccountId).IncomeStatement) ?? es[^1];
                 list.Add(new(L.T("Posted"), es[0].DocNo, r.No, es[0].Date.Year, es[0].Date, es.Count(e => e != re), n.Acc(re.AccountId), re.Credit - re.Debit));
             }
-            return list.OrderByDescending(x => x.Year).ThenBy(x => x.Status == "待结转" ? 0 : 1).ThenByDescending(x => x.RegisterNo).ToList();
+            return list.OrderByDescending(x => x.Year).ThenBy(x => L.Norm(x.Status) == "To carry forward" ? 0 : 1).ThenByDescending(x => x.RegisterNo).ToList();
         });
 
     /// 总账分录列表页：按筛选取分录（已冲销的成对分录按「显示已冲销」隐藏），连同分析模式字段和下拉选项。
@@ -734,7 +734,7 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
         exec.Read(c, Permissions.GlRead, gl =>
         {
             static bool DimMatch(string? value, string? filter) =>
-                string.IsNullOrWhiteSpace(filter) || (filter.Trim() == "（空）" ? value == null : value == filter.Trim());
+                string.IsNullOrWhiteSpace(filter) || (L.Norm(filter.Trim()) == "(empty)" ? value == null : value == filter.Trim());
             bool Match(GlEntry e) =>
                 (string.IsNullOrWhiteSpace(f.Account) || gl.AccountMatches(e, f.Account.Trim())) &&
                 (f.From == null || e.Date >= f.From) && (f.To == null || e.Date <= f.To) &&

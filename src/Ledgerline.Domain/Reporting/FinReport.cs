@@ -467,7 +467,7 @@ public class FrCalc
     public static bool DimFilter(string? value, string? filter)
     {
         if (string.IsNullOrWhiteSpace(filter)) return true;
-        return filter.Split('|').Select(p => p.Trim()).Any(p => p is "（空）" or "''" ? value == null : value == p);
+        return filter.Split('|').Select(p => p.Trim()).Any(p => L.Norm(p) is "(empty)" or "''" ? value == null : value == p);
     }
 
     bool DimsMatch(FrRowLine row, FrColLine col, string? dept, string? project) =>
@@ -615,7 +615,7 @@ public class FrCalc
             d.Filters.Add((L.T("Sign"), string.Join(L.T(","), new[] { row.ShowOppositeSign ? L.T("Row shows the opposite sign") : null, col.ShowOppositeSign ? L.T("Column shows the opposite sign") : null }.Where(x => x != null))));
         var sign = (row.ShowOppositeSign ? -1 : 1) * (col.ShowOppositeSign ? -1 : 1);
         d.Lines.AddRange(Lines(r, c).Select(l => l with { Amount = sign * l.Amount }));
-        if (!budget) d.Filters.Insert(d.Filters.FindIndex(f => f.Label == "日期") + 1, (L.T("Closing entries"), ClosingNote(range, d.Lines)));
+        if (!budget) d.Filters.Insert(d.Filters.FindIndex(f => L.Norm(f.Label) == "Date") + 1, (L.T("Closing entries"), ClosingNote(range, d.Lines)));
         return d;
     }
 
@@ -672,17 +672,17 @@ public static class FinReports
     public static void Seed(GlBook gl)
     {
         var m = gl.M;
-        if (!m.FinReports.Any(r => r.Name == "利润表")) SeedIncomeStatement(m);
-        if (!m.FinReports.Any(r => r.Name == "资产负债表")) SeedBalanceSheet(m);
-        if (!m.FinReports.Any(r => r.Name == "现金流量表")) SeedCashFlow(m);
-        if (!m.FinReports.Any(r => r.Name == "所有者权益变动表")) SeedEquity(m);
+        if (!m.FinReports.Any(r => L.Norm(r.Name) == "Income statement")) SeedIncomeStatement(m);
+        if (!m.FinReports.Any(r => L.Norm(r.Name) == "Balance sheet")) SeedBalanceSheet(m);
+        if (!m.FinReports.Any(r => L.Norm(r.Name) == "Cash flow statement")) SeedCashFlow(m);
+        if (!m.FinReports.Any(r => L.Norm(r.Name) == "Statement of changes in owner's equity")) SeedEquity(m);
     }
 
     /// 资产负债表：期末余额 | 年初余额。负债和权益取反显示；未分配利润含没结转的本年损益（6 开头），所以随时都平。
     /// 年初余额 = 期末余额 − 本年发生（隐藏列），即上年末（含上年结转）的余额。
     static void SeedBalanceSheet(BcMaster m)
     {
-        m.FinRowDefs.RemoveAll(d => d.Name == "资产负债表");
+        m.FinRowDefs.RemoveAll(d => L.Norm(d.Name) == "Balance sheet");
         m.FinRowDefs.Add(new FrRowDef
         {
             Name = L.T("Balance sheet"), Description = L.T("Balance sheet (China format, taken by account code prefix)"),
@@ -733,7 +733,7 @@ public static class FinReports
                 new() { RowNo = "E80", Description = L.T("Check: total assets − total liabilities and owner's equity (should be 0)"), TotalingType = FrTotalingType.Formula, Totaling = "A190-E70", Italic = true },
             ]
         });
-        m.FinColDefs.RemoveAll(d => d.Name == "期末-年初");
+        m.FinColDefs.RemoveAll(d => L.Norm(d.Name) == "Closing − opening");
         m.FinColDefs.Add(new FrColDef
         {
             Name = L.T("Closing − opening"), Description = L.T("Closing balance, opening balance (for the balance sheet)"),
@@ -754,7 +754,7 @@ public static class FinReports
     /// 「其他」行 = 全部资产负债科目变动 − 现金变动 − 上面列出的各行，所以三类合计一定等于现金净增加额；最后一行拿账上现金核对。
     static void SeedCashFlow(BcMaster m)
     {
-        m.FinRowDefs.RemoveAll(d => d.Name == "现金流量表");
+        m.FinRowDefs.RemoveAll(d => L.Norm(d.Name) == "Cash flow statement");
         m.FinRowDefs.Add(new FrRowDef
         {
             Name = L.T("Cash flow statement"), Description = L.T("Cash flow statement (indirect method, China format, taken by account code prefix)"),
@@ -786,7 +786,7 @@ public static class FinReports
                 Hidden("X20", L.T("Changes in cash (negated)"), "1001*|1002*|1012*", opp: true),
             ]
         });
-        m.FinColDefs.RemoveAll(d => d.Name == "本期-本年累计");
+        m.FinColDefs.RemoveAll(d => L.Norm(d.Name) == "This period - year to date");
         m.FinColDefs.Add(new FrColDef
         {
             Name = L.T("This period - year to date"), Description = L.T("This period, year to date (for the cash flow statement)"),
@@ -805,7 +805,7 @@ public static class FinReports
     /// 所有者权益变动表：每个权益项目一行，年初余额 | 本年增减 | 期末余额。未分配利润含没结转的本年损益。
     static void SeedEquity(BcMaster m)
     {
-        m.FinRowDefs.RemoveAll(d => d.Name == "所有者权益变动表");
+        m.FinRowDefs.RemoveAll(d => L.Norm(d.Name) == "Statement of changes in owner's equity");
         m.FinRowDefs.Add(new FrRowDef
         {
             Name = L.T("Statement of changes in owner's equity"), Description = L.T("Statement of changes in owner's equity (taken by account code prefix)"),
@@ -820,7 +820,7 @@ public static class FinReports
                 new() { RowNo = "E60", Description = L.T("Total owner's equity"), TotalingType = FrTotalingType.PostingAccounts, Totaling = "4*|6*", ShowOppositeSign = true, Bold = true, DoubleUnderline = true },
             ]
         });
-        m.FinColDefs.RemoveAll(d => d.Name == "年初-增减-期末");
+        m.FinColDefs.RemoveAll(d => L.Norm(d.Name) == "Opening - change - closing");
         m.FinColDefs.Add(new FrColDef
         {
             Name = L.T("Opening - change - closing"), Description = L.T("Opening balance, change for the year, closing balance (for the statement of changes in owner's equity)"),
@@ -839,8 +839,8 @@ public static class FinReports
 
     static void SeedIncomeStatement(BcMaster m)
     {
-        m.FinRowDefs.RemoveAll(d => d.Name == "利润表");
-        m.FinColDefs.RemoveAll(d => d.Name == "本期-累计-预算");
+        m.FinRowDefs.RemoveAll(d => L.Norm(d.Name) == "Income statement");
+        m.FinColDefs.RemoveAll(d => L.Norm(d.Name) == "This period - cumulative - budget");
         m.FinRowDefs.Add(new FrRowDef
         {
             Name = L.T("Income statement"), Description = L.T("Income statement (China format, taken by account code prefix)"),
@@ -892,13 +892,13 @@ public static class FinReports
     {
         var month = new DateTime(today.Year, today.Month, 1);
         var quarter = new DateTime(today.Year, (today.Month - 1) / 3 * 3 + 1, 1);
-        switch (f.Trim())
+        switch (L.Norm(f.Trim()))
         {
-            case "本月" or "": return (month, month.AddMonths(1).AddDays(-1));
-            case "上月": return (month.AddMonths(-1), month.AddDays(-1));
-            case "本季": return (quarter, quarter.AddMonths(3).AddDays(-1));
-            case "本年": return (new(today.Year, 1, 1), new(today.Year, 12, 31));
-            case "上年": return (new(today.Year - 1, 1, 1), new(today.Year - 1, 12, 31));
+            case "This month" or "": return (month, month.AddMonths(1).AddDays(-1));
+            case "Last month": return (month.AddMonths(-1), month.AddDays(-1));
+            case "This quarter": return (quarter, quarter.AddMonths(3).AddDays(-1));
+            case "This year": return (new(today.Year, 1, 1), new(today.Year, 12, 31));
+            case "Last year": return (new(today.Year - 1, 1, 1), new(today.Year - 1, 12, 31));
         }
         var p = f.Split("..");
         if (p.Length == 2 && DateTime.TryParse(p[0], CultureInfo.InvariantCulture, out var a) && DateTime.TryParse(p[1], CultureInfo.InvariantCulture, out var b)) return (a, b);

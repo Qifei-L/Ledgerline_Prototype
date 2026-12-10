@@ -371,11 +371,11 @@ public static class InvoiceDraftOps
     static string LineType(InvoiceDraftLineReq l)
     {
         if (!string.IsNullOrWhiteSpace(l.LineType))
-            return l.LineType.Trim().ToLowerInvariant() switch
+            return L.Norm(l.LineType.Trim().ToLowerInvariant()) switch
             {
-                "item" or "商品" => "Item",
-                "account" or "gl" or "g/l" or "科目" or "总账科目" => "Account",
-                "charge" or "itemcharge" or "item-charge" or "附加费" or "商品附加费" => "Charge",
+                "item" or "Item" => "Item",
+                "account" or "gl" or "g/l" or ("Account" or "Account (alias)") or "G/L account" => "Account",
+                "charge" or "itemcharge" or "item-charge" or ("Additional fee" or "Item charge") or "Item charges" => "Charge",
                 _ => throw new ArgumentException(L.T("Unknown line type: {0} (Item / Account / Charge)", l.LineType))
             };
         if (!string.IsNullOrWhiteSpace(l.Charge) && string.IsNullOrWhiteSpace(l.Item)) return "Charge";

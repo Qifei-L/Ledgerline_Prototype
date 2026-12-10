@@ -14,11 +14,11 @@ public static class VatText
     public static string Text(this VatPeriodStatus s) => s switch { VatPeriodStatus.Submitted => L.T("Submitted"), VatPeriodStatus.Closed => L.T("Closed"), _ => L.T("On") };
     public static string Text(this VatReturnStatus s) => s switch { VatReturnStatus.Released => L.T("Released"), VatReturnStatus.Submitted => L.T("Submitted"), _ => L.T("Open") };
 
-    public static VatEntryType? ParsePostingType(string? s) => s switch
+    public static VatEntryType? ParsePostingType(string? s) => L.Norm(s) switch
     {
         null or "" => null,
-        "sale" or "sales" or "销售" => VatEntryType.Sale,
-        "purchase" or "采购" => VatEntryType.Purchase,
+        "sale" or "sales" or "Sales" => VatEntryType.Sale,
+        "purchase" or "Purchases" => VatEntryType.Purchase,
         _ => throw new ArgumentException(L.T("Unknown posting type: {0} (sale / purchase)", s))
     };
 }
@@ -423,9 +423,9 @@ public partial class GlBook
         return r.Length == 2 ? CmpRow(row, r[0].Trim()) >= 0 && CmpRow(row, r[1].Trim()) <= 0 : row == p.Trim();
     });
 
-    static bool Selected(VatEntry v, string selection) => selection switch
+    static bool Selected(VatEntry v, string selection) => L.Norm(selection) switch
     {
-        "open" or "未结" => !v.Closed, "closed" or "已结" => v.Closed, _ => true
+        "open" or "Open" => !v.Closed, "closed" or "Settled (alias)" => v.Closed, _ => true
     };
 
     static bool TagMatch(List<string> tags, string filter) => filter.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Any(tags.Contains);

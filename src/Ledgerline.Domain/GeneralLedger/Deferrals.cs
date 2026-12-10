@@ -92,10 +92,10 @@ public static class DeferralOps
 
     public static string Text(this DeferralStart s) => s == DeferralStart.NextMonth ? L.T("Next month") : L.T("Posting month");
 
-    public static DeferralStart ParseStart(string? s) => s?.Trim().ToLowerInvariant() switch
+    public static DeferralStart ParseStart(string? s) => L.Norm(s?.Trim().ToLowerInvariant()) switch
     {
-        null or "" or "posting" or "postingmonth" or "过账当月" => DeferralStart.PostingMonth,
-        "next" or "nextmonth" or "下月" => DeferralStart.NextMonth,
+        null or "" or "posting" or "postingmonth" or "Posting month" => DeferralStart.PostingMonth,
+        "next" or "nextmonth" or "Next month" => DeferralStart.NextMonth,
         var x => throw new ArgumentException(L.T("Unknown start: {0} (posting month / next month)", x))
     };
 

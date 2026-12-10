@@ -272,7 +272,7 @@ public sealed class NotesApp(BookCommandExecutor exec)
 
     static string NoteNo(NoteView v) => v switch { DraftNoteView d => d.No, PostedNoteView p => p.No, _ => "" };
 
-    static bool IsSalesSide(string? side) => side?.Trim().ToLowerInvariant() is "sales" or "sale" or "customer" or "销售";
+    static bool IsSalesSide(string? side) => L.Norm(side?.Trim().ToLowerInvariant()) is "sales" or "sale" or "customer" or "Sales";
 
     static string NoteWritePermByNo(string no) =>
         no.StartsWith("SCM", StringComparison.OrdinalIgnoreCase) || no.StartsWith("SDN", StringComparison.OrdinalIgnoreCase)
@@ -345,8 +345,8 @@ public sealed class NotesApp(BookCommandExecutor exec)
     {
         bool? wantSales = string.IsNullOrWhiteSpace(side) ? null : IsSalesSide(side);
         var st = status?.Trim().ToLowerInvariant();
-        var includeDrafts = st is null or "" or "all" or "draft" or "草稿";
-        var includePosted = st is null or "" or "all" or "posted" or "已过账";
+        var includeDrafts = L.Norm(st) is null or "" or "all" or "draft" or "Draft";
+        var includePosted = L.Norm(st) is null or "" or "all" or "posted" or "Posted";
 
         var result = new List<NoteView>();
         if (includeDrafts)

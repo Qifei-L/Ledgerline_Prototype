@@ -323,10 +323,10 @@ public static class WarehouseOps
         m.RequireInvFeature(InvFeature.Planning);
         var item = GlOps.FindItem(m, r.Item);
         if (item.Type != ItemType.Inventory) throw new ArgumentException(L.T("{0} is not an inventory item", item.Name));
-        var policy = r.Policy switch
+        var policy = L.Norm(r.Policy) switch
         {
-            "fixed" or "FixedReorderQty" or "固定再订货数量" => ReorderPolicy.FixedReorderQty,
-            "max" or "MaximumQty" or "最大数量" => ReorderPolicy.MaximumQty,
+            "fixed" or "FixedReorderQty" or "Fixed reorder quantity" => ReorderPolicy.FixedReorderQty,
+            "max" or "MaximumQty" or "Maximum quantity" => ReorderPolicy.MaximumQty,
             _ => throw new ArgumentException(L.T("Unknown reorder policy: {0} (fixed / max)", r.Policy))
         };
         if (r.ReorderPoint < 0) throw new ArgumentException(L.T("Reorder point cannot be less than 0"));

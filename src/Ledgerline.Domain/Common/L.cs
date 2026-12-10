@@ -57,6 +57,21 @@ public static class L
     /// </summary>
     public static string InChinese(string en) => Zh.Value.TryGetValue(en, out var zh) ? zh : en;
 
+    static readonly Lazy<IReadOnlyDictionary<string, string>> ZhToKey = new(() =>
+    {
+        var d = new Dictionary<string, string>();
+        foreach (var kv in Zh.Value.OrderBy(kv => kv.Key, StringComparer.Ordinal)) d.TryAdd(kv.Value, kv.Key);   // several keys with one Chinese text: the first in ordinal order
+        return d;
+    });
+
+    /// <summary>
+    /// For input that may be written in either language (or stored earlier in either language): Chinese text that is the translation
+    /// of an English source string comes back as that English string; anything else comes back unchanged. Use it as the governing
+    /// expression of a <c>switch</c> / <c>is</c> pattern / comparison that lists the English strings. When one Chinese text belongs to
+    /// several English strings the pattern lists all of them.
+    /// </summary>
+    public static string? Norm(string? s) => s != null && ZhToKey.Value.TryGetValue(s, out var en) ? en : s;
+
     static readonly ConcurrentDictionary<(string Lang, string File, int Line), object?> Cache = new();
 
     /// <summary>

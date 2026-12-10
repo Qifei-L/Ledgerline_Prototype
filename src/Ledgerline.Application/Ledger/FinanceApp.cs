@@ -135,7 +135,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
     static string? D(DateTime? d) => d?.ToString("yyyy-MM-dd");
 
     static bool IsCustomerSide(string? side) =>
-        string.Equals(side, "customer", StringComparison.OrdinalIgnoreCase) || side == "客户";
+        string.Equals(side, "customer", StringComparison.OrdinalIgnoreCase) || L.Norm(side) == "Customer";
 
     static string ReadPerm(CvSide side) => side == CvSide.Customer ? Permissions.ArRead : Permissions.ApRead;
     static string ApplyPerm(CvSide side) => side == CvSide.Customer ? Permissions.ArApply : Permissions.ApApply;
@@ -854,7 +854,7 @@ public sealed class FinanceApp(BookCommandExecutor exec)
                 var x = gl.M.Currencies.FirstOrDefault(y => y.Code == cur);
                 return Acc(x == null ? 0 : valuation >= 0 ? x.UnrealizedGainsAccId : x.UnrealizedLossesAccId);
             }
-            int PostAcc(string type, int acc) => type == "银行账户" ? acc : gl.InfoOf(acc).FxValuationAccountId;
+            int PostAcc(string type, int acc) => L.Norm(type) == "Bank account" ? acc : gl.InfoOf(acc).FxValuationAccountId;
             var key = end.Date;
             var run = gl.ExchAdjRegisters.RunCount(key) + 1;
             var doc = $"FXV-{key:yyyyMMdd}{(run == 1 ? "" : $"-{run}")}";

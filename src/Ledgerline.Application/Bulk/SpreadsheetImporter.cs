@@ -827,17 +827,17 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
 
     static bool TryParseAccType(string s, out AccType type)
     {
-        switch (s.Trim().ToLowerInvariant())
+        switch (L.Norm(s.Trim().ToLowerInvariant()))
         {
-            case "posting" or "过账":
+            case "posting" or "Posting":
                 type = AccType.Posting; return true;
-            case "heading" or "标题":
+            case "heading" or "Heading":
                 type = AccType.Heading; return true;
-            case "begin-total" or "begintotal" or "合计起":
+            case "begin-total" or "begintotal" or "Begin-total":
                 type = AccType.BeginTotal; return true;
-            case "end-total" or "endtotal" or "合计止":
+            case "end-total" or "endtotal" or "End-total":
                 type = AccType.EndTotal; return true;
-            case "total" or "合计":
+            case "total" or "Total":
                 type = AccType.Total; return true;
             default:
                 type = AccType.Posting; return false;
@@ -861,11 +861,11 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
 
     static bool TryParseBool(string raw, out bool value)
     {
-        switch (raw.Trim().ToLowerInvariant())
+        switch (L.Norm(raw.Trim().ToLowerInvariant()))
         {
-            case "true" or "1" or "yes" or "y" or "是":
+            case "true" or "1" or "yes" or "y" or "Yes":
                 value = true; return true;
-            case "false" or "0" or "no" or "n" or "否":
+            case "false" or "0" or "no" or "n" or "No":
                 value = false; return true;
             default:
                 value = false; return false;

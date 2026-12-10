@@ -16,10 +16,10 @@ public static class OrderText
     public static string Prefix(this OrderSide s) => s == OrderSide.Sales ? "SO" : "PO";
     public static string Text(this OrderStatus s) => s == OrderStatus.Open ? L.T("Incomplete") : L.T("Completed");
 
-    public static OrderSide ParseSide(string s) => s switch
+    public static OrderSide ParseSide(string s) => L.Norm(s) switch
     {
-        "sales" or "sale" or "Sales" or "销售" => OrderSide.Sales,
-        "purchase" or "Purchase" or "采购" => OrderSide.Purchase,
+        "sales" or "sale" or "Sales" or "Sales" => OrderSide.Sales,
+        "purchase" or "Purchase" or "Purchases" => OrderSide.Purchase,
         _ => throw new ArgumentException(L.T("Unknown order type: {0} (sales / purchase)", s))
     };
 }

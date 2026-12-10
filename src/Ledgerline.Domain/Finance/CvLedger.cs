@@ -32,17 +32,17 @@ public static class CvText
         DtlType.InitialEntry => L.T("Initial entry"), DtlType.Application => L.T("Application"), DtlType.UnrealizedLoss => L.T("Unrealized loss"), DtlType.UnrealizedGain => L.T("Unrealized gain"),
         DtlType.RealizedLoss => L.T("Realized loss"), DtlType.RealizedGain => L.T("Realized gain"), DtlType.PaymentDiscount => L.T("Payment discount"), _ => L.T("Payment tolerance")
     };
-    public static CvDocType ParseDocType(string? s) => s switch
+    public static CvDocType ParseDocType(string? s) => L.Norm(s) switch
     {
         null or "" => CvDocType.None,
-        "payment" or "付款" => CvDocType.Payment, "invoice" or "发票" => CvDocType.Invoice,
-        "credit-memo" or "贷项" or "贷项通知单" => CvDocType.CreditMemo, "debit-note" or "借项" or "借项通知单" => CvDocType.DebitNote, "refund" or "退款" => CvDocType.Refund,
-        "finance-charge-memo" or "财务费用通知单" => CvDocType.FinanceChargeMemo, "reminder" or "催款单" => CvDocType.Reminder,
+        "payment" or "Payment" => CvDocType.Payment, "invoice" or "Invoice" => CvDocType.Invoice,
+        "credit-memo" or "Credit (alias)" or "Credit memo" => CvDocType.CreditMemo, "debit-note" or "Debit (alias)" or "Debit memo" => CvDocType.DebitNote, "refund" or "Refund" => CvDocType.Refund,
+        "finance-charge-memo" or "Finance charge memo" => CvDocType.FinanceChargeMemo, "reminder" or "Reminder" => CvDocType.Reminder,
         _ => throw new ArgumentException(L.T("Unknown document type: {0} (payment / invoice / credit-memo / debit-note / refund)", s))
     };
-    public static CvSide ParseSide(string? s) => s switch
+    public static CvSide ParseSide(string? s) => L.Norm(s) switch
     {
-        "customer" or "客户" => CvSide.Customer, "vendor" or "供应商" => CvSide.Vendor,
+        "customer" or "Customer" => CvSide.Customer, "vendor" or "Vendor" => CvSide.Vendor,
         _ => throw new ArgumentException(L.T("Unknown value: {0} (customer / vendor)", s))
     };
 }

@@ -185,7 +185,7 @@ public static class Analysis
     {
         var d = layout.Filters.Where(f => f.Values.Count > 0).ToDictionary(f => f.Field, f => f.Values.ToList());
         for (var i = 0; i < node.Path.Length; i++) d[layout.Rows[i]] = [node.Path[i]];
-        if (!string.IsNullOrEmpty(colKey) && colKey != "（其他）")
+        if (!string.IsNullOrEmpty(colKey) && L.Norm(colKey) != "(other)")
         {
             var parts = colKey.Split(" / ");
             for (var i = 0; i < layout.Columns.Count && i < parts.Length; i++) d[layout.Columns[i]] = [parts[i]];
@@ -359,7 +359,7 @@ public class ItemFilter
         return new ItemFilter
         {
             Search = G("search"), Category = G("category"), Type = G("type"), Blocked = G("blocked"),
-            HasStock = G("hasStock") is { } h ? h is "true" or "是" : null,
+            HasStock = G("hasStock") is { } h ? L.Norm(h) is "true" or "Yes" : null,
             Costing = G("costing"), GenProd = G("genProd"), InvGroup = G("invGroup"), Tax = G("tax") ?? G("vatProd")
         };
     }

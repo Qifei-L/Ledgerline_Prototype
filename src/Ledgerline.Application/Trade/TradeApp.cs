@@ -295,7 +295,7 @@ public sealed class TradeApp(BookCommandExecutor exec)
     // ---------- 审批金额（过账前算） ----------
 
     static bool IsCustomerSide(string? side) =>
-        string.Equals(side, "customer", StringComparison.OrdinalIgnoreCase) || side == "客户";
+        string.Equals(side, "customer", StringComparison.OrdinalIgnoreCase) || L.Norm(side) == "Customer";
 
     static decimal LinesAmount(TradeOrder o, List<OrderQtyReq>? given, Func<OrderLine, decimal> openQty)
     {

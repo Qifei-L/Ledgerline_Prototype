@@ -42,40 +42,40 @@ public static class PartyCardText
 
     public static PartyBlocked Blocked(string s, bool customer)
     {
-        var b = s switch
+        var b = L.Norm(s) switch
         {
-            "" or "none" => PartyBlocked.None, "ship" or "发货" => PartyBlocked.Ship, "invoice" or "开票" => PartyBlocked.Invoice,
-            "payment" or "付款" => PartyBlocked.Payment, "all" or "全部" => PartyBlocked.All,
+            "" or "none" => PartyBlocked.None, "ship" or "Shipping" => PartyBlocked.Ship, "invoice" or "Invoicing" => PartyBlocked.Invoice,
+            "payment" or "Payment" => PartyBlocked.Payment, "all" or "All" => PartyBlocked.All,
             _ => throw new ArgumentException(L.T("Unknown block: {0} ({1})", s, (customer ? "ship / invoice / all" : "payment / all")))
         };
         if (customer && b == PartyBlocked.Payment) throw new ArgumentException(L.T("A customer can only be blocked for Shipping / Invoicing / All"));
         if (!customer && b is PartyBlocked.Ship or PartyBlocked.Invoice) throw new ArgumentException(L.T("A vendor can only be blocked for Payment / All"));
         return b;
     }
-    public static DimValuePosting ValuePosting(string s) => s switch
+    public static DimValuePosting ValuePosting(string s) => L.Norm(s) switch
     {
-        "" or "none" => DimValuePosting.None, "code-mandatory" or "必须有代码" => DimValuePosting.CodeMandatory,
-        "same-code" or "代码相同" => DimValuePosting.SameCode, "no-code" or "不能有代码" => DimValuePosting.NoCode,
+        "" or "none" => DimValuePosting.None, "code-mandatory" or "Code must be present" => DimValuePosting.CodeMandatory,
+        "same-code" or "Same code" => DimValuePosting.SameCode, "no-code" or "No code" => DimValuePosting.NoCode,
         _ => throw new ArgumentException(L.T("Unknown dimension value posting: {0} (code-mandatory / same-code / no-code)", s))
     };
-    public static ReserveMode Reserve(string s) => s switch
+    public static ReserveMode Reserve(string s) => L.Norm(s) switch
     {
-        "never" or "从不" => ReserveMode.Never, "optional" or "可选" => ReserveMode.Optional, "always" or "始终" => ReserveMode.Always,
+        "never" or "Never" => ReserveMode.Never, "optional" or "Optional" => ReserveMode.Optional, "always" or "Always" => ReserveMode.Always,
         _ => throw new ArgumentException(L.T("Unknown reservation: {0} (never / optional / always)", s))
     };
-    public static ShippingAdvice Advice(string s) => s switch
+    public static ShippingAdvice Advice(string s) => L.Norm(s) switch
     {
-        "partial" or "部分" => ShippingAdvice.Partial, "complete" or "完整" => ShippingAdvice.Complete,
+        "partial" or "Partial" => ShippingAdvice.Partial, "complete" or "Full" => ShippingAdvice.Complete,
         _ => throw new ArgumentException(L.T("Unknown shipping advice: {0} (partial / complete)", s))
     };
-    public static PartnerType Partner(string s) => s switch
+    public static PartnerType Partner(string s) => L.Norm(s) switch
     {
-        "" or "none" => PartnerType.None, "company" or "公司" => PartnerType.Company, "person" or "个人" => PartnerType.Person,
+        "" or "none" => PartnerType.None, "company" or "Company" => PartnerType.Company, "person" or "Person" => PartnerType.Person,
         _ => throw new ArgumentException(L.T("Unknown partner type: {0} (company / person)", s))
     };
-    public static CopySellToAddr CopyFrom(string s) => s switch
+    public static CopySellToAddr CopyFrom(string s) => L.Norm(s) switch
     {
-        "company" or "公司" => CopySellToAddr.Company, "person" or "个人" => CopySellToAddr.Person,
+        "company" or "Company" => CopySellToAddr.Company, "person" or "Person" => CopySellToAddr.Person,
         _ => throw new ArgumentException(L.T("Unknown copy sell-to address option: {0} (company / person)", s))
     };
 }
@@ -294,9 +294,9 @@ public static class PartyCardOps
                 if (p == null) m.PaymentMethods.Add(p = new PaymentMethod { Id = m.NextId(), Code = code });
                 if (r.Description != null) p.Description = r.Description;
                 if (r.BalAccountType != null)
-                    p.BalAccountType = r.BalAccountType switch
+                    p.BalAccountType = L.Norm(r.BalAccountType) switch
                     {
-                        "" => "", "gl-account" or "总账科目" => L.T("G/L account"), "bank-account" or "银行账户" => L.T("Bank account"),
+                        "" => "", "gl-account" or "G/L account" => L.T("G/L account"), "bank-account" or "Bank account" => L.T("Bank account"),
                         _ => throw new ArgumentException(L.T("Unknown balancing account type: {0} (gl-account / bank-account)", r.BalAccountType))
                     };
                 if (r.BalAccountNo != null) p.BalAccountNo = r.BalAccountNo;
@@ -366,13 +366,13 @@ public static class PartyCardOps
         // 4. Default dimensions: the value is the contact's default dimension; the rule is kept on the card.
         foreach (var d in r.DefaultDimensions ?? [])
         {
-            var dim = d.Dimension switch { "部门" or "dept" or "DEPT" => L.T("Department"), "项目" or "project" or "PROJECT" => L.T("Project"), _ => throw new ArgumentException(L.T("Unknown dimension: {0} (department / project)", d.Dimension)) };
+            var dim = L.Norm(d.Dimension) switch { "Department" or "dept" or "DEPT" => L.T("Department"), "Project" or "project" or "PROJECT" => L.T("Project"), _ => throw new ArgumentException(L.T("Unknown dimension: {0} (department / project)", d.Dimension)) };
             if (d.Value != null)
             {
                 var cur = gl.ContactDims.Get(c.Id);
                 var v = d.Value == "" ? null : d.Value;
-                m.Log(L.T("Default dimensions"), L.T("Customer/vendor {0}", c.Name), dim, dim == "部门" ? cur.Dept : cur.Project, v);
-                gl.ContactDims.Set(c.Id, dim == "部门" ? (v, cur.Project) : (cur.Dept, v));
+                m.Log(L.T("Default dimensions"), L.T("Customer/vendor {0}", c.Name), dim, L.Norm(dim) == "Department" ? cur.Dept : cur.Project, v);
+                gl.ContactDims.Set(c.Id, L.Norm(dim) == "Department" ? (v, cur.Project) : (cur.Dept, v));
             }
             if (d.ValuePosting != null)
             {

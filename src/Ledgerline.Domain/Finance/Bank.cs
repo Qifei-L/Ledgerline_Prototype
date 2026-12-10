@@ -201,7 +201,7 @@ public partial class GlBook
     {
         M.RequireModule(BookModule.BankRec);
         var b = Bank(r.Bank);
-        var type = r.Type is "payment" or "付款对账" ? BankRecType.PaymentRec : BankRecType.BankRec;
+        var type = L.Norm(r.Type) is "payment" or "Payment reconciliation" ? BankRecType.PaymentRec : BankRecType.BankRec;
         if (BankRecs.OfBankAccount(b.Id).Any(x => !x.Posted)) throw new ArgumentException(L.T("Bank account {0} already has an unposted statement", b.Code));
         var no = r.StatementNo ?? (int.TryParse(b.LastStatementNo, out var n) ? (n + 1).ToString() : (BankRecs.CountOfBankAccount(b.Id) + 1).ToString());
         if (BankRecs.ByStatement(b.Id, no, null) != null) throw new ArgumentException(L.T("Statement no. {0} is already used", no));

@@ -246,14 +246,14 @@ public sealed class FinReportApp(BookCommandExecutor exec)
     public DimAnalysisData DimensionAnalysis(Caller c, string dim, bool balance, DateTime from, DateTime to, IReadOnlyList<string> months) =>
         exec.Read(c, Permissions.ReportsRead, gl =>
         {
-            var values = dim == "期间" ? [] : (dim == "部门" ? gl.Entries.DistinctDepts() : gl.Entries.DistinctProjects())
+            var values = L.Norm(dim) == "Period" ? [] : (L.Norm(dim) == "Department" ? gl.Entries.DistinctDepts() : gl.Entries.DistinctProjects())
                 .Distinct().OrderBy(v => v).ToList();
             var d = new Dictionary<(int, string), decimal>();
             // 整表扫描（剩余）：维度分析逐条分录按维度累计。
             foreach (var e in gl.Entries.ScanAll())
             {
                 string key;
-                if (dim == "期间")
+                if (L.Norm(dim) == "Period")
                 {
                     var m = new DateTime(e.Date.Year, e.Date.Month, 1);
                     if (balance)
@@ -271,7 +271,7 @@ public sealed class FinReportApp(BookCommandExecutor exec)
                 else
                 {
                     if (balance ? e.Date > to : (e.Date < from || e.Date > to || e.Closing)) continue;
-                    key = (dim == "部门" ? e.Dept : e.Project) ?? L.T("(empty)");
+                    key = (L.Norm(dim) == "Department" ? e.Dept : e.Project) ?? L.T("(empty)");
                 }
                 d[(e.AccountId, key)] = d.GetValueOrDefault((e.AccountId, key)) + e.Debit - e.Credit;
             }

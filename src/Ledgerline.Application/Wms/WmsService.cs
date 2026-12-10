@@ -1173,40 +1173,40 @@ public sealed class WmsService(
     static string LotKey(string? lot) =>
         string.IsNullOrWhiteSpace(lot) ? "" : lot.Trim().ToUpperInvariant();
 
-    static BinZoneType ParseZoneType(string raw) => raw.Trim().ToLowerInvariant() switch
+    static BinZoneType ParseZoneType(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "receiving" or "recv" or "收货区" => BinZoneType.Receiving,
-        "storage" or "bulk" or "存储区" => BinZoneType.Storage,
-        "picking" or "pick" or "拣货区" => BinZoneType.Picking,
-        "shipping" or "ship" or "发货区" => BinZoneType.Shipping,
-        "staging" or "stage" or "暂存区" => BinZoneType.Staging,
-        "qualityhold" or "quality_hold" or "quality-hold" or "qc" or "质检区" => BinZoneType.QualityHold,
+        "receiving" or "recv" or "Receiving zone" => BinZoneType.Receiving,
+        "storage" or "bulk" or "Storage zone" => BinZoneType.Storage,
+        "picking" or "pick" or "Picking zone" => BinZoneType.Picking,
+        "shipping" or "ship" or "Shipping zone" => BinZoneType.Shipping,
+        "staging" or "stage" or "Staging zone" => BinZoneType.Staging,
+        "qualityhold" or "quality_hold" or "quality-hold" or "qc" or "Quality inspection zone" => BinZoneType.QualityHold,
         _ => throw new ArgumentException(L.T("Unsupported zone type: {0} (available: Receiving / Storage / Picking / Shipping / Staging / QualityHold)", raw))
     };
 
-    static WmsActivityType ParseActivityType(string raw) => raw.Trim().ToLowerInvariant() switch
+    static WmsActivityType ParseActivityType(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "putaway" or "put_away" or "put-away" or "上架" => WmsActivityType.PutAway,
-        "pick" or "拣货" => WmsActivityType.Pick,
-        "movement" or "move" or "移库" => WmsActivityType.Movement,
+        "putaway" or "put_away" or "put-away" or "Put-away" => WmsActivityType.PutAway,
+        "pick" or "Pick" => WmsActivityType.Pick,
+        "movement" or "move" or "Bin movement" => WmsActivityType.Movement,
         _ => throw new ArgumentException(L.T("Unsupported warehouse activity type: {0} (available: PutAway / Pick / Movement)", raw))
     };
 
-    static WmsActivityStatus ParseActivityStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static WmsActivityStatus ParseActivityStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "open" or "打开" => WmsActivityStatus.Open,
-        "registered" or "已登记" => WmsActivityStatus.Registered,
-        "cancelled" or "canceled" or "已取消" => WmsActivityStatus.Cancelled,
+        "open" or "Opened" => WmsActivityStatus.Open,
+        "registered" or "Registered" => WmsActivityStatus.Registered,
+        "cancelled" or "canceled" or "Cancelled" => WmsActivityStatus.Cancelled,
         _ => throw new ArgumentException(L.T("Unsupported activity status: {0} (available: Open / Registered / Cancelled)", raw))
     };
 
-    static TransferOrderStatus ParseTransferStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static TransferOrderStatus ParseTransferStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "open" or "打开" => TransferOrderStatus.Open,
-        "shipped" or "已发货" => TransferOrderStatus.Shipped,
-        "partiallyreceived" or "partially_received" or "partially-received" or "部分收货" => TransferOrderStatus.PartiallyReceived,
-        "received" or "已收货" => TransferOrderStatus.Received,
-        "cancelled" or "canceled" or "已取消" => TransferOrderStatus.Cancelled,
+        "open" or "Opened" => TransferOrderStatus.Open,
+        "shipped" or "Shipped" => TransferOrderStatus.Shipped,
+        "partiallyreceived" or "partially_received" or "partially-received" or "Partially received" => TransferOrderStatus.PartiallyReceived,
+        "received" or "Received" => TransferOrderStatus.Received,
+        "cancelled" or "canceled" or "Cancelled" => TransferOrderStatus.Cancelled,
         _ => throw new ArgumentException(L.T("Unsupported transfer order status: {0} (available: Open / Shipped / PartiallyReceived / Received / Cancelled)", raw))
     };
 

@@ -66,17 +66,17 @@ public static class NoteText
         _ => "?"
     };
 
-    public static NoteDocKind ParseCreditSide(string? s) => s?.Trim().ToLowerInvariant() switch
+    public static NoteDocKind ParseCreditSide(string? s) => L.Norm(s?.Trim().ToLowerInvariant()) switch
     {
-        "sales" or "sale" or "customer" or "销售" => NoteDocKind.SalesCreditMemo,
-        "purchase" or "vendor" or "采购" => NoteDocKind.PurchaseCreditMemo,
+        "sales" or "sale" or "customer" or "Sales" => NoteDocKind.SalesCreditMemo,
+        "purchase" or "vendor" or "Purchases" => NoteDocKind.PurchaseCreditMemo,
         _ => throw new ValidationDomainException(L.T("Unknown credit memo direction: {0} (sales / purchase)", s))
     };
 
-    public static NoteDocKind ParseDebitSide(string? s) => s?.Trim().ToLowerInvariant() switch
+    public static NoteDocKind ParseDebitSide(string? s) => L.Norm(s?.Trim().ToLowerInvariant()) switch
     {
-        "sales" or "sale" or "customer" or "销售" => NoteDocKind.SalesDebitNote,
-        "purchase" or "vendor" or "采购" => NoteDocKind.PurchaseDebitNote,
+        "sales" or "sale" or "customer" or "Sales" => NoteDocKind.SalesDebitNote,
+        "purchase" or "vendor" or "Purchases" => NoteDocKind.PurchaseDebitNote,
         _ => throw new ValidationDomainException(L.T("Unknown debit memo direction: {0} (sales / purchase)", s))
     };
 }
@@ -171,10 +171,10 @@ public static class ReturnOrderText
     public static string Prefix(this ReturnOrderSide s) => s == ReturnOrderSide.SalesReturn ? "SRO" : "PRO";
     public static string Text(this ReturnOrderStatus s) => s == ReturnOrderStatus.Open ? L.T("Incomplete") : L.T("Completed");
 
-    public static ReturnOrderSide ParseSide(string? s) => s?.Trim().ToLowerInvariant() switch
+    public static ReturnOrderSide ParseSide(string? s) => L.Norm(s?.Trim().ToLowerInvariant()) switch
     {
-        "sales" or "sale" or "sales-return" or "salesreturn" or "销售" or "销售退货" => ReturnOrderSide.SalesReturn,
-        "purchase" or "purchase-return" or "purchasereturn" or "采购" or "采购退货" => ReturnOrderSide.PurchaseReturn,
+        "sales" or "sale" or "sales-return" or "salesreturn" or "Sales" or "Sales return" => ReturnOrderSide.SalesReturn,
+        "purchase" or "purchase-return" or "purchasereturn" or "Purchases" or "Purchase return" => ReturnOrderSide.PurchaseReturn,
         _ => throw new ValidationDomainException(L.T("Unknown return order direction: {0} (sales / purchase)", s))
     };
 }
@@ -609,11 +609,11 @@ public static class NoteOps
     {
         if (!string.IsNullOrWhiteSpace(l.LineType))
         {
-            return l.LineType.Trim().ToLowerInvariant() switch
+            return L.Norm(l.LineType.Trim().ToLowerInvariant()) switch
             {
-                "item" or "商品" => "Item",
-                "account" or "gl" or "g/l" or "科目" or "总账科目" => "Account",
-                "charge" or "itemcharge" or "item-charge" or "附加费" or "商品附加费" => "Charge",
+                "item" or "Item" => "Item",
+                "account" or "gl" or "g/l" or ("Account" or "Account (alias)") or "G/L account" => "Account",
+                "charge" or "itemcharge" or "item-charge" or ("Additional fee" or "Item charge") or "Item charges" => "Charge",
                 _ => throw new ValidationDomainException(L.T("Unknown line type: {0} (Item / Account / Charge)", l.LineType))
             };
         }

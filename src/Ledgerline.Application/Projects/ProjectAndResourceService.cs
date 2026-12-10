@@ -1737,43 +1737,43 @@ public sealed class ProjectAndResourceService(
     static decimal Round(decimal value, int precision) =>
         Math.Round(value, Math.Clamp(precision, 0, 4), MidpointRounding.AwayFromZero);
 
-    static ResourceType ParseResourceType(string raw) => raw.Trim().ToLowerInvariant() switch
+    static ResourceType ParseResourceType(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "person" or "staff" or "human" or "人员" => ResourceType.Person,
-        "machine" or "equipment" or "机器" or "设备" => ResourceType.Machine,
+        "person" or "staff" or "human" or "Personnel" => ResourceType.Person,
+        "machine" or "equipment" or "Machine" or "Equipment" => ResourceType.Machine,
         _ => throw new ArgumentException(L.T("Unsupported resource type: {0} (available: Person / Machine)", raw))
     };
 
-    static ResourceEntryType ParseResourceEntryType(string raw) => raw.Trim().ToLowerInvariant() switch
+    static ResourceEntryType ParseResourceEntryType(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "usage" or "消耗" or "工时" => ResourceEntryType.Usage,
-        "sale" or "销售" or "计费" => ResourceEntryType.Sale,
+        "usage" or "Consumption" or "Hours" => ResourceEntryType.Usage,
+        "sale" or "Sales" or "Billing" => ResourceEntryType.Sale,
         _ => throw new ArgumentException(L.T("Unsupported resource entry type: {0} (available: Usage / Sale)", raw))
     };
 
-    static ProjectStatus ParseProjectStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static ProjectStatus ParseProjectStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "planning" or "计划" or "规划" => ProjectStatus.Planning,
-        "quote" or "报价" => ProjectStatus.Quote,
-        "open" or "进行中" or "开启" => ProjectStatus.Open,
-        "completed" or "已完成" or "完工" => ProjectStatus.Completed,
+        "planning" or "Planned" or "Planning" => ProjectStatus.Planning,
+        "quote" or "Quote" => ProjectStatus.Quote,
+        "open" or "In progress" or "Started" => ProjectStatus.Open,
+        "completed" or "Completed" or "Completed (alias)" => ProjectStatus.Completed,
         _ => throw new ArgumentException(L.T("Unsupported project status: {0} (available: Planning / Quote / Open / Completed)", raw))
     };
 
-    public static WipMethod ParseWipMethod(string raw) => raw.Trim().ToLowerInvariant() switch
+    public static WipMethod ParseWipMethod(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "costvalue" or "cost_value" or "cost-value" or "成本价值法" => WipMethod.CostValue,
-        "salesvalue" or "sales_value" or "sales-value" or "销售价值法" => WipMethod.SalesValue,
-        "percentageofcompletion" or "percentage_of_completion" or "poc" or "完工百分比法" => WipMethod.PercentageOfCompletion,
-        "completedcontract" or "completed_contract" or "completed-contract" or "完工合同法" => WipMethod.CompletedContract,
+        "costvalue" or "cost_value" or "cost-value" or "Cost value" => WipMethod.CostValue,
+        "salesvalue" or "sales_value" or "sales-value" or "Sales value" => WipMethod.SalesValue,
+        "percentageofcompletion" or "percentage_of_completion" or "poc" or "Percentage of completion" => WipMethod.PercentageOfCompletion,
+        "completedcontract" or "completed_contract" or "completed-contract" or "Completed contract" => WipMethod.CompletedContract,
         _ => throw new ArgumentException(L.T("Unsupported WIP method: {0} (available: CostValue / SalesValue / PercentageOfCompletion / CompletedContract)", raw))
     };
 
-    static string NormalizeSourceKind(string raw) => raw.Trim().ToLowerInvariant() switch
+    static string NormalizeSourceKind(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "resource" or "资源" => "Resource",
-        "item" or "存货" or "商品" or "物料" => "Item",
-        "glexpense" or "gl_expense" or "gl-expense" or "gl" or "glaccount" or "gl_account" or "expense" or "费用" => "GlExpense",
+        "resource" or "Resources" => "Resource",
+        "item" or "Inventory" or "Item" or "Material" => "Item",
+        "glexpense" or "gl_expense" or "gl-expense" or "gl" or "glaccount" or "gl_account" or "expense" or "Expense" => "GlExpense",
         _ => throw new ArgumentException(L.T("Unsupported project consumption source type: {0} (available: Resource / Item / GlExpense)", raw))
     };
 

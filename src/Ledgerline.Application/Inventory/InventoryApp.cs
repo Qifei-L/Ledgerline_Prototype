@@ -1101,7 +1101,7 @@ public sealed class InventoryApp(BookCommandExecutor exec, BcConfigService cfg)
                 list.Add(new(L.T("Posted"), v.Date, v.DocNo, src != null ? $"/gl/doc/{src.DocId}" : null, v.ItemId, L.T("Recalculated at the latest inbound cost"), v.InvAccountId, v.OffsetAccountId, v.Amount, v.IleNo.Value));
             }
             var it = item is { } id ? gl.M.ItemById(id) : null;
-            return new AdjustListData(list.OrderBy(r => r.Status == "待调整" ? 0 : 1).ThenByDescending(r => r.Date).ToList(), it?.No, it?.Name, Ledger.NamesView.Of(gl, list.Select(r => r.ItemId), []));
+            return new AdjustListData(list.OrderBy(r => L.Norm(r.Status) == "To adjust" ? 0 : 1).ThenByDescending(r => r.Date).ToList(), it?.No, it?.Name, Ledger.NamesView.Of(gl, list.Select(r => r.ItemId), []));
         });
 
     /// 新建重估页的选项（界面只读）：仓库、原因代码、科目（按代码）、商品类别、存货商品（按编号）。

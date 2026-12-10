@@ -1006,10 +1006,10 @@ public sealed class McpDispatcherService(
     static string NormalizePaymentSide(string? raw)
     {
         var s = raw?.Trim().ToLowerInvariant();
-        return s switch
+        return L.Norm(s) switch
         {
-            "customer" or "receipt" or "ar" or "客户" or "收款" => "customer",
-            "vendor" or "payment" or "ap" or "供应商" or "付款" => "vendor",
+            "customer" or "receipt" or "ar" or "Customer" or "Payment received" => "customer",
+            "vendor" or "payment" or "ap" or "Vendor" or "Payment" => "vendor",
             _ => throw new ArgumentException(L.T("Invalid receipt/payment direction: {0} (use customer/receipt or vendor/payment)", raw))
         };
     }

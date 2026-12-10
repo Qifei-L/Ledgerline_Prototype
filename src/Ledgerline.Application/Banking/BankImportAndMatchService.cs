@@ -731,11 +731,11 @@ public sealed class BankImportAndMatchService(
         return true;
     }
 
-    static MatchDirection ParseDirection(string? raw) => (raw?.Trim().ToLowerInvariant()) switch
+    static MatchDirection ParseDirection(string? raw) => L.Norm((raw?.Trim().ToLowerInvariant())) switch
     {
-        null or "" or "both" or "any" or "双向" => MatchDirection.Both,
-        "credit" or "inflow" or "receipt" or "crdt" or "收款" or "收入" or "贷方" => MatchDirection.Credit,
-        "debit" or "outflow" or "payment" or "dbit" or "付款" or "支出" or "借方" => MatchDirection.Debit,
+        null or "" or "both" or "any" or "Two-way" => MatchDirection.Both,
+        "credit" or "inflow" or "receipt" or "crdt" or "Payment received" or ("Income" or "Revenue") or "Credit" => MatchDirection.Credit,
+        "debit" or "outflow" or "payment" or "dbit" or "Payment" or "Expenditure" or "Debit" => MatchDirection.Debit,
         _ => throw new ArgumentException(L.T("Invalid direction: {0} (supported: Both / Credit / Debit)", raw))
     };
 

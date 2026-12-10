@@ -2261,31 +2261,31 @@ public sealed class FixedAssetService(
         DepreciationMethod.DecliningBalance1SwitchToStraightLine or
         DepreciationMethod.DecliningBalance2SwitchToStraightLine;
 
-    static DepreciationMethod ParseMethod(string raw) => raw.Trim().ToLowerInvariant() switch
+    static DepreciationMethod ParseMethod(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "straightline" or "straight_line" or "straight-line" or "sl" or "直线法" => DepreciationMethod.StraightLine,
-        "decliningbalance1" or "declining_balance1" or "declining_balance_1" or "db1" or "余额递减1" => DepreciationMethod.DecliningBalance1,
-        "decliningbalance2" or "declining_balance2" or "declining_balance_2" or "db2" or "余额递减2" => DepreciationMethod.DecliningBalance2,
-        "decliningbalance1switchtostraightline" or "declining_balance1_switch_to_straight_line" or "declining_balance_1_switch_to_straight_line" or "db1_sl" or "db1-sl" or "db1/sl" or "余额递减1转直线" => DepreciationMethod.DecliningBalance1SwitchToStraightLine,
-        "decliningbalance2switchtostraightline" or "declining_balance2_switch_to_straight_line" or "declining_balance_2_switch_to_straight_line" or "db2_sl" or "db2-sl" or "db2/sl" or "余额递减2转直线" => DepreciationMethod.DecliningBalance2SwitchToStraightLine,
-        "manual" or "手工" => DepreciationMethod.Manual,
+        "straightline" or "straight_line" or "straight-line" or "sl" or "Straight-line" => DepreciationMethod.StraightLine,
+        "decliningbalance1" or "declining_balance1" or "declining_balance_1" or "db1" or "Declining balance 1" => DepreciationMethod.DecliningBalance1,
+        "decliningbalance2" or "declining_balance2" or "declining_balance_2" or "db2" or "Declining balance 2" => DepreciationMethod.DecliningBalance2,
+        "decliningbalance1switchtostraightline" or "declining_balance1_switch_to_straight_line" or "declining_balance_1_switch_to_straight_line" or "db1_sl" or "db1-sl" or "db1/sl" or "Declining balance 1 switching to straight-line" => DepreciationMethod.DecliningBalance1SwitchToStraightLine,
+        "decliningbalance2switchtostraightline" or "declining_balance2_switch_to_straight_line" or "declining_balance_2_switch_to_straight_line" or "db2_sl" or "db2-sl" or "db2/sl" or "Declining balance 2 switching to straight-line" => DepreciationMethod.DecliningBalance2SwitchToStraightLine,
+        "manual" or "Manual" => DepreciationMethod.Manual,
         _ => throw new ArgumentException(L.T("Unsupported depreciation method: {0} (available: StraightLine / DecliningBalance1 / DecliningBalance2 / DecliningBalance1SwitchToStraightLine / DecliningBalance2SwitchToStraightLine / Manual)", raw))
     };
 
-    static FaStatus ParseStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static FaStatus ParseStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "draft" or "草稿" => FaStatus.Draft,
-        "active" or "在用" or "启用" => FaStatus.Active,
-        "disposed" or "已处置" => FaStatus.Disposed,
-        "inactive" or "停用" => FaStatus.Inactive,
+        "draft" or "Draft" => FaStatus.Draft,
+        "active" or "In use" or "Enabled" => FaStatus.Active,
+        "disposed" or "Disposed" => FaStatus.Disposed,
+        "inactive" or "Inactive" => FaStatus.Inactive,
         _ => throw new ArgumentException(L.T("Unsupported fixed asset status: {0} (available: Draft / Active / Disposed / Inactive)", raw))
     };
 
-    static FaEntryType ParseAdjustmentType(string raw) => raw.Trim().ToLowerInvariant() switch
+    static FaEntryType ParseAdjustmentType(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "writedown" or "write_down" or "write-down" or "减值" => FaEntryType.WriteDown,
-        "appreciation" or "revaluation" or "重估增值" or "增值" => FaEntryType.Appreciation,
-        "maintenance" or "维护" or "维修" => FaEntryType.Maintenance,
+        "writedown" or "write_down" or "write-down" or "Write-down" => FaEntryType.WriteDown,
+        "appreciation" or "revaluation" or "Revaluation gain" or "Appreciation" => FaEntryType.Appreciation,
+        "maintenance" or "Maintenance" or "Repair" => FaEntryType.Maintenance,
         _ => throw new ArgumentException(L.T("Unsupported adjustment type: {0} (available: WriteDown / Appreciation / Maintenance)", raw))
     };
 

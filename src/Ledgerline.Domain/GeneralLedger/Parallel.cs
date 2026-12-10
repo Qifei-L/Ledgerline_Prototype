@@ -27,17 +27,17 @@ public static class ParallelText
     public static string Text(this ParallelSource s) => s == ParallelSource.BaseCurrency ? L.T("Amount in local currency") : L.T("Amount in transaction currency");
     public static string Text(this ParallelDate d) => d == ParallelDate.DocumentDate ? L.T("Document date") : L.T("Posting date");
 
-    public static ParallelSource ParseSource(string? s) => s switch
+    public static ParallelSource ParseSource(string? s) => L.Norm(s) switch
     {
-        null or "" or "transaction" or "交易币种" or "交易币种金额" => ParallelSource.TransactionCurrency,
-        "base" or "本位币" or "本位币金额" => ParallelSource.BaseCurrency,
+        null or "" or "transaction" or "Transaction currency" or "Amount in transaction currency" => ParallelSource.TransactionCurrency,
+        "base" or "Local currency" or "Amount in local currency" => ParallelSource.BaseCurrency,
         _ => throw new ArgumentException(L.T("Unknown conversion source: {0} (transaction = amount in transaction currency / base = amount in local currency)", s))
     };
 
-    public static ParallelDate ParseDate(string? s) => s switch
+    public static ParallelDate ParseDate(string? s) => L.Norm(s) switch
     {
-        null or "" or "posting" or "过账日期" => ParallelDate.PostingDate,
-        "document" or "单据日期" => ParallelDate.DocumentDate,
+        null or "" or "posting" or ("Posting date" or "Posting date (alias)") => ParallelDate.PostingDate,
+        "document" or "Document date" => ParallelDate.DocumentDate,
         _ => throw new ArgumentException(L.T("Unknown conversion date: {0} (posting = posting date / document = document date)", s))
     };
 }

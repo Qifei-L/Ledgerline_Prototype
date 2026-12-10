@@ -164,7 +164,7 @@ public partial class GlBook
         if (total != 0)
         {
             var group = M.CustomerGroups.FirstOrDefault(g => g.Code == c.CustomerGroup) ?? throw new ArgumentException(L.T("{0} has no customer posting group", c.Name));
-            var interest = doc.Lines.Where(l => l.Type == "利息").Sum(l => l.Amount);
+            var interest = doc.Lines.Where(l => L.Norm(l.Type) == "Interest").Sum(l => l.Amount);
             var fee = total - interest;
             if (interest != 0 && group.InterestAccId == 0) throw new ArgumentException(L.T("Customer posting group {0} has no interest account", group.Code));
             if (fee != 0 && group.AddFeeAccId == 0) throw new ArgumentException(L.T("Customer posting group {0} has no additional fee account", group.Code));

@@ -1575,35 +1575,35 @@ public sealed class TradeExtService(
     // Shared Parsing, Resolution & Synchronization Helpers
     // ============================================================
 
-    public static TradeSide ParseSide(string raw) => raw?.Trim().ToLowerInvariant() switch
+    public static TradeSide ParseSide(string raw) => L.Norm(raw?.Trim().ToLowerInvariant()) switch
     {
-        "sales" or "sale" or "销售" => TradeSide.Sales,
-        "purchase" or "purch" or "采购" => TradeSide.Purchase,
+        "sales" or "sale" or "Sales" => TradeSide.Sales,
+        "purchase" or "purch" or "Purchases" => TradeSide.Purchase,
         _ => throw new ArgumentException(L.T("Invalid trade direction: {0} (available: Sales / Purchase)", raw))
     };
 
-    static BlanketOrderStatus ParseBlanketStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static BlanketOrderStatus ParseBlanketStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "open" or "开放" => BlanketOrderStatus.Open,
-        "released" or "已下达" => BlanketOrderStatus.Released,
-        "closed" or "已关闭" => BlanketOrderStatus.Closed,
+        "open" or "Period open" => BlanketOrderStatus.Open,
+        "released" or "Released (alias)" => BlanketOrderStatus.Released,
+        "closed" or "Closed (alias)" => BlanketOrderStatus.Closed,
         _ => throw new ArgumentException(L.T("Invalid blanket order status: {0} (available: Open / Released / Closed)", raw))
     };
 
-    static RequisitionStatus ParseRequisitionStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static RequisitionStatus ParseRequisitionStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "draft" or "草稿" => RequisitionStatus.Draft,
-        "submitted" or "已提交" => RequisitionStatus.Submitted,
-        "approved" or "已审批" => RequisitionStatus.Approved,
-        "converted" or "已转换" => RequisitionStatus.Converted,
-        "rejected" or "已驳回" => RequisitionStatus.Rejected,
+        "draft" or "Draft" => RequisitionStatus.Draft,
+        "submitted" or "Submitted" => RequisitionStatus.Submitted,
+        "approved" or "Approved" => RequisitionStatus.Approved,
+        "converted" or "Converted" => RequisitionStatus.Converted,
+        "rejected" or "Rejected" => RequisitionStatus.Rejected,
         _ => throw new ArgumentException(L.T("Invalid purchase requisition status: {0} (available: Draft / Submitted / Approved / Converted / Rejected)", raw))
     };
 
-    static DropShipmentStatus ParseDropShipmentStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static DropShipmentStatus ParseDropShipmentStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "linked" or "已关联" => DropShipmentStatus.Linked,
-        "fulfilled" or "已履约" => DropShipmentStatus.Fulfilled,
+        "linked" or "Linked" => DropShipmentStatus.Linked,
+        "fulfilled" or "Fulfilled" => DropShipmentStatus.Fulfilled,
         _ => throw new ArgumentException(L.T("Invalid drop shipment status: {0} (available: Linked / Fulfilled)", raw))
     };
 

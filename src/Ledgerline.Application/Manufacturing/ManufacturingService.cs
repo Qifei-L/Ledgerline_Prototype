@@ -1765,21 +1765,21 @@ public sealed class ManufacturingService(
     static decimal Round6(decimal value) =>
         Math.Round(value, 6, MidpointRounding.AwayFromZero);
 
-    static BomStatus ParseBomStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static BomStatus ParseBomStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "new" or "新建" or "草稿" => BomStatus.New,
-        "certified" or "已认证" or "启用" => BomStatus.Certified,
-        "closed" or "已关闭" => BomStatus.Closed,
+        "new" or "New" or "Draft" => BomStatus.New,
+        "certified" or "Certified" or "Enabled" => BomStatus.Certified,
+        "closed" or "Closed (alias)" => BomStatus.Closed,
         _ => throw new ArgumentException(L.T("Unsupported status: {0} (available: New / Certified / Closed)", raw))
     };
 
-    static ProductionOrderStatus ParseOrderStatus(string raw) => raw.Trim().ToLowerInvariant() switch
+    static ProductionOrderStatus ParseOrderStatus(string raw) => L.Norm(raw.Trim().ToLowerInvariant()) switch
     {
-        "planned" or "计划" => ProductionOrderStatus.Planned,
-        "firmplanned" or "firm_planned" or "firm-planned" or "确认计划" => ProductionOrderStatus.FirmPlanned,
-        "released" or "已下达" => ProductionOrderStatus.Released,
-        "finished" or "已完工" => ProductionOrderStatus.Finished,
-        "cancelled" or "canceled" or "已取消" => ProductionOrderStatus.Cancelled,
+        "planned" or "Planned" => ProductionOrderStatus.Planned,
+        "firmplanned" or "firm_planned" or "firm-planned" or "Firm planned" => ProductionOrderStatus.FirmPlanned,
+        "released" or "Released (alias)" => ProductionOrderStatus.Released,
+        "finished" or "Finished" => ProductionOrderStatus.Finished,
+        "cancelled" or "canceled" or "Cancelled" => ProductionOrderStatus.Cancelled,
         _ => throw new ArgumentException(L.T("Unsupported production order status: {0} (available: Planned / FirmPlanned / Released / Finished / Cancelled)", raw))
     };
 

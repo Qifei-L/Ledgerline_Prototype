@@ -186,12 +186,12 @@ public static class BankDocOps
     public static PaymentLineKind PartyKind(PaymentDirection d) => d == PaymentDirection.Receipt ? PaymentLineKind.Customer : PaymentLineKind.Vendor;
 
     /// A saved line's type: as given, else an account line when an account is given, else the direction's party.
-    public static PaymentLineKind KindOf(PaymentLineReq l, PaymentDirection dir) => Blank(l.Type)?.ToLowerInvariant() switch
+    public static PaymentLineKind KindOf(PaymentLineReq l, PaymentDirection dir) => L.Norm(Blank(l.Type)?.ToLowerInvariant()) switch
     {
         null => Blank(l.Account) != null ? PaymentLineKind.Account : PartyKind(dir),
-        "customer" or "客户" => PaymentLineKind.Customer,
-        "vendor" or "供应商" => PaymentLineKind.Vendor,
-        "account" or "科目" => PaymentLineKind.Account,
+        "customer" or "Customer" => PaymentLineKind.Customer,
+        "vendor" or "Vendor" => PaymentLineKind.Vendor,
+        "account" or ("Account" or "Account (alias)") => PaymentLineKind.Account,
         var t => throw new ArgumentException(L.T("Line type can only be customer, vendor or account: {0}", t))
     };
 
