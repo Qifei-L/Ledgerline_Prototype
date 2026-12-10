@@ -2,11 +2,11 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 过账登记簿（G/L Register）。No = 位置。
+/// Posting register (G/L Register). No = position.
 public interface IRegisterTable : IAppendTable<GlRegister>
 {
     GlRegister Get(int no);
-    /// 某来源代码的登记，按 No 排。
+    /// The registers of a source code, ordered by No.
     IReadOnlyList<GlRegister> OfSource(string sourceCode);
 }
 

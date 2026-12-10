@@ -17,12 +17,12 @@ public record ContactReq(string Name, bool? Customer = null, bool? Vendor = null
     string? CustomerPostingGroup = null, string? VendorPostingGroup = null, string? Dept = null, string? Project = null, string? VatRegistrationNo = null,
     string? Country = null, string? FiscalPosition = null, string? CurrencyCode = null, string? PaymentTermsCode = null,
     string? ReminderTermsCode = null, string? FinChargeTermsCode = null, decimal? CreditLimit = null, string? ApplicationMethod = null, string? Code = null);
-/// 仓库: name and code, then the BC card's 常规 / 通信 fields. A null field is left as it is (on add: blank).
+/// Warehouse: name and code, then the BC card's General / Communication fields. A null field is left as it is (on add: blank).
 public record LocationReq(string Name, string? Code = null,
     string? Name2 = null, string? Address = null, string? Address2 = null, string? City = null, string? PostCode = null,
     string? County = null, string? Country = null, string? Contact = null,
     string? Phone = null, string? Fax = null, string? Email = null, string? HomePage = null);
-/// Kind: 科目类型 of a posting account (AccKind name or its Chinese text); left out, the code suggests it.
+/// Kind: account type of a posting account (AccKind name or its Chinese text); left out, the code suggests it.
 public record AccountReq(string Code, string Name, string? Type = null, string? Totaling = null, string? Dept = null, string? Project = null,
     string? Kind = null);
 public record AccountSettingsReq(bool? Blocked = null, bool? DirectPosting = null, string? FxValuationAccount = null);
@@ -54,10 +54,10 @@ public record TaxCalcReq(List<string> Taxes, TaxUse? Use, decimal Amount, decima
 public record VatSettingsReq(bool? UseVatDate = null, decimal? MaxVatDifference = null, string? SettlementAccount = null);
 public record GroupReq(string Kind, string Code, string? Description);
 
-/// 只有代码和说明的三种过账组。
+/// The three posting groups that only have a code and a description.
 public enum PostingGroupKind { GenBus, GenProd, Inventory }
 
-/// 一个过账组被用到的地方：哪类数据（客户、商品……）、几条。
+/// Where a posting group is used: which kind of data (customers, items, ...) and how many.
 public record GroupUse(string What, int Count);
 public record VatStmtLineReq(string? RowNo, string? Description, string Type, string? AccountTotaling = null, string? PostingType = null,
     string? TaxCodes = null, string? AmountType = null, string? RowTotaling = null,
@@ -67,7 +67,7 @@ public record VatPeriodsReq(int Year);
 public record VatReturnReq(string Period, string? Template = null, string? Statement = null);
 public record VatSettleReq(DateTime From, DateTime To, DateTime? PostingDate = null, string? DocNo = null, bool Post = false);
 public record PartyGroupReq(string Code, string Account);
-/// 客户 / 供应商过账组的说明（null = 不改）和备选组（整张表）。
+/// The description of customer / vendor posting groups (null = unchanged) and the alternative groups (the whole table).
 public record PartyGroupAltReq(string Code, string? Description, IReadOnlyList<string> Alternatives);
 public record AllocReq(string Account, decimal Percent, string? Dept, string? Project);
 public record DimDefaultReq(string Table, string Key, string? Dept, string? Project);
@@ -84,7 +84,7 @@ public record LineReq(string? Item, decimal Qty, decimal Price, string? Tax, str
     decimal? LineDiscountPct = null);
 public record PartialReturnReq(DateTime Date, List<GlBook.ReturnLineReq> Lines, bool? Correction = null, string? ReasonCode = null);
 public record RenameCodeReq(string Code);
-/// One item charge assignment line: item ledger entry no. and 分配数量 (Qty. to Assign).
+/// One item charge assignment line: item ledger entry no. and Qty. to Assign.
 public record AssignReq(int Entry, decimal Qty);
 public record DocReq(string Type, DateTime Date, string? Contact, string? Location, string? ToLocation, List<LineReq> Lines,
     string? Dept = null, string? Project = null, string? ReasonCode = null, DateTime? VatDate = null,
@@ -105,7 +105,7 @@ public static class GlOps
         list.FirstOrDefault(x => name(x) == key) ?? list.FirstOrDefault(x => name(x).Contains(key))
         ?? throw new ArgumentException(L.T("{0} not found: {1}", what, key));
 
-    /// 往来方按名找：名称完全相同的第一个，否则名称包含 key 的第一个（和 Find 同义，走表的查询，不整表扫描）。
+    /// Find a party by name: the first one whose name is exactly the same, otherwise the first whose name contains key (same meaning as Find, goes through the table's query, no full table scan).
     public static Contact NamedContact(IContactTable contacts, string key, string what) =>
         contacts.FindNamed(key) ?? throw new ArgumentException(L.T("{0} not found: {1}", what, key));
 
@@ -114,7 +114,7 @@ public static class GlOps
     internal static int Acc(BcMaster m, string? code) => code == null ? 0
         : m.Accounts.FirstOrDefault(a => a.Code == code)?.Id ?? throw new ArgumentException(L.T("Account not found: {0}", code));
 
-    /// 过账组只能用已经建好的（在过账组页新建，不会用到时自动建）；null 或 "" 是空组。
+    /// A posting group can only be one that has already been created (created on the posting groups page, never created automatically when used); null or "" is the empty group.
     internal static string Group(BcMaster m, List<GroupCode> list, string? code)
     {
         if (string.IsNullOrEmpty(code)) return "";
@@ -123,8 +123,8 @@ public static class GlOps
         return code;
     }
 
-    /// 单据上改的过账组：一般业务过账组要在「一般业务过账组」里，客户 / 供应商过账组要在对应的表里；和卡片上一样或没给 = null（照卡片）。
-    /// 备选组只在单据上选组时查（<see cref="RequireAlternative"/>），过账不查：取消、更正带原单的组，备选组后来改了也要能过。
+    /// Posting groups changed on the document: the general business posting group must be in "General business posting groups", and the customer / vendor posting group in its own table; the same as on the card or not given = null (follow the card).
+    /// Alternative groups are only checked when a group is picked on the document (<see cref="RequireAlternative"/>), not at posting: cancellation and correction carry the group of the original, and must still post even if the alternative groups were changed later.
     internal static (string? Bus, string? Party) DocGroups(BcMaster m, Contact c, bool sales, string? bus, string? party)
     {
         bus = string.IsNullOrWhiteSpace(bus) ? null : bus.Trim();
@@ -135,7 +135,7 @@ public static class GlOps
         return (bus == c.GenBus ? null : bus, party == card ? null : party);
     }
 
-    /// 单据上的客户 / 供应商过账组只能是卡片上的组或它的备选组（照 BC）；party = null 是照卡片。
+    /// The customer / vendor posting group on a document can only be the card's group or one of its alternative groups (as BC); party = null follows the card.
     internal static void RequireAlternative(BcMaster m, Contact c, bool sales, string? party)
     {
         var (groups, kind, card) = sales ? (m.CustomerGroups, L.T("Customer"), c.CustomerGroup) : (m.VendorGroups, L.T("Vendor"), c.VendorGroup);
@@ -162,7 +162,7 @@ public static class GlOps
         return a;
     }
 
-    /// 删除科目: never an account with entries. With 总账设置 · 检查科目使用情况 on, also not one a setup row points to
+    /// Delete account: never an account with entries. With G/L setup - check account usage on, also not one a setup row points to
     /// (posting groups, general / inventory setup, taxes, VAT settings, ...), which are listed in the error.
     public static Account DeleteAccount(GlBook gl, string code)
     {
@@ -188,7 +188,7 @@ public static class GlOps
     });
 
     /// Where an account is used in the setup tables: every setup row's account fields (names ending in AccId / AccountId),
-    /// tax repartition lines included. Each hit reads "表 代码" in the accountant's words.
+    /// tax repartition lines included. Each hit reads "table code" in the accountant's words.
     public static List<string> AccountUsage(BcMaster m, int accountId)
     {
         var hits = new List<string>();
@@ -269,7 +269,7 @@ public static class GlOps
         return l;
     }
 
-    /// The 常规 / 通信 fields: trimmed; the country must be one of the book's countries / regions.
+    /// The General / Communication fields: trimmed; the country must be one of the book's countries / regions.
     static void SetLocationDetails(BcMaster m, Location l, LocationReq r, bool log)
     {
         if (!string.IsNullOrWhiteSpace(r.Country) && m.Countries.Count > 0 && !m.Countries.Any(c => c.Code == r.Country.Trim()))
@@ -312,7 +312,7 @@ public static class GlOps
     public static ItemCategory CategoryById(BcMaster m, int id) =>
         m.Categories.FirstOrDefault(c => c.Id == id) ?? throw new ArgumentException(L.T("Item category #{0} not found", id));
 
-    /// 修改商品类别: code, description and parent. The parent may not be the category itself or one below it.
+    /// Change an item category: code, description and parent. The parent may not be the category itself or one below it.
     /// Items, templates and child categories keep their copy of the code in step with the new one.
     public static ItemCategory SetCategory(BcMaster m, int id, CategoryReq r)
     {
@@ -348,7 +348,7 @@ public static class GlOps
         return c;
     }
 
-    /// 删除商品类别: not while items, templates or child categories still use it (each one named in the error).
+    /// Delete an item category: not while items, templates or child categories still use it (each one named in the error).
     public static ItemCategory DeleteCategory(BcMaster m, int id)
     {
         var c = CategoryById(m, id);
@@ -364,7 +364,7 @@ public static class GlOps
     }
 
     /// Where an item is used: posted documents, item ledger entries, and every setup or document table of the book
-    /// whose rows (or their lines) carry the item id. Each hit reads "表 编号" in the accountant's words.
+    /// whose rows (or their lines) carry the item id. Each hit reads "table no." in the accountant's words.
     public static List<string> ItemUsage(GlBook gl, int itemId)
     {
         var hits = new List<string>();
@@ -397,7 +397,7 @@ public static class GlOps
         [nameof(BcMaster.InvoiceDrafts)] = L.T("Invoice drafts"),
     });
 
-    /// 删除商品: only one nothing uses yet — no posted document, ledger entry, order, price, BOM, count or plan line.
+    /// Delete an item: only one nothing uses yet - no posted document, ledger entry, order, price, BOM, count or plan line.
     public static Item DeleteItem(GlBook gl, int id)
     {
         var m = gl.M;
@@ -457,11 +457,11 @@ public static class GlOps
 
     public static ItemTemplate PutTemplate(BcMaster m, TemplateReq r)
     {
-        // 存货功能开关 first, before anything changes.
+        // Inventory feature switches first, before anything changes.
         if (r.CostingMethod is { } cm) m.CheckCosting(cm, L.T("Item template {0} ", r.Code));
         var t = m.Templates.FirstOrDefault(x => x.Code == r.Code);
         if (t == null) { m.Templates.Add(t = new ItemTemplate { Id = m.NextId(), Code = r.Code }); m.Log(L.T("Item template"), t.Code, L.T("Code"), null, t.Code, L.T("Created")); }
-        // 类别: "" clears it; an unknown code is an error, like on the item.
+        // Category: "" clears it; an unknown code is an error, like on the item.
         if (r.Category == "") { t.Category = null; t.CategoryId = null; }
         else if (r.Category != null)
         {
@@ -476,7 +476,7 @@ public static class GlOps
         return t;
     }
 
-    /// 删除商品模板: items keep the values they copied from it, so nothing else changes.
+    /// Delete an item template: items keep the values they copied from it, so nothing else changes.
     public static ItemTemplate DeleteTemplate(BcMaster m, int id)
     {
         var t = m.Templates.FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException(L.T("Item template #{0} not found", id));
@@ -488,7 +488,7 @@ public static class GlOps
     public static Item AddItem(BcMaster m, ItemReq r)
     {
         if (m.ItemByName(r.Name) != null) throw new ArgumentException(L.T("Item {0} already exists", r.Name));
-        // 存货设置 · 默认成本核算方法 for an item that neither its template nor the request says.
+        // Inventory setup - default costing method for an item that neither its template nor the request says.
         var item = new Item { Id = m.NextId(), No = m.NextItemNo(), Name = r.Name, Unit = r.Unit ?? L.T("pcs"), Costing = m.InvSetup.DefaultCostingMethod };
         if (r.Template != null)
         {
@@ -506,10 +506,10 @@ public static class GlOps
         var before = (item.Category, item.Costing, item.GenProd, item.InvGroup, SalesTaxes: m.TaxLabels(item.SalesTaxIds), PurchaseTaxes: m.TaxLabels(item.PurchaseTaxIds));
         var before2 = (item.Type, item.UnitPrice, item.ProfitPercent, item.PriceCalc, item.StandardCost, item.IndirectCostPercent, item.Blocked, item.SalesBlocked, item.PurchaseBlocked, item.Unit);
         var beforeTracking = item.Tracking;
-        // 存货功能开关 first, before anything changes.
+        // Inventory feature switches first, before anything changes.
         if (r.TrackingCode is { } tc) m.CheckTracking(tc, L.T("Item {0} ", item.Name));
         if (r.CostingMethod != null || isNew) m.CheckCosting(r.CostingMethod ?? item.Costing, L.T("Item {0} ", item.Name));
-        // 名称: a different name renames the item (names are unique, documents keep the item id).
+        // Name: a different name renames the item (names are unique, documents keep the item id).
         if (!isNew && !string.IsNullOrWhiteSpace(r.Name) && r.Name.Trim() != item.Name)
         {
             var name = r.Name.Trim();
@@ -533,7 +533,7 @@ public static class GlOps
         if (r.GrossWeight is { } gw) item.GrossWeight = gw;
         if (r.NetWeight is { } nw) item.NetWeight = nw;
         if (r.UnitVolume is { } uv) item.UnitVolume = uv;
-        // 条码: "" clears it; a code another item already has is refused (a scan must find one item).
+        // Barcode: "" clears it; a code another item already has is refused (a scan must find one item).
         var beforeBarcode = item.Barcode;
         if (r.Barcode != null)
         {
@@ -542,7 +542,7 @@ public static class GlOps
                 throw new ArgumentException(L.T("Barcode {0} is already used on item {1} {2}", code, dup.No, dup.Name));
             item.Barcode = code;
         }
-        // 类别: "" clears it (null leaves it as is).
+        // Category: "" clears it (null leaves it as is).
         if (r.Category == "") { item.CategoryId = null; item.Category = null; }
         else if (r.Category != null)
         {
@@ -662,12 +662,12 @@ public static class GlOps
         var code = r.Code.Trim();
         var tx = m.Taxes.FirstOrDefault(x => x.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
         var isNew = tx == null;
-        // 允许未实现增值税 off (总账设置): a VAT code can only be recognised on the invoice.
+        // Allow unrealized VAT off (G/L setup): a VAT code can only be recognised on the invoice.
         var category = r.Category ?? tx?.Category ?? TaxCategory.Vat;
         var trigger = r.Trigger ?? tx?.Trigger ?? TaxTrigger.Invoice;
         if (category == TaxCategory.Vat && trigger != TaxTrigger.Invoice && !m.GlSetup.UnrealizedVatEnabled)
             throw new ArgumentException(L.T("General ledger setup does not have \"Allow unrealized VAT\" on: VAT tax code {0} cannot be set to \"{1}\"", code, trigger.Text()));
-        // 模块功能开关 (预扣税, 反向征税): an unblocked code of that kind can't be made while it is off.
+        // Module feature switches (withholding tax, reverse charge): an unblocked code of that kind can't be made while it is off.
         if (!(r.Blocked ?? tx?.Blocked ?? false))
         {
             if (category == TaxCategory.Wht) m.RequireModuleFeature(ModuleFeature.Withholding, L.T("Tax code {0} cannot be used", code));
@@ -791,7 +791,7 @@ public static class GlOps
         PostingGroupKind.GenBus => m.GenBusGroups, PostingGroupKind.GenProd => m.GenProdGroups, _ => m.InvGroups
     };
 
-    /// 新建过账组（API 的 PUT 是没有就建、有就改说明）。代码去掉首尾空格，不能为空，建好以后不能改。
+    /// Create a posting group (the API's PUT creates it if missing and changes the description if it exists). The code is trimmed, can't be empty, and can't be changed once created.
     public static GroupCode PutGroup(BcMaster m, GroupReq r)
     {
         var k = GroupKind(r.Kind);
@@ -823,7 +823,7 @@ public static class GlOps
         return g;
     }
 
-    /// 过账组用在哪：主数据（往来方、商品、模板、附加费）、过账设置行、没过账和已过账的单据。删除前查，过账组页上也列出来。
+    /// Where a posting group is used: master data (parties, items, templates, charges), posting setup rows, unposted and posted documents. Checked before deleting, and also listed on the posting groups page.
     public static List<GroupUse> GroupUses(GlBook gl, PostingGroupKind k, string code)
     {
         var m = gl.M;
@@ -854,7 +854,7 @@ public static class GlOps
         return uses.Where(u => u.Count > 0).ToList();
     }
 
-    /// 删除过账组：只有哪里都没用到的才能删（用到的地方列在错误里）。
+    /// Delete a posting group: only one used nowhere can be deleted (where it is used is listed in the error).
     public static GroupCode DeleteGroup(GlBook gl, PostingGroupKind k, string code)
     {
         var m = gl.M;
@@ -923,7 +923,7 @@ public static class GlOps
         return g;
     }
 
-    /// 客户 / 供应商过账组的说明和备选组。备选组要是同一类里的其他组，个数不限；给的是整张表（换掉原来的）。
+    /// The description and alternative groups of a customer / vendor posting group. The alternative groups must be other groups of the same kind, any number; what is given is the whole table (it replaces the old one).
     public static PartyGroup PutPartyGroupAlternatives(BcMaster m, bool customer, PartyGroupAltReq r)
     {
         var (list, table) = customer ? (m.CustomerGroups, L.T("Customer posting group")) : (m.VendorGroups, L.T("Vendor posting group"));
@@ -960,7 +960,7 @@ public static class GlOps
         };
         var d = gl.NewDoc(kind, r.Date);
         d.Dept = r.Dept; d.Project = r.Project; d.VatDate = r.VatDate;
-        // 单据日期: blank (or the posting date) = the posting date; the due date below counts from it.
+        // Document date: blank (or the posting date) = the posting date; the due date below counts from it.
         d.DocumentDate = GlBook.DocDate(r.DocumentDate, r.Date);
         d.Salesperson = GlBook.PersonCode(m, r.Salesperson);
         d.ShipTo = GlBook.AddressText(r.ShipTo); d.BillTo = GlBook.AddressText(r.BillTo);
@@ -978,11 +978,11 @@ public static class GlOps
             (d.GenBus, d.PartyGroup) = DocGroups(m, c, kind is GlKind.SalesInvoice or GlKind.SalesShipment, r.GenBus, r.PartyGroup);
             d.Currency = r.CurrencyCode ?? c.Currency;
             if (d.Currency != "") gl.Cur(d.Currency);
-            // 汇率 typed on the document (foreign currency only); blank = the rate table's on the posting date.
+            // Exchange rate typed on the document (foreign currency only); blank = the rate table's on the posting date.
             d.EnteredRate = GlBook.EnteredRate(r.CurrencyRate, d.Currency);
-            // 平行币种汇率 typed on the document (1 本位币 = ? 平行币种); a currency left out = the rate table's.
+            // Parallel currency rate typed on the document (1 local currency = ? parallel currency); a currency left out = the rate table's.
             d.ParallelRates = GlBook.ParallelRatesOf(m, r.ParallelRates);
-            // 价格含税 (invoices only; receipts / shipments carry no tax). Not given = 不含税, as before.
+            // Prices including tax (invoices only; receipts / shipments carry no tax). Not given = excluding tax, as before.
             d.PricesIncludeTax = r.PricesIncludeTax == true && kind is GlKind.PurchaseInvoice or GlKind.SalesInvoice;
             d.PaymentTerms = r.PaymentTermsCode ?? c.PaymentTerms;
             d.ExtDocNo = r.ExternalDocNo ?? "";
@@ -995,7 +995,7 @@ public static class GlOps
             }
             if (r.DueDate != null) d.DueDate = r.DueDate;
         }
-        // 备注 on the other kinds too (调拨, 调整, 凭证, ...): the document keeps what was entered.
+        // Remarks on the other kinds too (transfers, adjustments, vouchers, ...): the document keeps what was entered.
         if (r.Comment != null && d.Comment == "") d.Comment = r.Comment;
         foreach (var l in r.Lines)
         {
@@ -1090,7 +1090,7 @@ public static class GlOps
         return Posted(gl, d);
     }
 
-    /// A G/L account line on a purchase invoice (BC: 采购发票行 类型 = 总账科目): the account, amount (qty × price; the price may be
+    /// A G/L account line on a purchase invoice (BC: purchase invoice line Type = G/L Account): the account, amount (qty x price; the price may be
     /// negative, crediting the account), tax, dept / project and description, built as a purchase debit note's account line is
     /// (GlBook.PostCore posts it the same way). Taxes only as given on the line (none given = no tax); nothing is defaulted.
     static GlLine PurchaseAccountLine(BcMaster m, LineReq l)
@@ -1168,7 +1168,7 @@ public static class GlOps
         return a;
     }
 
-    /// 冻结 / 直接过账 on one account (BC G/L Account card). Only what the request names changes; each change is logged.
+    /// Blocked / Direct Posting on one account (BC G/L Account card). Only what the request names changes; each change is logged.
     public static AccInfo SetAccountSettings(GlBook gl, string code, AccountSettingsReq r)
     {
         var id = Acc(gl.M, code);

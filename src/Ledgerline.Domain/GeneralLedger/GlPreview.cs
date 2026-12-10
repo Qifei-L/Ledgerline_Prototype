@@ -1,13 +1,13 @@
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// What a posting would append, without keeping it (预览过账).
+/// What a posting would append, without keeping it (preview posting).
 public record PostingPreview(List<GlEntry> Entries, List<VatEntry> Vat, List<Ile> Iles, string? Error, string What)
 {
     /// Customer / vendor detailed entries, bank ledger entries.
     public List<DtlEntry> Dtl { get; init; } = [];
     public List<CvEntry> Cv { get; init; } = [];
     public List<BankEntry> Bank { get; init; } = [];
-    /// 价值分录、预扣税分录：查找分录式预览要每张表都有（同过账后的查找分录）。
+    /// Value entries, withholding tax entries: the lookup-entries style preview needs every table (the same as lookup entries after posting).
     public List<ValueEntry> Values { get; init; } = [];
     public List<WhtEntry> Wht { get; init; } = [];
 }
@@ -15,15 +15,15 @@ public record PostingPreview(List<GlEntry> Entries, List<VatEntry> Vat, List<Ile
 public partial class GlBook
 {
     /// Above 0 while a DryRun is running: posting skips what the rollback can't cut back (writing a document's typed
-    /// 平行币种汇率 into the rate table).
+    /// parallel currency rates into the rate table).
     int _dryRuns;
 
-    /// Above 0 while DryRunForTotals runs: stock checks (lot / serial on hand, 禁止负库存) don't stop the posting,
-    /// a shortage is taken as untracked stock. Only for working out a document's totals; real posting and 预览过账 check as usual.
+    /// Above 0 while DryRunForTotals runs: stock checks (lot / serial on hand, prevent negative inventory) don't stop the posting,
+    /// a shortage is taken as untracked stock. Only for working out a document's totals; real posting and preview posting check as usual.
     int _stockFree;
     internal bool StockChecksOff => _stockFree > 0;
 
-    /// 算单据合计用的试过账：和 DryRun 一样，只是库存不够不报错（合计和库存无关，金额、税额照算；库存问题留到过账时报）。
+    /// Trial posting used to work out document totals: the same as DryRun, except that insufficient stock is not an error (totals do not depend on stock; amounts and tax are still worked out; stock problems are left to posting).
     public PostingPreview DryRunForTotals(string what, Func<object?> post)
     {
         _stockFree++;
@@ -58,7 +58,7 @@ public partial class GlBook
         }
         catch (Exception e)
         {
-            failed = e;   // 别的异常照旧往外抛；下面的清理自己再失败时不能盖掉它（见 RollbackQuietly）
+            failed = e;   // Other exceptions are still thrown outward; if the cleanup below fails by itself it must not cover it (see RollbackQuietly)
             throw;
         }
         finally

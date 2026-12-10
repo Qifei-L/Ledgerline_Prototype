@@ -2,7 +2,7 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 账簿级、可撤销的行表：试过账失败 / 预览时把追加的行砍回去。行靠 No / Id 找，不是位置。
+/// Book-level, undoable row tables: when a trial posting fails / on preview the appended rows are cut back. Rows are found by No / Id, not by position.
 public interface IUndoRowTable<T> : IRowTable<T>, IAppendable where T : class
 {
     new int Count { get; }
@@ -13,41 +13,41 @@ public abstract class MemUndoRowTable<T> : MemRowTable<T>, IUndoRowTable<T> wher
     public void TrimTo(int count) { while (Rows.Count > count) Rows.RemoveAt(Rows.Count - 1); }
 }
 
-/// 过账凭证（GlDoc）。Id 是计数器，不是位置。
+/// Posted documents (GlDoc). Id is a counter, not a position.
 public interface IDocsTable : IUndoRowTable<GlDoc>
 {
     bool Contains(GlDoc d);
     GlDoc? ById(int id);
-    /// 按一列排序（"id" / "date" / "registerNo"；同值按追加顺序）取一页（数据集查询的第一页用）；不支持这一列、或内存实现：返回 null，调用方走整表。总数 = Count。
+    /// Fetch a page sorted by one column ("id" / "date" / "registerNo"; equal values by append order) (used for the first page of a dataset query); a column not supported, or the in-memory implementation: returns null and the caller goes through the whole table. Total = Count.
     IReadOnlyList<GlDoc>? PageOf(string field, bool desc, int skip, int take);
-    /// 按单号（不分大小写）。
+    /// By document number (case-insensitive).
     GlDoc? ByNo(string no);
-    /// 最大的 Id（载入时恢复计数器）；没有返回 0。
+    /// The largest Id (to restore the counter on load); 0 if none.
     int MaxId();
-    /// 已过账的凭证（按追加顺序）。
+    /// Posted documents (in append order).
     IEnumerable<GlDoc> Posted();
     IEnumerable<GlDoc> Unposted();
     int CountPosted();
     int CountUnposted();
-    /// 未过账、种类在 kinds 里的凭证数。
+    /// The number of unposted documents whose kind is in kinds.
     int CountUnpostedOfKinds(params GlKind[] kinds);
     IEnumerable<GlDoc> PostedOfKind(GlKind kind);
-    /// 已过账、日期在 [from, to] 的凭证。
+    /// Posted documents dated within [from, to].
     IEnumerable<GlDoc> PostedBetween(DateTime from, DateTime to);
-    /// 已过账、更正 / 冲销了凭证 id 的凭证。
+    /// Posted documents that corrected / reversed the document id.
     IEnumerable<GlDoc> PostedAppliedTo(int id);
-    /// 已过账、更正了别的凭证的（AppliesToDocId 不为 0）。
+    /// Posted documents that corrected another document (AppliesToDocId is not 0).
     IEnumerable<GlDoc> PostedCorrections();
-    /// 已过账、不是更正单的（AppliesToDocId 为 0）。
+    /// Posted documents that are not correction documents (AppliesToDocId is 0).
     IEnumerable<GlDoc> PostedOriginals();
-    /// 已过账、有行引用了这些商品分类账分录（收货 / 发货 / 退货行，或附加费分配到它们）的凭证。
+    /// Posted documents with a line that refers to these item ledger entries (receipt / shipment / return lines, or item charge assignments to them).
     IEnumerable<GlDoc> PostedReferencingIles(ICollection<int> ileNos);
-    /// 每种凭证最大的序号（单号最后一段能解析成正整数的）；载入时恢复凭证号计数器。
+    /// The largest sequence number of each kind of document (the last segment of the document number that parses as a positive integer); restores the document number counter on load.
     Dictionary<GlKind, int> MaxSeqByKind();
-    /// 单号不为空且含 q（不分大小写；q 为空 = 全部）的凭证，日期新的在前（同日 Id 大的在前），取前 take 个。
+    /// Documents whose number is not empty and contains q (case-insensitive; q empty = all), newest date first (same day, larger Id first), the first take.
     IReadOnlyList<GlDoc> SearchNo(string q, int take);
-    /// 全局搜索的候选：已过账、单号 / 标题（「种类名称 单号」）/ 外部单号 / 来源 / 种类 / 往来方名称和编码 / 原因代码里含搜索词（或多词搜索时每个词）的凭证；
-    /// 允许多给，不会少给。kindTexts = 每种凭证的中文名称（标题用）。
+    /// Candidates for global search: posted documents where the search term (or each term of a multi-term search) appears in the number / title ("kind name number") / external number / source / kind / party name and code / reason code;
+    /// more may be returned but never fewer. kindTexts = the display name of each kind of document (used for the title).
     IEnumerable<GlDoc> PostedSearchCandidates(string term, string[] tokens, IReadOnlyList<(GlKind Kind, string Text)> kindTexts);
 }
 
@@ -87,7 +87,7 @@ public interface IVatReturnTable : IRowTable<VatReturn>
 {
     VatReturn? ByNo(string no);
     IEnumerable<VatReturn> NotSubmitted();
-    /// 同一模板、同一报表、早于 from 结束的最近一份已提交申报表；没有返回 null。
+    /// The latest submitted return of the same template and the same report that ended before from; null if none.
     VatReturn? LastSubmittedBefore(string template, string statement, DateTime from);
 }
 public sealed class MemVatReturnTable : MemRowTable<VatReturn>, IVatReturnTable
@@ -99,20 +99,20 @@ public sealed class MemVatReturnTable : MemRowTable<VatReturn>, IVatReturnTable
             .OrderByDescending(r => r.End).FirstOrDefault();
 }
 
-/// 增值税申报期间（按开始日期排序；每月一个，数量有限）。No 是主键。
+/// VAT return periods (ordered by start date; one a month, a limited number). No is the primary key.
 public interface IVatPeriodTable : IRowTable<VatReturnPeriod>
 {
     VatReturnPeriod? ByNo(string no);
-    /// 包含这一天的期间（第一个）。
+    /// The period that contains this day (the first one).
     VatReturnPeriod? ForDate(DateTime date);
-    /// 第一个没关的期间。
+    /// The first period that is not closed.
     VatReturnPeriod? FirstNotClosed();
-    /// 最后一个期间（开始日期最晚）。
+    /// The last period (the latest start date).
     VatReturnPeriod? Last();
-    /// 开始日 ≥ from 且结束日 ≤ to 的期间。
+    /// Periods whose start date >= from and end date <= to.
     List<VatReturnPeriod> Within(DateTime from, DateTime to);
     List<VatReturnPeriod> OrderedByStartDesc();
-    /// 内存实现按开始日期排好；数据库实现的查询本来就按开始日期排。
+    /// The in-memory implementation keeps them sorted by start date; the database implementation's query is already ordered by start date.
     void SortByStart();
 }
 public sealed class MemVatPeriodTable : MemRowTable<VatReturnPeriod>, IVatPeriodTable
@@ -128,9 +128,9 @@ public sealed class MemVatPeriodTable : MemRowTable<VatReturnPeriod>, IVatPeriod
 
 public interface IBankRecTable : IUndoRowTable<BankRec>
 {
-    /// 某银行账户、某对账单号（可限类型）的对账单。
+    /// The statement of a bank account and a statement number (the type may be limited).
     BankRec? ByStatement(int bankAccountId, string no, BankRecType? type);
-    /// 某对账单号的对账单（任何银行）。
+    /// The statement of a statement number (any bank).
     IReadOnlyList<BankRec> OfStatementNo(string no);
     IEnumerable<BankRec> OfBankAccount(int bankAccountId);
     int CountOfBankAccount(int bankAccountId);
@@ -145,20 +145,20 @@ public sealed class MemBankRecTable : MemUndoRowTable<BankRec>, IBankRecTable
     public int CountUnposted() => Rows.Count(r => !r.Posted);
 }
 
-/// 催款单 / 财务费用通知单（两张表各一个对象）。
+/// Reminders / finance charge memos (one object for each of the two tables).
 public interface IReminderTable : IUndoRowTable<ReminderDoc>
 {
-    /// 这个客户有没有还没发出的单。
+    /// Whether this customer has a document that has not been issued.
     bool AnyUnissuedOf(int contactId);
-    /// 单号或发出后的凭证号等于 no 的单。
+    /// The document whose number or its voucher number after issue equals no.
     ReminderDoc? ByNoOrIssuedNo(string no);
     ReminderDoc? ByIssuedNo(string issuedNo);
     int CountIssued();
     int CountIssuedOfContact(int contactId);
     IEnumerable<ReminderDoc> Unissued();
-    /// 排在 doc 后面、已发出的单（追加顺序）。
+    /// Issued documents after doc (in append order).
     IEnumerable<ReminderDoc> IssuedAfter(ReminderDoc doc);
-    /// 排在 doc 前面、已发出的单（追加顺序）。
+    /// Issued documents before doc (in append order).
     IEnumerable<ReminderDoc> IssuedBefore(ReminderDoc doc);
 }
 public sealed class MemReminderTable : MemUndoRowTable<ReminderDoc>, IReminderTable
@@ -173,12 +173,12 @@ public sealed class MemReminderTable : MemUndoRowTable<ReminderDoc>, IReminderTa
     public IEnumerable<ReminderDoc> IssuedBefore(ReminderDoc doc) { var i = Rows.IndexOf(doc); return Rows.Where(x => x != doc && x.Issued && Rows.IndexOf(x) < i); }
 }
 
-/// 更改日志（只追加）。No = 位置。
+/// Change log (append-only). No = position.
 public interface IChangeLogTable : IRowTable<ChangeLogEntry>
 {
-    /// 下一条的 No（Count + 1；数据库实现：max + 1）。
+    /// The No of the next one (Count + 1; database implementation: max + 1).
     int NextNo();
-    /// 按表名（精确）和记录号（包含）筛选。
+    /// Filtered by table name (exact) and record number (contains).
     IEnumerable<ChangeLogEntry> Search(string? table, string? record);
 }
 public sealed class MemChangeLogTable : MemRowTable<ChangeLogEntry>, IChangeLogTable
@@ -188,11 +188,11 @@ public sealed class MemChangeLogTable : MemRowTable<ChangeLogEntry>, IChangeLogT
         Rows.Where(x => (table == null || x.Table == table) && (record == null || x.Record.Contains(record)));
 }
 
-/// 用户过账时间登记（用户 + 日期一行，过账时原地更新 LastAt、Postings）。
+/// User posting time register (one row per user + date, updated in place at posting: LastAt, Postings).
 public interface ITimeRegisterTable : IRowTable<TimeRegisterEntry>
 {
     TimeRegisterEntry? OfUserDate(string user, DateTime date);
-    /// 某用户（null = 全部）的登记行。
+    /// The register rows of a user (null = all).
     IEnumerable<TimeRegisterEntry> OfUser(string? user);
 }
 public sealed class MemTimeRegisterTable : MemRowTable<TimeRegisterEntry>, ITimeRegisterTable

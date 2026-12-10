@@ -2,28 +2,28 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 明细分类账分录（Detailed Cust. / Vend. Ledger Entry）。No = 位置（客户、供应商共用一个号）。
+/// Detailed ledger entries (Detailed Cust. / Vend. Ledger Entry). No = position (customers and vendors share one number).
 public interface IDtlTable : IAppendTable<DtlEntry>
 {
     DtlEntry Get(int no);
     IReadOnlyList<DtlEntry> OfSide(CvSide side);
-    /// 某一方某次核销（ApplicationNo）的明细分录。
+    /// The detailed entries of one application (ApplicationNo) on one side.
     IReadOnlyList<DtlEntry> OfApplication(CvSide side, int applicationNo);
     int CountOfParty(CvSide side, int contactId);
-    /// 下一个核销号（最大核销号 + 1）。
+    /// The next application number (largest application number + 1).
     int NextApplicationNo();
     bool AnyOfApplication(int applicationNo);
-    /// 某条分录现在有效的核销：对方分录号 → 金额合计（不含已撤销的，不含对方号为 0 的）。
+    /// The applications now in effect on an entry: counterpart entry no. -> total amount (not including those undone, and not those whose counterpart number is 0).
     Dictionary<int, decimal> LiveApplications(CvSide side, int entryNo);
-    /// 某条分录的全部明细分录，按 No 排。
+    /// All detailed entries of one entry, ordered by No.
     List<DtlEntry> OfEntry(CvSide side, int entryNo);
-    /// 这些分录的全部明细分录（一条语句），按 No 排。
+    /// All detailed entries of these entries (one statement), ordered by No.
     List<DtlEntry> OfEntries(CvSide side, ICollection<int> entryNos);
 }
 
 public sealed class MemDtlTable : MemAppendTable<DtlEntry>, IDtlTable
 {
-    // 内存实现按追加顺序建一个按分录的索引（行数变少时重建）。
+    // The in-memory implementation builds an index by entry in append order (rebuilt when the number of rows gets smaller).
     Dictionary<(CvSide, int), List<DtlEntry>>? _idx;
     int _idxCount;
     public override void ReplaceAll(IEnumerable<DtlEntry> rows) { _idx = null; base.ReplaceAll(rows); }

@@ -2,57 +2,57 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 商品分类账分录列表页的筛选；null = 不限。
+/// The filter of the item ledger entry list page; null = no limit.
 public sealed record IleQuery(string? DocNo = null, int? ItemId = null, int? LocationId = null, DateTime? From = null, DateTime? To = null);
 
-/// 预收货 / 预发货 / 退货类分录的来源。
+/// The source of pre-receipt / pre-shipment / return entries.
 public enum IleOrigin { Receipt, Shipment, ReturnReceipt, ReturnShipment }
 
-/// 商品分类账（Item Ledger Entry）。No = 位置。
+/// Item Ledger Entry. No = position.
 public interface IIleTable : IAppendTable<Ile>
 {
-    /// 按号取；号不在范围内抛 ArgumentOutOfRangeException（和以前 List 下标一样）。
+    /// Get by number; a number out of range throws ArgumentOutOfRangeException (same as the earlier List index).
     Ile Get(int no);
     IReadOnlyList<Ile> OfDoc(int docId);
     IReadOnlyList<Ile> OfDocNo(string docNo);
     bool AnyOfDoc(int docId);
-    /// 单据有没有入库（Qty > 0）的分录。
+    /// Whether the document has an inbound entry (Qty > 0).
     bool AnyInboundOfDoc(int docId);
     int CountOfDocNo(string docNo, DateTime? date = null);
     bool AnyOfItem(int itemId);
-    /// 有来源分录（SourceIleNos 非空：装配 / 生产的产出）的分录，按号排。
+    /// Entries with source entries (SourceIleNos not empty: assembly / production output), ordered by number.
     IReadOnlyList<Ile> WithSources();
-    /// 有分录的商品号（去重）。
+    /// The item ids that have entries (distinct).
     IReadOnlyList<int> ItemIds();
-    /// 冲销 / 退回类分录：ApplyFromIle 指向 srcIleNo 的分录。
+    /// Reversal / return entries: entries whose ApplyFromIle points to srcIleNo.
     IReadOnlyList<Ile> AppliedFrom(int srcIleNo);
-    /// 某商品的分录（按 No 排），可限日期（含两端）。
+    /// The entries of an item (ordered by No), the date may be limited (both ends included).
     IReadOnlyList<Ile> OfItem(int itemId, DateTime? from = null, DateTime? to = null);
-    /// 某商品在 from 之前的数量合计。
+    /// The total quantity of an item before from.
     decimal QtyOfItemBefore(int itemId, DateTime from);
-    /// 日期 ≤ asOf 的分录。
+    /// Entries dated <= asOf.
     IReadOnlyList<Ile> UpTo(DateTime asOf);
-    /// 某仓库、日期 ≤ asOf 的分录。
+    /// Entries of a warehouse dated <= asOf.
     IReadOnlyList<Ile> AtLocation(int locationId, DateTime asOf);
-    /// 列表页：按筛选取行（按 No 排）。
+    /// List page: fetch rows by the filter (ordered by No).
     IReadOnlyList<Ile> Filter(IleQuery f);
-    /// 入库（Qty > 0）的分录。
+    /// Inbound entries (Qty > 0).
     IReadOnlyList<Ile> Inbound();
-    /// 预收货 / 预发货 / 退货分录，日期 ≤ asOf（收货类 Qty > 0，发货类 Qty < 0）。
+    /// Pre-receipt / pre-shipment / return entries, dated <= asOf (receipt kinds Qty > 0, shipment kinds Qty < 0).
     IReadOnlyList<Ile> FromOrigin(IleOrigin origin, DateTime asOf);
-    /// 有固定金额的入库分录，可限单号。
+    /// Inbound entries with a fixed amount, the document number may be limited.
     IReadOnlyList<Ile> WithFixedAmount(string? docNo = null);
-    /// 数量合计：商品、可选仓库、可选批号、可选序列号。
+    /// Quantity total: item, optional warehouse, optional lot, optional serial.
     decimal Qty(int itemId, int? locationId = null, string? lotNo = null, string? serialNo = null);
-    /// 每个商品的数量合计，可限仓库。
+    /// The quantity total of each item, the warehouse may be limited.
     Dictionary<int, decimal> QtyByItem(int? locationId = null);
-    /// 每个（商品，仓库）的数量合计。
+    /// The quantity total of each (item, warehouse).
     Dictionary<(int Item, int Location), decimal> QtyByItemLocation();
-    /// 每个（仓库，商品）不为零的数量合计，按首次出现的顺序。
+    /// The non-zero quantity total of each (warehouse, item), in the order of first appearance.
     List<(int Location, int Item, decimal Qty)> NonZeroStock();
-    /// 分录上出现过的应计科目（非 0、去重、按首次出现）；receiptOnly 只看预收货分录。
+    /// The accrual accounts that appear on entries (non-0, distinct, in order of first appearance); receiptOnly looks only at pre-receipt entries.
     List<int> AccrualAccounts(bool receiptOnly);
-    /// 分录上出现过的过渡科目（去重、按首次出现，含 0）。
+    /// The interim accounts that appear on entries (distinct, in order of first appearance, including 0).
     List<int> InterimAccounts();
 }
 

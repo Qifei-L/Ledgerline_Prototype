@@ -1,36 +1,36 @@
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 仓库作业单据 (BC: Invt. Receipt / Invt. Shipment / Transfer Order). Each is saved as a draft (未过账) first and posts
+// Warehouse documents (BC: Invt. Receipt / Invt. Shipment / Transfer Order). Each is saved as a draft (Unposted) first and posts
 // through GlOps.Post, so costing, item ledger and G/L stay one pipeline: receipts and shipments post an inventory
 // adjustment, transfers post a location transfer.
 
 public enum InvDocKind { Receipt, Shipment }
 public enum InvDocStatus { Open, Posted }
 
-/// 库存收货单 / 库存发货单 (BC: Invt. Receipt / Invt. Shipment). The header's 一般业务过账组 together with each item's
-/// 一般产品过账组 picks the 存货调整 account from 一般过账设置; the line never picks an account.
+/// Inventory receipt / inventory shipment (BC: Invt. Receipt / Invt. Shipment). The header's general business posting group together with each item's
+/// general product posting group picks the inventory adjustment account from General posting setup; the line never picks an account.
 public class InvDoc
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public InvDocKind Kind { get; set; }
     public DateTime Date { get; set; }
-    /// 单据日期 (blank = the posting date).
+    /// Document date (blank = the posting date).
     public DateTime? DocumentDate { get; set; }
     public int LocationId { get; set; }
-    /// 一般业务过账组 (Gen. Bus. Posting Group); blank = the blank row of 一般过账设置.
+    /// Gen. Bus. Posting Group; blank = the blank row of General posting setup.
     public string GenBus { get; set; } = "";
     public string? ReasonCode { get; set; }
     public string Memo { get; set; } = "";
-    /// 部门、项目：行上没填的用这里的（再没有按商品 / 科目的默认）。
+    /// Department, project: used for lines that did not fill them in (and if there is none either, the item / account default).
     public string? Dept { get; set; }
     public string? Project { get; set; }
     public InvDocStatus Status { get; set; }
     /// The adjustment document it posted (blank while open).
     public string PostedDocNo { get; set; } = "";
-    /// 更正自: the posted document this draft corrects (its posting first 冲销es it); null = an ordinary draft.
+    /// Corrected from: the posted document this draft corrects (its posting first reverses it); null = an ordinary draft.
     public string? CorrectsDocNo { get; set; }
     public List<InvDocLine> Lines { get; set; } = new();
 }
@@ -41,7 +41,7 @@ public class InvDocLine
     public int ItemId { get; set; }
     /// Always positive: the document's kind says in or out.
     public decimal Qty { get; set; }
-    /// 单位成本 on a receipt; blank = the item's current unit cost. A shipment takes stock out at its cost.
+    /// Unit cost on a receipt; blank = the item's current unit cost. A shipment takes stock out at its cost.
     public decimal? UnitCost { get; set; }
     public string? LotNo { get; set; }
     public string? SerialNo { get; set; }
@@ -52,23 +52,23 @@ public class InvDocLine
 
 public enum TransferStatus { Open, Shipped, Received }
 
-/// 调拨单 (BC: Transfer Order). One step (存货设置 · 调拨步数 = 1): 过账 moves the stock straight from 调出 to 调入.
-/// Two steps: 发货 moves it to the 在途仓库, 收货 moves it from there to 调入.
+/// Transfer Order (BC: Transfer Order). One step (Inventory setup - transfer steps = 1): posting moves the stock straight from transfer-out to transfer-in.
+/// Two steps: shipping moves it to the in-transit warehouse, receiving moves it from there to transfer-in.
 public class TransferDoc
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
-    /// 发货日期 (Shipment Date); one-step transfers post on it.
+    /// Shipment Date; one-step transfers post on it.
     public DateTime Date { get; set; }
-    /// 收货日期 (Receipt Date): set when received.
+    /// Receipt Date: set when received.
     public DateTime? ReceiptDate { get; set; }
-    /// 单据日期 (blank = the posting date).
+    /// Document date (blank = the posting date).
     public DateTime? DocumentDate { get; set; }
     public int FromLocationId { get; set; }
     public int ToLocationId { get; set; }
-    /// 在途仓库 the shipment went to; 0 = posted in one step.
+    /// The in-transit warehouse the shipment went to; 0 = posted in one step.
     public int InTransitLocationId { get; set; }
     public string Memo { get; set; } = "";
     public string? ReasonCode { get; set; }
@@ -77,7 +77,7 @@ public class TransferDoc
     public TransferStatus Status { get; set; }
     public string ShipDocNo { get; set; } = "";
     public string ReceiveDocNo { get; set; } = "";
-    /// 更正自: the posted transfer (its shipment) this draft corrects (its posting first 冲销es it); null = an ordinary draft.
+    /// Corrected from: the posted transfer (its shipment) this draft corrects (its posting first reverses it); null = an ordinary draft.
     public string? CorrectsDocNo { get; set; }
     public List<TransferLine> Lines { get; set; } = new();
 }
@@ -100,7 +100,7 @@ public partial class BcMaster
     [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
     public Ledgerline.Domain.Tables.ITransferOrderTable Transfers { get; set; } = new Ledgerline.Domain.Tables.MemTransferOrderTable();
 
-    /// 存货调整 account for an item under a 一般业务过账组 (the blank group gives the same account as InvAdj).
+    /// Inventory adjustment account for an item under a general business posting group (the blank group gives the same account as InvAdj).
     public Cell InvAdj(Item i, string genBus) => GenCell(genBus, i.GenProd, g => g.InvAdjAccountId, L.T("Inventory adjustment"));
 }
 
@@ -134,7 +134,7 @@ public static class InvDocOps
         _ => throw new ArgumentException(L.T("Unknown document type: {0} (receipt / shipment)", k))
     };
 
-    // ---------- 库存收货单 / 库存发货单 ----------
+    // ---------- Inventory receipt / inventory shipment ----------
 
     /// Save a draft: a new one when no is blank, else replace the open draft's header and lines.
     public static InvDoc SaveDoc(BcMaster m, string? no, InvDocReq r)
@@ -230,7 +230,7 @@ public static class InvDocOps
     }
 
     /// Post as one inventory adjustment: receipts in (+), shipments out (−); the offset account comes from
-    /// 一般过账设置 (header 一般业务过账组 × item 一般产品过账组).
+    /// General posting setup (header general business posting group x item general product posting group).
     public static InvDoc PostDoc(GlBook gl, string no)
     {
         var m = gl.M;
@@ -258,7 +258,7 @@ public static class InvDocOps
         return d;
     }
 
-    // ---------- 调拨单 ----------
+    // ---------- Transfer orders ----------
 
     public static TransferDoc SaveTransfer(BcMaster m, string? no, TransferReq r)
     {
@@ -266,13 +266,13 @@ public static class InvDocOps
         m.RequireInvFeature(InvFeature.MultiLocation);
         var from = m.RequireLocationId(r.From, L.T("From warehouse")).Value;
         var to = m.RequireLocationId(r.To, L.T("To warehouse")).Value;
-        // 调出、调入暂时相同（正在改仓库）也先存草稿；过账 / 发货前再查（CheckTransfer）。
+        // Transfer-out and transfer-in may be the same for now (the warehouse is being changed) and the draft is still saved; checked before posting / shipping (CheckTransfer).
         var transit = m.InvSetup.InTransitLocationId;
         if (transit != 0 && (from == transit || to == transit)) throw new ArgumentException(L.T("{0} is an in-transit warehouse and cannot be used directly for transfers out or in", m.LocName(transit)));
         var lines = new List<TransferLine>();
         foreach (var (l, n) in (r.Lines ?? []).Select((l, i) => (l, i + 1)))
         {
-            // Like 收货单 / 发货单: item and quantity may still be missing; checked when it posts.
+            // Like receipts / shipments: item and quantity may still be missing; checked when it posts.
             var item = string.IsNullOrWhiteSpace(l.Item) ? null : GlOps.FindItem(m, l.Item);
             if (item != null && item.Type != ItemType.Inventory) throw new ArgumentException(L.T("Line {0}: {1} is not an inventory item", n, item.Name));
             if (l.Qty < 0) throw new ArgumentException(L.T("Line {0}: quantity has to be greater than 0", n));
@@ -331,7 +331,7 @@ public static class InvDocOps
         return t;
     }
 
-    /// What a transfer draft may still have wrong while it is typed, checked before 过账 / 发货.
+    /// What a transfer draft may still have wrong while it is typed, checked before posting / shipping.
     static void CheckTransfer(BcMaster m, TransferDoc t)
     {
         if (t.FromLocationId == t.ToLocationId) throw new ArgumentException(L.T("From warehouse and to warehouse cannot be the same"));
@@ -355,7 +355,7 @@ public static class InvDocOps
         return d;
     }
 
-    /// One step (调拨步数 = 1): 调出 → 调入 on the shipment date.
+    /// One step (transfer steps = 1): transfer-out -> transfer-in on the shipment date.
     public static TransferDoc PostTransfer(GlBook gl, string no)
     {
         var m = gl.M;
@@ -371,7 +371,7 @@ public static class InvDocOps
         return t;
     }
 
-    /// Two steps, step 1: 调出 → 在途仓库 on the shipment date.
+    /// Two steps, step 1: transfer-out -> in-transit warehouse on the shipment date.
     public static TransferDoc ShipTransfer(GlBook gl, string no)
     {
         var m = gl.M;
@@ -388,7 +388,7 @@ public static class InvDocOps
         return t;
     }
 
-    /// Two steps, step 2: 在途仓库 → 调入 on the receipt date.
+    /// Two steps, step 2: in-transit warehouse -> transfer-in on the receipt date.
     public static TransferDoc ReceiveTransfer(GlBook gl, string no, DateTime date)
     {
         var m = gl.M;

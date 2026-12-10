@@ -13,9 +13,9 @@ public static class AccTypeText
     };
 }
 
-/// 科目类型 of a posting account. It says which statement the account is on (资产负债表 / 损益表) and, for the five
-/// control types (银行和现金、应收、应付、存货、固定资产), that a subledger owns it: those never take direct postings.
-/// None: not set yet (a book saved before 科目类型 existed); GlBook.KindOf infers it from the code then.
+/// Account type of a posting account. It says which statement the account is on (balance sheet / income statement) and, for the five
+/// control types (bank and cash, receivables, payables, inventory, fixed assets), that a subledger owns it: those never take direct postings.
+/// None: not set yet (a book saved before account types existed); GlBook.KindOf infers it from the code then.
 public enum AccKind
 {
     None,
@@ -36,7 +36,7 @@ public static class AccKindText
         AccKind.Depreciation => L.T("Depreciation"), _ => ""
     };
 
-    /// 损益表 types: their balances close to 本年利润 at year end.
+    /// Income statement types: their balances close to current year profit at year end.
     public static bool IsPnl(this AccKind k) => k is AccKind.Income or AccKind.OtherIncome or AccKind.Cost or AccKind.Expense or AccKind.Depreciation;
 
     /// Control types: a subledger (bank, customers, vendors, inventory, fixed assets) posts to them; a person's G/L line never does.
@@ -50,7 +50,7 @@ public static class AccKindText
             ? k : throw new ArgumentException(L.T("Unknown account type: {0}", s));
 
     /// The type a code suggests, on the Chinese chart (4-digit first level, 6-digit second): used for accounts that have none yet.
-    /// pnl: the account's stored 损益 flag, so an account a person marked 损益类 stays on the income statement.
+    /// pnl: the account's stored profit-and-loss flag, so an account a person marked as profit-and-loss stays on the income statement.
     public static AccKind FromCode(string code, bool pnl)
     {
         bool Is(params string[] codes) => codes.Contains(code);
@@ -81,27 +81,27 @@ public static class AccKindText
 public class AccInfo
 {
     public AccType Type { get; set; }
-    /// 科目类型 (posting accounts). Set it with GlBook.SetKind, which keeps IncomeStatement in step.
+    /// Account type (posting accounts). Set it with GlBook.SetKind, which keeps IncomeStatement in step.
     public AccKind Kind { get; set; }
     /// e.g. "1000..1999"; several ranges with "|".
     public string Totaling { get; set; } = "";
     public bool IncomeStatement { get; set; }
     public string? Dept { get; set; }
     public string? Project { get; set; }
-    /// 冻结 (BC Blocked): nothing posts to it — no document, voucher, reversal or closing.
+    /// Blocked (BC Blocked): nothing posts to it - no document, voucher, reversal or closing.
     public bool Blocked { get; set; }
-    /// 直接过账 (BC Direct Posting). Off on a control account (receivables, payables, inventory, bank, fixed assets):
+    /// Direct Posting (BC Direct Posting). Off on a control account (receivables, payables, inventory, bank, fixed assets):
     /// documents and subledger lines still post to it, but a G/L line a person picks (voucher, allocation, bill line,
     /// direct bill, bank match, credit memo account line) is refused, so the subledger and its account never part.
     public bool DirectPosting { get; set; } = true;
-    /// 汇率重估调整科目 of a control account (receivables / payables): the month-end FX valuation of its open items goes there
+    /// Exchange rate revaluation adjustment account of a control account (receivables / payables): the month-end FX valuation of its open items goes there
     /// (shown next to it on the balance sheet), since the control account takes subledger lines only. 0 = not set.
     public int FxValuationAccountId { get; set; }
 }
 
 public record Alloc(string Account, decimal Percent, string? Dept, string? Project);
 
-/// A budget amount for one account and month; optionally for one 部门.
+/// A budget amount for one account and month; optionally for one department.
 public record BudgetEntry(int AccountId, DateTime Month, decimal Amount, string? Dept = null);
 
 /// G/L features: chart of accounts, dimensions, reversal, allocation, year-end close, budget.
@@ -131,7 +131,7 @@ public partial class GlBook
         foreach (var a in M.Accounts.ToList()) InfoOf(a.Id);
     }
 
-    /// 科目类型 of a posting account: the one set on it, else what its code suggests (a book saved before types existed).
+    /// Account type of a posting account: the one set on it, else what its code suggests (a book saved before types existed).
     /// Heading and total rows have none.
     public AccKind KindOf(int accId)
     {
@@ -140,10 +140,10 @@ public partial class GlBook
         return i.Kind != AccKind.None ? i.Kind : AccKindText.FromCode(M.Acc(accId)?.Code ?? "", i.IncomeStatement);
     }
 
-    /// 直接过账 as it applies: never on a control type, whatever the switch says.
+    /// Direct posting as it applies: never on a control type, whatever the switch says.
     public bool DirectPostingOf(int accId) => !KindOf(accId).IsControl() && InfoOf(accId).DirectPosting;
 
-    /// The setups that make an account a subledger's control account, in the accountant's words ("客户过账组 国内客户").
+    /// The setups that make an account a subledger's control account, in the accountant's words ("Customer posting group Domestic customers").
     /// Each needs the account to be of the given type.
     public List<(AccKind Kind, string Use)> ControlUses(int accId)
     {
@@ -156,7 +156,7 @@ public partial class GlBook
         return l;
     }
 
-    /// Sets an account's 科目类型 (and with it 资产负债表 / 损益表). Refused while a posting group uses it as a control account
+    /// Sets an account's account type (and with it balance sheet / income statement). Refused while a posting group uses it as a control account
     /// of another type: the subledger's entries would land on an account of the wrong kind.
     public void SetKind(int accId, AccKind kind)
     {
@@ -181,7 +181,7 @@ public partial class GlBook
     }
 
     /// Postings a module makes itself (fixed assets, manufacturing, projects, service) go through the journal but are not
-    /// a person's G/L line: inside this scope 直接过账 is not checked, as BC's system-created entries.
+    /// a person's G/L line: inside this scope direct posting is not checked, as BC's system-created entries.
     public IDisposable SystemPosting()
     {
         _systemPosting++;
@@ -196,7 +196,7 @@ public partial class GlBook
         public void Dispose() { if (!_done) { _done = true; done(); } }
     }
 
-    /// Every G/L entry passes here: the account exists, is a posting account (合计、标题 take no entries) and is not blocked.
+    /// Every G/L entry passes here: the account exists, is a posting account (totals and headings take no entries) and is not blocked.
     void CheckPostable(int accId)
     {
         if (M.Acc(accId) == null) throw new ArgumentException(L.T("Account #{0} does not exist (an account in the related setup is not set)", accId));
@@ -205,7 +205,7 @@ public partial class GlBook
         if (i.Blocked) throw new ArgumentException(L.T("Account {0} is blocked and cannot be posted", M.AccLabel(accId)));
     }
 
-    /// A G/L line a person picked (tagged 总账科目): the account must take direct postings.
+    /// A G/L line a person picked (tagged G/L account): the account must take direct postings.
     void CheckDirectPosting(int accId)
     {
         if (_systemPosting == 0 && !DirectPostingOf(accId))
@@ -305,7 +305,7 @@ public partial class GlBook
     // ---------- reversal ----------
     /// Reverse a whole transaction (from one of its entries). Only journal postings can be reversed;
     /// sales and purchase documents are corrected with credit memos.
-    /// Default for reversals: red ink (更正) or the opposite side. Each reversal can override it.
+    /// Default for reversals: red ink (correction) or the opposite side. Each reversal can override it.
     public bool CorrectionDefault { get; set; }
 
     public GlRegister ReverseTransaction(int entryNo, bool? correction = null, string? reason = null)
@@ -369,7 +369,7 @@ public partial class GlBook
         return reg;
     });
 
-    /// 冲销 of a posted credit memo / debit note (BC has none: it is corrected by the opposite document; here, as a journal
+    /// Reversal of a posted credit memo / debit note (BC has none: it is corrected by the opposite document; here, as a journal
     /// transaction): its transaction reversed entry for entry on their own dates (G/L, tax, the customer / vendor entry), and the
     /// item charges a purchase debit note assigned taken back off the entries they went to (value entries of the same kind and
     /// accounts, opposite amount; Adjust Cost carries it on). A note that moved goods in or out is not reversed this way.
@@ -400,7 +400,7 @@ public partial class GlBook
         });
     }
 
-    /// Every entry a document posted (not its reversals) is reversed: a 冲销 by transaction (ReverseTransaction / ReverseNote) did it.
+    /// Every entry a document posted (not its reversals) is reversed: a reversal by transaction (ReverseTransaction / ReverseNote) did it.
     public bool EntriesReversed(GlDoc d)
     {
         var es = Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
@@ -414,7 +414,7 @@ public partial class GlBook
         var set = new HashSet<int>();
         // A credit memo that was itself reversed (ReverseNote) corrects nothing any more.
         var fixesOf = Docs.PostedCorrections().Where(x => !EntriesReversed(x)).ToLookup(x => x.AppliesToDocId);
-        // 只看有更正单的原单（按编号取，不读全部已过账凭证）。
+        // Look only at originals that have a correction document (fetched by number, without reading all posted vouchers).
         foreach (var o in fixesOf.Select(g => Docs.ById(g.Key.Value)).Where(x => x != null && x.Posted && x.AppliesToDocId == 0).Select(x => x!))
         {
             var fixes = fixesOf[DocId.From(o.Id)].ToList();
@@ -425,7 +425,7 @@ public partial class GlBook
             set.Add(o.Id);
             foreach (var f in fixes) set.Add(f.Id);
         }
-        // Journals reversed entry by entry ("冲销交易" / "冲销过账记录"): every entry of the document reversed.
+        // Journals reversed entry by entry ("reverse transaction" / "reverse posting record"): every entry of the document reversed.
         foreach (var id in Entries.FullyReversedDocs()) set.Add(id);
         return set;
     }
@@ -448,7 +448,7 @@ public partial class GlBook
 
     // ---------- year-end close ----------
     /// Close the income statement: zero every P&L account into retained earnings on the closing date. A year can be closed
-    /// again: the balance counts the earlier closings, so a rerun closes only what was posted to the year since (补结).
+    /// again: the balance counts the earlier closings, so a rerun closes only what was posted to the year since (closed for the rest).
     public GlRegister CloseYear(int year, int retainedEarningsId) => Atomic(() =>
     {
         var date = new DateTime(year, 12, 31);

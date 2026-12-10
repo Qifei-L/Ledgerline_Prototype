@@ -2,15 +2,15 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 汇率重估登记（Exch. Rate Adjmt. Register）。No = 位置。
+/// Exchange rate adjustment register (Exch. Rate Adjmt. Register). No = position.
 public interface IExchAdjTable : IAppendTable<ExchAdjRegister>
 {
-    /// 某截止日的登记，按 No 排。
+    /// The register of a cut-off date, ordered by No.
     IReadOnlyList<ExchAdjRegister> OfEndDate(DateTime endDate);
     bool AnyOnEndDate(DateTime endDate);
-    /// 某截止日已经运行了几次（不同的 RegisterNo）。
+    /// How many runs a cut-off date has had (distinct RegisterNo).
     int RunCount(DateTime endDate);
-    /// 某截止日、某一组余额最后一次重估的金额；没有 = 0。
+    /// The amount of the last revaluation of a group balance at a cut-off date; none = 0.
     decimal LastAdjustedAmount(DateTime endDate, int slot, string accountType, string group, string currency, int accountId);
 }
 

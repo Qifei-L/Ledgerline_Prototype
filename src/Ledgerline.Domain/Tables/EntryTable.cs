@@ -2,60 +2,60 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 总账分录列表页的筛选（账户、单号、日期、部门、项目、来源代码、原因代码）；null = 不限。
+/// The filter of the G/L entry list page (account, document no., date, department, project, source code, reason code); null = no limit.
 public sealed record EntryQuery(int? AccountId = null, string? DocNo = null, DateTime? From = null, DateTime? To = null,
     string? Dept = null, string? Project = null, string? SourceCode = null, string? ReasonCode = null, IReadOnlyCollection<int>? AccountIds = null);
 
-/// 总账分录表（G/L Entry）。No = 位置。
+/// G/L entry table (G/L Entry). No = position.
 public interface IEntryTable : IAppendTable<GlEntry>
 {
-    /// 某一单据（系统号）下的分录，按 No 排。
+    /// The entries of one document (system id), ordered by No.
     IReadOnlyList<GlEntry> OfDoc(int docId);
-    /// 按一列排序（"no" / "date" / "docId" / "accountId" / "transactionNo" / "registerNo"；同值按追加顺序）取一页（数据集查询的第一页用）。
-    /// 不支持这一列、或内存实现：返回 null，调用方走整表。总数 = Count。
+    /// Fetch a page sorted by one column ("no" / "date" / "docId" / "accountId" / "transactionNo" / "registerNo"; equal values by append order) (used for the first page of a dataset query).
+    /// A column not supported, or the in-memory implementation: returns null and the caller goes through the whole table. Total = Count.
     IReadOnlyList<GlEntry>? PageOf(string field, bool desc, int skip, int take);
-    /// 某个单号（含冲销、预览单据）下的分录，按 No 排；单号不分大小写以外的变形。
+    /// The entries of a document number (including reversals and preview documents), ordered by No; the number is compared case-insensitively and with no other variation.
     IReadOnlyList<GlEntry> OfDocNo(string docNo);
-    /// 同一次过账（Transaction）的分录。
+    /// The entries of the same posting (Transaction).
     IReadOnlyList<GlEntry> OfTransaction(int transactionNo);
-    /// 登记簿号（RegisterNo）相同的分录。
+    /// The entries with the same register number (RegisterNo).
     IReadOnlyList<GlEntry> OfRegisterNo(int registerNo);
-    /// No 在 [fromNo, toNo] 的分录（登记簿的 From..To）。
+    /// Entries whose No is in [fromNo, toNo] (the From..To of the register).
     IReadOnlyList<GlEntry> RangeByNo(int fromNo, int toNo);
-    /// 某科目的分录，可限日期（含两端），按 No 排。
+    /// The entries of an account, the date may be limited (both ends included), ordered by No.
     IReadOnlyList<GlEntry> OfAccount(int accountId, DateTime? from = null, DateTime? to = null);
-    /// 日期在 [from, to] 的分录（null = 不限），可排除年结分录。
+    /// Entries dated within [from, to] (null = no limit), year-end closing entries may be excluded.
     IReadOnlyList<GlEntry> Between(DateTime? from, DateTime? to, bool withClosing = true);
-    /// 列表页：按筛选取行（按 No 排），skip/take 分页（take 为 null = 到底）。
+    /// List page: fetch rows by the filter (ordered by No), skip/take paging (take null = to the end).
     IReadOnlyList<GlEntry> Filter(EntryQuery f, int skip = 0, int? take = null);
-    /// 满足筛选的行数。
+    /// The number of rows that meet the filter.
     int CountOf(EntryQuery f);
-    /// 没有单据的分录（DocId = 0），按 No 倒序。
+    /// Entries without a document (DocId = 0), ordered by No descending.
     IReadOnlyList<GlEntry> WithoutDoc();
-    /// 单据（DocId != 0）的分录全部已冲销的单据系统号（冲销成对隐藏用）。
+    /// The system ids of documents (DocId != 0) whose entries are all reversed (used to hide reversal pairs).
     HashSet<int> FullyReversedDocs();
-    /// 单号（不分大小写）第一次出现在分录里的写法；没有 = null。
+    /// The way a document number (case-insensitive) was written the first time it appears in entries; none = null.
     string? FindDocNo(string docNo);
     bool AnyOnAccount(int accountId);
     bool AnyClosing(int year);
     bool AnyClosingOn(DateTime date);
-    /// 同一次过账里有没有别的单据的分录。
+    /// Whether the same posting has entries of other documents.
     bool AnyOtherDocInTransaction(int transactionNo, int docId);
-    /// 某科目到某日的余额（借 - 贷）；asOf = null 不限日期。
+    /// The balance of an account up to a day (debit - credit); asOf = null no date limit.
     decimal Balance(int accountId, DateTime? asOf = null);
-    /// 各科目到某日的余额（借 - 贷）。
+    /// The balance of each account up to a day (debit - credit).
     Dictionary<int, decimal> BalancesAsOf(DateTime asOf);
-    /// [from, to] 内每个科目的借方、贷方发生额（红字更正减它所在的那一方）。
+    /// The debit and credit turnover of each account within [from, to] (a red-ink correction reduces the side it is on).
     (Dictionary<int, decimal> Debit, Dictionary<int, decimal> Credit) TurnoverByAccount(DateTime from, DateTime to, bool withClosing);
-    /// [from, to] 内每个科目的净发生额（借 - 贷）。
+    /// The net turnover of each account within [from, to] (debit - credit).
     Dictionary<int, decimal> NetByAccount(DateTime from, DateTime to, bool withClosing);
-    /// 全部分录的借方、贷方合计。
+    /// The debit and credit totals of all entries.
     (decimal Debit, decimal Credit) Totals();
-    /// 分录中最晚的日期；没有分录 = null。
+    /// The latest date among entries; no entries = null.
     DateTime? MaxDate();
-    /// 分录中最早的日期；没有分录 = null。
+    /// The earliest date among entries; no entries = null.
     DateTime? MinDate();
-    /// 分录上出现过的部门、项目（非空、去重）、年份。
+    /// The departments, projects (non-empty, distinct) and years that appear on entries.
     IReadOnlyList<string> DistinctDepts();
     IReadOnlyList<string> DistinctProjects();
     IReadOnlyList<int> DistinctYears();
@@ -63,7 +63,7 @@ public interface IEntryTable : IAppendTable<GlEntry>
     int CountOfSourceOrReason(string code, bool reason);
 }
 
-/// 内存实现：一个 List，位置 = 号。查询是在内存里筛（和以前一样快慢），接口形状就是数据库实现要写成 SQL 的那些。
+/// In-memory implementation: one List, position = number. Queries filter in memory (as fast or slow as before), and the interface shape is what the database implementation has to write as SQL.
 public sealed class MemEntryTable : IEntryTable
 {
     public IReadOnlyList<GlEntry>? PageOf(string field, bool desc, int skip, int take) => null;

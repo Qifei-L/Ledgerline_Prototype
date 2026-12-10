@@ -1,12 +1,12 @@
 namespace Ledgerline.Domain.Tables;
 
-/// 标记：这张表对象是数据库实现（直连模式，按需查库、操作结束时写回），不是内存里一整个 List。
-/// 载入快照时（FromSnapshot）不往它里面灌行，导出给存储保存的快照里（ToSnapshot(skipDbBacked: true)）也不带它的行。
+/// Marker: this table object is a database implementation (direct mode, queries the database on demand and writes back at the end of the operation), not a whole List in memory.
+/// When loading a snapshot (FromSnapshot) no rows are filled into it, and the snapshot exported for storage (ToSnapshot(skipDbBacked: true)) does not carry its rows either.
 public interface IDbBacked
 {
 }
 
-/// 直连模式一次操作要换上的数据库表对象；null = 这张表还是内存实现。（GlBook.UseTables）
+/// The database table objects one operation swaps in in direct mode; null = this table is still the in-memory implementation. (GlBook.UseTables)
 public sealed class GlTableSet
 {
     public IEntryTable? Entries { get; init; }

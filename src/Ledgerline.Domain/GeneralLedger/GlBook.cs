@@ -14,10 +14,10 @@ public partial class GlBook
     public Ledgerline.Domain.Tables.IEntryTable Entries { get; private set; } = new Ledgerline.Domain.Tables.MemEntryTable();
     public Ledgerline.Domain.Tables.IRegisterTable Registers { get; private set; } = new Ledgerline.Domain.Tables.MemRegisterTable();
 
-    /// 直连模式：载入（行在库里）时，M 里的大表换成数据库实现（M 是随快照整个换掉的，所以每次载入都要换一遍）。恢复 / 复制（行在快照里）不调。
+    /// Direct mode: when loaded (rows are in the database), the big tables in M are replaced by the database implementation (M is replaced as a whole with the snapshot, so it must be replaced on every load). Not called for restore / copy (rows are in the snapshot).
     public Action<BcMaster>? BindMaster { get; set; }
 
-    /// 直连模式：这次操作里的账本把这些表换成数据库实现（没给的表仍是内存实现）。要在 FromSnapshot 之前调。
+    /// Direct mode: the ledger of this operation replaces these tables with the database implementation (tables not given stay in-memory). Must be called before FromSnapshot.
     public void UseTables(Ledgerline.Domain.Tables.GlTableSet set)
     {
         if (set.Entries != null) Entries = set.Entries;
@@ -40,7 +40,7 @@ public partial class GlBook
         if (set.FinChargeMemos != null) FinChargeMemos = set.FinChargeMemos;
     }
 
-    /// 换回内存实现（空表）：换公司时离开的公司的数据留在库里，新公司没有数据时按起始数据重建用。
+    /// Switch back to the in-memory implementation (empty tables): the data of the company left when switching company stays in the database, and is used to rebuild from the starting data when the new company has no data.
     public void UnbindTables()
     {
         if (Entries is Ledgerline.Domain.Tables.IDbBacked) Entries = new Ledgerline.Domain.Tables.MemEntryTable();
@@ -63,7 +63,7 @@ public partial class GlBook
         if (FinChargeMemos is Ledgerline.Domain.Tables.IDbBacked) FinChargeMemos = new Ledgerline.Domain.Tables.MemReminderTable();
     }
 
-    /// 载入快照时：数据库实现的表不灌行（它的行在库里，按需查）。
+    /// When loading a snapshot: tables with a database implementation are not filled with rows (their rows are in the database and queried on demand).
     static void Load<T>(Ledgerline.Domain.Tables.IAppendTable<T> table, IEnumerable<T> rows, bool rowsInStore) where T : class
     {
         if (!(rowsInStore && table is Ledgerline.Domain.Tables.IDbBacked)) table.ReplaceAll(rows);
@@ -77,7 +77,7 @@ public partial class GlBook
     static List<T> Rows<T>(Ledgerline.Domain.Tables.IRowTable<T> table, bool skipDbBacked) where T : class =>
         skipDbBacked && table is Ledgerline.Domain.Tables.IDbBacked ? new() : table.ScanAll().ToList();
 
-    /// 导出快照时：数据库实现的表在 skipDbBacked 时给空（直连存储自己写它们）。
+    /// When exporting a snapshot: tables with a database implementation are empty when skipDbBacked is set (the direct store writes them itself).
     static List<T> Rows<T>(Ledgerline.Domain.Tables.IAppendTable<T> table, bool skipDbBacked) where T : class =>
         skipDbBacked && table is Ledgerline.Domain.Tables.IDbBacked ? new() : table.ScanAll().ToList();
     public Ledgerline.Domain.Tables.IIleTable Iles { get; private set; } = new Ledgerline.Domain.Tables.MemIleTable();
@@ -85,10 +85,10 @@ public partial class GlBook
     /// Cost application links between inbound and outbound ILEs (recomputed deterministically by Replay).
     readonly List<ItemApplication> _apps = new();
     bool _appsStale;
-    /// 直连载入不再整本重放：用到时才重放一次（Replay 记下的核销只由重放产生）。
-    /// 核销编号（ItemApplication.No）是读视图里的显示号，不存库：一律按「整本重放」的顺序（商品按重放顺序，同商品按产生顺序）从 1 编。
-    /// 部分重放（过账后只重放受影响的商品）把那些商品的核销追加在最后，所以读的时候（有部分重放过才）整理一次，
-    /// 这样活账本、重启后重放、直连每次新账本读到的号相同，不再随进程的历史而变。
+    /// A direct load no longer replays the whole book: replay once when needed (applications recorded by Replay are produced only by replay).
+    /// The application number (ItemApplication.No) is a display number in the read view and is not stored in the database: always numbered from 1 in the order of a "whole-book replay" (items in replay order, the same item in the order produced).
+    /// A partial replay (replaying only the affected items after posting) appends the applications of those items at the end, so when reading (only if a partial replay happened) it is tidied up once,
+    /// so that the live ledger, the replay after restart and the new ledger read by every direct operation get the same numbers, which no longer vary with the process history.
     public List<ItemApplication> Applications
     {
         get
@@ -121,7 +121,7 @@ public partial class GlBook
     readonly Dictionary<GlKind, int> _seq = new();
     /// Each item's ledger entries in (date, entry no.) order, kept sorted on insert.
     readonly Dictionary<int, List<Ile>> _byItem = new();
-    /// 直连载入：_byItem 按商品用到才从库里取（行是这个程序写的、按号排），不整表扫。
+    /// Direct load: _byItem is fetched from the database per item when needed (the rows were written by this program and sorted by number), without scanning the whole table.
     bool _lazyIles;
     List<Ile>? ItemList(int id)
     {
@@ -170,7 +170,7 @@ public partial class GlBook
         return new ScopeAction(() => _prePostValidator.Value = prev);
     }
 
-    /// Binds the user posting in the current scope, and whether their User Setup turns 登记时间 on (总账设置 can turn it on for all).
+    /// Binds the user posting in the current scope, and whether their User Setup turns registration time on (G/L setup can turn it on for all).
     public static IDisposable PostingUserScope(string user, bool registerTime)
     {
         var prev = _postingUser.Value;
@@ -178,7 +178,7 @@ public partial class GlBook
         return new ScopeAction(() => _postingUser.Value = prev);
     }
 
-    /// 登记时间: a posted document counts in the user's time register for the day (first / last posting time, how many).
+    /// Registration time: a posted document counts in the user's time register for the day (first / last posting time, how many).
     void RegisterPostingTime()
     {
         if (_postingUser.Value is not { } u || !(u.RegisterTime || M.GlSetup.RegisterTime)) return;
@@ -189,7 +189,7 @@ public partial class GlBook
         e.Postings++;
     }
 
-    /// 过账时盖上实际时刻（UTC）和过账人（入口交来的 Actor），只抄值，不查用户。
+    /// When posting, stamp the actual instant (UTC) and the poster (the Actor handed over by the entry); only copy values, do not look up users.
     void StampPosted(GlDoc d)
     {
         d.PostedAtUtc = DateTime.UtcNow;
@@ -290,14 +290,14 @@ public partial class GlBook
         foreach (var (k, v) in c.DocSeq) if (v > _seq.GetValueOrDefault(k)) _seq[k] = v;
     }
 
-    /// rowsInStore（直连存储载入）：行是这个程序自己写进库的，客户 / 供应商分录的剩余金额和银行分录的账户号不用再重算 / 补一遍（老数据导入走 rowsInStore = false，照旧补）。
+    /// rowsInStore (direct store load): the rows were written to the database by this program, so the remaining amount of customer / vendor entries and the account number of bank entries need not be recomputed / filled in again (importing old data goes through rowsInStore = false)
     void RestoreCounters(bool rowsInStore = false)
     {
         _id = Docs.MaxId() + 1;
         _lastTxn = Entries.MaxTransactionNo();
         _seq.Clear();
         _version++;
-        if (!rowsInStore) M.EnsureIds();   // 直连载入：行是这个程序写的，Id 都在，NextIdValue 随设置行存着，不用再扫一遍
+        if (!rowsInStore) M.EnsureIds();   // Direct load: the rows were written by this program, the Ids are all there, and NextIdValue is stored with the setup rows, so there is no need to scan again
         // Backfill BankAccountId on older ledger/rec records if loaded from legacy data.
         if (!rowsInStore) foreach (var e in BankEntries.ScanAll()) if (e.BankAccountId == 0 && e.Bank != "") e.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == e.Bank)?.Id ?? 0;
         if (!rowsInStore) foreach (var r in BankRecs.ScanAll()) if (r.BankAccountId == 0 && r.Bank != "") r.BankAccountId = M.BankAccounts.FirstOrDefault(b => b.Code == r.Bank)?.Id ?? 0;
@@ -319,7 +319,7 @@ public partial class GlBook
 
     void Index(Ile e)
     {
-        if (_lazyIles && !_byItem.ContainsKey(e.ItemId)) return;   // 这个商品的列表还没取；取的时候库里已有这行
+        if (_lazyIles && !_byItem.ContainsKey(e.ItemId)) return;   // This item's list has not been fetched yet; when it is fetched the database already has this row
         if (!_byItem.TryGetValue(e.ItemId, out var list)) _byItem[e.ItemId] = list = new();
         var i = list.Count;
         while (i > 0 && (list[i - 1].Date > e.Date)) i--;
@@ -461,7 +461,7 @@ public partial class GlBook
         catch
         {
             // Any other exception (NotFoundDomainException, ForbiddenDomainException, unexpected error) MUST also roll back completely before propagating.
-            // 回滚自己也失败（数据库事务已被出错的语句中止）时不能盖掉原来的异常。
+            // When the rollback itself fails (the database transaction was aborted by the failing statement) it must not cover the original exception.
             try { Rollback(mark, false); Docs.Remove(d); } catch { }
             d.Posted = false;
             throw;
@@ -469,8 +469,8 @@ public partial class GlBook
         finally { _hook = null; _bankCtx = null; _parExact = null; _calcF = null; _depth--; if (_depth == 0) _undo.Clear(); }
     }
 
-    /// 单据上手填的汇率写回汇率表：过账成功后，这个币种在过账日还没有手工值，就记成那天的手工值，同一天后面的单据默认用它。
-    /// 那天已经有手工值就不动（单据照样按自己填的数过账）。试过账（DryRun，预览）时外币和平行币种都不写回：回滚撤不掉汇率表。
+    /// The exchange rate typed by hand on a document is written back to the rate table: after a successful posting, if this currency has no manual value on the posting day it is recorded as that day's manual value, and later documents of the same day default to it.
+    /// If that day already has a manual value it is left alone (the document still posts with what it entered). In trial posting (DryRun, preview) neither foreign nor parallel currencies are written back: a rollback cannot undo the rate table.
     void NoteEnteredRate(GlDoc d)
     {
         if (_dryRuns > 0) return;
@@ -481,8 +481,8 @@ public partial class GlBook
         M.Log(L.T("Currency exchange rate"), $"{d.Currency} {d.Date:yyyy-MM-dd}", L.T("Manual value source"), null, L.T("Document {0} entered by hand", d.No), L.T("Created"));
     }
 
-    /// 单据上手填的平行币种汇率同样写回汇率表：存在它的换算日期（过账日期或单据日期）上。单据上是「1 本位币 = x 平行币种」，
-    /// 汇率表按两个金额原样存「x 平行币种 = 1 本位币」（不舍入）。那天已有手工值就不动。
+    /// The parallel currency rate typed by hand on a document is written back to the rate table in the same way: stored on its translation date (posting date or document date). On the document it is "1 local currency = x parallel currency",
+    /// and the rate table stores it as given as two amounts "x parallel currency = 1 local currency" (not rounded). If that day already has a manual value it is left alone.
     void NoteEnteredParallelRates(GlDoc d)
     {
         foreach (var p in M.ParallelCurrencies)
@@ -495,7 +495,7 @@ public partial class GlBook
         }
     }
 
-    /// Blocked items can't be bought or sold (BC's 冻结 / 销售冻结 / 采购冻结).
+    /// Blocked items can't be bought or sold (BC's Blocked / Sales Blocked / Purchasing Blocked).
     static void CheckBlocked(Item item, GlKind kind)
     {
         if (item.Blocked) throw new ArgumentException(L.T("Item {0} is blocked", item.Name));
@@ -505,8 +505,8 @@ public partial class GlBook
             throw new ArgumentException(L.T("Item {0} is blocked for purchases", item.Name));
     }
 
-    /// 冻结 on documents that move goods: shipments, receipts, returns, and a sales invoice shipping its own stock lines.
-    /// Customer 发货 / 开票 stop shipping (returns still come in); 全部 stops every document; vendor 全部 stops receipts and returns.
+    /// Blocked on documents that move goods: shipments, receipts, returns, and a sales invoice shipping its own stock lines.
+    /// Customer Ship / Invoice stop shipping (returns still come in); All stops every document; vendor All stops receipts and returns.
     /// Undoing a posted shipment / receipt is always allowed. Ledger entries (invoices, payments, ...) are checked in NewCv.
     void CheckPartyBlocked(GlDoc d, GlDoc? orig, Contact? c)
     {
@@ -694,7 +694,7 @@ public partial class GlBook
                 }
                 if (d.Kind == GlKind.PurchaseCreditMemo && ol?.ChargeNo != null && orig != null)
                 {
-                    // 冲销 of an invoice's charge line: its amount back off the purchase account, its assignments reversed below.
+                    // Reversal of an invoice's charge line: its amount back off the purchase account, its assignments reversed below.
                     PostChargeCreditLine(d, l, ol, orig, item, calc, net, ref gross);
                     uncharged.Add((l, ol));
                     continue;
@@ -706,7 +706,7 @@ public partial class GlBook
             }
             if ((l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0) && d.Kind is GlKind.PurchaseCreditMemo or GlKind.SalesCreditMemo)
             {
-                // 撤销开票: a credit memo line on the same receipt / shipment entry as the invoice line it reverses.
+                // Undo invoicing: a credit memo line on the same receipt / shipment entry as the invoice line it reverses.
                 if (ol == null || orig == null || ol.ReceiptIleNo != l.ReceiptIleNo || ol.ShipmentIleNo != l.ShipmentIleNo
                     || (d.Kind == GlKind.PurchaseCreditMemo ? l.ReceiptIleNo == 0 : l.ShipmentIleNo == 0))
                     throw new ArgumentException(L.T("A credit memo can only reverse invoicing on lines where the original invoice was invoiced from the same receipt / shipment line"));
@@ -741,7 +741,7 @@ public partial class GlBook
                 throw new ArgumentException(L.T("{0} is not an inventory item: receipts, shipments and return receipts/shipments only handle inventory items", item.Name));
             if (item.Type != ItemType.Inventory || d.Kind is GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)
             {
-                // 服务 / 非库存，以及借项通知单商品行（仅补差价/附加费，不发生实物库存出入库）
+                // Services / non-inventory, and item lines of debit memos (only for price difference / additional fees, no physical stock movement happens)
                 PostNonStock(d, l, item, contact, ol, orig, calc, net, ref gross);
                 continue;
             }
@@ -831,10 +831,10 @@ public partial class GlBook
                     continue;
                 case GlKind.PurchaseReceipt when ol != null:
                 {
-                    // 撤销收货 (Undo Receipt — full or partial quantity): reverses exact proportional expected cost & interim GL.
+                    // Undo Receipt (full or partial quantity): reverses exact proportional expected cost & interim GL.
                     var src = Iles.Get(ol.IleNo);
                     var srcValues = Values.OfIle(src.No).ToList();
-                    // A charge assigned and since reversed (冲销 of its invoice) nets to 0 and no longer stops the undo.
+                    // A charge assigned and since reversed (reversal of its invoice) nets to 0 and no longer stops the undo.
                     if (srcValues.Where(v => v.ChargeNo != null).GroupBy(v => v.ChargeNo).Any(g => g.Sum(v => v.Amount) != 0))
                         throw new ArgumentException(L.T("Item charges have already been allocated to {1} of {0}; the receipt cannot be undone", orig!.No, item.Name));
                     var openQty = src.Qty - srcValues.Sum(v => v.InvoicedQty);
@@ -853,8 +853,8 @@ public partial class GlBook
                     break;
                 }
                 case GlKind.PurchaseReceipt:
-                    // 预期成本 (expected cost): the receipt's amount, or standard cost for Standard items, until the invoice comes.
-                    // The 间接成本 is not part of it: the accrual is what the vendor will bill; BC posts the indirect cost value
+                    // Expected cost: the receipt's amount, or standard cost for Standard items, until the invoice comes.
+                    // The indirect cost is not part of it: the accrual is what the vendor will bill; BC posts the indirect cost value
                     // entry only with the invoiced quantity, and Adjust Cost carries it to what was sold in between.
                     ile.Qty = l.Qty;
                     ile.FixedAmount = item.Costing == CostingMethod.Standard ? RoundLcy(l.Qty * item.StandardCost) : net;
@@ -868,7 +868,7 @@ public partial class GlBook
                     break;
                 case GlKind.SalesShipment when ol != null:
                 {
-                    // 撤销销售发货 (Undo Sales Shipment — full or partial quantity before invoicing): restores stock & reverses expected COGS.
+                    // Undo Sales Shipment (full or partial quantity before invoicing): restores stock & reverses expected COGS.
                     var src = Iles.Get(ol.IleNo);
                     var srcValues = Values.OfIle(src.No).ToList();
                     var shippedAbs = Math.Abs(src.Qty);
@@ -900,7 +900,7 @@ public partial class GlBook
                 }
                 case GlKind.SalesReturnReceipt when ol != null:
                 {
-                    // 撤销销售退货收货 (Undo Sales Return Receipt — full or partial before crediting)
+                    // Undo Sales Return Receipt (full or partial before crediting)
                     var src = Iles.Get(ol.IleNo);
                     var srcValues = Values.OfIle(src.No).ToList();
                     var openQty = src.Qty - srcValues.Sum(v => v.InvoicedQty);
@@ -933,7 +933,7 @@ public partial class GlBook
                 }
                 case GlKind.PurchaseReturnShipment when ol != null:
                 {
-                    // 撤销采购退货发货 (Undo Purchase Return Shipment — full or partial before crediting)
+                    // Undo Purchase Return Shipment (full or partial before crediting)
                     var src = Iles.Get(ol.IleNo);
                     var srcValues = Values.OfIle(src.No).ToList();
                     var shippedAbs = Math.Abs(src.Qty);
@@ -1019,7 +1019,7 @@ public partial class GlBook
                 && d.Kind is GlKind.PurchaseInvoice or GlKind.Adjustment or GlKind.ProductionOutput)
             {
                 var stdVal = RoundLcy(ile.Qty * item.StandardCost);
-                // A purchase's / an output's indirect cost: inventory stays at standard, so it goes into the variance against 已分摊间接费用.
+                // A purchase's / an output's indirect cost: inventory stays at standard, so it goes into the variance against Overhead applied.
                 var indStd = d.Kind == GlKind.PurchaseInvoice || IsOutput(d, ile) ? IndirectOf(item, actualInb) : 0;
                 var variance = actualInb + indStd - stdVal;
                 var offset = d.Kind is GlKind.PurchaseInvoice or GlKind.Transfer ? 0 : ile.OffsetAccountId;
@@ -1057,7 +1057,7 @@ public partial class GlBook
                     ile.FixedAmount != null && _ileFcy.TryGetValue(ile.No, out var invF) ? invF : null);
                 if (offset != 0) Gl(d, d.Date, new Cell(offset, OffsetSource(d, ile)), -amount, $"{item.Name} {(d.Kind == GlKind.Adjustment ? L.T("Adjustment") : L.T("Cost"))}", ile.LocationId, item.Id, line);
             }
-            // 间接成本 (Indirect Cost): a purchase also puts the item's 间接成本 % of its direct cost into inventory, against 已分摊间接费用;
+            // Indirect Cost: a purchase also puts the item's indirect cost % of its direct cost into inventory, against Overhead applied;
             // so does an assembly / production output, on the cost of what it was made from (blank gen. bus: no vendor).
             if (d.Kind == GlKind.PurchaseInvoice && ile.FixedAmount is decimal direct && item.Costing != CostingMethod.Standard)
                 PostIndirect(d, ile, item, contact, line, direct, "");
@@ -1074,7 +1074,7 @@ public partial class GlBook
         // A vendor return at a cost different from its price: ONLY the actual difference goes to variance/COGS so the entry balances.
         if (d.Kind == GlKind.PurchaseCreditMemo && newIles.Count > 0)
         {
-            // The returned goods' share of the indirect cost their purchase put into inventory goes back to 已分摊间接费用.
+            // The returned goods' share of the indirect cost their purchase put into inventory goes back to Overhead applied.
             foreach (var e in newIles.Where(e => e.ApplyFromIle != 0 && e.Qty < 0))
             {
                 var src = Iles.Get(e.ApplyFromIle);
@@ -1098,8 +1098,8 @@ public partial class GlBook
         return null;
     }
 
-    /// 发票舍入 (BC Invoice Rounding): the document total rounded to a multiple of 总账设置's precision, in its rounding type
-    /// (四舍五入 / 向上 / 向下, on the absolute amount); the difference posts to the customer / vendor posting group's 发票舍入科目,
+    /// Invoice Rounding (BC): the document total rounded to a multiple of G/L setup's precision, in its rounding type
+    /// (half away from zero / up / down, on the absolute amount); the difference posts to the customer / vendor posting group's invoice rounding account,
     /// with no tax. Returns the rounded total (signed like gross: receivables debit +, payables credit −).
     decimal InvoiceRounding(GlDoc d, Contact contact, decimal gross)
     {
@@ -1119,7 +1119,7 @@ public partial class GlBook
     }
 
     /// The receivables / payables line of a sales or purchase document and its customer / vendor ledger entry; a credit memo
-    /// is applied to the invoice it corrects (BC: 核销到单据号 on a corrective credit memo).
+    /// is applied to the invoice it corrects (BC: Applies-to Doc. No. on a corrective credit memo).
     void PartyEntry(GlDoc d, GlDoc? orig, Contact contact, decimal gross, decimal grossF)
     {
         var sale = d.Kind is GlKind.SalesInvoice or GlKind.SalesCreditMemo or GlKind.SalesDebitNote;
@@ -1230,10 +1230,10 @@ public partial class GlBook
     static bool IsOutput(GlDoc d, Ile ile) => ile.Qty > 0
         && (d.Kind == GlKind.ProductionOutput || d.Kind == GlKind.Adjustment && ile.SourceIleNos is { Count: > 0 });
 
-    /// 间接成本 (Indirect Cost) of a purchase: the item's 间接成本 % of its direct cost.
+    /// Indirect Cost of a purchase: the item's indirect cost % of its direct cost.
     decimal IndirectOf(Item item, decimal direct) => item.IndirectCostPercent == 0 ? 0 : RoundLcy(direct * item.IndirectCostPercent / 100);
 
-    /// A purchase's indirect cost: a value entry of type 间接成本 on the inbound entry, Dr 存货 / Cr 已分摊间接费用.
+    /// A purchase's indirect cost: a value entry of type indirect cost on the inbound entry, Dr Inventory / Cr Overhead applied.
     void PostIndirect(GlDoc d, Ile ile, Item item, Contact? contact, GlLine? line, decimal direct, string from)
     {
         var amount = IndirectOf(item, direct);
@@ -1344,7 +1344,7 @@ public partial class GlBook
         bool Get(int no, out Ile e) { e = Iles.Find(no)!; return e != null; }
         GetIle getIle = Get;
 
-        // 只重放一部分商品时，直接成本只取这些商品的分录上的（数据库里不读整张价值分录表）。
+        // When only some of the items are replayed, the direct cost is taken only from the entries of those items (the whole value entry table is not read in the database).
         var orderedIds = OrderItemsForReplay(itemIds);
         var itemSet = orderedIds.ToHashSet();
         var (direct, indirect) = itemIds == null ? (DirectCosts(), IndirectCosts()) : Values.DirectCostsOf(itemSet);
@@ -1355,7 +1355,7 @@ public partial class GlBook
             .GroupBy(v => v.ItemId)
             .ToDictionary(g => g.Key, g => g.OrderBy(v => v.Date).ThenBy(v => v.No).ToList());
         var recordApps = upToDate == null;
-        if (recordApps && itemIds != null && !_appsStale) _appsReorder = true;   // 部分重放：核销编号等读的时候整理（Applications）
+        if (recordApps && itemIds != null && !_appsStale) _appsReorder = true;   // Partial replay: application numbers etc. are tidied up when read (Applications)
         if (recordApps) _apps.RemoveAll(a => Iles.Find(a.InboundIleNo) is { } inb && itemSet.Contains(inb.ItemId));
         var nextAppNo = _apps.Count == 0 ? 1 : _apps.Max(a => a.No) + 1;
         void AddApp(int inb, int outb, decimal qty, decimal cost, bool fillsNeg = false)
@@ -1716,7 +1716,7 @@ public partial class GlBook
         ApplyRevalsBefore(DateTime.MaxValue);
     }
 
-    /// 个别计价: every lot / serial is its own cost bucket; outbound takes the cost of the same lot / serial.
+    /// Specific costing: every lot / serial is its own cost bucket; outbound takes the cost of the same lot / serial.
     void ReplaySpecific(
         List<Ile> g, List<ValueEntry> revals,
         Action<int, int, decimal> add, Func<int, decimal> total, GetIle get, Func<Ile, decimal?> resolveInb,
@@ -1798,7 +1798,7 @@ public partial class GlBook
     }
 
     /// Adjust Cost: append value entries and G/L entries for every difference atomically, checking open periods & DR == CR.
-    /// items: BC's 商品编号筛选 (Item No. Filter) on 调整成本 - 商品分录; null = every item.
+    /// items: BC's Item No. Filter on Adjust Cost - Item Entries; null = every item.
     public int AdjustCost(HashSet<int>? items = null) => Atomic(() =>
     {
         var pending = PendingAdjustments(items);
@@ -1807,7 +1807,7 @@ public partial class GlBook
         var reg = Open(L.T("Adjust cost"), "ADJCOST");
         foreach (var p in pending)
         {
-            // Shown as "调整成本 SI-033": the document whose cost this corrects (the run itself is the register).
+            // Shown as "Adjust cost SI-033": the document whose cost this corrects (the run itself is the register).
             var pseudo = new GlDoc { Id = 0, No = L.T("Adjust cost {0}", p.Ile.DocNo) };
             var item = M.ItemById(p.Ile.ItemId)!;
             AddValue(pseudo, p.Ile, p.Date, p.Acc, p.Ile.OffsetAccountId, p.Diff, true);
@@ -1964,7 +1964,7 @@ public partial class GlBook
         return d;
     }
 
-    /// 撤销开票: the credit memo for an invoice with lines made from posted receipt / shipment lines. Those lines stay on their
+    /// Undo invoicing: the credit memo for an invoice with lines made from posted receipt / shipment lines. Those lines stay on their
     /// receipt / shipment entry, so posting it takes the invoicing off (the goods stay received / shipped, not invoiced).
     public GlDoc UninvoiceMemo(GlDoc orig, DateTime date)
     {
@@ -2030,7 +2030,7 @@ public partial class GlBook
     public void Reset(bool empty)
     {
         var def = _companies.Find(_companyCode);
-        // 直连模式：更改日志、时间登记是数据库表对象，重置要清空它们的行（不能换成内存空表，否则库里的旧行还在）。
+        // Direct mode: the change log and time register are database table objects, so a reset must empty their rows (they cannot be swapped for empty in-memory tables, otherwise the old rows in the database would still be there).
         var dbLog = M?.ChangeLog as Tables.IDbBacked is not null ? M!.ChangeLog : null;
         var dbTime = M?.TimeRegister as Tables.IDbBacked is not null ? M!.TimeRegister : null;
         var old = M;

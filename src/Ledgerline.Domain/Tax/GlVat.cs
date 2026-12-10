@@ -23,7 +23,7 @@ public static class VatText
     };
 }
 
-/// 税务分录 (Tax / VAT Entry): appended at posting, one per document, tax and repartition line.
+/// Tax / VAT Entry: appended at posting, one per document, tax and repartition line.
 /// Amounts carry the G/L sign: sales tax is negative (credit), purchase tax positive.
 /// Carries immutable TaxId + live TaxCode and report Tags.
 public class VatEntry
@@ -35,17 +35,17 @@ public class VatEntry
     public string DocNo { get; set; } = "";
     public string DocType { get; set; } = "";
     public VatEntryType Type { get; set; }
-    /// 税基 / 税额 / 不可抵扣税额
+    /// Tax base / tax amount / non-deductible tax
     public decimal Base { get; set; }
     public decimal Amount { get; set; }
     public decimal NonDeductible { get; set; }
-    /// 交易币种 (blank = LCY) and 税基 / 税额 / 不可抵扣税额 in it (a foreign-currency document's tax lines): what the parallel
+    /// Transaction currency (blank = LCY) and tax base / tax amount / non-deductible tax in it (a foreign-currency document's tax lines): what the parallel
     /// amounts are translated from, as a G/L line's AmountFcy is.
     public string Currency { get; set; } = "";
     public decimal BaseFcy { get; set; }
     public decimal AmountFcy { get; set; }
     public decimal NonDeductibleFcy { get; set; }
-    /// 平行币种金额: 税基 / 税额 / 不可抵扣税额 in each parallel currency of the book, by slot, same sign as the LCY amounts;
+    /// Parallel-currency amounts: tax base / tax amount / non-deductible tax in each parallel currency of the book, by slot, same sign as the LCY amounts;
     /// missing = 0. Translated at posting as the G/L lines are, each at its own date's rate (Parallel.cs).
     public Dictionary<int, decimal>? ParBase { get; set; }
     public Dictionary<int, decimal>? ParAmount { get; set; }
@@ -82,13 +82,13 @@ public class VatEntry
     public int ReversalOfNo { get; set; }
 
     public bool IsUnrealized => UnrealizedAmount != 0 || UnrealizedBase != 0;
-    /// 税基 / 税额 / 不可抵扣税额 in one parallel currency.
+    /// Tax base / tax amount / non-deductible tax in one parallel currency.
     public decimal Par(VatAmountType t, int slot) =>
         (t switch { VatAmountType.Base => ParBase, VatAmountType.NonDeductible => ParNonDeductible, _ => ParAmount })?.GetValueOrDefault(slot) ?? 0;
     public VatEntry Copy() { var c = (VatEntry)MemberwiseClone(); c.Tags = Tags.ToList(); return c; }
 }
 
-/// 税务申报期间 (Tax Return Period).
+/// Tax Return Period.
 public class VatReturnPeriod
 {
     public string No { get; set; } = "";
@@ -99,7 +99,7 @@ public class VatReturnPeriod
     public string? ReturnNo { get; set; }
 }
 
-/// 税务申报单 (Tax Return).
+/// Tax Return.
 public class VatReturn
 {
     public string No { get; set; } = "";
@@ -200,7 +200,7 @@ public partial class GlBook
         return TaxEngine.ComputeAll(list, use, doc, amount, qty, amountIncludesTax: true, fullTaxBase: fullTaxBase);
     }
 
-    /// 价格含税的单据只能倒算按比例的税：定额税、全额税没法从含税价里倒算，过账时拒绝。
+    /// A document with prices including tax can only work back proportional taxes: fixed-amount tax and full-amount tax cannot be worked back out of a price including tax, and posting refuses them.
     public static void CheckIncludedTaxes(IEnumerable<Tax> taxes)
     {
         if (taxes.FirstOrDefault(t => t.AmountType is TaxAmountType.Fixed or TaxAmountType.FullTax) is { } bad)
@@ -300,7 +300,7 @@ public partial class GlBook
         }
     }
 
-    /// 冲销 of a tax payment (缴税): the settlement entry it wrote and the unrealized tax it realized are its tax entries.
+    /// Reversal of a tax payment: the settlement entry it wrote and the unrealized tax it realized are its tax entries.
     void CheckTaxPaymentReversible(HashSet<int> txns)
     {
         foreach (var v in VatEntries.OfTransactions(txns))
@@ -397,7 +397,7 @@ public partial class GlBook
         return d;
     }
 
-    /// 冲销 of a tax payment (缴税): its G/L and bank entries reversed entry for entry on their own dates; the tax entries it paid
+    /// Reversal of a tax payment: its G/L and bank entries reversed entry for entry on their own dates; the tax entries it paid
     /// open again and the tax it realized unrealized again (ReverseTaxPaymentVat).
     public GlRegister ReverseTaxPayment(string no, string? reason = null)
     {
@@ -442,7 +442,7 @@ public partial class GlBook
         WhtEntries.Between(from, to).Where(w => TagMatch(w.Tags, l.Tags)
             && (l.PostingType == null || (l.PostingType == VatEntryType.Sale) == (w.Type == WhtEntryType.Sale)));
 
-    /// 增值税报表 in LCY (slot null) or in one parallel currency: then each tax entry's own amount in it (translated at posting, at
+    /// VAT report in LCY (slot null) or in one parallel currency: then each tax entry's own amount in it (translated at posting, at
     /// its own date's rate), the G/L lines' amounts in it, and a withholding entry translated as a line of its date would be.
     public List<VatStmtRow> CalcStatement(string template, string name, DateTime from, DateTime to, string selection, int? slot = null)
     {
@@ -481,7 +481,7 @@ public partial class GlBook
     }
 
     /// The box of the last submitted return before `from`, in LCY or (currency given) in that currency: a return keeps its
-    /// amounts in LCY, and in another currency only when it was filed in it (returns made before the 申报币种 was removed).
+    /// amounts in LCY, and in another currency only when it was filed in it (returns made before the filing currency was removed).
     decimal CarriedBox(string template, string name, DateTime from, string box, string? currency)
     {
         var prev = VatReturns.LastSubmittedBefore(template, name, from);

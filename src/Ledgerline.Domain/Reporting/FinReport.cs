@@ -33,7 +33,7 @@ public class FrRowLine
     public bool DoubleUnderline { get; set; }
     public bool NewPage { get; set; }
     public int Indentation { get; set; }
-    /// 部门 / 项目 totaling: "销售部|管理部"; "（空）" = entries without that dimension.
+    /// Department / project totaling: "Sales|Administration"; "(blank)" = entries without that dimension.
     public string Dim1Totaling { get; set; } = "";
     public string Dim2Totaling { get; set; } = "";
 }
@@ -73,14 +73,14 @@ public class FrColDef
     public List<FrColLine> Lines { get; set; } = new();
 }
 
-/// 财务报表: name + row definition + column definition + default filters.
+/// Financial report: name + row definition + column definition + default filters.
 public class FinancialReport
 {
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
     public string RowDefinition { get; set; } = "";
     public string ColumnDefinition { get; set; } = "";
-    /// 本月 / 上月 / 本季 / 本年 / 上年, or "2026-01-01..2026-12-31".
+    /// This month / Last month / This quarter / This year / Last year, or "2026-01-01..2026-12-31".
     public string DateFilter { get; set; } = L.T("This month");
     public string DeptFilter { get; set; } = "";
     public string ProjectFilter { get; set; } = "";
@@ -123,7 +123,7 @@ public static class FrText
 }
 
 /// What the report runs on: the date filter, whether it ends on the closing date (C date), and the report's dimension filters.
-/// Currency: a parallel currency of the book (平行币种) to report in — the G/L lines' amounts in it instead of LCY; null (or
+/// Currency: a parallel currency of the book to report in - the G/L lines' amounts in it instead of LCY; null (or
 /// the company's own currency) = LCY.
 public record FrFilters(DateTime From, DateTime To, bool ToClosingDate, string? Dept, string? Project, string? Currency = null);
 
@@ -270,7 +270,7 @@ public class FrCalc
         return t.EndsWith('%') ? (t[..^1], true) : (t, false);
     }
 
-    /// The nearest "设为百分比基数" line above the row.
+    /// The nearest "Set as percentage base" line above the row.
     public int? BaseRow(int r)
     {
         for (var i = r - 1; i >= 0; i--) if (Rows.Lines[i].TotalingType == FrTotalingType.SetBaseForPercent) return i;
@@ -388,7 +388,7 @@ public class FrCalc
         };
     }
 
-    /// The row type narrows the column's dates: 截至日余额 from the beginning; 期初余额 up to (and including C of) the day before.
+    /// The row type narrows the column's dates: balance at date from the beginning; opening balance up to (and including C of) the day before.
     public static FrRange RowRange(FrRowLine r, FrRange cr) => cr.IsEmpty ? cr : r.RowType switch
     {
         FrRowType.BalanceAtDate => cr with { From = DateTime.MinValue },
@@ -463,7 +463,7 @@ public class FrCalc
         return code == p;
     });
 
-    /// "销售部|管理部"; "（空）" or "''" = without that dimension; blank = no filter.
+    /// "Sales|Administration"; "(blank)" or "''" = without that dimension; blank = no filter.
     public static bool DimFilter(string? value, string? filter)
     {
         if (string.IsNullOrWhiteSpace(filter)) return true;
@@ -485,8 +485,8 @@ public class FrCalc
     /// The prototype's budget keeps income positive (60xx); in G/L sign (debit +) that is a credit.
     decimal BudgetGl(BudgetEntry b) => (_gl.M.Acc(b.AccountId)?.Code.StartsWith("60") ?? false) ? -b.Amount : b.Amount;
 
-    /// The budget has a company-wide line per account and month (no 部门) plus a 部门 breakdown of some of them.
-    /// Without a 部门 filter the company-wide lines count; with one, the matching 部门 lines.
+    /// The budget has a company-wide line per account and month (no department) plus a department breakdown of some of them.
+    /// Without a department filter the company-wide lines count; with one, the matching department lines.
     bool BudgetDims(FrRowLine row, FrColLine col, BudgetEntry b) =>
         (AnyDeptFilter(row, col) ? b.Dept != null : b.Dept == null) && DimsMatch(row, col, b.Dept, null);
 
@@ -524,7 +524,7 @@ public class FrCalc
 
     public IEnumerable<int> VisibleCols => Enumerable.Range(0, Cols.Lines.Count).Where(c => Cols.Lines[c].Show != FrColShow.Never);
 
-    /// BC's Show: 否 never; 任一列非零时 / 为正时 / 为负时 look at the shown columns.
+    /// BC's Show: No never; If Any Column Not Zero / If Positive / If Negative look at the shown columns.
     public bool ShowRow(int r)
     {
         var row = Rows.Lines[r];
@@ -541,7 +541,7 @@ public class FrCalc
         };
     }
 
-    /// Rounding factor: 无 = the company's decimals; 1 = whole numbers; 1000 / 1000000 = thousands / millions with one decimal.
+    /// Rounding factor: None = the company's decimals; 1 = whole numbers; 1000 / 1000000 = thousands / millions with one decimal.
     public static string Format(decimal v, FrRounding rf, int? decimals = null)
     {
         var dec = decimals ?? Money.Decimals;
@@ -655,20 +655,20 @@ public static class FinReports
     static FrRowLine F(string no, string desc, string formula, bool bold = true) =>
         new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.Formula, Totaling = formula, Bold = bold };
 
-    /// 只在有数时显示的科目行。
+    /// Account rows shown only when they have figures.
     static FrRowLine Opt(string no, string desc, string filter, bool opp = false, int indent = 1) =>
         new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, ShowOppositeSign = opp, Indentation = indent, Show = FrRowShow.IfAnyColumnNotZero };
     static FrRowLine Hidden(string no, string desc, string filter, bool opp = false) =>
         new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, ShowOppositeSign = opp, Show = FrRowShow.No };
-    /// 「其他…」：合计减去上面列出的各行，只在有数时显示，保证明细加起来等于合计。
+    /// "Other ...": the total minus the rows listed above, shown only when it has figures, so that the detail adds up to the total.
     static FrRowLine Rest(string no, string desc, string formula, int indent = 1) =>
         new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.Formula, Totaling = formula, Indentation = indent, Show = FrRowShow.IfAnyColumnNotZero };
-    /// 合计行：按科目取数，加粗。
+    /// Total row: figures taken by account, in bold.
     static FrRowLine Sum(string no, string desc, string filter, bool opp = false) =>
         new() { RowNo = no, Description = desc, TotalingType = FrTotalingType.PostingAccounts, Totaling = filter, ShowOppositeSign = opp, Bold = true };
 
-    /// 起步报表：资产负债表、利润表、现金流量表、所有者权益变动表（中国格式，按科目编码前缀取数）。新账套建立时写入；
-    /// 已保存的账套打开时补上缺的那几张（按报表名称），已有的不动。
+    /// Starter reports: balance sheet, income statement, cash flow statement, statement of changes in equity (Chinese format, figures taken by account code prefix). Written when a new book is created;
+    /// when a saved book is opened the missing ones are added (by report name), and existing ones are left alone.
     public static void Seed(GlBook gl)
     {
         var m = gl.M;
@@ -678,8 +678,8 @@ public static class FinReports
         if (!m.FinReports.Any(r => L.Norm(r.Name) == "Statement of changes in owner's equity")) SeedEquity(m);
     }
 
-    /// 资产负债表：期末余额 | 年初余额。负债和权益取反显示；未分配利润含没结转的本年损益（6 开头），所以随时都平。
-    /// 年初余额 = 期末余额 − 本年发生（隐藏列），即上年末（含上年结转）的余额。
+    /// Balance sheet: closing balance | opening balance of the year. Liabilities and equity are shown with the sign flipped; retained earnings include current-year profit and loss not yet closed (starting with 6), so it always balances.
+    /// Opening balance of the year = closing balance - current-year movement (a hidden column), i.e. the balance at the end of last year (including last year's closing).
     static void SeedBalanceSheet(BcMaster m)
     {
         m.FinRowDefs.RemoveAll(d => L.Norm(d.Name) == "Balance sheet");
@@ -750,8 +750,8 @@ public static class FinReports
         });
     }
 
-    /// 现金流量表（间接法）：从净利润出发，加回非现金项目和营运资金变动，再列投资、筹资。每行 = 对应科目本期变动取反。
-    /// 「其他」行 = 全部资产负债科目变动 − 现金变动 − 上面列出的各行，所以三类合计一定等于现金净增加额；最后一行拿账上现金核对。
+    /// Cash flow statement (indirect method): start from net profit, add back non-cash items and working capital changes, then list investing and financing. Each row = the period's movement of the corresponding accounts with the sign flipped.
+    /// The "Other" row = movement of all balance sheet accounts - cash movement - the rows listed above, so the three categories always add up to the net increase in cash; the last row is checked against the cash on the books.
     static void SeedCashFlow(BcMaster m)
     {
         m.FinRowDefs.RemoveAll(d => L.Norm(d.Name) == "Cash flow statement");
@@ -802,7 +802,7 @@ public static class FinReports
         });
     }
 
-    /// 所有者权益变动表：每个权益项目一行，年初余额 | 本年增减 | 期末余额。未分配利润含没结转的本年损益。
+    /// Statement of changes in equity: one row per equity item, opening balance | movement for the year | closing balance. Retained earnings include current-year profit and loss not yet closed.
     static void SeedEquity(BcMaster m)
     {
         m.FinRowDefs.RemoveAll(d => L.Norm(d.Name) == "Statement of changes in owner's equity");
@@ -887,7 +887,7 @@ public static class FinReports
         });
     }
 
-    /// "本月" ... or "2026-01-01..2026-12-31" → dates (today = the day the report runs).
+    /// "This month" ... or "2026-01-01..2026-12-31" -> dates (today = the day the report runs).
     public static (DateTime From, DateTime To) DateFilter(string f, DateTime today)
     {
         var month = new DateTime(today.Year, today.Month, 1);

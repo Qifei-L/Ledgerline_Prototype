@@ -73,7 +73,7 @@ public static class TaxText
 
 }
 
-/// 分配行 (Repartition Line): a % of the tax amount → G/L account, with report tags.
+/// Repartition Line: a % of the tax amount -> G/L account, with report tags.
 /// Negative % implements reverse charge purely via data (+100% input VAT, −100% VAT owed).
 /// AccountId == 0 means post into the line's own account (non-deductible tax into cost).
 public class TaxRep
@@ -101,7 +101,7 @@ public class Tax : IMasterEntity
     /// Decimal rate (e.g. 0.13 for 13%), or fixed amount per unit when AmountType == Fixed.
     public decimal Rate { get; set; }
     public bool PriceIncluded { get; set; }
-    /// Compound tax (税上加税): when true, this tax's amount is added to the base for subsequent taxes in Sequence order.
+    /// Compound tax (tax on tax): when true, this tax's amount is added to the base for subsequent taxes in Sequence order.
     public bool IncludeBaseAmount { get; set; }
     public int Sequence { get; set; } = 10;
     public TaxTrigger Trigger { get; set; } = TaxTrigger.Invoice;
@@ -142,7 +142,7 @@ public class FiscalPositionTaxMap
     public int? DestTaxId { get; set; }
 }
 
-/// 税务映射规则 (Fiscal Position): automatically transforms default item taxes for export customers, foreign vendors, individuals, customs, etc.
+/// Fiscal Position (tax mapping rules): automatically transforms default item taxes for export customers, foreign vendors, individuals, customs, etc.
 public class FiscalPosition : IMasterEntity
 {
     public int Id { get; set; }
@@ -233,7 +233,7 @@ public static class TaxEngine
         }
         else if ((amountIncludesTax || t.PriceIncluded) && !t.IsReverseCharge)
         {
-            // 四舍五入 rounds the base (the tax is what's left); 向上 / 向下 round the tax itself.
+            // Half away from zero rounds the base (the tax is what's left); up / down round the tax itself.
             var exact = amount * rate / (1 + rate);
             tax = Money.VatNearest ? amount - Money.Round(amount / (1 + rate)) : Money.VatRound(exact);
             bas = amount - tax;

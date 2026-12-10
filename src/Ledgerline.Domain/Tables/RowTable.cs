@@ -3,32 +3,32 @@ using System.Text.Json.Serialization;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 随机编号、可删除的表（草稿单、订单、主数据……）：没有「行号 = 位置」，靠 Id / No 找行。
-/// 业务代码只用各表自己开出的查询形状；整表枚举只走 ScanAll()。
+/// Tables with random numbers that can be deleted (draft documents, orders, master data ...): no "row number = position", rows are found by Id / No.
+/// Business code only uses the query shapes each table provides; enumerating the whole table only goes through ScanAll().
 public interface IRowTable<T> where T : class
 {
     int Count { get; }
     void Add(T row);
     bool Remove(T row);
-    /// 整表扫描。调用处要在进度文件里记为「剩余整表扫描」。
+    /// Full table scan. The caller must record it in the progress file as "remaining full table scan".
     IEnumerable<T> ScanAll();
-    /// 整表替换（载入快照、重置账本用）。
+    /// Replace the whole table (used for loading a snapshot and resetting the ledger).
     void ReplaceAll(IEnumerable<T> rows);
 }
 
-/// 反射式整本账簿检查（科目 / 商品用在哪里）要把每张表当作行的序列读：非泛型的整表扫描入口。
+/// The reflection-based whole-book check (where accounts / items are used) has to read every table as a sequence of rows: the non-generic full-scan entry.
 public interface IRowScan
 {
     IEnumerable<object> ScanRows();
 }
 
-/// 数据库实现的行表：用别的（内存）表的行整个换掉自己的内容（重置账本时 M 换新，数据库表对象保留并清成起始数据的行）。
+/// Row table of the database implementation: replace its own content with the rows of another (in-memory) table (when the ledger is reset M is renewed, and the database table object is kept and cleared to the rows of the starting data).
 public interface IRowReplace
 {
     void ReplaceRows(IEnumerable<object> rows);
 }
 
-/// 内存实现的公共部分。
+/// The common part of the in-memory implementation.
 public abstract class MemRowTable<T> : IRowTable<T>, IRowScan where T : class
 {
     protected readonly List<T> Rows = new();
@@ -39,7 +39,7 @@ public abstract class MemRowTable<T> : IRowTable<T>, IRowScan where T : class
     public IEnumerable<object> ScanRows() => Rows;
     public void ReplaceAll(IEnumerable<T> rows) { Rows.Clear(); Rows.AddRange(rows); }
 
-    /// 草稿编号：前缀-序号 里最大序号 + 1（内存实现扫全表；数据库实现取 max + 1，在账簿锁内）。
+    /// Draft numbering: the largest sequence in prefix-sequence + 1 (the in-memory implementation scans the whole table; the database implementation takes max + 1, inside the book lock).
     protected int NextSeqCore(Func<T, string> no, string prefix, bool ignoreCase)
     {
         var p = prefix + "-";
@@ -48,8 +48,8 @@ public abstract class MemRowTable<T> : IRowTable<T>, IRowScan where T : class
     }
 }
 
-/// 表对象在 M（BcMaster）里随 JSON 序列化：写成和原来 List 完全相同的数组，读回时建内存实现。
-/// 用在 BcMaster 上的表属性：[JsonConverter(typeof(RowTableJson))]。
+/// Table objects are serialized with JSON inside M (BcMaster): written as exactly the same array as the original List, and read back into the in-memory implementation.
+/// The table attribute used on BcMaster: [JsonConverter(typeof(RowTableJson))].
 public sealed class RowTableJson : JsonConverterFactory
 {
     public override bool CanConvert(Type t) => ElementOf(t) != null;

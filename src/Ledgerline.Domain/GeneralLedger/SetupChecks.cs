@@ -4,7 +4,7 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// 设置开关的过账检查 (总账 / 销售与应收 / 采购与应付 / 存货设置, kept in the book's BcMaster).
+/// Post checks of the setup switches (G/L / Sales and receivables / Purchases and payables / Inventory setup, kept in the book's BcMaster).
 /// Post runs them for every document, so the API and the Mud pages get the same checks.
 public partial class GlBook
 {
@@ -21,7 +21,7 @@ public partial class GlBook
         var s = M.SalesSetup;
         var p = M.PurchaseSetup;
 
-        // 模块开关: 生产 / 存货 / 购销 documents, stock lines, and item lines on sales and purchase documents.
+        // Module switches: manufacturing / inventory / trade documents, stock lines, and item lines on sales and purchase documents.
         if (d.Kind is GlKind.ProductionConsumption or GlKind.ProductionOutput) M.RequireModule(BookModule.Manufacturing);
         if (d.Kind is GlKind.Adjustment or GlKind.Transfer or GlKind.Revaluation) M.RequireModule(BookModule.Inventory);
         if (d.Kind is GlKind.SalesShipment or GlKind.PurchaseReceipt or GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment
@@ -29,7 +29,7 @@ public partial class GlBook
             M.RequireModule(BookModule.Trade);
         if (d.Lines.Any(l => StockItem(l) != null)) M.RequireModule(BookModule.Inventory);
 
-        // 往来与购销功能开关: 外币单据; 收发货 (订单与收发货) and 退货收发货 (退货订单), except undoing one already posted.
+        // Party and trade feature switches: foreign-currency documents; receipts / shipments (orders and receipts / shipments) and return receipts / shipments (return orders), except undoing one already posted.
         M.CheckCurrency(d.Currency, $"{d.Kind.Text()}");
         if (d.AppliesToDocId == 0)
         {
@@ -37,7 +37,7 @@ public partial class GlBook
             if (d.Kind is GlKind.SalesReturnReceipt or GlKind.PurchaseReturnShipment) M.RequireTradeFeature(TradeFeature.ReturnOrders, L.T("{0} cannot be posted on its own; issue the credit memo directly", d.Kind.Text()));
         }
 
-        // 存货功能开关: 调拨, 重估, 附加费, 变体, and items whose tracking / costing method the book has left off.
+        // Inventory feature switches: transfers, revaluation, additional fees, variants, and items whose tracking / costing method the book has left off.
         if (d.Kind == GlKind.Transfer) M.RequireInvFeature(InvFeature.MultiLocation);
         if (d.Kind == GlKind.Revaluation) M.RequireInvFeature(InvFeature.Revaluation);
         foreach (var l in d.Lines)
@@ -51,7 +51,7 @@ public partial class GlBook
             }
         }
 
-        // 外部单据号必填.
+        // External document no. mandatory.
         if (string.IsNullOrWhiteSpace(d.ExtDocNo))
         {
             if (p.ExtDocNoMandatory && d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseDebitNote)
@@ -60,7 +60,7 @@ public partial class GlBook
                 throw new ValidationDomainException(L.T("Sales setup has \"External document no. required\" on: enter the external document no. (customer order no. etc.) before posting"));
         }
 
-        // 允许独立贷项 / 借项通知单 off: the note must name the posted invoice it corrects.
+        // Allow standalone credit / debit memos off: the note must name the posted invoice it corrects.
         if (d.AppliesToDocId == 0 && string.IsNullOrWhiteSpace(d.OriginalDocNo))
         {
             var refused = d.Kind switch
@@ -74,7 +74,7 @@ public partial class GlBook
             if (refused != null) throw new ValidationDomainException(L.T("{0}: {1} must specify the original invoice before posting", refused, d.Kind.Text()));
         }
 
-        // 强制精确成本回冲: every stock item coming back (sales return / credit memo) or going back (purchase return / credit memo)
+        // Enforce exact cost reversal: every stock item coming back (sales return / credit memo) or going back (purchase return / credit memo)
         // takes its cost from the original item entry: an apply-from entry, a line of the original invoice, or a return line.
         var exact = d.Kind switch
         {
@@ -94,8 +94,8 @@ public partial class GlBook
                         L.T("{0} setup has \"Force exact cost reversal\" on: {1} must specify the original item ledger entry (return against the original document) before posting", (d.Kind is GlKind.SalesCreditMemo or GlKind.SalesReturnReceipt ? L.T("Sales") : L.T("Purchases")), item.Name));
             }
 
-        // 开票时默认自动收货 / 发货 off: an invoice can't move stock itself; its stock lines come from posted receipt / shipment lines.
-        // 贷项通知单时自动退货收货 / 发货 off: a credit memo's stock lines come from posted return receipt / shipment lines.
+        // Default auto receipt / shipment when invoicing off: an invoice can't move stock itself; its stock lines come from posted receipt / shipment lines.
+        // Automatic return receipt / shipment on credit memo off: a credit memo's stock lines come from posted return receipt / shipment lines.
         Func<GlLine, bool>? needs = null;
         var why = "";
         switch (d.Kind)
@@ -111,11 +111,11 @@ public partial class GlBook
         }
         if (needs != null)
             foreach (var l in d.Lines)
-                // A credit memo line taking an invoice off a receipt / shipment (撤销开票) moves no stock.
+                // A credit memo line taking an invoice off a receipt / shipment (undo invoicing) moves no stock.
                 if (StockItem(l) is { } item && !needs(l) && !(d.Kind is GlKind.SalesCreditMemo or GlKind.PurchaseCreditMemo && (l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0)))
                     throw new ValidationDomainException(string.Format(why, item.Name));
 
-        // 严格采购定价校验: a purchase line's unit price must be the price list's price for the vendor, item, currency, quantity
+        // Strict purchase price check: a purchase line's unit price must be the price list's price for the vendor, item, currency, quantity
         // and date (PriceFor); an item with no applicable price-list line is not checked.
         if (p.StrictPurchasePricing && d.Kind is GlKind.PurchaseInvoice or GlKind.PurchaseReceipt && d.AppliesToDocId == 0)
             foreach (var l in d.Lines)
@@ -127,7 +127,7 @@ public partial class GlBook
                         L.T("Purchase setup has \"Strict purchase price check\" on: the unit price {1:0.####} of {0} differs from {2:0.####}{3} in the price list", item.Name, l.Price, listed, (d.Currency == "" ? "" : " " + d.Currency)));
             }
 
-        // 允许未实现增值税 off: a VAT code recognised later than the invoice (on payment / tax payment) can't post.
+        // Allow unrealized VAT off: a VAT code recognised later than the invoice (on payment / tax payment) can't post.
         if (!M.GlSetup.UnrealizedVatEnabled)
             foreach (var l in d.Lines)
                 foreach (var id in l.TaxIds)
@@ -138,7 +138,7 @@ public partial class GlBook
     /// After the document's entries are written, before it counts as posted.
     void CheckSetupAfterEntries(GlDoc d, List<Ile> newIles)
     {
-        // 禁止负库存: no warehouse's stock of an item this document takes out may go below 0.
+        // Prevent negative inventory: no warehouse's stock of an item this document takes out may go below 0.
         if (M.InvSetup.PreventNegativeInventory && !StockChecksOff)
             foreach (var (itemId, loc) in newIles.Where(e => e.Qty < 0).Select(e => (e.ItemId, e.LocationId)).Distinct())
             {
@@ -148,7 +148,7 @@ public partial class GlBook
                         L.T("Inventory setup has \"Prohibit negative stock\" on: stock of {0} would be {2:0.####} in {1} after posting", M.ItemById(itemId.Value)?.Name, M.LocName(loc.Value), onHand));
             }
 
-        // 超信用额度禁止过账: a customer whose balance (LCY) now exceeds a credit limit above 0 refuses the posting,
+        // Block posting over credit limit: a customer whose balance (LCY) now exceeds a credit limit above 0 refuses the posting,
         // when this document raised that balance (invoices, debit notes). Payments, refunds and credit memos are never stopped.
         if (M.SalesSetup.BlockOverCreditLimit)
             foreach (var g in CvEntries.OfDocId(d.Id, CvSide.Customer).Where(e => e.DocType is CvDocType.Invoice or CvDocType.DebitNote)

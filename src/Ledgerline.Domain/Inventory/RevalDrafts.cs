@@ -2,27 +2,27 @@ using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 存货重估草稿 (BC: Revaluation Journal). Saved as a draft (未过账) first like the other inventory documents, edited, then
+// Inventory revaluation draft (BC: Revaluation Journal). Saved as a draft (Unposted) first like the other inventory documents, edited, then
 // posted through the one revaluation posting GlBook.PostRevaluation: every line with a difference becomes its own
 // revaluation document, all lines together or none. The draft keeps only what the accountant entered (date, location,
 // reason code, variance account, item and new unit cost); stock, old cost and the difference are read live.
 
 public enum RevalDraftStatus { Open, Posted }
 
-/// 存货重估: header for the whole batch, one line per item.
+/// Inventory revaluation: header for the whole batch, one line per item.
 public class RevalDraft
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public DateTime Date { get; set; }
-    /// 仓库; 0 = all locations.
+    /// Warehouse; 0 = all locations.
     public int LocationId { get; set; }
     public string? ReasonCode { get; set; }
-    /// 重估差异科目 (account code); blank = each item's posting setup.
+    /// Revaluation difference account (account code); blank = each item's posting setup.
     public string? VarianceAccount { get; set; }
-    /// 重估说明（写到重估单据上）、部门、项目、同时更新商品卡片上的标准成本：都交给 GlBook.PostRevaluation。
+    /// Revaluation description (written to the revaluation document), department, project, and whether to also update the standard cost on the item card: all handed to GlBook.PostRevaluation.
     public string? Reason { get; set; }
     public string? Dept { get; set; }
     public string? Project { get; set; }
@@ -38,7 +38,7 @@ public class RevalDraftLine
     public int LineNo { get; set; }
     public int ItemId { get; set; }
     public decimal NewUnitCost { get; set; }
-    /// 只重估这一条入库分录（商品分录号）；空 = 按仓库重估全部库存。
+    /// Revalue only this inbound entry (item entry no.); empty = revalue all stock by warehouse.
     public int? ApplyToIleNo { get; set; }
 }
 
@@ -124,7 +124,7 @@ public static class RevalDraftOps
         return d;
     }
 
-    /// The revaluation request one draft line posts with (the same request the 新建重估 page built before drafts).
+    /// The revaluation request one draft line posts with (the same request the new revaluation page built before drafts).
     public static InventoryRevalReq LineReq(BcMaster m, RevalDraft d, RevalDraftLine l) =>
         new(m.ItemById(l.ItemId)?.Name ?? throw new ArgumentException(L.T("Line {0}: the item no longer exists", l.LineNo)), l.NewUnitCost, d.Date,
             d.LocationId == 0 ? null : m.LocName(d.LocationId), l.ApplyToIleNo, d.Reason, d.VarianceAccount, d.Dept, d.Project, d.UpdateStandardCost,

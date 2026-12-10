@@ -2,43 +2,43 @@ using Ledgerline.Domain.Tables;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// 收货未开票 (Received Not Invoiced) row: a posted receipt line and what is still not invoiced as of a date.
+/// Received Not Invoiced row: a posted receipt line and what is still not invoiced as of a date.
 public record RniRow(Ile Ile, GlDoc Doc, decimal Qty, decimal Invoiced, decimal ExpectedOpen)
 {
     public decimal Open => Qty - Invoiced;
 }
 
-/// 发货未开票 (Shipped Not Invoiced) row: a posted sales shipment line and what is still not invoiced as of a date.
+/// Shipped Not Invoiced row: a posted sales shipment line and what is still not invoiced as of a date.
 public record SniRow(Ile Ile, GlDoc Doc, decimal QtyShipped, decimal QtyInvoiced, decimal ExpectedCogsOpen)
 {
     public decimal Open => QtyShipped - QtyInvoiced;
 }
 
-/// 退货未开贷项 (Returned Not Credited) row: a posted sales return receipt or purchase return shipment still not credited as of a date.
+/// Returned Not Credited row: a posted sales return receipt or purchase return shipment still not credited as of a date.
 public record RncRow(string Side, Ile Ile, GlDoc Doc, decimal QtyReturned, decimal QtyCredited, decimal ExpectedOpen)
 {
     public decimal Open => QtyReturned - QtyCredited;
 }
 
-/// 存货-总账对账行: compares subledger inventory / expected values vs actual G/L balances per account.
+/// Inventory-to-G/L reconciliation row: compares subledger inventory / expected values vs actual G/L balances per account.
 public record InvGlReconRow(string AccountCode, string AccountName, string Bucket, decimal SubledgerValue, decimal GlBalance)
 {
     public decimal Difference => SubledgerValue - GlBalance;
 }
 
-/// 存货估值 (Inventory Valuation) row: quantity and value as of a date, expected / actual split.
+/// Inventory Valuation row: quantity and value as of a date, expected / actual split.
 public record ValuationRow(Item Item, decimal Qty, decimal InvoicedQty, decimal Expected, decimal Actual)
 {
     public decimal Total => Expected + Actual;
 }
 
-/// 入库成本明细 row (an addition, not a BC page): an inbound purchase entry, its goods cost and each item charge.
+/// Inbound cost detail row (an addition, not a BC page): an inbound purchase entry, its goods cost and each item charge.
 public record LandedRow(Ile Ile, GlDoc Doc, decimal Goods, decimal ExpectedPart, Dictionary<string, decimal> Charges, decimal Adjust)
 {
     public decimal Total => Goods + Charges.Values.Sum();
 }
 
-/// Item charges (商品附加费) and expected cost (预期成本: receipt posted before the invoice), BC style:
+/// Item charges and expected cost (receipt posted before the invoice), BC style:
 /// value entries are appended to the item ledger entries; nothing posted is changed.
 public partial class GlBook
 {
@@ -56,8 +56,8 @@ public partial class GlBook
         return net + nd;
     }
 
-    /// Each assignment line: a value entry on the item ledger entry (直接成本, 商品附加费编号) and
-    /// Dr the entry's inventory account / Cr 直接成本应用科目 (vendor's gen. bus. × the charge's gen. prod.).
+    /// Each assignment line: a value entry on the item ledger entry (direct cost, item charge no.) and
+    /// Dr the entry's inventory account / Cr direct cost applied account (vendor's gen. bus. x the charge's gen. prod.).
     void AssignCharge(GlDoc d, Contact contact, GlLine l, ItemCharge ch, decimal total)
     {
         var assigned = l.Assign.Sum(a => a.Qty);
@@ -106,9 +106,9 @@ public partial class GlBook
         gross += net + vat;
     }
 
-    /// 冲销 of an invoice's charge lines: on each item ledger entry an assignment went to, a value entry of the same kind, the same
+    /// Reversal of an invoice's charge lines: on each item ledger entry an assignment went to, a value entry of the same kind, the same
     /// accounts and charge, with the opposite amount; G/L Cr the entry's inventory account (Standard items: the purchase variance
-    /// account) / Dr the 直接成本应用科目 the original credited. The next 调整成本 carries the reduction on to what was sold.
+    /// account) / Dr the direct cost applied account the original credited. The next Adjust Cost carries the reduction on to what was sold.
     void UnassignCharges(GlDoc d, GlDoc orig, List<(GlLine Line, GlLine Orig)> lines)
     {
         var src = Values.OfDocNo(orig.No).Where(v => v.ChargeNo != null && !v.IsAdjustment).ToList();
@@ -140,7 +140,7 @@ public partial class GlBook
         }
     }
 
-    /// 冲销 of an invoice line made from a posted receipt / shipment line (撤销开票): the credit memo side. Purchase: its taxes
+    /// Reversal of an invoice line made from a posted receipt / shipment line (undo invoicing): the credit memo side. Purchase: its taxes
     /// mirrored; returns its cost (net + non-deductible tax). Sales: revenue back off the account the original line posted it to,
     /// taxes mirrored. The goods stay received / shipped; UninvoiceEntries takes the invoicing off their entry.
     decimal PostUninvoiceLine(GlDoc d, GlLine l, GlLine ol, GlDoc orig, Item item, LineTaxResult calc, decimal net, ref decimal gross)
@@ -164,7 +164,7 @@ public partial class GlBook
         return net;
     }
 
-    /// The cost side of 撤销开票: every value entry the invoice put on the receipt's / shipment's entry (charges aside), mirrored on
+    /// The cost side of undo invoicing: every value entry the invoice put on the receipt's / shipment's entry (charges aside), mirrored on
     /// that entry with the G/L it posted: expected cost open again, actual cost and invoiced quantity off. Adjust Cost carries the
     /// change on to what was sold since.
     void UninvoiceEntries(GlDoc d, GlDoc orig, List<(GlLine Line, GlLine Orig, decimal Cost)> lines)
@@ -267,8 +267,8 @@ public partial class GlBook
         return (exp, gl);
     }
 
-    /// The receipt (or partial/full Undo Receipt): its expected cost as a value entry (预期成本 = 是); with 预期成本过账到总账,
-    /// Dr 存货科目（暂估）/ Cr 存货应计科目（暂估）.
+    /// The receipt (or partial/full Undo Receipt): its expected cost as a value entry (expected cost = yes); with expected cost posting to G/L,
+    /// Dr Inventory account (interim) / Cr Invt. accrual account (interim).
     void PostReceiptValue(GlDoc d, Ile ile)
     {
         var amount = ile.FixedAmount ?? 0;
@@ -400,8 +400,8 @@ public partial class GlBook
         return net + nd;
     }
 
-    /// Invoicing a receipt (BC): one value entry on the receipt's item ledger entry with 成本金额（预期）= − the expected cost of the
-    /// quantity invoiced and 成本金额（实际）= the invoiced cost, 已开票数量 = the quantity; the interim accounts are reversed
+    /// Invoicing a receipt (BC): one value entry on the receipt's item ledger entry with Cost Amount (Expected) = - the expected cost of the
+    /// quantity invoiced and Cost Amount (Actual) = the invoiced cost, Invoiced Quantity = the quantity; the interim accounts are reversed
     /// and the actual cost debits the inventory account. The difference reaches what was sold through Adjust Cost.
     void InvoiceReceipt(GlDoc d, GlLine l, decimal actual)
     {
@@ -418,7 +418,7 @@ public partial class GlBook
         if (item.Costing == CostingMethod.Standard)
         {
             var stdVal = RoundLcy(l.Qty * item.StandardCost);
-            // The indirect cost goes into the variance (inventory stays at standard), against 已分摊间接费用.
+            // The indirect cost goes into the variance (inventory stays at standard), against Overhead applied.
             var ind = IndirectOf(item, actual);
             var variance = actual + ind - stdVal;
             var ve = AddValue(d, ile, d.Date, ile.InvAccountId, 0, stdVal - rev, false);
@@ -641,7 +641,7 @@ public partial class GlBook
         }
         Gl(d, d.Date, new Cell(ile.InvAccountId, InvSource(item, ile, ile.InvAccountId)), actual, L.T("{0} purchase return stock out of inventory ({1})", item.Name, ile.DocNo), ile.LocationId, item.Id, l);
 
-        // The returned goods' share of the indirect cost their purchase put into inventory goes back to 已分摊间接费用.
+        // The returned goods' share of the indirect cost their purchase put into inventory goes back to Overhead applied.
         var indShare = 0m;
         if (ile.ApplyFromIle != 0 && Iles.Get(ile.ApplyFromIle) is { Qty: > 0 } src)
         {
@@ -665,7 +665,7 @@ public partial class GlBook
     }
 
     // What was posted directly (not by Adjust Cost) to each item ledger entry; kept up to date as value entries are appended.
-    // The indirect cost (间接成本) posted with a purchase is part of the inbound entry's cost, like its direct cost.
+    // The indirect cost posted with a purchase is part of the inbound entry's cost, like its direct cost.
     Dictionary<int, decimal> _direct = new(), _indirect = new();
     int _directCount, _directVersion = -1;
     Dictionary<int, decimal> DirectCosts()
@@ -685,13 +685,13 @@ public partial class GlBook
     Dictionary<int, decimal> IndirectCosts() { DirectCosts(); return _indirect; }
 
     // ---------- views ----------
-    /// 已开票数量 per item ledger entry: a receipt's from its value entries; everything else is invoiced when posted.
+    /// Invoiced quantity per item ledger entry: a receipt's from its value entries; everything else is invoiced when posted.
     public Dictionary<int, decimal> InvoicedQtys(DateTime? asOf = null)
     {
         return Values.InvoicedQtyByIle(asOf);
     }
 
-    /// 收货未开票 (Received Not Invoiced) as of a date (accounts for partial/full undo receipts).
+    /// Received Not Invoiced as of a date (accounts for partial/full undo receipts).
     public List<RniRow> ReceivedNotInvoiced(DateTime asOf)
     {
         var inv = InvoicedQtys(asOf);
@@ -705,7 +705,7 @@ public partial class GlBook
             .Where(r => r.Open != 0).ToList();
     }
 
-    /// 发货未开票 (Shipped Not Invoiced) as of a date (accounts for partial/full undo shipments).
+    /// Shipped Not Invoiced as of a date (accounts for partial/full undo shipments).
     public List<SniRow> ShippedNotInvoiced(DateTime asOf)
     {
         var inv = InvoicedQtys(asOf);
@@ -720,7 +720,7 @@ public partial class GlBook
             .Where(r => r.Open != 0).ToList();
     }
 
-    /// 退货未开贷项 (Returned Not Credited) as of a date: covers both Sales Return Receipts (SRR) and Purchase Return Shipments (PRS).
+    /// Returned Not Credited as of a date: covers both Sales Return Receipts (SRR) and Purchase Return Shipments (PRS).
     public List<RncRow> ReturnedNotCredited(DateTime asOf)
     {
         var inv = InvoicedQtys(asOf);
@@ -743,7 +743,7 @@ public partial class GlBook
         return rows.OrderBy(r => r.Ile.Date).ThenBy(r => r.Ile.No).ToList();
     }
 
-    /// 存货-总账对账 (Inventory to G/L Reconciliation) as of a date:
+    /// Inventory to G/L Reconciliation as of a date:
     /// compares subledger actual inventory values & expected interim values against live G/L balances per account.
     public List<InvGlReconRow> InventoryGlReconciliation(DateTime asOf)
     {
@@ -775,7 +775,7 @@ public partial class GlBook
         return rows;
     }
 
-    /// 存货估值 (Inventory Valuation) as of a date: quantity by item ledger entry date, value by value entry posting date.
+    /// Inventory Valuation as of a date: quantity by item ledger entry date, value by value entry posting date.
     public List<ValuationRow> InventoryValuation(DateTime asOf)
     {
         var qty = new Dictionary<int, decimal>();
@@ -813,7 +813,7 @@ public partial class GlBook
 
     public decimal BalanceAt(int account, DateTime asOf) => Entries.Balance(account, asOf);
 
-    /// 入库成本明细 (addition): every inbound purchase entry (receipt, or invoice that received goods) with its goods cost, each item charge
+    /// Inbound cost detail (addition): every inbound purchase entry (receipt, or invoice that received goods) with its goods cost, each item charge
     /// and later cost adjustments, from its value entries.
     public List<LandedRow> LandedCosts(string? docNo = null)
     {

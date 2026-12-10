@@ -1,14 +1,14 @@
 namespace Ledgerline.Domain.Tables;
 
-/// 商品 / 往来方的默认维度（部门、项目）：按 Id 一行，没有行等于 (null, null)。
+/// Default dimensions (department, project) of items / parties: one row per Id, and no row is the same as (null, null).
 public interface IDimTable
 {
     int Count { get; }
-    /// 某个商品 / 往来方的默认维度；没有行返回 (null, null)。
+    /// The default dimensions of one item / party; no row returns (null, null).
     (string? Dept, string? Project) Get(int id);
     void Set(int id, (string? Dept, string? Project) dim);
     bool Remove(int id);
-    /// 整表扫描。调用处要在进度文件里记为「剩余整表扫描」。
+    /// Full table scan. The caller must record it in the progress file as "remaining full table scan".
     IEnumerable<KeyValuePair<int, (string? Dept, string? Project)>> ScanAll();
     void ReplaceAll(IEnumerable<KeyValuePair<int, (string? Dept, string? Project)>> rows);
 }

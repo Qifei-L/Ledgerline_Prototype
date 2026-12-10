@@ -40,7 +40,7 @@ public class DeferralPeriod
 public class DeferralSchedule
 {
     public int Id { get; set; }
-    /// 过账出的单据（单号、系统号）和草稿（表名、草稿号、第几行）。
+    /// The posted document (number, system id) and the draft (table name, draft number, which line).
     public string DocNo { get; set; } = "";
     public int DocId { get; set; }
     public string SourceTable { get; set; } = "";
@@ -50,18 +50,18 @@ public class DeferralSchedule
     public string Description { get; set; } = "";
     public string TemplateCode { get; set; } = "";
     public int DeferralAccountId { get; set; }
-    /// 行的收入 / 费用科目。
+    /// The line's income / expense account.
     public int AccountId { get; set; }
     public DateTime PostingDate { get; set; }
     public DateTime StartDate { get; set; }
     public decimal Amount { get; set; }
     public List<DeferralPeriod> Periods { get; set; } = new();
-    /// 这张计划记下的总账分录号（转入递延科目的一对，加每期一对）。
+    /// The G/L entry numbers this schedule recorded (the pair that moves into the deferral account, plus one pair for each period).
     public List<int> EntryNos { get; set; } = new();
-    /// 单据冲销时整张计划一起冲回。
+    /// When the document is reversed the whole schedule is reversed with it.
     public bool Reversed { get; set; }
 
-    /// 到某一天为止已经确认的金额（已冲销的计划为 0）。
+    /// The amount already recognized up to a given day (0 for a reversed schedule).
     public decimal RecognizedAt(DateTime asOf) => Reversed ? 0 : Periods.Where(p => p.Date <= asOf).Sum(p => p.Amount);
 }
 
@@ -70,9 +70,9 @@ public partial class BcMaster
     public List<DeferralTemplate> DeferralTemplates { get; set; } = new();
     [System.Text.Json.Serialization.JsonConverter(typeof(Ledgerline.Domain.Tables.RowTableJson))]
     public Ledgerline.Domain.Tables.IDeferralScheduleTable DeferralSchedules { get; set; } = new Ledgerline.Domain.Tables.MemDeferralScheduleTable();
-    /// 科目的默认递延模板：科目系统号 → 模板代码。行上选了这个科目时带出来，会计可以改、可以清掉。
+    /// The default deferral template of an account: account system id -> template code. It is filled in when this account is picked on a line; the accountant may change or clear it.
     public Dictionary<int, string> AccountDeferrals { get; set; } = new();
-    /// 允许递延过账起 / 止（空 = 没设）：递延分录的日期在这个范围内就能过账，不受「允许过账起 / 止」限制；已关账的月份仍然不行。
+    /// Allowed deferral posting from / to (empty = not set): deferral entries dated within this range can post regardless of "allowed posting from / to"; closed months still cannot.
     public DateTime? DeferralAllowFrom { get; set; }
     public DateTime? DeferralAllowTo { get; set; }
 
@@ -80,10 +80,10 @@ public partial class BcMaster
         string.IsNullOrWhiteSpace(code) ? null : DeferralTemplates.FirstOrDefault(t => t.Code.Equals(code.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
-/// 递延模板保存：Start = posting（过账当月）/ next（下月）。
+/// Saving a deferral template: Start = posting (the posting month) / next (the next month).
 public record DeferralTemplateReq(string Code, string? Description, string Account, int Periods, string? Start = null);
 
-/// 单据过账时一行要递延的：第几行、行的科目、单据记在这个科目上的金额（借方为正）、模板、行上改的开始日期和期数（空 = 按模板）。
+/// One line to defer when a document posts: which line, the line's account, the amount the document recorded on this account (debit positive), the template, the start date and number of periods changed on the line (empty = per template).
 public sealed record DeferralLine(int LineNo, int AccountId, decimal Amount, string Template, DateTime? Start, int? Periods, string Description);
 
 public static class DeferralOps
@@ -99,9 +99,9 @@ public static class DeferralOps
         var x => throw new ArgumentException(L.T("Unknown start: {0} (posting month / next month)", x))
     };
 
-    // ---------- 模板、科目默认模板、允许递延过账期间 ----------
+    // ---------- Templates, default template of accounts, allowed deferral posting period ----------
 
-    /// 新建或修改（按代码）。递延科目要是过账科目，不能是控制科目（应收、应付、银行、存货由子账过账）。
+    /// Create or change (by code). The deferral account must be a posting account and cannot be a control account (receivables, payables, bank and inventory are posted by subledgers).
     public static DeferralTemplate PutTemplate(GlBook gl, DeferralTemplateReq r)
     {
         var m = gl.M;
@@ -129,7 +129,7 @@ public static class DeferralOps
         return t;
     }
 
-    /// 删除模板：还有未过账的单据行在用时不能删；科目上默认用它的一起清掉。已过账的递延计划不受影响。
+    /// Delete a template: it cannot be deleted while unposted document lines use it; the accounts that use it as default are cleared together. Posted deferral schedules are not affected.
     public static DeferralTemplate DeleteTemplate(GlBook gl, string code)
     {
         var m = gl.M;
@@ -143,7 +143,7 @@ public static class DeferralOps
         return t;
     }
 
-    /// 科目的默认递延模板（template 空 = 清掉）。
+    /// The default deferral template of an account (template empty = clear).
     public static void SetAccountTemplate(GlBook gl, string accountCode, string? template)
     {
         var m = gl.M;
@@ -157,7 +157,7 @@ public static class DeferralOps
         m.Log(L.T("Account"), m.Code(acc) ?? "", L.T("Default deferral template"), old, t?.Code);
     }
 
-    /// 允许递延过账起 / 止（都空 = 不另设，递延分录的日期按「允许过账起 / 止」查）。
+    /// Allowed deferral posting from / to (both empty = not set separately; the dates of deferral entries are checked against "allowed posting from / to").
     public static void SetPostingRange(GlBook gl, DateTime? from, DateTime? to)
     {
         var m = gl.M;
@@ -169,13 +169,13 @@ public static class DeferralOps
         (m.DeferralAllowFrom, m.DeferralAllowTo) = (from, to);
     }
 
-    // ---------- 计划 ----------
+    // ---------- Schedule ----------
 
-    /// 模板给出的开始日期：过账当月 = 过账日期；下月 = 下月 1 日。
+    /// The start date given by the template: posting month = the posting date; next month = the 1st of next month.
     public static DateTime StartOf(DeferralTemplate t, DateTime posting) =>
         t.Start == DeferralStart.NextMonth ? new DateTime(posting.Year, posting.Month, 1).AddMonths(1) : posting.Date;
 
-    /// 分期：第一期在开始日期，以后每期在随后各月的 1 日；每期金额相等，尾差放最后一期。
+    /// Periods: the first period is on the start date and each later period on the 1st of the following months; every period has the same amount, with the rounding difference in the last period.
     public static List<DeferralPeriod> Plan(DateTime start, int periods, decimal amount, int decimals)
     {
         if (periods < 1 || periods > MaxPeriods) throw new ArgumentException(L.T("Deferral periods must be between 1 and {0}", MaxPeriods));
@@ -192,7 +192,7 @@ public static class DeferralOps
         return list;
     }
 
-    /// 草稿行上填的递延（保存时查）：模板要存在，期数在范围内；没选模板时开始日期、期数一起清掉。
+    /// The deferral filled in on a draft line (checked on save): the template must exist and the number of periods be in range; when no template is picked the start date and number of periods are cleared together.
     public static (string? Code, DateTime? Start, int? Periods) LineChoice(BcMaster m, string? template, DateTime? start, int? periods, int lineNo)
     {
         if (string.IsNullOrWhiteSpace(template)) return (null, null, null);
@@ -201,13 +201,13 @@ public static class DeferralOps
         return (t.Code, start?.Date, periods);
     }
 
-    // ---------- 单据行 → 要递延的行（单据过账以后，从过账出的单据行上取科目和金额） ----------
+    // ---------- Document lines -> lines to defer (after the document posts, take the account and amount from the posted document lines) ----------
 
-    /// 发票草稿选了递延的行。科目和金额取过账记下的：
-    ///   销售发票的商品行 = 这一行记收入的科目、不含税金额（贷方）；
-    ///   采购发票的科目行 = 行的科目、不含税金额；非库存商品 / 服务行 = 采购科目、不含税金额；
-    ///   只有科目行的发票（费用发票 / 费用账单）= 行的科目、不含税金额。
-    /// 不能递延的行（拒绝，整张不过账）：库存商品的采购行和从收货单带入的行（进存货）、附加费行（进商品成本）、全额税行（整行都是税）。
+    /// The lines of an invoice draft that picked a deferral. The account and amount are taken from what posting recorded:
+    ///   an item line of a sales invoice = the account this line recorded income to, the amount excluding tax (credit);
+    ///   an account line of a purchase invoice = the line's account, the amount excluding tax; a non-inventory item / service line = the purchase account, the amount excluding tax;
+    ///   an invoice with only account lines (expense invoice / expense bill) = the line's account, the amount excluding tax.
+    /// Lines that cannot be deferred (refused, and the whole document does not post): purchase lines of inventory items and lines brought in from a receipt (they go into inventory), additional fee lines (they go into item cost), full-amount tax lines (the whole line is tax).
     public static List<DeferralLine> ForInvoice(GlBook gl, InvoiceDraft d, GlDoc posted)
     {
         var list = new List<DeferralLine>();
@@ -222,7 +222,7 @@ public static class DeferralOps
         }
         if (posted.Kind == GlKind.Journal)
         {
-            // 费用发票 / 费用账单：第 i 行科目行就是过账凭证的第 i 行（最后一行是应收 / 应付）。
+            // Expense invoice / expense bill: the i-th account line is the i-th line of the posted voucher (the last line is receivable / payable).
             var accounts = d.Lines.Where(l => l.LineType == "Account").ToList();
             for (var i = 0; i < accounts.Count && i < posted.Lines.Count; i++)
             {
@@ -232,7 +232,7 @@ public static class DeferralOps
             }
             return list;
         }
-        // 销售 / 采购发票：草稿行按顺序对上过账单据的行；带批号 / 序列号的商品行过账时可能拆成几行（数量加起来等于这一行）。
+        // Sales / purchase invoice: the draft lines match the lines of the posted document in order; an item line with lot / serial numbers may be split into several lines at posting (the quantities add up to this line).
         var contact = m.PostingContact(posted);
         var j = 0;
         foreach (var l in d.Lines)
@@ -270,7 +270,7 @@ public static class DeferralOps
         return list;
     }
 
-    /// 收款单 / 付款单选了递延的科目行：第 i 行就是过账凭证的第 i 行（最后一行是银行）；金额 = 这一行记在科目上的本位币金额。
+    /// Account lines of receipt / payment documents that picked a deferral: the i-th line is the i-th line of the posted voucher (the last line is the bank); amount = the local-currency amount this line recorded on the account.
     public static List<DeferralLine> ForPayment(PaymentDoc d, GlDoc posted)
     {
         var list = new List<DeferralLine>();
@@ -294,7 +294,7 @@ public partial class GlBook
         (M.DeferralAllowFrom != null || M.DeferralAllowTo != null)
         && (M.DeferralAllowFrom is not { } f || d >= f) && (M.DeferralAllowTo is not { } t || d <= t);
 
-    /// 递延分录的日期能不能过账：在允许过账期间内（和单据一样），或在「允许递延过账起 / 止」内；已关账的月份都不行。
+    /// Whether the date of a deferral entry can post: inside the allowed posting period (as for documents), or inside "allowed deferral posting from / to"; closed months are never allowed.
     public bool DeferralDateOpen(DateTime d) => !IsMonthClosed(d) && (InRange(d) || InDeferralRange(d));
 
     void CheckDeferralDate(DateTime d)
@@ -309,7 +309,7 @@ public partial class GlBook
             L.T("The deferral entry date {0:yyyy-MM-dd} is outside the allowed deferral posting period {1:yyyy-MM-dd} ~ {2:yyyy-MM-dd}", d, M.DeferralAllowFrom, M.DeferralAllowTo), ym);
     }
 
-    /// 一笔本位币金额在各平行币种里的金额（按单据过账那天的口径换算，和单据自己的行一样）；账套没有平行币种时为空。
+    /// The amounts of a local-currency amount in each parallel currency (converted on the basis of the document's posting day, as the document's own lines are); empty when the book has no parallel currency.
     Dictionary<int, decimal>? DeferralParallel(GlDoc doc, decimal amount)
     {
         if (M.ParallelCurrencies.Count == 0) return null;
@@ -319,7 +319,7 @@ public partial class GlBook
         return map;
     }
 
-    /// 一对递延分录：debit 科目借、credit 科目贷同一金额（amount 为负时方向反过来），在打开的过账批次里。返回两条分录号。
+    /// One pair of deferral entries: the debit account is debited and the credit account credited with the same amount (when amount is negative the direction is reversed), in the open posting batch. Returns the two entry numbers.
     int[] DeferralPair(GlDoc doc, DateTime date, int toAcc, int fromAcc, decimal amount, Dictionary<int, decimal>? par, string memo, string? dept, string? project)
     {
         GlEntry Entry(int acc, decimal dmc, Dictionary<int, decimal>? p) => new()
@@ -334,14 +334,14 @@ public partial class GlBook
         return [Entries.Count - 1, Entries.Count];
     }
 
-    /// 单据过账以后，把它选了递延的行的整张递延计划一次过完（一个过账批次）：
-    /// 过账日期把行金额从行的科目转进递延科目，再每期从递延科目转回行的科目，日期在各自的月份。
-    /// 在调用方的同一次写入里（Atomic / 预览）：这里失败，单据也不过账。
+    /// After a document posts, post in one go (one posting batch) the whole deferral schedule of the lines that picked a deferral:
+    /// on the posting date move the line amount from the line's account into the deferral account, then each period move it back from the deferral account to the line's account, dated in each month.
+    /// In the same write as the caller (Atomic / preview): if this fails, the document does not post either.
     internal void PostDeferrals(GlDoc doc, string table, string sourceNo, List<DeferralLine> lines)
     {
         if (lines.Count == 0) return;
         var decimals = M.Company.AmountDecimals;
-        // 单据自己记在各行科目上的分录：递延分录跟它用同一个部门 / 项目。
+        // The entries the document recorded on each line's account: deferral entries use the same department / project as it.
         var own = Entries.OfDoc(doc.Id).Where(e => e.DocNo == doc.No).ToList();
         var taken = new HashSet<int>();
         var plans = new List<(DeferralLine Line, DeferralTemplate T, DateTime Start, List<DeferralPeriod> Periods)>();
@@ -369,7 +369,7 @@ public partial class GlBook
                 ContactId = doc.ContactId, Description = l.Description, TemplateCode = t.Code, DeferralAccountId = t.AccountId, AccountId = l.AccountId,
                 PostingDate = doc.Date, StartDate = start, Amount = l.Amount, Periods = periods
             };
-            // 平行币种：总额按单据的口径换算一次，再和本位币一样平均分到各期（尾差放最后一期），递延科目在每个币种里都正好转完。
+            // Parallel currencies: the total is converted once on the document's basis, and then divided equally among the periods like the local currency (with the rounding difference in the last period), so that the deferral account is moved out exactly in every currency.
             var par = DeferralParallel(doc, l.Amount);
             var parPeriods = par == null ? null : M.ParallelCurrencies.ToDictionary(p => p.Slot,
                 p => DeferralOps.Plan(start, periods.Count, par.GetValueOrDefault(p.Slot), p.Decimals));
@@ -381,14 +381,14 @@ public partial class GlBook
                     L.T("Deferral recognition {0}/{1} {2}", i + 1, periods.Count, what), dept, project));
             }
             M.DeferralSchedules.Add(s);
-            // 递延计划不在账本按长度截回的那些表里：过账失败或只是预览时，由这里拿掉。
+            // The deferral schedule is not in the tables the ledger trims back by length: when posting fails or it is only a preview, it is removed here.
             OnUndo(() => M.DeferralSchedules.Remove(s));
         }
         Close();
     }
 
-    /// 单据冲销时：它还没冲销的递延计划整张冲回（每条递延分录记一条反方向的）。日期和原分录相同，各月的收入 / 费用正好冲平；
-    /// 原分录的日期已经不能过账（月份关账了、不在允许期间内）的，记在冲销日期。没有递延计划 = 什么也不做。
+    /// When a document is reversed: its whole deferral schedule that has not been reversed is reversed (an opposite entry for every deferral entry). The date is the same as the original entry, so the income / expense of each month is exactly offset;
+    /// where the original entry's date can no longer be posted (the month is closed, or not in the allowed period), the reversal date is used. No deferral schedule = nothing is done.
     internal void ReverseDeferrals(GlDoc doc, DateTime date, string? reason)
     {
         var list = M.DeferralSchedules.ActiveOfDoc(doc.Id, doc.No).ToList();

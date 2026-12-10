@@ -2,21 +2,21 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 增值税分录（VAT Entry）。No = 位置。
+/// VAT Entry. No = position.
 public interface IVatTable : IAppendTable<VatEntry>
 {
     VatEntry Get(int no);
     IReadOnlyList<VatEntry> OfDoc(int docId, string docNo);
     IReadOnlyList<VatEntry> OfDocNo(string docNo);
     int CountOfDocNo(string docNo, DateTime? postingDate = null);
-    /// 同一次过账（Transaction）的分录。
+    /// The entries of the same posting (Transaction).
     IReadOnlyList<VatEntry> OfTransaction(int transactionNo);
     IReadOnlyList<VatEntry> OfTransactions(HashSet<int> transactionNos);
-    /// 由某次收付款核销（CvApplicationNo）产生的分录。
+    /// The entries produced by one payment / receipt application (CvApplicationNo).
     IReadOnlyList<VatEntry> OfCvApplication(int applicationNo);
-    /// 被某条结算分录关闭的分录（不含它自己）。
+    /// The entries closed by one settlement entry (not including itself).
     IReadOnlyList<VatEntry> ClosedBy(int no);
-    /// 税款日期在 [from, to]（null = 不限）。
+    /// Tax date within [from, to] (null = no limit).
     IReadOnlyList<VatEntry> VatDateBetween(DateTime? from, DateTime? to);
     int CountOfTax(int taxId);
 }

@@ -2,23 +2,23 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 带单号（No，字符串）的单据 / 草稿表：按单号、按已过账凭证号、更正单、编号。
+/// Tables of documents / drafts with a document number (No, a string): by number, by posted voucher number, correction documents, numbering.
 public interface IDocTable<T> : IRowTable<T> where T : class
 {
-    /// 按单号取一行；没有返回 null。
+    /// Get a row by number; null if none.
     T? ByNo(string no, bool ignoreCase = false);
     bool HasNo(string no);
-    /// 有这个单号并且已不是未过账状态。
+    /// Has this number and is no longer unposted.
     bool HasNoNotOpen(string no);
-    /// 有这个单号并且已经产生过凭证。
+    /// Has this number and has already produced a voucher.
     bool HasNoWithPosting(string no);
-    /// 过账后生成的凭证号对应的单据（第一条）。
+    /// The document (the first one) of a voucher number generated after posting.
     T? ByPostedDocNo(string docNo, bool ignoreCase = false);
     IReadOnlyList<T> OfPostedDocNo(string docNo);
     bool HasPostedDocNo(string docNo);
-    /// 更正单（CorrectsDocNo 不为空）。
+    /// Correction documents (CorrectsDocNo is not empty).
     IReadOnlyList<T> Corrections();
-    /// 下一个草稿序号：「前缀-序号」里最大序号 + 1（数据库实现：max + 1，在账簿锁内）。
+    /// The next draft sequence: the largest sequence in "prefix-sequence" + 1 (database implementation: max + 1, inside the book lock).
     int NextSeq(string prefix, bool ignoreCase = false);
 }
 
@@ -58,7 +58,7 @@ public sealed class MemRevalDraftTable() : MemDocTable<RevalDraft>(x => x.No, x 
 
 public interface IInvoiceDraftTable : IDocTable<InvoiceDraft>
 {
-    /// 某方向、未过账的发票草稿。
+    /// Unposted invoice drafts of a direction.
     IReadOnlyList<InvoiceDraft> OpenOfSide(OrderSide side);
 }
 public sealed class MemInvoiceDraftTable() : MemDocTable<InvoiceDraft>(x => x.No, x => x.Status == InvoiceDraftStatus.Open, x => [x.PostedDocNo], x => x.CorrectsDocNo), IInvoiceDraftTable
@@ -72,7 +72,7 @@ public sealed class MemNoteDraftTable() : MemDocTable<NoteDraft>(x => x.No, x =>
 public interface IApplicationDocTable : IDocTable<ApplicationDoc>
 {
     IReadOnlyList<ApplicationDoc> OfSide(CvSide side);
-    /// 某一方某次核销号对应的、已过账的核销单（第一条）。
+    /// The posted application document (the first one) of an application number on one side.
     ApplicationDoc? PostedOfApplication(CvSide side, int applicationNo);
 }
 public sealed class MemApplicationDocTable() : MemDocTable<ApplicationDoc>(x => x.No, x => x.Status == ApplicationDocStatus.Open, null, x => x.CorrectsDocNo), IApplicationDocTable
@@ -84,13 +84,13 @@ public sealed class MemApplicationDocTable() : MemDocTable<ApplicationDoc>(x => 
 
 public interface ITransferOrderTable : IDocTable<TransferDoc>
 {
-    /// 发货凭证号为 docNo 且收货凭证号不是它的调拨单。
+    /// Transfer orders whose shipment voucher number is docNo and whose receipt voucher number is not.
     TransferDoc? ShippedBy(string docNo);
-    /// 收货凭证号为 docNo 且发货凭证号不是它的调拨单。
+    /// Transfer orders whose receipt voucher number is docNo and whose shipment voucher number is not.
     TransferDoc? ReceivedBy(string docNo);
     TransferDoc? ByShipDocNo(string docNo);
     bool AnyShipDocNo(string docNo);
-    /// 发货或收货凭证号为 docNo 的调拨单。
+    /// Transfer orders whose shipment or receipt voucher number is docNo.
     IReadOnlyList<TransferDoc> OfShipOrReceiveDocNo(string docNo);
     bool AnyOpenAtLocation(int locationId);
     bool AnyShipped();
@@ -109,7 +109,7 @@ public sealed class MemTransferOrderTable() : MemDocTable<TransferDoc>(x => x.No
 public interface IAssemblyTable : IRowTable<AssemblyRecord>
 {
     int NextSeq(string prefix);
-    /// 领料凭证号或产出凭证号为 docNo 的装配记录。
+    /// Assembly records whose component-issue voucher number or output voucher number is docNo.
     AssemblyRecord? ByDocNo(string docNo);
 }
 public sealed class MemAssemblyTable : MemRowTable<AssemblyRecord>, IAssemblyTable
@@ -120,20 +120,20 @@ public sealed class MemAssemblyTable : MemRowTable<AssemblyRecord>, IAssemblyTab
 
 public interface IOrderTable : IDocTable<TradeOrder>
 {
-    /// 未完成的订单。
+    /// Orders that are not complete.
     IReadOnlyList<TradeOrder> Open();
-    /// 某方向、未完成的订单。
+    /// Orders of a direction that are not complete.
     IReadOnlyList<TradeOrder> OpenOfSide(OrderSide side);
-    /// 某方向、有行已收 / 已发货数量大于已开票数量的订单。
+    /// Orders of a direction that have a line whose received / shipped quantity is greater than the invoiced quantity.
     IReadOnlyList<TradeOrder> WithDeliveredNotInvoiced(OrderSide side);
-    /// 过账凭证号或收 / 发货凭证号落在 docNos 里的订单（撤销前备份用）。
+    /// Orders whose posting voucher number or receipt / shipment voucher number is in docNos (used for the backup before undoing).
     IReadOnlyList<TradeOrder> TouchedByDocs(HashSet<string> docNos);
-    /// 某收货单对应的订单（行上的收货记录）。
+    /// The order of a receipt (the receipt record on the line).
     IReadOnlyList<TradeOrder> OfReceiptDoc(string docNo);
     IReadOnlyList<TradeOrder> OfShipmentDoc(string docNo);
     bool AnyReceiptDoc(string docNo);
     bool AnyShipmentDoc(string docNo);
-    /// 撤销用：砍掉 count 之后追加的订单。
+    /// For undo: cut off the orders appended after count.
     void RemoveAfter(int count);
 }
 public sealed class MemOrderTable() : MemDocTable<TradeOrder>(x => x.No, x => x.Status == OrderStatus.Open, x => x.PostedDocs, null), IOrderTable
@@ -153,11 +153,11 @@ public sealed class MemOrderTable() : MemDocTable<TradeOrder>(x => x.No, x => x.
 
 public interface IReturnOrderTable : IDocTable<ReturnOrder>
 {
-    /// 未完成的退货订单。
+    /// Return orders that are not complete.
     IReadOnlyList<ReturnOrder> Open();
-    /// 过账 / 收发货凭证号落在 docNos 里的退货订单（撤销前备份用）。
+    /// Return orders whose posting / receipt / shipment voucher number is in docNos (used for the backup before undoing).
     IReadOnlyList<ReturnOrder> OfFulfilmentDocs(HashSet<string> docNos);
-    /// 某收 / 发货凭证（单号不分大小写）对应的退货订单。
+    /// The return order of a receipt / shipment voucher (document number, case-insensitive).
     IReadOnlyList<ReturnOrder> OfFulfilmentDoc(string docNo);
 }
 public sealed class MemReturnOrderTable() : MemDocTable<ReturnOrder>(x => x.No, x => x.Status == ReturnOrderStatus.Open, x => x.PostedDocs, null), IReturnOrderTable

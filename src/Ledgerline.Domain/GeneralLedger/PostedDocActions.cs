@@ -3,18 +3,18 @@ using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 冲销 / 更正 of a posted document (docs/architecture-and-roadmap.md §3.3). Every posted document has the same two actions:
-//   冲销 = the original stays as it is and a reversing posting cancels it;
-//   更正 = 冲销 the original and post a changed copy: a correction draft (更正自 …) copies the original as posted, and posting
+// Reversal / correction of a posted document (docs/architecture-and-roadmap.md section 3.3). Every posted document has the same two actions:
+//   Reversal = the original stays as it is and a reversing posting cancels it;
+//   Correction = reverse the original and post a changed copy: a correction draft (corrected from ...) copies the original as posted, and posting
 //          that draft reverses the original (with its chain) and posts the draft in one write.
-// One entry here dispatches per kind to the reversal the book already has (credit memo, 取消费用单, transaction reversal,
-// 撤销收货 / 撤销发货 with the order quantities, undo of a return receipt / shipment, unapplication, plain reversal);
+// One entry here dispatches per kind to the reversal the book already has (credit memo, cancel expense document, transaction reversal,
+// undo receipt / undo shipment with the order quantities, undo of a return receipt / shipment, unapplication, plain reversal);
 // those functions are unchanged and called from here. What hangs on the document (applications of its ledger entries,
 // documents made from its item ledger entries, the second leg of a two-step transfer) is the chain: worked out back to
 // front, shown in full before anything runs, and run with the document in one atomic write (all or nothing).
 
-/// One thing the 冲销 of a posted document undoes, in the order it runs (the document itself last).
-/// DocId: the posted document to open (0 = none); AppDocNo: the 核销单 to open (null = none).
+/// One thing the reversal of a posted document undoes, in the order it runs (the document itself last).
+/// DocId: the posted document to open (0 = none); AppDocNo: the application document to open (null = none).
 public sealed record ChainStep(int Seq, string Kind, string No, int DocId, string? AppDocNo, DateTime Date, decimal Amount, string Why);
 
 /// How a posted document is reversed: the existing function it goes through.
@@ -24,21 +24,21 @@ public enum ReversalWay
     UndoInvoice, CancelPrepayment, UndoPrepaymentDeduction, ReverseNote, ReverseRevaluation, ReverseTaxPayment, ReverseReminder
 }
 
-/// Where a posted document came from: its 冲销 takes the permission and approval of that posting.
+/// Where a posted document came from: its reversal takes the permission and approval of that posting.
 public enum PostedSource
 {
     SalesInvoice, PurchaseInvoice, CustomerBill, VendorBill, Receipt, Payment, BankTransfer, Voucher,
     PurchaseReceipt, SalesShipment, ReturnDoc, Inventory, CustomerApplication, VendorApplication
 }
 
-/// The 冲销 of one posted document: its chain (Steps, the document last), the default reversal date, whether the date can be
+/// The reversal of one posted document: its chain (Steps, the document last), the default reversal date, whether the date can be
 /// chosen, what stops it (Blocked: nothing runs), and the entries it would post (Preview).
 public sealed record ReversalPlan(string No, string Title, PostedSource Source, decimal Amount, string Currency,
     DateTime DefaultDate, bool DateChoosable, IReadOnlyList<ChainStep> Steps, string? Blocked, PostingPreview? Preview);
 
 public sealed record PostedReverseReq(DateTime? Date = null, string? ReasonCode = null);
 
-/// What a 冲销 did: the document, and per step what was posted (reversing document no., or the undone application).
+/// What a reversal did: the document, and per step what was posted (reversing document no., or the undone application).
 public sealed record ReversalDone(string No, IReadOnlyList<string> Done);
 
 public enum CorrectionDraftKind { Voucher, Receipt, Payment, BankTransfer, SalesInvoice, PurchaseInvoice, InvReceipt, InvShipment, Transfer, Application, CreditMemo, DebitNote }
@@ -57,12 +57,12 @@ public static class PostedDocOps
     // ---------- what a posted document is ----------
 
     /// A document that is itself a reversal / credit of another (not a debit note, which adds to it, nor a credit memo the
-    /// accountant entered as a 贷项通知单, which is a document of its own).
+    /// accountant entered as a credit memo, which is a document of its own).
     public static bool IsReversal(GlDoc d, BcMaster? m = null) =>
         d.AppliesToDocId.Value != 0 && d.Kind is not (GlKind.SalesDebitNote or GlKind.PurchaseDebitNote)
         && !(m != null && m.NoteDrafts.HasPostedDocNo(d.No));
 
-    /// An assembly (组装) posts two adjustments: the components out, then the parent in made from them.
+    /// An assembly posts two adjustments: the components out, then the parent in made from them.
     static AssemblyRecord? AssemblyOf(BcMaster m, GlDoc d) =>
         d.Kind == GlKind.Adjustment ? m.Assemblies.ByDocNo(d.No) : null;
 
@@ -70,7 +70,7 @@ public static class PostedDocOps
     public static (string No, int DocId)? ReversedBy(GlBook gl, GlDoc d)
     {
         if (d.Kind == GlKind.Journal && gl.CorrectedBy(d) is { } by) return (by.No, by.Id);
-        // Reversed entry for entry (a journal, a credit memo / debit note, a tax payment, a 催款单).
+        // Reversed entry for entry (a journal, a credit memo / debit note, a tax payment, a reminder).
         var es = gl.Entries.OfDoc(d.Id).Where(e => e.ReversalOfNo == 0).ToList();
         if (es.Count > 0 && es.All(e => e.Reversed) && gl.Entries.Find(es[0].ReversedByNo) is { } r)
             return (L.T("Posting record #{0}", r.RegisterNo), 0);
@@ -113,7 +113,7 @@ public static class PostedDocOps
 
     // ---------- the plan ----------
 
-    /// What 冲销 of a posted document (or a posted 核销单) would do: the chain, and the entries it would post (tried and
+    /// What reversal of a posted document (or a posted application document) would do: the chain, and the entries it would post (tried and
     /// rolled back). Blocked says why it cannot run; then nothing does.
     public static ReversalPlan Plan(GlBook gl, string no, DateTime? date = null)
     {
@@ -131,7 +131,7 @@ public static class PostedDocOps
         return new ReversalPlan(no, title, source, amount, currency, defaultDate, choosable, ch?.Steps ?? [], blocked, preview);
     }
 
-    /// 冲销: the chain and the document in one atomic write; refused (nothing runs) when anything in it cannot be reversed.
+    /// Reversal: the chain and the document in one atomic write; refused (nothing runs) when anything in it cannot be reversed.
     public static ReversalDone Reverse(GlBook gl, string no, PostedReverseReq? r)
     {
         if (r?.ReasonCode != null && gl.M.ReasonCodes.All(x => x.Code != r.ReasonCode)) throw new ArgumentException(L.T("Reason code not found: {0}", r.ReasonCode));
@@ -396,7 +396,7 @@ public static class PostedDocOps
                 ReversalWay.ReverseReminder => L.T("Posting record #{0}", gl.ReverseIssued(d.No, reason).No),
                 _ => throw new ArgumentException(L.T("{0} has no ready-made reversal", d.No))
             };
-            // 递延：这张单据的整张递延计划跟着一起冲回（没有递延计划的单据什么也不做）。
+            // Deferral: the document's whole deferral schedule is reversed with it (a document without a deferral schedule does nothing).
             gl.ReverseDeferrals(d, dt, reason);
             done.Add($"{d.No} → {by}");
         }
@@ -428,9 +428,9 @@ public static class PostedDocOps
         }
     }
 
-    // ---------- 更正: the correction draft ----------
+    // ---------- Correction: the correction draft ----------
 
-    /// Posting a correction draft: one write that first 冲销es the document it corrects (with its chain), then posts the
+    /// Posting a correction draft: one write that first reverses the document it corrects (with its chain), then posts the
     /// draft through its own post function. Any failure leaves nothing behind.
     public static T PostCorrection<T>(GlBook gl, string correctsNo, Func<T> post) => gl.Atomic(() =>
     {
@@ -483,12 +483,12 @@ public static class PostedDocOps
                 x.Status == NoteStatus.Draft);
     }
 
-    /// The posted document a 更正 on this one corrects: a two-step transfer is corrected as a whole, from its shipment leg.
+    /// The posted document a correction on this one corrects: a two-step transfer is corrected as a whole, from its shipment leg.
     public static string CorrectionTarget(GlBook gl, string no) =>
         gl.Doc(no) is { Kind: GlKind.Transfer } d && gl.M.Transfers.ReceivedBy(d.No) is { } t
             ? t.ShipDocNo : no;
 
-    /// Why 更正 has no draft for this document (shown in the 更正 dialog), or null when StartCorrection can copy it.
+    /// Why correction has no draft for this document (shown in the correction dialog), or null when StartCorrection can copy it.
     public static string? CorrectionBlocked(GlBook gl, string no)
     {
         var m = gl.M;
@@ -521,7 +521,7 @@ public static class PostedDocOps
         return L.T("{0} has no draft that can be copied as is: reverse it and enter a new document directly", t);
     }
 
-    /// 更正: a correction draft that copies the document as posted (更正自 no). The original stays as it is until the draft
+    /// Correction: a correction draft that copies the document as posted (corrected from no.). The original stays as it is until the draft
     /// posts. A document with an open correction draft gets that draft back instead of a second one.
     public static CorrectionDraftRef StartCorrection(GlBook gl, string no)
     {
@@ -540,7 +540,7 @@ public static class PostedDocOps
         }
 
         var d = gl.Doc(no)!;
-        // Posted from an order (receipt, shipment, invoice, prepayment): 冲销, then post again on the order.
+        // Posted from an order (receipt, shipment, invoice, prepayment): reversal, then post again on the order.
         if (m.Orders.ByPostedDocNo(d.No) is { } od)
             throw new ArgumentException(L.T("{0} {1} was posted from {2} {3}: the order has no correction draft; reverse it and post again on the order", Title(d), d.No, od.Side.Text(), od.No));
         if (d.Lines.Any(l => l.ReceiptIleNo != 0 || l.ShipmentIleNo != 0))
@@ -644,7 +644,7 @@ public static class PostedDocOps
                  && d.Lines.All(l => l.AccountId.Value != 0 && l.ItemId.Value == 0 && l.BankAccountId.Value == 0 && l.BankCode == null
                                      && l.VatPostingType == null && l.TaxIds.Count == 0 && l.AccType is null or LineAccountType.GL))
         {
-            // A plain journal posted straight (API / MCP): a 凭证单 with its lines.
+            // A plain journal posted straight (API / MCP): a voucher document with its lines.
             var x = VoucherOps.SaveVoucher(m, null, new VoucherReq(d.Date, d.Comment == "" ? null : d.Comment, d.ReasonCode,
                 d.Lines.Select(l => new VoucherLineReq(m.Code(l.AccountId) ?? "", l.Debit, l.Credit, l.Memo, l.Dept, l.Project)).ToList(),
                 DocumentDate: d.DocumentDate));

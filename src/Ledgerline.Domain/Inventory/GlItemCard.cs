@@ -9,7 +9,7 @@ public record ItemStats(decimal Sales, decimal Cogs, decimal QtySold, decimal Qt
 /// Item card figures, computed from the posted ledgers.
 public partial class GlBook
 {
-    /// 单位成本: the current average (stock value / quantity) for 库存 items; else the last direct cost.
+    /// Unit cost: the current average (stock value / quantity) for inventory items; else the last direct cost.
     public decimal UnitCost(Item i)
     {
         if (i.Type != ItemType.Inventory) return LastDirectCost(i);
@@ -17,7 +17,7 @@ public partial class GlBook
         return q > 0 ? Math.Round(ItemValue(i.Id) / q, 4, MidpointRounding.AwayFromZero) : LastDirectCost(i);
     }
 
-    /// 最近直接成本: the price on the most recent purchase invoice line (by posting date, then entry order).
+    /// Last direct cost: the price on the most recent purchase invoice line (by posting date, then entry order).
     public decimal LastDirectCost(Item i) => LastDirectCosts().GetValueOrDefault(i.Id);
 
     // Last purchase price per item, recomputed when documents change.
@@ -33,10 +33,10 @@ public partial class GlBook
         return _lastCost = d;
     }
 
-    /// 成本已调整: no pending cost adjustment for this item.
+    /// Cost is adjusted: no pending cost adjustment for this item.
     public bool CostAdjusted(Item i) => PendingAdjustments().All(p => p.Ile.ItemId != i.Id);
 
-    /// The price a sales line gets when none is given: per the item's 价格/利润计算.
+    /// The price a sales line gets when none is given: per the item's price / profit calculation.
     public decimal EffectivePrice(Item i) => i.PriceCalc == PriceProfitCalc.PriceFromProfit && i.ProfitPercent < 100
         ? Money.Round(UnitCost(i) / (1 - i.ProfitPercent / 100))
         : i.UnitPrice;
@@ -56,12 +56,12 @@ public partial class GlBook
     public decimal CardCostIn(Item i, string currency, DateTime date, decimal? rate = null) =>
         LcyPriceIn(LastDirectCost(i) > 0m ? LastDirectCost(i) : i.StandardCost, currency, date, rate);
 
-    /// The profit % shown on the card: derived from price and cost when 利润=价格−成本.
+    /// The profit % shown on the card: derived from price and cost when profit = price - cost.
     public decimal ShownProfitPercent(Item i) => i.PriceCalc == PriceProfitCalc.ProfitFromPrice && i.UnitPrice != 0
         ? Math.Round((i.UnitPrice - UnitCost(i)) / i.UnitPrice * 100, 2, MidpointRounding.AwayFromZero)
         : i.ProfitPercent;
 
-    /// 统计: sales, COGS, quantities, from posted documents and value entries in [from, to].
+    /// Statistics: sales, COGS, quantities, from posted documents and value entries in [from, to].
     public ItemStats Stats(Item i, DateTime from, DateTime to)
     {
         decimal sales = 0, sold = 0, bought = 0;

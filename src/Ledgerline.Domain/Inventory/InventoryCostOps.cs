@@ -8,17 +8,17 @@ public record InventorySettingsReq(bool? ExpectedCostPostingToGl = null, string?
     int? TransferSteps = null, string? InTransitLocation = null);
 public record AdjustCostReq(List<string>? Items = null);
 
-/// 商品附加费分配到入库分录的方法（BC: Item Charge Assignment）。代码就是 API 和账本存档里的字符串。
+/// The methods of assigning an item charge to inbound entries (BC: Item Charge Assignment). The code is the string in the API and the ledger archive.
 [System.Text.Json.Serialization.JsonConverter(typeof(CodeEnumJsonConverter<ChargeAssignMethod>))]
 public enum ChargeAssignMethod
 {
-    /// 不是附加费行，或请求里没给。
+    /// Not an additional fee line, or not given in the request.
     None,
     [System.Text.Json.Serialization.JsonStringEnumMemberName("equally")] Equally,
     [System.Text.Json.Serialization.JsonStringEnumMemberName("amount")] Amount,
     [System.Text.Json.Serialization.JsonStringEnumMemberName("weight")] Weight,
     [System.Text.Json.Serialization.JsonStringEnumMemberName("volume")] Volume,
-    /// 逐条给了分配数量（assignments）。
+    /// Assignment quantities were given one by one (assignments).
     [System.Text.Json.Serialization.JsonStringEnumMemberName("manual")] Manual
 }
 
@@ -32,7 +32,7 @@ public static class InventoryCostOps
         ChargeAssignMethod.Manual => L.T("By hand"), _ => ""
     };
 
-    /// 商品附加费: create or change (no., description, gen. prod. / VAT prod. posting group).
+    /// Item charge: create or change (no., description, gen. prod. / VAT prod. posting group).
     public static ItemCharge PutCharge(BcMaster m, string no, ItemChargeReq r)
     {
         var c = m.ItemCharges.FirstOrDefault(x => x.No.Equals(no, StringComparison.OrdinalIgnoreCase));
@@ -50,7 +50,7 @@ public static class InventoryCostOps
         return c;
     }
 
-    /// 删除商品附加费: not once a document, value entry or note draft carries it (each one named in the error).
+    /// Delete an item charge: not once a document, value entry or note draft carries it (each one named in the error).
     public static ItemCharge DeleteCharge(GlBook gl, int id)
     {
         var m = gl.M;
@@ -68,7 +68,7 @@ public static class InventoryCostOps
 
     public static InventorySettings SetInventorySettings(BcMaster m, InventorySettingsReq r)
     {
-        // 存货功能开关 first, before anything changes.
+        // Inventory feature switches first, before anything changes.
         if (r.DefaultCostingMethod is { } dc) m.CheckCosting(dc, L.T("Default costing method of inventory setup"));
         if (r.ExpectedCostPostingToGl is { } e)
         {
@@ -140,7 +140,7 @@ public static class InventoryCostOps
     }
 
     /// Starter data for expected cost: the interim accounts in the chart, on every inventory posting setup row and on every
-    /// general posting setup row that has a COGS account (the item rows), and 预期成本过账到总账 = 是.
+    /// general posting setup row that has a COGS account (the item rows), and Expected cost posted to G/L = yes.
     public static void StarterInterim(GlBook gl, (string Code, string Name) interim, (string Code, string Name) accrual)
     {
         var m = gl.M;
@@ -153,8 +153,8 @@ public static class InventoryCostOps
         SetInventorySettings(m, new(true));
     }
 
-    /// A 附加费 (Charge (Item)) line on a purchase invoice, with its assignment: explicit lines (entry + qty to assign), or suggested
-    /// over the given receipts / invoices / entries by a method (BC: 建议商品附加费分配 / Suggest Item Charge Assignment).
+    /// A Charge (Item) line on a purchase invoice, with its assignment: explicit lines (entry + qty to assign), or suggested
+    /// over the given receipts / invoices / entries by a method (BC: Suggest Item Charge Assignment).
     public static GlLine ChargeLine(GlBook gl, GlDoc d, LineReq l)
     {
         var m = gl.M;
@@ -206,7 +206,7 @@ public static class InventoryCostOps
         return e;
     }
 
-    /// 分配数量 per entry by the method: 平均, 按金额 (the receipt line's amount), 按重量 (quantity × 毛重), 按体积 (quantity × 单位体积).
+    /// Qty. to assign per entry by the method: equally, by amount (the receipt line's amount), by weight (quantity x gross weight), by volume (quantity x unit volume).
     /// Rounded to 5 decimals; the last line takes what is left, so the line is fully assigned.
     public static List<ChargeAssign> Suggest(GlBook gl, List<Ile> targets, decimal qty, ChargeAssignMethod method)
     {
@@ -264,7 +264,7 @@ public static class InventoryCostOps
         };
     }
 
-    /// An invoice line from a posted receipt line (BC: 获取收货行 / Get Receipt Lines): no new item ledger entry; the invoice's cost
+    /// An invoice line from a posted receipt line (BC: Get Receipt Lines): no new item ledger entry; the invoice's cost
     /// replaces the receipt's expected cost on the receipt's entry.
     public static GlLine ReceiptLine(GlBook gl, GlDoc d, LineReq l)
     {

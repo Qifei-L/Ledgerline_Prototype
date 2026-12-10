@@ -2,7 +2,7 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 平行币种 (SAP: the currency types of the ledger; the owner's design of 2026-12-05 for the Rust version).
+// Parallel currencies (SAP: the currency types of the ledger; the owner's design of 2026-12-05 for the Rust version).
 // Every G/L line carries its amount in its transaction currency (GlEntry.Currency / AmountFcy), in LCY (Debit / Credit) and in each
 // parallel currency of the book (GlEntry.Parallel, by slot 1–8). Each currency balances on its own in every posting register: a
 // difference no larger than its translated lines' rounding can cause goes to that currency's rounding account (a line in that
@@ -13,10 +13,10 @@ namespace Ledgerline.Domain.GeneralLedger;
 //   amounts in that currency against what the payment gave in it. A base-currency item uses the parallel currency's own FX accounts.
 // - The month-end valuation runs per currency type, LCY and each parallel currency (ExchAdjust.cs).
 // - Adding a parallel currency to a book with history gives every posted line its amount in it (AddParallelCurrency).
-// - A document may carry its own 平行币种汇率 (GlDoc.ParallelRates, 1 LCY = ? units): its lines and tax entries go into that
-//   parallel currency at it instead of the rate table's; posting writes it into the rate table's 手工 column of that day when
+// - A document may carry its own parallel currency rate (GlDoc.ParallelRates, 1 LCY = ? units): its lines and tax entries go into that
+//   parallel currency at it instead of the rate table's; posting writes it into the rate table's manual column of that day when
 //   the column is still empty (GlBook.NoteEnteredRate), as a typed document rate does.
-// - A tax entry carries its 税基 / 税额 / 不可抵扣税额 in each parallel currency, translated as its G/L lines are (each at its own
+// - A tax entry carries its tax base / tax amount / non-deductible tax in each parallel currency, translated as its G/L lines are (each at its own
 //   date's rate); the VAT statement in a parallel currency adds them up (GlVat.cs CalcStatement).
 
 public enum ParallelSource { TransactionCurrency, BaseCurrency }
@@ -42,18 +42,18 @@ public static class ParallelText
     };
 }
 
-/// 平行币种: one currency type of the ledger besides LCY.
+/// Parallel currency: one currency type of the ledger besides LCY.
 public class ParallelCurrency
 {
-    /// 位置 (1–8).
+    /// Slot (1-8).
     public int Slot { get; set; }
     public string Currency { get; set; } = "";
-    /// 金额小数位.
+    /// Amount decimals.
     public int Decimals { get; set; } = 2;
-    /// 换算来源 (the line's transaction amount or its LCY amount) and 换算日期 (whose date's rate).
+    /// Translation source (the line's transaction amount or its LCY amount) and translation date (whose date's rate).
     public ParallelSource Source { get; set; }
     public ParallelDate Date { get; set; }
-    /// 尾差科目: where a translation rounding difference goes, 收益 when the register needs a credit, 损失 when a debit.
+    /// Rounding difference account: where a translation rounding difference goes, a gain when the register needs a credit, a loss when a debit.
     public int RoundingGainAccountId { get; set; }
     public int RoundingLossAccountId { get; set; }
 }
@@ -61,12 +61,12 @@ public class ParallelCurrency
 public record ParallelCurrencyReq(int Slot, string Currency, int? Decimals = null, string? Source = null, string? Date = null,
     string? RoundingGainAccount = null, string? RoundingLossAccount = null);
 
-/// 平行币种试算平衡: one account's opening, movements and closing in a parallel currency.
+/// Parallel currency trial balance: one account's opening, movements and closing in a parallel currency.
 public record ParallelBalanceRow(string Code, string Name, decimal Opening, decimal Debit, decimal Credit, decimal Closing);
 
 public partial class BcMaster
 {
-    /// 平行币种 of the book (up to 8 currency types besides LCY).
+    /// Parallel currencies of the book (up to 8 currency types besides LCY).
     public List<ParallelCurrency> ParallelCurrencies { get; set; } = new();
 }
 
@@ -121,8 +121,8 @@ public partial class GlBook
 
     /// A line's amount in one parallel currency, and how far it can be off by rounding: half a unit of the parallel currency plus
     /// half a unit of the currency it came from at the rate (0 when the line is in the parallel currency already).
-    /// entered: the document's own 平行币种汇率 (1 LCY = entered units of the parallel currency), taken instead of the rate table's
-    /// for the parallel currency. A line in a foreign currency then goes into LCY at the document's own typed 汇率 when it is in
+    /// entered: the document's own parallel currency rate (1 LCY = entered units of the parallel currency), taken instead of the rate table's
+    /// for the parallel currency. A line in a foreign currency then goes into LCY at the document's own typed exchange rate when it is in
     /// the document's currency (own), else at the rate table's.
     (decimal Amount, decimal Budget) Translate(ParallelCurrency p, string cur, decimal amountF, decimal lcy, DateTime date, decimal? entered = null,
         decimal? own = null)
@@ -136,15 +136,15 @@ public partial class GlBook
     DateTime TranslationDate(ParallelCurrency p, GlDoc d, DateTime posting) =>
         p.Date == ParallelDate.DocumentDate ? (d.DocumentDate ?? posting) : posting;
 
-    /// The 平行币种汇率 typed on a document for one parallel currency (1 LCY = ? units of it); null = the rate table's.
+    /// The parallel currency rate typed on a document for one parallel currency (1 LCY = ? units of it); null = the rate table's.
     static decimal? ParRateOf(GlDoc? d, ParallelCurrency p) =>
         d?.ParallelRates != null && d.ParallelRates.TryGetValue(p.Currency, out var r) && r > 0 ? r : null;
 
-    /// The 汇率 typed on a document (1 unit of its currency = ? LCY) for a line in that currency; null = the rate table's.
+    /// The exchange rate typed on a document (1 unit of its currency = ? LCY) for a line in that currency; null = the rate table's.
     static decimal? OwnRate(GlDoc? d, string cur) =>
         d != null && cur != "" && cur == d.Currency && d.EnteredRate is { } r && r > 0 ? r : null;
 
-    /// 平行币种汇率 typed on a document or draft, checked: only the book's parallel currencies, each above 0; none = null.
+    /// Parallel currency rates typed on a document or draft, checked: only the book's parallel currencies, each above 0; none = null.
     public static Dictionary<string, decimal>? ParallelRatesOf(BcMaster m, IReadOnlyDictionary<string, decimal>? rates)
     {
         if (rates == null || rates.Count == 0) return null;
@@ -247,7 +247,7 @@ public partial class GlBook
     }
 
     // ---------- tax entries ----------
-    /// A tax entry's 税基 / 税额 / 不可抵扣税额 in parallel currencies: each translated by itself as a G/L line in `cur` dated
+    /// A tax entry's tax base / tax amount / non-deductible tax in parallel currencies: each translated by itself as a G/L line in `cur` dated
     /// `posting` would be (so a tax amount agrees with its tax account's line), from the amounts in `cur` or from LCY as each
     /// currency's setup says, at the posting date's or the document date's rate.
     (Dictionary<int, decimal>? Base, Dictionary<int, decimal>? Amount, Dictionary<int, decimal>? NonDeductible) VatParallel(
@@ -313,7 +313,7 @@ public partial class GlBook
     // ---------- customer / vendor entries ----------
     static decimal DtlPar(DtlEntry x, int slot) => x.Parallel?.GetValueOrDefault(slot) ?? 0;
 
-    /// 剩余金额 in a parallel currency (the sum of the detailed entries), all or up to a date.
+    /// Remaining amount in a parallel currency (the sum of the detailed entries), all or up to a date.
     public decimal ParRemaining(CvEntry e, int slot, DateTime? asOf = null) =>
         DtlOf(e).Where(x => asOf == null || x.Date <= asOf).Sum(x => DtlPar(x, slot));
 
@@ -395,7 +395,7 @@ public partial class GlBook
     void Backfill(ParallelCurrency p)
     {
         var s = p.Slot;
-        // 整表扫描（剩余）：新增平行币种要给全部历史补金额。
+        // Full table scan (remaining): adding a parallel currency must fill in amounts for all the history.
         var original = Entries.ScanAll().ToList();
         // 1. Lines: translated, a reversal mirrored, a valuation 0; closings come last.
         foreach (var e in original)
@@ -428,7 +428,7 @@ public partial class GlBook
             rounding[g.Key] = made;
         }
         // 3. Year-end closings: what each year's income statement accounts hold in the new currency, into retained earnings.
-        // A year closed more than once (补结): a later closing counts what the year's earlier closings (already filled in) took out.
+        // A year closed more than once (closed again): a later closing counts what the year's earlier closings (already filled in) took out.
         foreach (var g in original.Where(e => e.Closing).GroupBy(e => e.RegisterNo).OrderBy(g => g.First().Date).ThenBy(g => g.Key))
         {
             var date = g.First().Date;
@@ -501,7 +501,7 @@ public partial class GlBook
     }
 
     // ---------- reports ----------
-    /// 平行币种试算平衡: each posting account's opening balance, debits, credits and closing balance in a parallel currency.
+    /// Parallel currency trial balance: each posting account's opening balance, debits, credits and closing balance in a parallel currency.
     public List<ParallelBalanceRow> ParallelTrialBalance(int slot, DateTime from, DateTime to)
     {
         ParallelOf(slot);

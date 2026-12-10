@@ -176,7 +176,7 @@ public partial class GlBook
         return new InventoryRevalResult(doc.No, reg.No, preview, veNos);
     });
 
-    /// 冲销 of a posted 存货重估: a revaluation document applied to it, with on each entry it revalued a revaluation value entry of
+    /// Reversal of a posted inventory revaluation: a revaluation document applied to it, with on each entry it revalued a revaluation value entry of
     /// the opposite amount (same accounts, valuation date and unit cost), and its G/L mirrored (inventory / the variance account it
     /// used). Adjust Cost carries it on to what was sold since. Refused for a standard-cost item (the standard cost it replaced
     /// was not kept) and while a later revaluation of the item stands (it was worked out on top of this one).

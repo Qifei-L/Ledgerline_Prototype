@@ -2,76 +2,76 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 发票草稿 (BC: Sales Invoice / Purchase Invoice before posting): the accountant enters an invoice, it is saved as a draft
+// Invoice draft (BC: Sales Invoice / Purchase Invoice before posting): the accountant enters an invoice, it is saved as a draft
 // while typing (lines may still lack an item, account, quantity or price), edited, then posted. Posting goes through the
 // existing invoice postings unchanged, so there stays one way to post an invoice:
-//   商品行、附加费行 → GlOps.Post with a "sale" / "purchase" DocReq (the 销售发票 / 采购发票 the API and MCP post);
-//   科目行 → GlBook.PostBill with a BillReq (费用发票 / 费用账单).
-// A purchase invoice may mix 商品行、附加费行 and 科目行: it then posts through GlOps.Post, its 科目行 posted as a purchase debit
-// note's G/L account lines are; so does a purchase invoice whose 科目行 include a negative amount. A sales invoice keeps 科目行 on their own.
-// 附加费行 (BC: Charge (Item)) only on a purchase invoice: the existing charge posting (InventoryCostOps.ChargeLine) takes
+//   item lines, additional fee lines -> GlOps.Post with a "sale" / "purchase" DocReq (the sales invoice / purchase invoice the API and MCP post);
+//   account lines -> GlBook.PostBill with a BillReq (expense invoice / expense bill).
+// A purchase invoice may mix item lines, additional fee lines and account lines: it then posts through GlOps.Post, its account lines posted as a purchase debit
+// note's G/L account lines are; so does a purchase invoice whose account lines include a negative amount. A sales invoice keeps account lines on their own.
+// Additional fee lines (BC: Charge (Item)) only on a purchase invoice: the existing charge posting (InventoryCostOps.ChargeLine) takes
 // purchase invoices / purchase debit notes only, and assigns to posted purchase receipts / invoices, not to this invoice's own lines.
 // The draft keeps its own number (SID- / PID-); the posted invoice gets its own number from the posting.
 
 public enum InvoiceDraftStatus { Open, Posted }
 
-/// 发票草稿：往来方、日期、到期日（空 = 按往来方的付款条件）、仓库、币种、外部单据号、备注和行。
+/// Invoice draft: party, date, due date (empty = per the party's payment terms), warehouse, currency, external document no., remarks and lines.
 public class InvoiceDraft
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public OrderSide Side { get; set; }
-    /// 0 = 还没选往来方。
+    /// 0 = no party picked yet.
     public int ContactId { get; set; }
     public DateTime Date { get; set; }
-    /// 单据日期（空 = 过账日期）：到期日、付款折扣日期从它算。
+    /// Document date (empty = posting date): the due date and payment discount date count from it.
     public DateTime? DocumentDate { get; set; }
     public DateTime? DueDate { get; set; }
-    /// 汇率 typed on the draft (foreign currency only; null = the rate table's on the posting date).
+    /// Exchange rate typed on the draft (foreign currency only; null = the rate table's on the posting date).
     public decimal? CurrencyRate { get; set; }
-    /// 平行币种汇率 typed on the draft: 币种 → 1 本位币 = ? 该币种（null / 没有的币种 = 汇率表里换算日期那天的）。
+    /// Parallel currency rates typed on the draft: currency -> 1 local currency = ? of that currency (null / a currency not there = the rate table's on the translation date).
     public Dictionary<string, decimal>? ParallelRates { get; set; }
-    /// 价格含税：行上的单价 / 金额含税，过账时倒算出税（false = 不含税）。
+    /// Prices including tax: the unit price / amount on a line include tax, and the tax is worked back out at posting (false = excluding tax).
     public bool PricesIncludeTax { get; set; }
-    /// 销售员 / 采购员代码（空 = 没有）。
+    /// Salesperson / purchaser code (empty = none).
     public string? Salesperson { get; set; }
-    /// 地址快照：收货地址 / 开票地址（采购：收货地址 / 供应商地址）。
+    /// Address snapshot: ship-to address / invoice address (purchases: ship-to address / vendor address).
     public DocAddress? ShipTo { get; set; }
     public DocAddress? BillTo { get; set; }
     public int LocationId { get; set; }
-    /// 币种: blank = LCY.
+    /// Currency: blank = LCY.
     public string Currency { get; set; } = "";
     public string ExtDocNo { get; set; } = "";
     public string Comment { get; set; } = "";
-    /// 原因代码、增值税日期（空 = 过账日期）、付款条件（空 = 往来方卡片上的）、部门、项目（行上没填的过账时用它们）。
+    /// Reason code, VAT date (empty = posting date), payment terms (empty = the party card's), department, project (used at posting by lines that did not fill them in).
     public string? ReasonCode { get; set; }
     public DateTime? VatDate { get; set; }
     public string? PaymentTerms { get; set; }
     public string? Dept { get; set; }
     public string? Project { get; set; }
-    /// BC 发票上有的四项，只记在单据上、不影响过账：付款方式、运输方式、承运商（代码，空 = 没有）、运单号。
+    /// Four items that BC invoices have, recorded on the document only and not affecting posting: payment method, shipment method, shipping agent (code, empty = none), tracking number.
     public string? PaymentMethod { get; set; }
     public string? ShipmentMethod { get; set; }
     public string? ShippingAgent { get; set; }
     public string? PackageTrackingNo { get; set; }
-    /// 整单折扣 %（BC: Invoice Discount %；0 = 没有）：在行折扣之后再打一次，只对商品行、附加费行算，科目行不算（BC 的默认）。
-    /// 过账时并进每行的折扣 % 里（见 PostRequest），过账本身不改。
+    /// Invoice discount % (BC: Invoice Discount %; 0 = none): applied once more after the line discount, only for item lines and additional fee lines, not account lines (BC's default).
+    /// At posting it is merged into each line's discount % (see PostRequest), posting itself is not changed.
     public decimal InvoiceDiscountPct { get; set; }
-    /// 只对这张发票改的一般业务过账组、客户 / 供应商过账组（null = 往来方卡片上的）。
+    /// Gen. business posting group and customer / vendor posting group changed only for this invoice (null = the party card's).
     public string? GenBus { get; set; }
     public string? PartyGroup { get; set; }
     public InvoiceDraftStatus Status { get; set; }
-    /// 过账出的发票单号（未过账时为空）。
+    /// The invoice number it posted (empty while unposted).
     public string PostedDocNo { get; set; } = "";
-    /// 更正自: the posted invoice / bill this draft corrects (its posting first 冲销es it); null = an ordinary draft.
+    /// Corrected from: the posted invoice / bill this draft corrects (its posting first reverses it); null = an ordinary draft.
     public string? CorrectsDocNo { get; set; }
     public List<InvoiceDraftLine> Lines { get; set; } = new();
 }
 
-/// 发票草稿的一行：商品行（商品、数量、单价）、附加费行（商品附加费、数量、单价、分摊方式、分摊到的收货单 / 发票）
-/// 或科目行（会计选的科目、金额，可以是负数）；税由会计在行上选（不选 = 不带税）。
+/// One line of an invoice draft: an item line (item, quantity, unit price), an additional fee line (item charge, quantity, unit price, allocation method, the receipts / invoices allocated to)
+/// or an account line (the account the accountant picked, amount, may be negative); the tax is picked on the line by the accountant (not picked = no tax).
 public class InvoiceDraftLine
 {
     public int LineNo { get; set; }
@@ -79,16 +79,16 @@ public class InvoiceDraftLine
     public string LineType { get; set; } = "Item";
     public int ItemId { get; set; }
     public int AccountId { get; set; }
-    /// 附加费行的商品附加费编号（没选为空）。
+    /// The item charge no. of an additional fee line (empty if not picked).
     public string? ChargeNo { get; set; }
-    /// 附加费行分摊到的已过账采购收货单 / 采购发票单号（会计选的）。
+    /// The posted purchase receipt / purchase invoice numbers (picked by the accountant) the additional fee line is allocated to.
     public List<string> AssignToDocs { get; set; } = new();
-    /// 附加费行的分摊方式（None = 没选）。
+    /// The allocation method of an additional fee line (None = not picked).
     public ChargeAssignMethod AssignMethod { get; set; }
     public string Description { get; set; } = "";
     public decimal Qty { get; set; }
     public decimal UnitPrice { get; set; }
-    /// 行折扣 %（商品行、附加费行；0 = 没有）：Amount = 数量 × 单价 × (1 − 折扣 %)。
+    /// Line discount % (item lines, additional fee lines; 0 = none): Amount = quantity x unit price x (1 - discount %).
     public decimal LineDiscountPct { get; set; }
     public decimal Amount { get; set; }
     public List<int> TaxIds { get; set; } = new();
@@ -97,14 +97,14 @@ public class InvoiceDraftLine
     public DateTime? Expiry { get; set; }
     public string? Dept { get; set; }
     public string? Project { get; set; }
-    /// 全额税行的税基（空 = 不另给）。
+    /// Tax base of a full-amount tax line (empty = not given separately).
     public decimal? VatBaseAmount { get; set; }
-    /// 从已过账的采购收货单（采购发票）/ 销售发货单（销售发票）带入的商品行：来源单号和它的第几行（空 = 不是带入的）。
+    /// Item lines brought in from a posted purchase receipt (purchase invoice) / sales shipment (sales invoice): the source document number and its line number (empty = not brought in).
     public string? SourceDocNo { get; set; }
     public int? SourceLineNo { get; set; }
-    /// 附加费行「逐条分摊」：每条入库商品分类账分录分多少数量。
+    /// "Entry-by-entry allocation" of an additional fee line: how much quantity goes to each inbound item ledger entry.
     public List<AssignReq> Assignments { get; set; } = new();
-    /// 递延：会计在行上选的递延模板代码（空 = 不递延），和行上改的开始日期、期数（空 = 按模板）。过账时整张递延计划一次过完。
+    /// Deferral: the deferral template code the accountant picked on the line (empty = no deferral), and the start date and number of periods changed on the line (empty = per template). At posting the whole deferral schedule is posted in one go.
     public string? DeferralCode { get; set; }
     public DateTime? DeferralStart { get; set; }
     public int? DeferralPeriods { get; set; }
@@ -116,8 +116,8 @@ public partial class BcMaster
     public Ledgerline.Domain.Tables.IInvoiceDraftTable InvoiceDrafts { get; set; } = new Ledgerline.Domain.Tables.MemInvoiceDraftTable();
 }
 
-/// SourceDoc / SourceLine：从已过账收货单 / 发货单的第几行带入；VatBaseAmount：全额税行的税基；Assignments：附加费逐条分摊。
-/// Deferral：递延模板代码（空 = 不递延）；DeferralStart / DeferralPeriods：行上改的开始日期、期数（空 = 按模板）。
+/// SourceDoc / SourceLine: which line of a posted receipt / shipment it was brought in from; VatBaseAmount: tax base of a full-amount tax line; Assignments: entry-by-entry allocation of an additional fee.
+/// Deferral: deferral template code (empty = no deferral); DeferralStart / DeferralPeriods: the start date and number of periods changed on the line (empty = per template).
 public record InvoiceDraftLineReq(string? LineType = null, string? Item = null, string? Account = null, string? Description = null,
     decimal? Qty = null, decimal? UnitPrice = null, decimal? Amount = null, List<string>? Taxes = null,
     string? Lot = null, string? Serial = null, DateTime? Expiry = null, string? Dept = null, string? Project = null,
@@ -125,7 +125,7 @@ public record InvoiceDraftLineReq(string? LineType = null, string? Item = null, 
     decimal? VatBaseAmount = null, string? SourceDoc = null, int? SourceLine = null, List<AssignReq>? Assignments = null,
     decimal? LineDiscountPct = null, string? Deferral = null, DateTime? DeferralStart = null, int? DeferralPeriods = null);
 
-/// 发票草稿保存：Side = sales / purchase；往来方、行可以先空着，过账时才查。PaymentTermsCode 空 = 往来方卡片上的付款条件。
+/// Save an invoice draft: Side = sales / purchase; the party and lines may be left empty and are checked at posting. PaymentTermsCode empty = the payment terms on the party card.
 public record InvoiceDraftReq(string Side, string? Contact = null, DateTime? Date = null, DateTime? DueDate = null, string? Location = null,
     string? CurrencyCode = null, string? ExternalDocNo = null, string? Comment = null, List<InvoiceDraftLineReq>? Lines = null,
     string? ReasonCode = null, DateTime? VatDate = null, string? PaymentTermsCode = null, string? Dept = null, string? Project = null,
@@ -136,12 +136,12 @@ public record InvoiceDraftReq(string Side, string? Contact = null, DateTime? Dat
 
 public static class InvoiceDraftOps
 {
-    /// 一行过账用的折扣 %：行折扣之后再打整单折扣（商品行、附加费行）。没有整单折扣时就是行折扣本身。
+    /// The discount % a line posts with: the invoice discount applied after the line discount (item lines, additional fee lines). Without an invoice discount it is the line discount itself.
     public static decimal EffectiveDiscPct(InvoiceDraft d, InvoiceDraftLine l) =>
         d.InvoiceDiscountPct == 0 || l.LineType == "Account" ? l.LineDiscountPct
         : 100 - (100 - l.LineDiscountPct) * (100 - d.InvoiceDiscountPct) / 100;
 
-    /// 整单折扣折掉的金额（单据币种）：各商品行、附加费行打整单折扣前后的差。
+    /// The amount taken off by the invoice discount (document currency): the difference of each item line and additional fee line before and after the invoice discount.
     public static decimal InvoiceDiscountAmount(GlBook gl, InvoiceDraft d) =>
         d.InvoiceDiscountPct == 0 ? 0 : d.Lines.Where(l => l.LineType != "Account")
             .Sum(l => l.Amount - GlBook.LineAmount(l.Qty, l.UnitPrice, EffectiveDiscPct(d, l), gl.DecimalsOf(d.Currency)));
@@ -168,10 +168,10 @@ public static class InvoiceDraftOps
         return d;
     }
 
-    /// 保存草稿：no 空 = 新建，否则改这张未过账的草稿。往来方、商品、科目、数量、单价、金额都可以先空着（页面边填边存）；
-    /// 填了的要认得出来（往来方是这一边的、商品没冻结、附加费、科目和税种存在）。数量、单价不能是负数；科目行的金额可以是负数
-    /// （比如把已记的费用转进商品成本），过账时由过账去查。商品行没填单价时按价格表取默认价（和贷项通知单一样）；
-    /// 科目、税种、附加费的分摊方式和分摊到的单据从不默认。
+    /// Save a draft: no empty = create, otherwise change this unposted draft. The party, item, account, quantity, unit price and amount may all be empty at first (the page saves as it is filled in);
+    /// what is filled in must be recognizable (the party is of this side, the item is not blocked, the additional fee, account and tax code exist). Quantity and unit price may not be negative; the amount of an account line may be negative
+    /// (for example moving an expense already recorded into item cost), which is checked by posting. An item line without a unit price takes the default price from the price list (as for credit memos);
+    /// the account, tax code, allocation method of additional fees and the documents allocated to are never defaulted.
     public static InvoiceDraft SaveDraft(GlBook gl, string? no, InvoiceDraftReq r)
     {
         var m = gl.M;
@@ -201,7 +201,7 @@ public static class InvoiceDraftOps
         if (reason != null && m.ReasonCodes.All(x => x.Code != reason)) throw new ArgumentException(L.T("Reason code not found: {0}", reason));
         var terms = string.IsNullOrWhiteSpace(r.PaymentTermsCode) ? null : r.PaymentTermsCode.Trim();
         if (terms != null) gl.Terms(terms);
-        // 付款方式、运输方式、承运商：填了的要是设置里有的代码。
+        // Payment method, shipment method, shipping agent: what is filled in must be a code that exists in setup.
         static string? Pick<T>(string? code, IEnumerable<T> list, Func<T, string> key, string what)
         {
             if (string.IsNullOrWhiteSpace(code)) return null;
@@ -234,7 +234,7 @@ public static class InvoiceDraftOps
                 Project = string.IsNullOrWhiteSpace(l.Project) ? null : l.Project.Trim(),
                 VatBaseAmount = l.VatBaseAmount
             };
-            // 递延：模板要存在；能不能递延（库存商品、附加费、全额税行不能）过账时才查。
+            // Deferral: the template must exist; whether it can be deferred (inventory items, additional fees and full-amount tax lines cannot) is only checked at posting.
             (line.DeferralCode, line.DeferralStart, line.DeferralPeriods) = DeferralOps.LineChoice(m, l.Deferral, l.DeferralStart, l.DeferralPeriods, n);
             if (type == "Account")
             {
@@ -265,7 +265,7 @@ public static class InvoiceDraftOps
             }
             else if (!string.IsNullOrWhiteSpace(l.SourceDoc))
             {
-                // 从收货单 / 发货单带入：商品、批号 / 序列号跟着来源行，数量、单价、税、说明、部门、项目可以改；还剩多少没开票过账时查。
+                // Brought in from a receipt / shipment: the item and lot / serial follow the source line, and quantity, unit price, tax, description, department and project can be changed; how much is still not invoiced is checked at posting.
                 var (src, srcLine) = SourceLine(gl, side, l.SourceDoc.Trim(), l.SourceLine ?? 1);
                 line.SourceDocNo = src.No;
                 line.SourceLineNo = l.SourceLine ?? 1;
@@ -294,8 +294,8 @@ public static class InvoiceDraftOps
             lines.Add(line);
         }
 
-        // 过账组：和卡片上一样 = 不记（照卡片）；还没选往来方时原样记下，过账时再查。客户 / 供应商过账组改了才查备选组
-        // （原来就记着的不再挡，免得这张草稿别的地方都存不了）。先查完再动草稿。
+        // Posting group: the same as on the card = not recorded (follow the card); when no party is picked yet it is recorded as it is and checked at posting. The alternative groups are checked only when the customer / vendor posting group is changed
+        // (one already recorded no longer blocks it, so as not to make everything else on this draft unsavable). All is checked first before the draft is touched.
         string? gBus, gParty;
         if (m.ContactById(contactId) is { } pc)
         {
@@ -344,7 +344,7 @@ public static class InvoiceDraftOps
         return (doc, line);
     }
 
-    /// 还没开票的已过账收货行（采购）/ 发货行（销售）：这个往来方的，按单据、行号；每行剩多少没开票，扣掉别的未过账发票草稿已经带入的数量。
+    /// Posted receipt lines not yet invoiced (purchases) / shipment lines (sales): this party's, by document and line number; how much of each line is left not invoiced, minus the quantity already brought in by other unposted invoice drafts.
     public static List<(GlDoc Doc, int LineNo, GlLine Line, decimal Open)> OpenSourceLines(GlBook gl, OrderSide side, int contactId, string? exceptDraftNo)
     {
         var kind = side == OrderSide.Purchase ? GlKind.PurchaseReceipt : GlKind.SalesShipment;
@@ -364,7 +364,7 @@ public static class InvoiceDraftOps
         return list;
     }
 
-    /// 这张草稿过账时走哪条路：true = 费用发票 / 费用账单（只有科目行，PostBill），false = 商品发票（GlOps.Post）。
+    /// Which route this draft takes at posting: true = expense invoice / expense bill (only account lines, PostBill), false = item invoice (GlOps.Post).
     public static bool PostsAsBill(InvoiceDraft d) =>
         !d.Lines.Any(l => l.LineType is "Item" or "Charge") && !(d.Side == OrderSide.Purchase && d.Lines.Any(l => l.LineType == "Account" && l.Amount < 0));
 
@@ -403,14 +403,14 @@ public static class InvoiceDraftOps
         return d;
     }
 
-    /// 过账前要查的（保存草稿时不查），然后得出过账用的请求：
-    ///   销售发票：商品行 → 销售发票（DocReq，交给 GlOps.Post）；全是科目行 → 费用发票（BillReq，交给 GlBook.PostBill）；
-    ///     科目行和商品行混在一张上不能过账（销售发票在 GlBook.Post 上不收科目行）。
-    ///   采购发票：有商品行 / 附加费行，或有负数科目行 → 采购发票（DocReq，交给 GlOps.Post，科目行按采购借项通知单的科目行过账）；
-    ///     全是科目行且都是正数 → 费用账单（BillReq，交给 GlBook.PostBill，和以前一样）。
-    /// 附加费行的分摊方式、分摊到的单据原样交给 GlOps.Post，由它去查。用于过账前的审批检查和过账本身。
-    /// 科目行过账用的科目：会计选的那个。全额税行（行上的税是全额税）不另选科目——整行金额都是税，过账只记到税种自己的科目，
-    /// 行上的科目不会被记账——这时用税种自己的科目（销售 / 采购各自的），只为过账请求上有一个科目。都没有 = 0。
+    /// What is checked before posting (not when saving a draft), and then the request used for posting is worked out:
+    ///   Sales invoice: item lines -> sales invoice (DocReq, handed to GlOps.Post); all account lines -> expense invoice (BillReq, handed to GlBook.PostBill);
+    ///     account lines mixed with item lines cannot post (a sales invoice does not take account lines on GlBook.Post).
+    ///   Purchase invoice: with item lines / additional fee lines, or a negative account line -> purchase invoice (DocReq, handed to GlOps.Post, account lines posted like the account lines of a purchase debit note);
+    ///     all account lines and all positive -> expense bill (BillReq, handed to GlBook.PostBill, as before).
+    /// The allocation method of additional fee lines and the documents allocated to are handed to GlOps.Post as they are, and it checks them. Used for the approval check before posting and for posting itself.
+    /// The account used for posting an account line: the one the accountant picked. A full-amount tax line (the tax on the line is a full-amount tax) does not pick another account - the whole line amount is tax, and posting only records to the tax's own account,
+    /// the account on the line is not posted - then the tax's own account (the sales / purchase one) is used, only so that the posting request has an account. If there is none = 0.
     static int LineAccountId(BcMaster m, InvoiceDraft d, InvoiceDraftLine l)
     {
         if (l.AccountId != 0) return l.AccountId;
@@ -438,7 +438,7 @@ public static class InvoiceDraftOps
                 List<string> Taxes() => l.TaxIds.Select(id => m.Tax(id)?.Code ?? throw new ArgumentException(L.T("Line {0}: the tax type no longer exists", l.LineNo))).ToList();
                 if (l.LineType == "Account")
                 {
-                    // 采购发票上的科目行（只有采购走到这里）：会计选的科目、金额（可以是负数）、税、部门 / 项目、说明。
+                    // An account line on a purchase invoice (only purchases come here): the account the accountant picked, amount (may be negative), tax, department / project, description.
                     var accId = LineAccountId(m, d, l);
                     if (accId == 0) throw new ArgumentException(L.T("Line {0}: select an account", l.LineNo));
                     var code = m.Code(accId) ?? throw new ArgumentException(L.T("Line {0}: the account no longer exists", l.LineNo));
@@ -465,7 +465,7 @@ public static class InvoiceDraftOps
                 if (l.UnitPrice <= 0) throw new ArgumentException(L.T("Line {0}: unit price of {1} must be greater than 0", l.LineNo, item.Name));
                 if (l.SourceDocNo != null)
                 {
-                    // 从收货 / 发货行开票：GlOps.Post 引用来源行（不再出入库），还剩多少没开票由它查。
+                    // Invoicing from receipt / shipment lines: GlOps.Post refers to the source line (no more stock in / out), and how much is still not invoiced is checked by it.
                     var purchase2 = d.Side == OrderSide.Purchase;
                     if (purchase2 && l.VatBaseAmount != null) throw new ArgumentException(L.T("Line {0} was brought in from a receipt: a tax base cannot be entered separately", l.LineNo));
                     lines.Add(new LineReq(item.Name, l.Qty, l.UnitPrice, null, null, 0, 0, l.Description == "" ? null : l.Description,
@@ -487,7 +487,7 @@ public static class InvoiceDraftOps
         }
         if (d.InvoiceDiscountPct != 0)
             throw new ArgumentException(L.T("{0} has only account lines: the invoice discount applies only to item lines and item charge lines; remove the invoice discount", d.No));
-        // 只有科目行的发票过账成费用发票 / 费用账单：它按往来方卡片上的付款条件、不带增值税日期（PostBill 不收这两项）。
+        // An invoice with only account lines posts as an expense invoice / expense bill: it uses the payment terms on the party card and carries no VAT date (PostBill does not take these two).
         if (d.PaymentTerms != null && d.PaymentTerms != c.PaymentTerms)
             throw new ArgumentException(L.T("{0} has only account lines: this kind of invoice is posted with the payment terms on the {1} card ({2}); other payment terms cannot be chosen; to change the term, enter a due date", d.No, who, (c.PaymentTerms == "" ? L.T("None") : c.PaymentTerms)));
         if (d.VatDate != null && d.VatDate != d.Date)
@@ -510,8 +510,8 @@ public static class InvoiceDraftOps
             ParallelRates: d.ParallelRates, PartyGroup: d.PartyGroup));
     }
 
-    /// 过账：商品发票经 GlOps.Post，费用发票 / 账单经 GlBook.PostBill（都不改）。asBill = 调用方按哪条路准备的（审批、审计）；
-    /// 两次之间草稿被改成另一种时拒绝，请重新过账。
+    /// Post: item invoices go through GlOps.Post, expense invoices / bills through GlBook.PostBill (neither changed). asBill = which route the caller prepared (approval, audit);
+    /// if the draft was changed to the other kind between the two, it is refused and must be posted again.
     public static InvoiceDraft PostDraft(GlBook gl, string no, bool asBill)
     {
         var m = gl.M;
@@ -527,8 +527,8 @@ public static class InvoiceDraftOps
         return d;
     }
 
-    /// 按过账请求过账（GlOps.Post / GlBook.PostBill 都不改），再把这张草稿上选了递延的行的整张递延计划一次过完（GlBook.PostDeferrals）；
-    /// 一起成功或一起不过账。过账和过账前的预览都走这里，预览里就能看到递延分录。
+    /// Post by the posting request (neither GlOps.Post / GlBook.PostBill is changed), then post in one go the whole deferral schedule of the lines of this draft that picked a deferral (GlBook.PostDeferrals);
+    /// they succeed together or none is posted. Posting and the preview before posting both go through here, so the deferral entries can be seen in the preview.
     public static GlDoc PostWithDeferrals(GlBook gl, InvoiceDraft d, DocReq? doc, BillReq? bill) => gl.Atomic(() =>
     {
         var posted = doc != null ? GlOps.Post(gl, doc) : gl.PostBill(bill!);

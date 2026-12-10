@@ -7,7 +7,7 @@ public record TrackReq(string? Lot = null, string? Serial = null, DateTime? Expi
 
 public record TrackPart(decimal Qty, string? Lot, string? Serial, DateTime? Expiry);
 
-/// 追踪 (Item Tracking): lots and serials on item ledger entries.
+/// Tracking (Item Tracking): lots and serials on item ledger entries.
 public partial class GlBook
 {
     /// Quantity on hand for a lot / serial (optionally at one location).

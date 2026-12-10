@@ -2,7 +2,7 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// 存货功能开关: parts of 存货 a book can leave off, from simple use (one warehouse, moving average, quantity adjustments)
+/// Inventory feature switches: parts of inventory a book can leave off, from simple use (one warehouse, moving average, quantity adjustments)
 /// to the full set. Off = new use is refused; data already there stays. A feature that data still uses can't be turned off.
 public enum InvFeature { MultiLocation, ItemTracking, Variants, MultiUom, ItemCharges, CostingMethods, Revaluation, PhysCount, Planning }
 
@@ -23,7 +23,7 @@ public static class InvFeatureText
 
     public static InvFeature ParseFeature(string s) => FeatureSwitches.Parse<InvFeature>(s, Text, L.T("Inventory"));
 
-    /// The features a level turns on. 简单: none. 标准: 多仓库、多计量单位、附加费、实物盘点. 完整: all.
+    /// The features a level turns on. Simple: none. Standard: multiple warehouses, multiple units of measure, additional fees, physical counts. Full: all.
     public static HashSet<InvFeature> On(FeatureLevel l) => l switch
     {
         FeatureLevel.Simple => [],
@@ -34,7 +34,7 @@ public static class InvFeatureText
 
 public partial class BcMaster
 {
-    /// 存货功能开关: the features turned off in this book (none listed = all on).
+    /// Inventory feature switches: the features turned off in this book (none listed = all on).
     public List<InvFeature> InvFeaturesOff { get; set; } = new();
     public bool InvFeatureOn(InvFeature f) => !InvFeaturesOff.Contains(f);
 
@@ -45,16 +45,16 @@ public partial class BcMaster
             throw new Ledgerline.Domain.Platform.ValidationDomainException(L.T("Inventory setup does not have \"{0}\" on (turn it on under Inventory setup · Feature switches)", f.Text()));
     }
 
-    /// The level the switches match, or 自定义.
+    /// The level the switches match, or Custom.
     public FeatureLevel CurrentInvLevel => FeatureSwitches.LevelOf<InvFeature>(InvFeaturesOff, InvFeatureText.On);
 
     /// Writes a level's switches with no checks: for a new book, before it has data.
     public void WriteInvLevel(FeatureLevel l) => InvFeaturesOff = FeatureSwitches.OffAt<InvFeature>(l, InvFeatureText.On);
 
-    /// 多仓库 off and the book has exactly one warehouse: that one, used when a document names none.
+    /// Multiple warehouses off and the book has exactly one warehouse: that one, used when a document names none.
     public int SingleLocationId => !InvFeatureOn(InvFeature.MultiLocation) && Locations.Count == 1 ? Locations[0].Id : 0;
 
-    /// 多种成本方法 off: only 移动平均.
+    /// Multiple costing methods off: only moving average.
     public void CheckCosting(CostingMethod c, string what)
     {
         if (c != CostingMethod.Average && !InvFeatureOn(InvFeature.CostingMethods))
@@ -62,7 +62,7 @@ public partial class BcMaster
                 L.T("Inventory setup does not have \"{0}\" on: {1} can only use average cost, not {2}", InvFeature.CostingMethods.Text(), what, c.Text()));
     }
 
-    /// 批号 / 序列号 off: no tracking code.
+    /// Lot / serial numbers off: no tracking code.
     public void CheckTracking(TrackingCode t, string what)
     {
         if (t != TrackingCode.None && !InvFeatureOn(InvFeature.ItemTracking))

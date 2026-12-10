@@ -2,46 +2,46 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 价值分录（Value Entry）。No = 位置。
+/// Value Entry. No = position.
 public interface IValueTable : IAppendTable<ValueEntry>
 {
     ValueEntry Get(int no);
-    /// 某条商品分类账分录的价值分录，按 No 排。
+    /// The value entries of one item ledger entry, ordered by No.
     IReadOnlyList<ValueEntry> OfIle(int ileNo);
-    /// 属于这些商品分类账分录，或属于这个单号的价值分录。
+    /// The value entries that belong to these item ledger entries, or to this document number.
     IReadOnlyList<ValueEntry> OfIlesOrDoc(HashSet<int> ileNos, string docNo);
     IReadOnlyList<ValueEntry> OfDocNo(string docNo);
     IReadOnlyList<ValueEntry> OfDocNos(ICollection<string> docNos);
-    /// 某商品的价值分录，可限日期（含两端）。
+    /// The value entries of an item, the date may be limited (both ends included).
     IReadOnlyList<ValueEntry> OfItem(int itemId, DateTime? from = null, DateTime? to = null);
-    /// 重估分录（日期 ≤ upTo），可限商品（null = 全部）。
+    /// Revaluation entries (date <= upTo), the item may be limited (null = all).
     IReadOnlyList<ValueEntry> Revaluations(ICollection<int>? itemIds, DateTime? upTo);
-    /// 日期 ≤ asOf。
+    /// Date <= asOf.
     IReadOnlyList<ValueEntry> UpTo(DateTime asOf);
-    /// 估值日期 ≤ asOf。
+    /// Valuation date <= asOf.
     IReadOnlyList<ValueEntry> UpToValuation(DateTime asOf);
-    /// 日期在 [from, to]。
+    /// Date within [from, to].
     IReadOnlyList<ValueEntry> Between(DateTime from, DateTime to);
-    /// 附加费价值分录（有附加费编号、不是调整），可限日期。
+    /// Item charge value entries (with an item charge no., not adjustments), the date may be limited.
     IReadOnlyList<ValueEntry> Charged(DateTime? from, DateTime? to);
     bool AnyOfCharge(string chargeNo);
-    /// 调整成本产生的价值分录，可限商品。
+    /// Value entries produced by Adjust Cost, the item may be limited.
     IReadOnlyList<ValueEntry> Adjustments(int? itemId);
-    /// 价值列表页的筛选：属于这些商品分类账分录（null = 不限），或单号等于 orDocNo；再按商品、附加费、日期。
+    /// The filter of the value list page: belonging to these item ledger entries (null = no limit), or whose document number equals orDocNo; then by item, additional fee, date.
     IReadOnlyList<ValueEntry> Filter(HashSet<int>? ileNos, string? orDocNo, int? itemId, string? chargeNo, DateTime? from, DateTime? to);
-    /// 某商品第一条有数量的直接成本分录。
+    /// The first direct cost entry with a quantity of an item.
     ValueEntry? FirstDirectWithQty(int itemId);
-    /// 每个商品的金额合计（不含差异分录）。
+    /// The amount total of each item (not including variance entries).
     Dictionary<int, decimal> AmountByItem();
-    /// 每条商品分类账分录的已开票数量合计（只含有已开票数量的），可限日期。
+    /// The invoiced quantity total of each item ledger entry (only those with an invoiced quantity), the date may be limited.
     Dictionary<int, decimal> InvoicedQtyByIle(DateTime? asOf);
-    /// 价值分录上出现过的存货科目（去重、按首次出现，含 0）。
+    /// The inventory accounts that appear on value entries (distinct, in order of first appearance, including 0).
     List<int> InvAccounts();
-    /// 每（商品分类账分录、存货科目）的金额合计，不含差异分录；itemIds 不为 null 时只算这些商品的。（成本调整的实际过账额）
+    /// The amount total of each (item ledger entry, inventory account), not including variance entries; when itemIds is not null only those items' are counted. (the actual posted amount of cost adjustment)
     Dictionary<(int Ile, int Acc), decimal> ActualByIleAccount(ICollection<int>? itemIds);
-    /// 这些商品分类账分录的成本合计、预期成本合计（只含不为 0 的）、已开票数量合计（只含不为 0 的），按分录号。
+    /// The cost total, expected cost total (only those not 0) and invoiced quantity total (only those not 0) of these item ledger entries, by entry number.
     (Dictionary<int, decimal> Cost, Dictionary<int, decimal> Expected, Dictionary<int, decimal> Invoiced) SumsByIle(ICollection<int> ileNos);
-    /// 这些商品的分录上直接过账的成本（直接成本 + 间接成本，不含调整）和其中的间接成本，按商品分类账分录号（成本重放用，不必读整张表）。
+    /// The cost posted directly on the entries of these items (direct cost + indirect cost, not including adjustments) and the indirect cost among it, by item ledger entry number (used by cost replay, without reading the whole table).
     (Dictionary<int, decimal> Direct, Dictionary<int, decimal> Indirect) DirectCostsOf(ICollection<int> itemIds);
 }
 

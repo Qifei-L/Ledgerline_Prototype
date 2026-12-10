@@ -5,12 +5,12 @@ namespace Ledgerline.Domain.GeneralLedger;
 
 public enum PhysCountStatus { Open, Posted }
 
-/// 实物盘点单 (BC: Phys. Inventory Journal). Calculate fills each line's 账面数量 (Qty. (Calculated)) as of the count date;
-/// 实盘数量 (Qty. (Phys. Inventory)) starts equal to it and is overwritten by the count. Posting writes one inventory
+/// Physical count (BC: Phys. Inventory Journal). Calculate fills each line's book quantity (Qty. (Calculated)) as of the count date;
+/// counted quantity (Qty. (Phys. Inventory)) starts equal to it and is overwritten by the count. Posting writes one inventory
 /// adjustment document for the differences.
 public class PhysCount
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
@@ -19,11 +19,11 @@ public class PhysCount
     public PhysCountStatus Status { get; set; }
     /// The adjustment document the count posted (blank while open, or when nothing differed).
     public string PostedDocNo { get; set; } = "";
-    /// 原因代码、部门、项目：带到盘点生成的调整单据上。
+    /// Reason code, department, project: carried onto the adjustment documents the count generates.
     public string? ReasonCode { get; set; }
     public string? Dept { get; set; }
     public string? Project { get; set; }
-    /// 对方科目（盘盈盘亏记到哪个科目），会计选；0 = 按一般过账设置的存货调整科目。
+    /// Balancing account (the account the count gain / loss is recorded to), chosen by the accountant; 0 = the inventory adjustment account of general posting setup.
     public int OffsetAccountId { get; set; }
     public List<PhysCountLine> Lines { get; set; } = new();
 }
@@ -36,12 +36,12 @@ public class PhysCountLine
     public string? SerialNo { get; set; }
     public decimal QtyCalculated { get; set; }
     public decimal QtyCounted { get; set; }
-    /// 盘盈行的单位成本（入库按它）；空 = 按商品当前单位成本。盘亏行按库存成本出库，不用它。
+    /// Unit cost of a gain line (the inbound uses it); empty = the item's current unit cost. A loss line goes out at the stock cost and does not use it.
     public decimal? UnitCost { get; set; }
     public decimal Difference => QtyCounted - QtyCalculated;
 }
 
-/// 物料清单 (BC: Assembly BOM): the components one unit of the parent item consumes.
+/// Assembly BOM (BC: Assembly BOM): the components one unit of the parent item consumes.
 public class Bom
 {
     public int Id { get; set; }
@@ -55,7 +55,7 @@ public class BomLine
     public decimal QtyPer { get; set; }
 }
 
-/// 组装单 (BC: Posted Assembly Order): what was built, and the two adjustment documents it posted.
+/// Assembly order (BC: Posted Assembly Order): what was built, and the two adjustment documents it posted.
 public class AssemblyRecord
 {
     public int Id { get; set; }
@@ -70,25 +70,25 @@ public class AssemblyRecord
     public decimal Cost { get; set; }
 }
 
-/// 再订货策略 (BC: Reordering Policy), the two this prototype plans with.
+/// Reordering Policy (BC: Reordering Policy), the two this prototype plans with.
 public enum ReorderPolicy { FixedReorderQty, MaximumQty }
 
-/// 商品补货参数 (BC: Item card, Planning FastTab).
+/// Item planning parameters (BC: Item card, Planning FastTab).
 public class ItemPlanning
 {
     public int ItemId { get; set; }
     public ReorderPolicy Policy { get; set; }
-    /// 再订货点 (Reorder Point): plan when projected available stock is at or below it.
+    /// Reorder Point: plan when projected available stock is at or below it.
     public decimal ReorderPoint { get; set; }
-    /// 再订货数量 (Reorder Quantity), for the fixed reorder quantity policy.
+    /// Reorder Quantity, for the fixed reorder quantity policy.
     public decimal ReorderQty { get; set; }
-    /// 最大库存 (Maximum Inventory), for the maximum quantity policy.
+    /// Maximum Inventory, for the maximum quantity policy.
     public decimal MaxInventory { get; set; }
-    /// 供应商 (Vendor No.) the suggestion is ordered from; 0 = none, the suggestion can't become an order.
+    /// Vendor (Vendor No.) the suggestion is ordered from; 0 = none, the suggestion can't become an order.
     public int VendorId { get; set; }
-    /// 提前期（天）(Lead Time Days), used by MRP to compute order release dates.
+    /// Lead Time Days, used by MRP to compute order release dates.
     public int LeadTimeDays { get; set; }
-    /// 安全库存 (Safety Stock Quantity), buffered into MRP net requirements.
+    /// Safety Stock Quantity, buffered into MRP net requirements.
     public decimal SafetyStock { get; set; }
 }
 
@@ -105,9 +105,9 @@ public partial class BcMaster
 }
 
 public record PhysCountReq(DateTime Date, string Location, List<string>? Items = null, bool IncludeZero = false);
-/// UnitCost：盘盈行的单位成本，空 = 按商品当前单位成本。
+/// UnitCost: the unit cost of a gain line, empty = the item's current unit cost.
 public record PhysCountLineReq(int LineNo, decimal QtyCounted, decimal? UnitCost = null);
-/// 盘点单表头：原因代码、部门、项目、对方科目（科目代码，空 = 按一般过账设置的存货调整科目）。
+/// Count header: reason code, department, project, balancing account (account code, empty = the inventory adjustment account of general posting setup).
 public record PhysCountHeaderReq(string? ReasonCode = null, string? Dept = null, string? Project = null, string? OffsetAccount = null, int? Version = null);
 public record BomReq(string Item, List<BomLineReq> Lines);
 public record BomLineReq(string Item, decimal QtyPer);
@@ -168,7 +168,7 @@ public static class WarehouseOps
         return c;
     }
 
-    /// Enter counted quantities (实盘数量).
+    /// Enter counted quantities (counted qty.).
     public static PhysCount SetCounted(GlBook gl, string no, List<PhysCountLineReq> lines, int? version = null)
     {
         var c = OpenCount(gl.M, no);
@@ -187,7 +187,7 @@ public static class WarehouseOps
         return c;
     }
 
-    /// 盘点单表头：原因代码、部门、项目、对方科目。保存时只查原因代码和科目存在；过账时由 GlOps 按调整单据检查。
+    /// Count header: reason code, department, project, balancing account. On save only the existence of the reason code and account is checked; at posting GlOps checks them as for the adjustment document.
     public static PhysCount SetCountHeader(GlBook gl, string no, PhysCountHeaderReq r)
     {
         var m = gl.M;
@@ -206,7 +206,7 @@ public static class WarehouseOps
         return c;
     }
 
-    /// 删除盘点单: only one not posted yet (a posted count keeps its adjustment document).
+    /// Delete a count: only one not posted yet (a posted count keeps its adjustment document).
     public static PhysCount DeleteCount(BcMaster m, string no)
     {
         var c = OpenCount(m, no);
@@ -262,7 +262,7 @@ public static class WarehouseOps
         return bom;
     }
 
-    /// 删除物料清单: assemblies already posted keep their records and documents.
+    /// Delete an assembly BOM: assemblies already posted keep their records and documents.
     public static Bom DeleteBom(BcMaster m, int id)
     {
         var bom = m.Boms.ById(id) ?? throw new ArgumentException(L.T("Bill of materials #{0} not found", id));
@@ -348,7 +348,7 @@ public static class WarehouseOps
         return p;
     }
 
-    /// 删除商品补货参数: the item drops out of the planning worksheet; orders already made stay.
+    /// Delete item planning parameters: the item drops out of the planning worksheet; orders already made stay.
     public static ItemPlanning DeletePlanning(BcMaster m, string item)
     {
         var it = GlOps.FindItem(m, item);

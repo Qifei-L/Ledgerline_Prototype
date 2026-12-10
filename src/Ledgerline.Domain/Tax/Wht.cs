@@ -2,13 +2,13 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 预扣税 (Withholding Tax) now uses the exact same configurable Tax master entity (TaxCategory.Wht)
+// Withholding Tax now uses the exact same configurable Tax master entity (TaxCategory.Wht)
 // and FiscalPosition mapping rules as VAT — zero WHT posting group matrices!
 // Any Tax with Category == TaxCategory.Wht on an invoice line is withheld proportionally at payment time.
 
 public enum WhtEntryType { Purchase, Sale }
 
-/// 预扣税分录 (WHT Entry): one per payment, WHT Tax and repartition line; appended, never changed.
+/// WHT Entry: one per payment, WHT Tax and repartition line; appended, never changed.
 public class WhtEntry
 {
     public int No { get; set; }
@@ -28,7 +28,7 @@ public class WhtEntry
     public int AccountId { get; set; }
     public int RepIndex { get; set; }
     public List<string> Tags { get; set; } = new();
-    /// 预扣税凭证号 (e.g. Thai 50 Tawi): numbered per form and month; only on what we withheld.
+    /// WHT certificate number (e.g. Thai 50 Tawi): numbered per form and month; only on what we withheld.
     public string CertificateNo { get; set; } = "";
     public int TransactionNo { get; set; }
 }
@@ -70,7 +70,7 @@ public partial class GlBook
         return wht;
     }
 
-    /// 冲销 of a payment with WHT: what we withheld has a 预扣税凭证 given out with its number, which a reversal cannot take back.
+    /// Reversal of a payment with WHT: what we withheld has a WHT certificate given out with its number, which a reversal cannot take back.
     void CheckWhtReversible(HashSet<int> txns)
     {
         if (WhtEntries.OfTransactions(txns).FirstOrDefault(w => w.CertificateNo != "") is { } w)

@@ -2,41 +2,41 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 一方未结分录的汇总：未结金额（本位币，带符号）、逾期笔数、逾期金额（带符号）。
+/// The summary of one party's open entries: open amount (LCY, signed), number overdue, overdue amount (signed).
 public sealed record CvOpenStats(decimal OpenAmount, int OverdueCount, decimal OverdueAmount);
 
-/// 客户 / 供应商分类账分录（Cust. / Vend. Ledger Entry）。No 在每一方（客户 / 供应商）内各自从 1 编号，不是位置。
+/// Customer / vendor ledger entries (Cust. / Vend. Ledger Entry). No is numbered from 1 within each side (customer / vendor), and is not a position.
 public interface ICvTable : IAppendable
 {
     void Add(CvEntry row);
-    /// 某一方、某号的分录；没有返回 null。
+    /// The entry of one side and number; null if none.
     CvEntry? Find(CvSide side, int no);
-    /// 这一方下一条的 No。
+    /// The No of the next one on this side.
     int NextNo(CvSide side);
-    /// 标记点之后追加的行（试过账用）。
+    /// Rows appended after the mark (used by trial posting).
     IReadOnlyList<CvEntry> After(int count);
-    /// 整表扫描。调用处要在报告里记为「剩余整表扫描」。
+    /// Full table scan. The caller must record it in the report as "remaining full table scan".
     IEnumerable<CvEntry> ScanAll();
     void ReplaceAll(IEnumerable<CvEntry> rows);
     IReadOnlyList<CvEntry> OfSide(CvSide side);
-    /// 某单据（系统号 + 单号）的分录，可限一方。
+    /// The entries of a document (system id + number), may be limited to one side.
     IReadOnlyList<CvEntry> OfDoc(int docId, string docNo, CvSide? side = null);
-    /// 某往来方的分录。
+    /// The entries of a party.
     IReadOnlyList<CvEntry> OfParty(CvSide side, int contactId);
     IReadOnlyList<CvEntry> OfTransactions(HashSet<int> transactionNos);
-    /// 某币种、某一方未结清的分录数。
+    /// The number of unsettled entries of a currency on one side.
     int CountOpen(string currency, CvSide side);
-    /// 日期不晚于 key、这一方被选中、币种在 currencies 里（null = 不限）的分录，按方、号排。（汇率重估）
+    /// Entries dated no later than key, of the selected side, with a currency in currencies (null = any), ordered by side and number. (exchange rate revaluation)
     IReadOnlyList<CvEntry> UpTo(DateTime key, bool customers, bool vendors, ICollection<string>? currencies);
-    /// 这一方未结（Open、未冲销）分录的本位币余额合计，以及逾期的（客户：余额 > 0，供应商：余额 < 0，到期日早于 today）笔数和余额合计。
+    /// The total LCY balance of this side's open (Open, not reversed) entries, and the number and total balance of overdue ones (customer: balance > 0, vendor: balance < 0, due date earlier than today).
     CvOpenStats OpenStats(CvSide side, DateTime today);
-    /// 未结、未冲销、还有余额（Remaining ≠ 0）的分录，可限单据类型（不给 = 不限）；按追加顺序。
+    /// Open, not reversed entries that still have a balance (Remaining != 0), the document type may be limited (not given = any); in append order.
     IReadOnlyList<CvEntry> OpenWithBalance(params CvDocType[] docTypes);
-    /// 某单据（系统号）在这一方的分录。
+    /// The entries of this side for a document (system id).
     IReadOnlyList<CvEntry> OfDocId(int docId, CvSide side);
-    /// 这些单据（系统号）的未结分录的余额合计。
+    /// The total balance of the open entries of these documents (system ids).
     decimal OpenRemainingOfDocs(ICollection<int> docIds);
-    /// 未结分录上出现过的币种（去重；本位币 = ""）。
+    /// The currencies that appear on open entries (distinct; local currency = "").
     IReadOnlyList<string> OpenCurrencies();
 }
 
@@ -73,20 +73,20 @@ public sealed class MemCvTable : ICvTable
             .OrderBy(e => e.Side).ThenBy(e => e.No).ToList();
 }
 
-/// 一个往来方的统计（卡片侧栏数字，本位币，截至某天）；字段同 GlBook.CvStats。
+/// The statistics of one party (the numbers in the card sidebar, LCY, as of a day); the fields are the same as GlBook.CvStats.
 public sealed record CvPartyStats(decimal Balance, decimal BalanceDue, decimal InvoicedThisYear, decimal PaidThisYear, DateTime? LastPayment,
     decimal LastPaymentAmount, int OpenInvoices, int OverdueInvoices, decimal DiscountsThisYear);
 
-/// 往来方统计的批量取法（数据库实现一条 SQL 汇总全部往来方；内存实现没有，调用方一个个算）。
+/// The batch way to fetch party statistics (the database implementation sums all parties in one SQL; the in-memory one does not have it and the caller works them out one by one).
 public interface ICvPartyStats
 {
-    /// 这一方各往来方截至 asOf 的统计（contactIds 为 null = 全部）；没有分录的往来方不在结果里。
+    /// The statistics of this side's parties as of asOf (contactIds null = all); a party with no entries is not in the result.
     Dictionary<int, CvPartyStats> PartyStats(CvSide side, DateTime asOf, ICollection<int>? contactIds);
 }
 
-/// 某一天的未清分录（账龄用）：数据库实现两条 SQL（明细分录按分录汇总 + 取这些分录），内存实现没有，调用方一条条算。
+/// The open entries of one day (used for aging): the database implementation uses two SQL statements (detailed entries summed by entry + fetching those entries), the in-memory one does not have it and the caller works them out one by one.
 public interface ICvOpenAt
 {
-    /// 日期不晚于 asOf、截至 asOf 明细分录合计（原币）不为零的分录，按追加顺序，带这一天的余额（原币、本位币）。
+    /// Entries dated no later than asOf whose detailed entry total (original currency) as of asOf is not zero, in append order, with that day's balance (original currency, LCY).
     List<(CvEntry Entry, decimal Rem, decimal RemLcy)> OpenAt(CvSide side, DateTime asOf);
 }

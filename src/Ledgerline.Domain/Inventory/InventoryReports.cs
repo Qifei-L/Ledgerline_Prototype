@@ -2,25 +2,25 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// 收发存汇总 row: one item's opening, receipts, issues and closing over a period. Quantity by item ledger entry date, value by
-/// value entry posting date, variance excluded: the same basis as 存货估值, so the closing here equals that report on the end date.
+/// Inventory movement summary row: one item's opening, receipts, issues and closing over a period. Quantity by item ledger entry date, value by
+/// value entry posting date, variance excluded: the same basis as inventory valuation, so the closing here equals that report on the end date.
 public record MovementRow(Item Item, decimal OpenQty, decimal OpenValue, decimal InQty, decimal InValue, decimal OutQty, decimal OutValue)
 {
     public decimal EndQty => OpenQty + InQty - OutQty;
     public decimal EndValue => OpenValue + InValue - OutValue;
 }
 
-/// 存货明细账 line: an item ledger entry with the value posted with it, or a later value posting on an entry (item charge,
+/// Inventory detail ledger line: an item ledger entry with the value posted with it, or a later value posting on an entry (item charge,
 /// invoice of a receipt, adjust cost, revaluation) with no quantity. DocId opens the document; Ref is the entry's own document
 /// when the line is a later value posting.
 public record StockCardLine(DateTime Date, string DocNo, int DocId, string What, string? Ref,
     decimal InQty, decimal InValue, decimal OutQty, decimal OutValue, decimal BalQty, decimal BalValue);
 
-/// 库龄 row: an item's stock on hand as of a date split by age. BucketQty / BucketValue follow InventoryAgingBuckets plus one
+/// Aging row: an item's stock on hand as of a date split by age. BucketQty / BucketValue follow InventoryAgingBuckets plus one
 /// last bucket for older stock.
 public record StockAgingRow(Item Item, decimal Qty, decimal Value, decimal[] BucketQty, decimal[] BucketValue);
 
-/// 商品销售毛利 row: an item's invoiced sales over a period, net of credit memos, and the cost of what those sales took out.
+/// Item sales margin row: an item's invoiced sales over a period, net of credit memos, and the cost of what those sales took out.
 public record SalesMarginRow(Item Item, decimal Qty, decimal Revenue, decimal Cost)
 {
     public decimal Margin => Revenue - Cost;
@@ -29,17 +29,17 @@ public record SalesMarginRow(Item Item, decimal Qty, decimal Revenue, decimal Co
 
 public partial class GlBook
 {
-    /// 库龄分段的上限天数（含）：0–30、31–60、61–90、91–180、181–365，最后一段是 365 天以上。
+    /// Upper limits (inclusive) in days of the aging buckets: 0-30, 31-60, 61-90, 91-180, 181-365, and the last bucket is over 365 days.
     public static readonly int[] InventoryAgingBuckets = [30, 60, 90, 180, 365];
 
     /// The item ledger entry a value entry belongs to; null for one on no entry.
     Ile? IleOf(ValueEntry v) => Iles.Find(v.IleNo);
 
-    /// 收发存汇总: per item, opening before the period, receipts and issues in it (by the direction of the item ledger entry the value
+    /// Inventory movement summary: per item, opening before the period, receipts and issues in it (by the direction of the item ledger entry the value
     /// belongs to: a cost added later to a receipt is a receipt, a cost added later to a sale is an issue), and the closing.
     public List<MovementRow> InventoryMovement(DateTime from, DateTime to)
     {
-        // 0 期初数量  1 期初金额  2 收入数量  3 收入金额  4 发出数量  5 发出金额
+        // 0 opening quantity  1 opening value  2 receipt quantity  3 receipt value  4 issue quantity  5 issue value
         var acc = new Dictionary<int, decimal[]>();
         decimal[] Row(int id) => acc.TryGetValue(id, out var r) ? r : acc[id] = new decimal[6];
 
@@ -64,8 +64,8 @@ public partial class GlBook
             .ToList();
     }
 
-    /// 存货明细账 of one item over a period: the opening balance, then each movement with the running balance. Same basis as
-    /// 收发存汇总, so the last balance equals that item's closing there.
+    /// Inventory detail ledger of one item over a period: the opening balance, then each movement with the running balance. Same basis as
+    /// the inventory movement summary, so the last balance equals that item's closing there.
     public (decimal OpenQty, decimal OpenValue, List<StockCardLine> Lines) StockCard(int itemId, DateTime from, DateTime to)
     {
         var openQty = Iles.QtyOfItemBefore(itemId, from);
@@ -88,7 +88,7 @@ public partial class GlBook
                 : first.ChargeNo != null ? L.T("Item charge {0}", first.ChargeNo)
                 : Doc(g.Key.DocNo)?.Kind.Text() ?? L.T("Cost change");
             // An adjust-cost posting has no document of its own: it opens the document whose cost it corrects.
-            // Its number is shown the way Adjust Cost names it today ("调整成本 SI-033"), whatever older books stored.
+            // Its number is shown the way Adjust Cost names it today ("Adjust cost SI-033"), whatever older books stored.
             var docId = first.IsAdjustment ? e.DocId.Value : Doc(g.Key.DocNo)?.Id ?? e.DocId.Value;
             var docNo = first.IsAdjustment ? L.T("Adjust cost {0}", e.DocNo) : g.Key.DocNo;
             raw.Add((g.Key.Date, 1, e.No, e, docNo, docId, what, first.IsAdjustment ? null : e.DocNo, 0m, g.Sum(v => v.Amount)));
@@ -109,9 +109,9 @@ public partial class GlBook
         return (openQty, openValue, lines);
     }
 
-    /// 库龄: each item's stock on hand as of a date (as 存货估值 has it), aged first-in-first-out: what is left is taken to be the
+    /// Aging: each item's stock on hand as of a date (as inventory valuation has it), aged first-in-first-out: what is left is taken to be the
     /// latest receipts, newest first. Transfers between locations are not receipts here, so goods keep the age of their first
-    /// arrival. Value per bucket is its quantity at the item's unit cost on that date; the buckets add up to 存货估值's value.
+    /// arrival. Value per bucket is its quantity at the item's unit cost on that date; the buckets add up to inventory valuation's value.
     public List<StockAgingRow> InventoryAging(DateTime asOf)
     {
         var kindOf = Docs.ScanAll().ToDictionary(d => d.Id, d => d.Kind);
@@ -152,7 +152,7 @@ public partial class GlBook
         return rows;
     }
 
-    /// 商品销售毛利 over a period: revenue is the net amount (excluding tax, in LCY) of item lines on posted sales invoices and debit
+    /// Item sales margin over a period: revenue is the net amount (excluding tax, in LCY) of item lines on posted sales invoices and debit
     /// notes, less sales credit memos; quantity is invoiced less credited (a debit note changes the price, not the quantity); cost is
     /// the actual cost of the item ledger entries made by sales documents (invoices, shipments, credit memos, return receipts),
     /// posted in the period, adjust cost included.

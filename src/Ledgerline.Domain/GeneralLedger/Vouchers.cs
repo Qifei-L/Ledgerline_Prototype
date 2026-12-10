@@ -1,58 +1,58 @@
 namespace Ledgerline.Domain.GeneralLedger;
 
-// 凭证单 (in place of BC's General Journal): saved as a draft (未过账) first, edited, then posted through GlOps.Post as one
-// 普通凭证 (GlKind.Journal) — the same posting the MCP 记账凭证 uses, so periods, balance, posting accounts, approval and
+// Voucher document (in place of BC's General Journal): saved as a draft (Unposted) first, edited, then posted through GlOps.Post as one
+// ordinary voucher (GlKind.Journal) - the same posting the MCP accounting voucher uses, so periods, balance, posting accounts, approval and
 // posted-by stay one pipeline. Like the inventory documents, the draft keeps its own number; the posted voucher gets JV-.
 
 public enum VoucherStatus { Open, Posted }
 
-/// 凭证单: date, 摘要, optional 原因代码, and lines the accountant enters (科目, 说明, 借方 or 贷方, 部门, 项目).
+/// Voucher document: date, description, optional reason code, and lines the accountant enters (account, description, debit or credit, department, project).
 public class VoucherDoc
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public DateTime Date { get; set; }
-    /// 单据日期 (blank = the posting date).
+    /// Document date (blank = the posting date).
     public DateTime? DocumentDate { get; set; }
     public string? ReasonCode { get; set; }
-    /// 摘要; a line without its own 说明 posts with it.
+    /// Description; a line without its own description posts with it.
     public string Memo { get; set; } = "";
     public VoucherStatus Status { get; set; }
-    /// The 普通凭证 it posted (blank while open).
+    /// The ordinary voucher it posted (blank while open).
     public string PostedDocNo { get; set; } = "";
-    /// 更正自: the posted document this draft corrects (its posting first 冲销es it); null = an ordinary draft.
+    /// Corrected from: the posted document this draft corrects (its posting first reverses it); null = an ordinary draft.
     public string? CorrectsDocNo { get; set; }
-    /// 增值税日期 (blank = the posting date); 部门 / 项目 of the voucher: a line without its own takes them when it posts.
+    /// VAT date (blank = the posting date); department / project of the voucher: a line without its own takes them when it posts.
     public DateTime? VatDate { get; set; }
     public string? Dept { get; set; }
     public string? Project { get; set; }
     public List<VoucherLine> Lines { get; set; } = new();
 }
 
-/// 凭证单的一行：科目行（AccountId）或银行账户行（BankAccountId，科目由银行账户过账组定）；科目行可以带税（进项 / 销项、税种、税基）
-/// 或分摊到几个科目（Allocations，模块功能开关「分摊」开着时）。
+/// One line of a voucher document: an account line (AccountId) or a bank account line (BankAccountId, the account is set by the bank account posting group); an account line can carry tax (input / output, tax codes, tax base)
+/// or be allocated to several accounts (Allocations, when the module feature switch "Allocations" is on).
 public class VoucherLine
 {
     public int LineNo { get; set; }
     public int AccountId { get; set; }
-    /// 银行账户行：银行账户系统号（0 = 科目行）。
+    /// Bank account line: bank account system id (0 = account line).
     public int BankAccountId { get; set; }
     public string Description { get; set; } = "";
     public decimal Debit { get; set; }
     public decimal Credit { get; set; }
     public string? Dept { get; set; }
     public string? Project { get; set; }
-    /// 带税行：进项（Purchase）/ 销项（Sale）；null = 不带税。
+    /// Line with tax: input (Purchase) / output (Sale); null = no tax.
     public VatEntryType? TaxType { get; set; }
     public List<int> TaxIds { get; set; } = new();
-    /// 全额税行的税基（空 = 不另给）。
+    /// Tax base of a full-amount tax line (empty = not given separately).
     public decimal? VatBaseAmount { get; set; }
     public List<VoucherAlloc> Allocations { get; set; } = new();
 }
 
-/// 分摊的一份：科目、百分比、部门、项目。
+/// One share of an allocation: account, percentage, department, project.
 public class VoucherAlloc
 {
     public int AccountId { get; set; }
@@ -68,8 +68,8 @@ public partial class BcMaster
     public Ledgerline.Domain.Tables.IVoucherTable Vouchers { get; set; } = new Ledgerline.Domain.Tables.MemVoucherTable();
 }
 
-/// Bank = 银行账户代码（填了就是银行账户行，Account 不用）；TaxType = purchase / sale（进项 / 销项）带税；Taxes = 税种代码；
-/// VatBaseAmount = 全额税行的税基；Allocations = 分摊（科目、%、部门、项目）。
+/// Bank = bank account code (if filled in it is a bank account line, and Account is not used); TaxType = purchase / sale (input / output) carries tax; Taxes = tax codes;
+/// VatBaseAmount = tax base of a full-amount tax line; Allocations = allocation (account, %, department, project).
 public record VoucherLineReq(string Account, decimal Debit, decimal Credit, string? Description = null, string? Dept = null, string? Project = null,
     string? Bank = null, string? TaxType = null, List<string>? Taxes = null, decimal? VatBaseAmount = null, List<AllocReq>? Allocations = null);
 public record VoucherReq(DateTime Date, string? Memo = null, string? ReasonCode = null, List<VoucherLineReq>? Lines = null,
@@ -125,8 +125,8 @@ public static class VoucherOps
         var lines = new List<VoucherLine>();
         foreach (var (l, n) in req.Select((l, i) => (l, i + 1)))
         {
-            // 草稿可以先不选科目（0）、先不填金额；过账时再查（PostReq）。
-            // 银行账户行：记银行账户，不记科目（科目由银行账户过账组定）。
+            // A draft may leave the account unpicked (0) and the amount unfilled; they are checked at posting (PostReq).
+            // Bank account line: records the bank account, not an account (the account is set by the bank account posting group).
             var bank = string.IsNullOrWhiteSpace(l.Bank) ? null
                 : m.BankAccounts.FirstOrDefault(b => b.Code == l.Bank.Trim()) ?? throw new ArgumentException(L.T("Line {0}: bank account not found: {1}", n, l.Bank));
             var acc = bank != null || string.IsNullOrWhiteSpace(l.Account) ? 0 : m.AccByCode(l.Account.Trim());
@@ -171,21 +171,21 @@ public static class VoucherOps
         return d;
     }
 
-    /// The 普通凭证 an open draft posts as ("manual", the same request the MCP 记账凭证 builds). Used for the approval
+    /// The ordinary voucher an open draft posts as ("manual", the same request the MCP accounting voucher builds). Used for the approval
     /// check before posting and for the posting itself. Balance, posting accounts and the posting window are checked
     /// by GlOps.Post / GlBook.Post.
     public static DocReq PostReq(BcMaster m, string no)
     {
         var d = OpenVoucher(m, no);
         if (d.Lines.Count < 2) throw new ArgumentException(L.T("A journal voucher needs at least 2 entry lines"));
-        // 保存草稿时不查、过账前要查的：每行有科目，借方或贷方只填一个大于 0 的金额。
+        // Not checked when saving a draft, but must be checked before posting: every line has an account, and only one of debit or credit is filled in, above 0.
         foreach (var l in d.Lines)
         {
             if (l.AccountId == 0 && l.BankAccountId == 0) throw new ArgumentException(L.T("Line {0}: select an account or a bank account", l.LineNo));
             if (l.Debit < 0 || l.Credit < 0) throw new ArgumentException(L.T("Line {0}: debit and credit cannot be negative", l.LineNo));
             if (l.Debit > 0 && l.Credit > 0) throw new ArgumentException(L.T("Line {0}: enter either debit or credit, not both", l.LineNo));
             if (l.Debit == 0 && l.Credit == 0) throw new ArgumentException(L.T("Line {0}: enter a debit or credit amount greater than 0", l.LineNo));
-            // 银行账户行过账时只记银行账户：带税、分摊在它上面不起作用，所以不收。
+            // A bank account line only records the bank account when posting: tax and allocation on it have no effect, so they are not accepted.
             if (l.BankAccountId != 0 && (l.TaxType != null || l.TaxIds.Count > 0 || l.Allocations.Count > 0))
                 throw new ArgumentException(L.T("Line {0} is a bank account line: it cannot carry tax or allocation", l.LineNo));
             if (l.TaxType == null && l.TaxIds.Count > 0) throw new ArgumentException(L.T("Line {0} has a tax type: choose input or output", l.LineNo));
@@ -210,7 +210,7 @@ public static class VoucherOps
             DocumentDate: d.DocumentDate);
     }
 
-    /// Post as one 普通凭证 through GlOps.Post.
+    /// Post as one ordinary voucher through GlOps.Post.
     public static VoucherDoc PostVoucher(GlBook gl, string no)
     {
         var m = gl.M;

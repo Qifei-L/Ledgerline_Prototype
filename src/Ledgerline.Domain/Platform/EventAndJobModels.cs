@@ -47,7 +47,7 @@ public enum JobStatus
     Cancelled = 5
 }
 
-/// 执行一条到期任务：基础设施的工作线程只认这个接口，任务内容由应用层实现。
+/// Run one due job: the infrastructure's worker thread only knows this interface, and the application layer implements the job content.
 public interface IJobRunner
 {
     Task<BackgroundJob> ExecuteJobNow(long jobId, CancellationToken ct = default);

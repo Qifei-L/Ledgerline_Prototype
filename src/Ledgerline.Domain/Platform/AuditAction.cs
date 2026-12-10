@@ -3,14 +3,14 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Platform;
 
-/// 审计日志的动作。代码就是审计记录、API 里的那个字符串（如 "mail.sent"），程序里只用枚举。
-/// 查审计按代码前缀过滤（如 "inventory."）。
+/// Actions of the audit log. The code is the string in the audit record and the API (such as "mail.sent"), and the program only uses the enum.
+/// Audit queries filter by code prefix (such as "inventory.").
 [JsonConverter(typeof(CodeEnumJsonConverter<AuditAction>))]
 public enum AuditAction
 {
     None,
 
-    // ---------- 登录与会话 ----------
+    // ---------- Login and sessions ----------
     [JsonStringEnumMemberName("auth.login")] AuthLogin,
     [JsonStringEnumMemberName("auth.login_failed")] AuthLoginFailed,
     [JsonStringEnumMemberName("auth.logout")] AuthLogout,
@@ -20,7 +20,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("auth.refresh_reuse_detected")] AuthRefreshReuseDetected,
     [JsonStringEnumMemberName("auth.register")] AuthRegister,
 
-    // ---------- 用户、角色、成员 ----------
+    // ---------- Users, roles, members ----------
     [JsonStringEnumMemberName("user.created")] UserCreated,
     [JsonStringEnumMemberName("user.updated")] UserUpdated,
     [JsonStringEnumMemberName("user.password_reset")] UserPasswordReset,
@@ -30,7 +30,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("member.assigned")] MemberAssigned,
     [JsonStringEnumMemberName("member.removed")] MemberRemoved,
 
-    // ---------- 账套 ----------
+    // ---------- Books ----------
     [JsonStringEnumMemberName("book.created")] BookCreated,
     [JsonStringEnumMemberName("book.updated")] BookUpdated,
     [JsonStringEnumMemberName("book.renamed")] BookRenamed,
@@ -39,7 +39,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("book.restored")] BookRestored,
     [JsonStringEnumMemberName("book.reset")] BookReset,
 
-    // ---------- 组织、令牌、设备、偏好 ----------
+    // ---------- Organizations, tokens, devices, preferences ----------
     [JsonStringEnumMemberName("org.created")] OrgCreated,
     [JsonStringEnumMemberName("org.updated")] OrgUpdated,
     [JsonStringEnumMemberName("org.book_attached")] OrgBookAttached,
@@ -54,7 +54,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("prefs.book_updated")] PrefsBookUpdated,
     [JsonStringEnumMemberName("prefs.reset")] PrefsReset,
 
-    // ---------- 运行环境与基础设施 ----------
+    // ---------- Runtime environment and infrastructure ----------
     [JsonStringEnumMemberName("secret.updated")] SecretUpdated,
     [JsonStringEnumMemberName("secret.deleted")] SecretDeleted,
     [JsonStringEnumMemberName("backup.created")] BackupCreated,
@@ -82,7 +82,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("import.exchangerates")] ImportExchangeRates,
     [JsonStringEnumMemberName("import.openingbalances")] ImportOpeningBalances,
 
-    // ---------- 附件与历史 ----------
+    // ---------- Attachments and history ----------
     [JsonStringEnumMemberName("file.uploaded")] FileUploaded,
     [JsonStringEnumMemberName("file.relinked")] FileRelinked,
     [JsonStringEnumMemberName("file.deleted")] FileDeleted,
@@ -94,7 +94,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("mcp.post_voucher")] McpPostVoucher,
     [JsonStringEnumMemberName("mcp.post_direct_payment")] McpPostDirectPayment,
 
-    // ---------- 总账 ----------
+    // ---------- General ledger ----------
     [JsonStringEnumMemberName("ledger.account.created")] LedgerAccountCreated,
     [JsonStringEnumMemberName("ledger.account.renamed")] LedgerAccountRenamed,
     [JsonStringEnumMemberName("ledger.account.code_changed")] LedgerAccountCodeChanged,
@@ -121,7 +121,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("ledger.voucher.deleted")] LedgerVoucherDeleted,
     [JsonStringEnumMemberName("ledger.year.closed")] LedgerYearClosed,
 
-    // ---------- 分析视图、财务报表定义 ----------
+    // ---------- Analysis views, financial report definitions ----------
     [JsonStringEnumMemberName("analysis.view.saved")] AnalysisViewSaved,
     [JsonStringEnumMemberName("analysis.view.deleted")] AnalysisViewDeleted,
     [JsonStringEnumMemberName("analysis.analysis.saved")] AnalysisAnalysisSaved,
@@ -134,7 +134,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("report.financial_report.saved")] ReportFinancialReportSaved,
     [JsonStringEnumMemberName("report.financial_report.copied")] ReportFinancialReportCopied,
 
-    // ---------- 基础设置 ----------
+    // ---------- Basic setup ----------
     [JsonStringEnumMemberName("setup.contact.created")] SetupContactCreated,
     [JsonStringEnumMemberName("setup.contact.saved")] SetupContactSaved,
     [JsonStringEnumMemberName("setup.contact.code_changed")] SetupContactCodeChanged,
@@ -147,7 +147,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("setup.module_features.changed")] SetupModuleFeaturesChanged,
     [JsonStringEnumMemberName("setup.trade_features.changed")] SetupTradeFeaturesChanged,
 
-    // ---------- BC 配置 ----------
+    // ---------- BC configuration ----------
     [JsonStringEnumMemberName("bc_config.gl_setup.updated")] BcConfigGlSetupUpdated,
     [JsonStringEnumMemberName("bc_config.sales_setup.updated")] BcConfigSalesSetupUpdated,
     [JsonStringEnumMemberName("bc_config.purchase_setup.updated")] BcConfigPurchaseSetupUpdated,
@@ -164,7 +164,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("bc_config.item_variant.upserted")] BcConfigItemVariantUpserted,
     [JsonStringEnumMemberName("bc_config.item_variant.deleted")] BcConfigItemVariantDeleted,
 
-    // ---------- 审批、编号规则 ----------
+    // ---------- Approval, numbering rules ----------
     [JsonStringEnumMemberName("governance.approval.submitted")] GovernanceApprovalSubmitted,
     [JsonStringEnumMemberName("governance.approval.approved")] GovernanceApprovalApproved,
     [JsonStringEnumMemberName("governance.approval.rejected")] GovernanceApprovalRejected,
@@ -179,7 +179,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("governance.no_series.allocated")] GovernanceNoSeriesAllocated,
     [JsonStringEnumMemberName("governance.no_series.reserved")] GovernanceNoSeriesReserved,
 
-    // ---------- 资金、往来 ----------
+    // ---------- Cash and parties ----------
     [JsonStringEnumMemberName("finance.application.posted")] FinanceApplicationPosted,
     [JsonStringEnumMemberName("finance.application.unapplied")] FinanceApplicationUnapplied,
     [JsonStringEnumMemberName("finance.application_doc.saved")] FinanceApplicationDocSaved,
@@ -217,14 +217,14 @@ public enum AuditAction
     [JsonStringEnumMemberName("finance.reminders.created")] FinanceRemindersCreated,
     [JsonStringEnumMemberName("finance.reminder.issued")] FinanceReminderIssued,
 
-    // ---------- 银行导入与匹配 ----------
+    // ---------- Bank import and matching ----------
     [JsonStringEnumMemberName("bank.statement.imported")] BankStatementImported,
     [JsonStringEnumMemberName("bank.match.run")] BankMatchRun,
     [JsonStringEnumMemberName("bank.match.applied")] BankMatchApplied,
     [JsonStringEnumMemberName("bank.match_rule.saved")] BankMatchRuleSaved,
     [JsonStringEnumMemberName("bank.match_rule.deleted")] BankMatchRuleDeleted,
 
-    // ---------- 税 ----------
+    // ---------- Tax ----------
     [JsonStringEnumMemberName("tax.tax.saved")] TaxTaxSaved,
     [JsonStringEnumMemberName("tax.tax.code_changed")] TaxTaxCodeChanged,
     [JsonStringEnumMemberName("tax.fiscal_position.saved")] TaxFiscalPositionSaved,
@@ -241,7 +241,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("tax.vat_settings.changed")] TaxVatSettingsChanged,
     [JsonStringEnumMemberName("tax.vat_statement.saved")] TaxVatStatementSaved,
 
-    // ---------- 存货 ----------
+    // ---------- Inventory ----------
     [JsonStringEnumMemberName("inventory.item.created")] InventoryItemCreated,
     [JsonStringEnumMemberName("inventory.item.saved")] InventoryItemSaved,
     [JsonStringEnumMemberName("inventory.item.deleted")] InventoryItemDeleted,
@@ -283,7 +283,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("inventory.transfer.received")] InventoryTransferReceived,
     [JsonStringEnumMemberName("inventory.transfer.posted")] InventoryTransferPosted,
 
-    // ---------- 购销 ----------
+    // ---------- Sales and purchases ----------
     [JsonStringEnumMemberName("trade.bill.posted")] TradeBillPosted,
     [JsonStringEnumMemberName("trade.bill.cancelled")] TradeBillCancelled,
     [JsonStringEnumMemberName("trade.document.updated")] TradeDocumentUpdated,
@@ -343,7 +343,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("trade.requisition_rejected")] TradeRequisitionRejected,
     [JsonStringEnumMemberName("trade.requisition_converted")] TradeRequisitionConverted,
 
-    // ---------- 仓库作业 ----------
+    // ---------- Warehouse operations ----------
     [JsonStringEnumMemberName("wms.bin.created")] WmsBinCreated,
     [JsonStringEnumMemberName("wms.bin.updated")] WmsBinUpdated,
     [JsonStringEnumMemberName("wms.bin.stock_adjusted")] WmsBinStockAdjusted,
@@ -354,7 +354,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("wms.transfer.received")] WmsTransferReceived,
     [JsonStringEnumMemberName("wms.revaluation.posted")] WmsRevaluationPosted,
 
-    // ---------- 固定资产 ----------
+    // ---------- Fixed assets ----------
     [JsonStringEnumMemberName("fa.created")] FaCreated,
     [JsonStringEnumMemberName("fa.updated")] FaUpdated,
     [JsonStringEnumMemberName("fa.renamed")] FaRenamed,
@@ -366,7 +366,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("fa.insurance_created")] FaInsuranceCreated,
     [JsonStringEnumMemberName("fa.disposed")] FaDisposed,
 
-    // ---------- 项目与资源 ----------
+    // ---------- Projects and resources ----------
     [JsonStringEnumMemberName("project.created")] ProjectCreated,
     [JsonStringEnumMemberName("project.updated")] ProjectUpdated,
     [JsonStringEnumMemberName("project.renamed")] ProjectRenamed,
@@ -379,7 +379,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("resource.renamed")] ResourceRenamed,
     [JsonStringEnumMemberName("resource.usage.posted")] ResourceUsagePosted,
 
-    // ---------- 生产 ----------
+    // ---------- Manufacturing ----------
     [JsonStringEnumMemberName("mfg.bom_created")] MfgBomCreated,
     [JsonStringEnumMemberName("mfg.bom_updated")] MfgBomUpdated,
     [JsonStringEnumMemberName("mfg.bom_certified")] MfgBomCertified,
@@ -396,7 +396,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("mfg.subcontract_created")] MfgSubcontractCreated,
     [JsonStringEnumMemberName("mfg.subcontract_settled")] MfgSubcontractSettled,
 
-    // ---------- 售后服务 ----------
+    // ---------- After-sales service ----------
     [JsonStringEnumMemberName("service.item_created")] ServiceItemCreated,
     [JsonStringEnumMemberName("service.item_updated")] ServiceItemUpdated,
     [JsonStringEnumMemberName("service.contract_created")] ServiceContractCreated,
@@ -411,14 +411,14 @@ public enum AuditAction
     [JsonStringEnumMemberName("service.loaner_lent")] ServiceLoanerLent,
     [JsonStringEnumMemberName("service.loaner_returned")] ServiceLoanerReturned,
 
-    // 页面
+    // Page
     [JsonStringEnumMemberName("ui.company.opened")] UiCompanyOpened,
 
-    // 导出、打印：不写账套，记在平台审计里；查看不记。
+    // Export, print: not written to the book, recorded in the platform audit; viewing is not recorded.
     [JsonStringEnumMemberName("report.exported")] ReportExported,
     [JsonStringEnumMemberName("report.printed")] ReportPrinted,
 
-    // 递延：模板、科目的默认模板、允许递延过账期间
+    // Deferrals: templates, the default template of accounts, allowed deferral posting period
     [JsonStringEnumMemberName("setup.deferral_template.saved")] SetupDeferralTemplateSaved,
     [JsonStringEnumMemberName("setup.deferral_template.deleted")] SetupDeferralTemplateDeleted,
     [JsonStringEnumMemberName("setup.deferral_setup.saved")] SetupDeferralSetupSaved,

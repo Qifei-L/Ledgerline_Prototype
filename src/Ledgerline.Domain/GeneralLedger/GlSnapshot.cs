@@ -56,7 +56,7 @@ public partial class GlBook
         FinChargeMemos = Rows(FinChargeMemos, skipDbBacked), ExchAdjRegisters = Rows(ExchAdjRegisters, skipDbBacked), Format = GlSnapshot.CurrentFormat
     };
 
-    /// rowsInStore：直连存储载入时用——数据库表对象的行本来就在库里，不往里灌（也不清）。其余调用（恢复备份、复制账套）要把快照里的行写进表。
+    /// rowsInStore: used when the direct store loads - the rows of the database table objects are already in the database, so they are not filled in (nor cleared). Other calls (restoring a backup, copying a book) must write the rows in the snapshot into the tables.
     public void FromSnapshot(GlSnapshot s, bool rowsInStore = false)
     {
         M = s.M;

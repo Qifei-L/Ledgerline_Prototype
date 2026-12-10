@@ -2,18 +2,18 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Domain.Tables;
 
-/// 预提所得税分录（Withholding Entry）。No = 位置。
+/// Withholding Entry. No = position.
 public interface IWhtTable : IAppendTable<WhtEntry>
 {
     IReadOnlyList<WhtEntry> OfDocNo(string docNo);
-    /// 某张发票、某个税种、某一段（RepIndex）已记的预提。
+    /// The withholding already recorded for one invoice, one tax and one segment (RepIndex).
     IReadOnlyList<WhtEntry> OfInvoice(string invoiceNo, int taxId, int repIndex);
     IReadOnlyList<WhtEntry> OfTransactions(HashSet<int> transactionNos);
-    /// 同一次过账、某税种最后一条。
+    /// The last one of a tax in the same posting.
     WhtEntry? LastOfTransaction(int transactionNo, int taxId);
-    /// 日期在 [from, to]（含两端）的分录，可限申报表。
+    /// Entries dated within [from, to] (both ends included), the return may be limited.
     IReadOnlyList<WhtEntry> Between(DateTime from, DateTime to, string? form = null);
-    /// 某申报表某年月已经用了多少个采购证书号。
+    /// How many purchase certificate numbers a return has already used in a year and month.
     int PurchaseCertificateCount(string returnForm, int year, int month);
     int CountOfTax(int taxId);
     DateTime? MaxDate();
