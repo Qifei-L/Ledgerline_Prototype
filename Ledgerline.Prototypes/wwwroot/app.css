@@ -1780,3 +1780,6 @@ html[lang="en"] .ll-form-grid.ll-rows { --ll-row-label: 160px; }
 .ll-doc-foot.solo { padding: 16px 16px 20px; background: var(--mud-palette-surface); border: 1px solid var(--ll-border); border-radius: 10px; }
 .ll-doc-note-label { font-size: var(--ll-fs-sm); color: var(--ll-gray-600); margin-bottom: 4px; }
 .ll-doc-note-text { font-size: var(--ll-fs-sm); color: var(--ll-ink); white-space: pre-line; }
+
+/* Required field: a red asterisk after its label (.ll-req on the field; DateField adds it when Required). */
+.ll-req label.mud-input-label::after { content: " *"; color: var(--ll-danger); }

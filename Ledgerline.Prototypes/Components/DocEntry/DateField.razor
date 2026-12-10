@@ -3,7 +3,7 @@
    Width goes on the wrapper, never on the picker: MudDatePicker copies Style onto its popup,
    which is what squeezed the old calendars to 150px. *@
 
-<div class="ll-date" style="@($"width:{Width}")" title="@DateInput.Hint" @onkeydown="Key">
+<div class="ll-date @(Required ? "ll-req" : null)" style="@($"width:{Width}")" title="@DateInput.Hint" @onkeydown="Key">
     <MudDatePicker @key="_gen" @ref="_picker" Date="Value" DateChanged="Picked" TextChanged="Typed" Label="@Label" Disabled="Disabled"
                    Variant="Variant.Outlined" Editable="true" Error="_error != null" ErrorText="@_error" Culture="DateInput.Zh" DateFormat="yyyy-MM-dd"
                    FirstDayOfWeek="DayOfWeek.Monday" ShowToolbar="false" PickerVariant="PickerVariant.Inline"

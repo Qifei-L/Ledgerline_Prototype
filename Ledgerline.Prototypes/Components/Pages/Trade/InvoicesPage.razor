@@ -90,7 +90,7 @@ else
             {
                 <FastTab Title="@L.T("General")" Wide="true">
                     <div class="ll-form-grid ll-rows">
-                        <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Clearable="true"
+                        <MudSelect T="string" Value="_contact" ValueChanged="PickContact" Label="@PartyText" Class="ll-req" Clearable="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var p in Parties(ctx)) { <MudSelectItem T="string" Value="p.Name">@p.Name</MudSelectItem> }
                         </MudSelect>
