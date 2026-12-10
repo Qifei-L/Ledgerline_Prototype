@@ -239,6 +239,11 @@ public sealed class LedgerApp(BookCommandExecutor exec, MultiBookManager books)
             gl => LedgerViews.Register(gl, gl.CloseYear(r.Year, r.Account == null ? gl.RetainedEarningsId : gl.M.AccByCode(r.Account))),
             v => $"{r.Year} → register {v.Register}");
 
+    /// The closing's posting confirmation (PostPreviewDialog): a trial run of CloseYear, the entries it would write as Find entries shows them.
+    public PostPreviewView CloseYearPostPreview(Caller c, CloseYearReq r) =>
+        exec.Read(c, Permissions.GlRead, gl => PostPreviewView.Of(gl, gl.DryRun(L.T("Close profit and loss {0}", r.Year),
+            () => gl.CloseYear(r.Year, r.Account == null ? gl.RetainedEarningsId : gl.M.AccByCode(r.Account)))));
+
     // ---------- Voucher documents (draft -> post as an ordinary voucher) ----------
 
     public IReadOnlyList<VoucherView> Vouchers(Caller c) =>

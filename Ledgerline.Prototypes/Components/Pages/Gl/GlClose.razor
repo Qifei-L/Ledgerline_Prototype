@@ -1,7 +1,6 @@
 @page "/gl/close"
 @inject UiBook Book
 @inject ISnackbar Snackbar
-@inject IDialogService Dialogs
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @using Ledgerline.Application.Ledger
 
@@ -19,17 +18,33 @@
 </div>
 <DataTable T="CloseListRow" Items="@all.Where(r => _status == "" || r.Status == _status).ToList()" Columns="Cols" PageKey="close"
            Empty="@(L.Norm(_status) == "To carry forward" ? L.T("No profit and loss balances to close") : L.T("Nothing closed yet"))" />
+@if (_run is { } run)
+{
+    <PostPreviewDialog @bind-Visible="_confirm" Title="@L.T("Run closing of profit and loss")" Date="run.Date" Preview="_preview" OnPost="Post">
+        <MudText Class="mb-2">@L.T("Transfer the balances of {1} profit and loss accounts for {0} to {2}, profit {3:N2} (document {4}).", run.Year, run.Accounts, run.OffsetAccount, run.Amount, run.Doc)</MudText>
+    </PostPreviewDialog>
+}
 
 @code {
     string _status = "";
+    bool _confirm;
+    CloseListRow? _run;
+    PostPreviewView? _preview;
 
-    /// Run closing of profit and loss: states the year, the profit and the accounts it goes to; after confirmation it moves the balances of the P&L accounts to retained earnings on 12-31; a year already closed only closes the remaining balances. When rejected the reason is reported.
-    async Task Run(CloseListRow r)
+    /// Run closing of profit and loss: the posting confirmation shows the year, the profit, the account it goes to and the entries a trial run
+    /// would write; Post moves the balances of the P&L accounts to retained earnings on 12-31; a year already closed only closes the remaining
+    /// balances. When rejected the reason is reported.
+    void Run(CloseListRow r)
     {
-        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Run closing of profit and loss"),
-            L.T("Transfer the balances of {1} profit and loss accounts for {0} to {2}, profit {3:N2}, posted on {4:yyyy-MM-dd} (document {5}).", r.Year, r.Accounts, r.OffsetAccount, r.Amount, r.Date, r.Doc),
-            yesText: L.T("Post"), cancelText: L.T("Cancel"));
-        if (ok != true) return;
+        _run = r;
+        _preview = Ledger.CloseYearPostPreview(Book.Me, new CloseYearReq(r.Year, null));
+        _confirm = true;
+    }
+
+    void Post()
+    {
+        if (_run is not { } r) return;
+        _confirm = false;
         try
         {
             var reg = Ledger.CloseYear(Book.Me, new CloseYearReq(r.Year, null));
