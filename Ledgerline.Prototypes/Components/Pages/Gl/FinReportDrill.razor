@@ -7,8 +7,14 @@
 @{
     var (cell, d, err) = Load();
 }
+@* Heading in the reader's words: which line and column of which report, the dates, any department/project filter, and the amount.
+   The report engine's own settings (ledger, amount type, column type, closing entries ...) stay out of the page. *@
 <div class="ll-cardhead">
-    <span class="ll-cardtitle">@L.T("{0} · drill-down", Name)</span>
+    <span class="ll-cardtitle">@(d == null ? Name : d.ColText == "" ? d.RowText : $"{d.RowText} · {d.ColText}")</span>
+    @if (d?.Cell.Value is decimal amount && cell != null)
+    {
+        <b class="ll-num ll-drill-amt">@FrCalc.Format(amount, cell.Rounding, cell.Decimals)</b>
+    }
     <MudLink Href="@ReportHref" Typo="Typo.body2" Class="ml-3">@L.T("← Back to the report")</MudLink>
 </div>
 @if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
@@ -16,37 +22,22 @@
 {
     var rf = cell.Rounding;
     var dec = cell.Decimals;
-    <div class="ll-chips">
-        @foreach (var (label, value) in d.Filters)
+    <div class="ll-drill-sub">
+        <span>@Name</span>
+        @if (d.Range is { IsEmpty: false } rg)
         {
-            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary">@L.T("{0}: {1}", label, value)</MudChip>
+            <span>@(rg.From == DateTime.MinValue ? L.T("As of {0}", rg.To.ToString(L.WrittenDate)) : $"{rg.From.ToString(L.WrittenDate)} ~ {rg.To.ToString(L.WrittenDate)}")</span>
         }
+        @if (!string.IsNullOrWhiteSpace(Dept)) { <span>@L.T("Department: {0}", Dept)</span> }
+        @if (!string.IsNullOrWhiteSpace(Project)) { <span>@L.T("Project: {0}", Project)</span> }
+        @if (!string.IsNullOrWhiteSpace(Cur)) { <span>@Cur</span> }
     </div>
     @if (d.Cell.Error != null)
     {
         <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@L.T("Formula error: #ERROR: {0}", d.Cell.Error)</MudAlert>
     }
-    <MudText Typo="Typo.body2" Class="mb-2">
-        @L.T("This cell:")
-        @if (d.Cell.Error != null)
-        {
-            <span class="ll-fr-err" title="@d.Cell.Error">@L.T("#ERROR: {0}", d.Cell.Error)</span>
-        }
-        else
-        {
-            <b class="ll-num">@(d.Cell.Value is decimal v ? FrCalc.Format(v, rf, dec) : L.T("(heading row, no amounts)"))</b>
-        }
-        @if (d.Kind is "entries" or "budget")
-        {
-            var total = d.Lines.Sum(l => l.Amount);
-            <span>@L.T("  ·  total of {0} entries below", d.Lines.Count) <b class="ll-num">@total.ToString("N" + dec)</b>
-                @(d.Cell.Value is decimal cv && cv == total ? L.T("= this cell") : "")</span>
-            @if (rf != FrRounding.None) { <span>@L.T("(this column is shown with rounding factor {0})", rf.Text())</span> }
-        }
-    </MudText>
     @if (d.Kind == "formula")
     {
-        <MudText Typo="Typo.body2" Class="mb-2">@d.Formula</MudText>
         <MudSimpleTable Dense="true" Style="max-width:640px">
             <thead><tr><th>@L.T("Cell")</th><th style="text-align:right">@L.T("Amount")</th></tr></thead>
             <tbody>

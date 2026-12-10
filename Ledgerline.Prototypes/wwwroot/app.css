@@ -339,6 +339,10 @@ html, body {
 .ll-cardhead { display: flex; align-items: baseline; gap: 10px; margin: 2px 0 10px; }
 .ll-cardtitle { font-size: var(--ll-fs-lg); font-weight: 500; }
 .ll-cardsub { font-size: var(--ll-fs-sm); color: var(--ll-muted); }
+/* Report drill-down: the cell's amount next to its title; under it report name, dates and filters on one line, dot-separated. */
+.ll-drill-amt { font-size: var(--ll-fs-lg); color: var(--ll-ink); }
+.ll-drill-sub { display: flex; flex-wrap: wrap; gap: 0 8px; margin: -6px 0 10px; font-size: var(--ll-fs-sm); color: var(--ll-gray-600); }
+.ll-drill-sub > span + span::before { content: "·"; margin-right: 8px; }
 .ll-cardpage { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start; }
 .ll-cardpage.nofb { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 1100px) { .ll-cardpage { grid-template-columns: minmax(0, 1fr); } }

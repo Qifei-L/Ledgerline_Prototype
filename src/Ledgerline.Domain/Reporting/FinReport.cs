@@ -163,6 +163,10 @@ public class FrDrill
     public List<FrRef> Refs { get; } = new();
     public string? Formula { get; set; }
     public FrCell Cell { get; set; } = new();
+    /// What the page heads the drill-down with: the row's text, the column's header, and (for entries) the dates the entries come from.
+    public string RowText { get; set; } = "";
+    public string ColText { get; set; } = "";
+    public FrRange? Range { get; set; }
 }
 
 public class FrError(string msg) : Exception(msg);
@@ -595,7 +599,7 @@ public class FrCalc
     public FrDrill Drill(int r, int c)
     {
         var row = Rows.Lines[r]; var col = Cols.Lines[c];
-        var d = new FrDrill { Cell = Cell(r, c) };
+        var d = new FrDrill { Cell = Cell(r, c), RowText = row.Description, ColText = col.Header };
         d.Filters.Add((L.T("Row"), $"{row.RowNo} {row.Description}".Trim()));
         d.Filters.Add((L.T("Column"), $"{col.ColumnNo} {col.Header}".Trim()));
         if (_slot != null) d.Filters.Add((L.T("Currency"), L.T("{0} (parallel currency)", Filters.Currency)));
@@ -633,6 +637,7 @@ public class FrCalc
         var budget = col.LedgerEntryType == FrLedgerType.BudgetEntries;
         d.Kind = budget ? "budget" : "entries";
         var range = CellRange(r, c);
+        d.Range = range;
         d.Filters.Add((L.T("Ledger"), col.LedgerEntryType.Text()));
         if (row.TotalingType == FrTotalingType.TotalAccounts)
             d.Filters.Add((L.T("Total account"), $"{row.Totaling} → {string.Join(L.T(" / "), TotalAccounts(row).Select(a => L.T("{0} (posting accounts of {1})", a.Code, _gl.InfoOf(a.Id).Totaling)))}"));
