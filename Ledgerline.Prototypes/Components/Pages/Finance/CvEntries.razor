@@ -144,7 +144,7 @@
         DataCol<CvEntry>.Number("closedAmount", L.T("Closing amount"), e => e.ClosedByAmount, Format: "N2", BlankZero: true, Default: false),
         DataCol<CvEntry>.Number("rate", L.T("Original rate"), e => e.Rate, Format: "0.######", Default: false),
         DataCol<CvEntry>.Number("adjRate", L.T("Adjusted rate"), e => e.AdjustedRate, Format: "0.######", Default: false),
-        DataCol<CvEntry>.Text("ext", L.T("External document no."), e => e.ExtDocNo, Default: false),
+        DataCol<CvEntry>.Text("ext", L.T("External doc. no."), e => e.ExtDocNo, Default: false),
         DataCol<CvEntry>.Text("terms", L.T("Payment terms"), e => e.PaymentTerms, Default: false),
         DataCol<CvEntry>.Int("reminder", L.T("Last reminder level"), e => e.LastReminderLevel, BlankZero: true, Default: side == CvSide.Customer),
         DataCol<CvEntry>.Text("group", L.T("Posting group"), e => e.PostingGroup, Default: false),

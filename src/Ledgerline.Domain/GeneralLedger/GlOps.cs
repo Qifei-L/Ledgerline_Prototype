@@ -119,7 +119,7 @@ public static class GlOps
     {
         if (string.IsNullOrEmpty(code)) return "";
         if (list.All(g => g.Code != code))
-            throw new ArgumentException(L.T("{0} not found: {1}; create it in the posting group first", (list == m.GenBusGroups ? L.T("Gen. business posting group") : list == m.GenProdGroups ? L.T("Gen. product posting group") : L.T("Inventory posting group")), code));
+            throw new ArgumentException(L.T("{0} not found: {1}; create it in the posting group first", (list == m.GenBusGroups ? L.T("Gen. bus. posting group") : list == m.GenProdGroups ? L.T("Gen. product posting group") : L.T("Inventory posting group")), code));
         return code;
     }
 
@@ -180,7 +180,7 @@ public static class GlOps
     static Dictionary<string, string> UsageTables => L.Cached<Dictionary<string, string>>(() => new()
     {
         [nameof(BcMaster.GeneralSetups)] = L.T("General posting setup"), [nameof(BcMaster.InventorySetups)] = L.T("Inventory posting setup"),
-        [nameof(BcMaster.CustomerGroups)] = L.T("Customer posting group"), [nameof(BcMaster.VendorGroups)] = L.T("Vendor posting group"),
+        [nameof(BcMaster.CustomerGroups)] = L.T("Cust. posting group"), [nameof(BcMaster.VendorGroups)] = L.T("Vend. posting group"),
         [nameof(BcMaster.BankGroups)] = L.T("Bank account posting group"), [nameof(BcMaster.BankAccounts)] = L.T("Bank account"),
         [nameof(BcMaster.Taxes)] = L.T("Tax type"), [nameof(BcMaster.ItemCharges)] = L.T("Item charges"), [nameof(BcMaster.Vat)] = L.T("VAT setup"),
         [nameof(BcMaster.Items)] = L.T("Item"), [nameof(BcMaster.Contacts)] = L.T("Customer/vendor"), [nameof(BcMaster.Currencies)] = L.T("Currency"),
@@ -445,10 +445,10 @@ public static class GlOps
         if (c.IsVendor && c.Vend.No == "") c.Vend.No = PartyCardOps.NextNo(m, false);
         c.LastModified = (m.Clock ?? DateTime.UtcNow).Date;
         var t = isNew ? L.T("Created") : L.T("Changed");
-        m.Log(L.T("Customer/vendor"), c.Name, L.T("Gen. business posting group"), isNew ? null : before.GenBus, c.GenBus, t);
+        m.Log(L.T("Customer/vendor"), c.Name, L.T("Gen. bus. posting group"), isNew ? null : before.GenBus, c.GenBus, t);
         m.Log(L.T("Customer/vendor"), c.Name, L.T("Tax mapping rules"), isNew ? null : before.Fp, m.FiscalPositionById(c.FiscalPositionId)?.Code, t);
-        m.Log(L.T("Customer/vendor"), c.Name, L.T("Customer posting group"), isNew ? null : before.CustomerGroup, c.CustomerGroup, t);
-        m.Log(L.T("Customer/vendor"), c.Name, L.T("Vendor posting group"), isNew ? null : before.VendorGroup, c.VendorGroup, t);
+        m.Log(L.T("Customer/vendor"), c.Name, L.T("Cust. posting group"), isNew ? null : before.CustomerGroup, c.CustomerGroup, t);
+        m.Log(L.T("Customer/vendor"), c.Name, L.T("Vend. posting group"), isNew ? null : before.VendorGroup, c.VendorGroup, t);
         FinanceOps.SetFinance(m, c, new(r.CurrencyCode, r.PaymentTermsCode, r.ReminderTermsCode, r.FinChargeTermsCode, r.CreditLimit, r.ApplicationMethod));
     }
 
@@ -776,14 +776,14 @@ public static class GlOps
 
     public static PostingGroupKind GroupKind(string kind) => L.Norm(kind) switch
     {
-        "gen-bus" or "Gen. business posting group" => PostingGroupKind.GenBus, "gen-prod" or ("Gen. product posting group" or "Gen. product posting group (alias)") => PostingGroupKind.GenProd,
+        "gen-bus" or "Gen. bus. posting group" => PostingGroupKind.GenBus, "gen-prod" or ("Gen. product posting group" or "Gen. product posting group (alias)") => PostingGroupKind.GenProd,
         "inventory" or ("Inventory posting group" or "Inventory posting group (alias)") => PostingGroupKind.Inventory,
         _ => throw new ArgumentException(L.T("Unknown kind: {0} (gen-bus / gen-prod / inventory)", kind))
     };
 
     public static string GroupKindName(PostingGroupKind k) => k switch
     {
-        PostingGroupKind.GenBus => L.T("Gen. business posting group"), PostingGroupKind.GenProd => L.T("Gen. product posting group"), _ => L.T("Inventory posting group")
+        PostingGroupKind.GenBus => L.T("Gen. bus. posting group"), PostingGroupKind.GenProd => L.T("Gen. product posting group"), _ => L.T("Inventory posting group")
     };
 
     public static List<GroupCode> Groups(BcMaster m, PostingGroupKind k) => k switch
@@ -919,14 +919,14 @@ public static class GlOps
         if (g == null) list.Add(g = new PartyGroup { Id = m.NextId(), Code = r.Code });
         var old = g.AccountId;
         g.AccountId = Acc(m, r.Account);
-        m.Log(list == m.CustomerGroups ? L.T("Customer posting group") : L.T("Vendor posting group"), g.Code, list == m.CustomerGroups ? L.T("Receivable account") : L.T("Payable account"), m.Code(old), m.Code(g.AccountId), isNew ? L.T("Created") : L.T("Changed"));
+        m.Log(list == m.CustomerGroups ? L.T("Cust. posting group") : L.T("Vend. posting group"), g.Code, list == m.CustomerGroups ? L.T("Receivable account") : L.T("Payable account"), m.Code(old), m.Code(g.AccountId), isNew ? L.T("Created") : L.T("Changed"));
         return g;
     }
 
     /// The description and alternative groups of a customer / vendor posting group. The alternative groups must be other groups of the same kind, any number; what is given is the whole table (it replaces the old one).
     public static PartyGroup PutPartyGroupAlternatives(BcMaster m, bool customer, PartyGroupAltReq r)
     {
-        var (list, table) = customer ? (m.CustomerGroups, L.T("Customer posting group")) : (m.VendorGroups, L.T("Vendor posting group"));
+        var (list, table) = customer ? (m.CustomerGroups, L.T("Cust. posting group")) : (m.VendorGroups, L.T("Vend. posting group"));
         var g = list.FirstOrDefault(x => x.Code == r.Code) ?? throw new ArgumentException(L.T("{0} not found: {1}", table, r.Code));
         var alts = r.Alternatives.Select(a => a.Trim()).Where(a => a != "").Distinct().ToList();
         foreach (var a in alts)

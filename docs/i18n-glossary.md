@@ -44,3 +44,5 @@ Sentence case, short. Add a term here before using a new English wording in `L.T
 | 个人访问令牌 | Personal API token |
 
 Where one Chinese word needs two English wordings (the key must differ when the Chinese differs), vary the English minimally, for example "Receipt" (goods) and "Receipt document" (cash).
+
+Added with the wording review: 过账 Post (button), 发货 Ship (button), 行 Line (header), 通用 General (section), 打印 Print, 一般业务过账组 Gen. bus. posting group, 外部单据号 External doc. no. One English term per Chinese term; titles in sentence case ("New sales invoice").

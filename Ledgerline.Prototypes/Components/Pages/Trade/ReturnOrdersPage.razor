@@ -96,7 +96,7 @@ else
                         </MudSelect>
                         <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
                         <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="@L.T("Prices include tax")" Color="Color.Primary" Dense="true" />
-                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="@L.T("External document no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="@L.T("External doc. no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var r in ctx.ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
                         </MudSelect>
@@ -126,7 +126,7 @@ else
                     <Field Label="@L.T("Currency")" Value="@(o.Currency ?? L.T("Local currency ({0})", ctx.BaseCurrency))" />
                     @if (o.CurrencyRate != null) { <Field Label="@L.T("Exchange rate (manual)")" Value="@o.CurrencyRate.Value.ToString("0.######")" /> }
                     <Field Label="@L.T("Prices include tax")" Value="@(o.PricesIncludeTax ? L.T("Yes") : L.T("No"))" />
-                    <Field Label="@L.T("External document no.")" Value="@o.ExternalDocumentNo" />
+                    <Field Label="@L.T("External doc. no.")" Value="@o.ExternalDocumentNo" />
                     <Field Label="@L.T("Reason code")" Value="@o.ReasonCode" />
                     <Field Label="@L.T("Document date")" Value="@(o.DocumentDate ?? L.T("Posting date"))" />
                     <Field Label="@(IsSales ? L.T("Salesperson") : L.T("Purchaser"))" Value="@o.Salesperson" />
@@ -338,7 +338,7 @@ else
     <DialogContent>
         <div class="ll-form-grid">
             <DateField @bind-Value="_actDate" Label="@L.T("Posting date")" Required="true" Width="100%" />
-            <MudTextField T="string" @bind-Value="_actExt" Label="@L.T("External document no.")" Placeholder="@L.T("Blank follows the order")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudTextField T="string" @bind-Value="_actExt" Label="@L.T("External doc. no.")" Placeholder="@L.T("Blank follows the order")" Variant="Variant.Outlined" Margin="Margin.Dense" />
             <MudSelect T="string" @bind-Value="_actReason" Label="@L.T("Reason code")" Placeholder="@L.T("Blank follows the order")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var r in Ctx().ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
             </MudSelect>
@@ -547,7 +547,7 @@ else
         DataCol<OrderRow>.Number("credited", L.T("Credit memo raised"), r => r.Credited, Format: "0.###"),
         DataCol<OrderRow>.Text("exact", L.T("Reverse at original cost"), r => r.Exact ? L.T("Yes") : L.T("No"), Default: false),
         DataCol<OrderRow>.Text("reason", L.T("Reason code"), r => r.Reason ?? ""),
-        DataCol<OrderRow>.Text("ext", L.T("External document no."), r => r.Ext ?? "", Default: false),
+        DataCol<OrderRow>.Text("ext", L.T("External doc. no."), r => r.Ext ?? "", Default: false),
         DataCol<OrderRow>.Text("docs", L.T("Documents posted"), r => r.Docs, MaxWidth: 320),
     ];
     List<DataCol<OrderRow>>? _listCols;

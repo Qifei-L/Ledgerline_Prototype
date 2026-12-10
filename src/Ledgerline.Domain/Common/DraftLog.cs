@@ -13,8 +13,8 @@ public static class DraftLog
     {
         ["Date"] = L.T("Date"), ["ReceiptDate"] = L.T("Receipt date"), ["PostingDate"] = L.T("Posting date"), ["DocumentDate"] = L.T("Document date"), ["DueDate"] = L.T("Due date"),
         ["ContactId"] = L.T("Customer/vendor"), ["LocationId"] = L.T("Warehouse"), ["FromLocationId"] = L.T("From warehouse"), ["ToLocationId"] = L.T("To warehouse"),
-        ["GenBus"] = L.T("Gen. business posting group"), ["ReasonCode"] = L.T("Reason code"), ["Memo"] = L.T("Notes"), ["Comment"] = L.T("Notes"), ["Currency"] = L.T("Currency"),
-        ["ExtDocNo"] = L.T("External document no."), ["AppliesToDocNo"] = L.T("Original document"), ["OrigInvoiceNo"] = L.T("Original invoice"), ["ExactCostReversing"] = L.T("Reverse at original cost"),
+        ["GenBus"] = L.T("Gen. bus. posting group"), ["ReasonCode"] = L.T("Reason code"), ["Memo"] = L.T("Notes"), ["Comment"] = L.T("Notes"), ["Currency"] = L.T("Currency"),
+        ["ExtDocNo"] = L.T("External doc. no."), ["AppliesToDocNo"] = L.T("Original document"), ["OrigInvoiceNo"] = L.T("Original invoice"), ["ExactCostReversing"] = L.T("Reverse at original cost"),
         ["Terms"] = L.T("Terms"), ["Level"] = L.T("Level"),
         ["LineType"] = L.T("Line type"), ["ItemId"] = L.T("Item"), ["AccountId"] = L.T("Account"), ["ChargeNo"] = L.T("Item charge"), ["Description"] = L.T("Description"),
         ["Qty"] = L.T("Quantity"), ["QtyCounted"] = L.T("Counted quantity"), ["UnitPrice"] = L.T("Unit price"), ["Price"] = L.T("Unit price"), ["UnitCost"] = L.T("Unit cost"), ["Amount"] = L.T("Amount"),

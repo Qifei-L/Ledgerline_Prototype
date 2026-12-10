@@ -82,7 +82,7 @@ else
                         </MudSelect>
                         <MudTextField T="string" Value="_desc" ValueChanged="@(v => { _desc = v; _auto?.Edited(); })" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense"
                                       Immediate="true" HelperText="@L.T("A description left blank on a line uses this one when posting")" HelperTextOnFocus="true" />
-                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.Edited(); })" Label="@L.T("External document no.")" Variant="Variant.Outlined" Margin="Margin.Dense"
+                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.Edited(); })" Label="@L.T("External doc. no.")" Variant="Variant.Outlined" Margin="Margin.Dense"
                                       Immediate="true" />
                         <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
                     </div>
@@ -97,7 +97,7 @@ else
                     <Field Label="@L.T("Currency")" Value="@(doc.Currency ?? L.T("Local currency ({0})", ctx.BaseCurrency))" />
                     @if (doc.CurrencyRate != null) { <Field Label="@L.T("Exchange rate (manual)")" Value="@doc.CurrencyRate.Value.ToString("0.######")" /> }
                     <Field Label="@L.T("Description")" Value="@doc.Description" />
-                    <Field Label="@L.T("External document no.")" Value="@doc.ExtDocNo" />
+                    <Field Label="@L.T("External doc. no.")" Value="@doc.ExtDocNo" />
                     <Field Label="@L.T("Reason code")" Value="@doc.ReasonCode" />
                     <Field Label="@L.T("Document date")" Value="@(doc.DocumentDate ?? doc.Date)" />
                     <Field Label="@L.T("Status")" Value="@doc.Status" />

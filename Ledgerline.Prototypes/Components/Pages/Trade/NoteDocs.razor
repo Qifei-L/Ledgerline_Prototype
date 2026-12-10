@@ -90,7 +90,7 @@ else
                         <ParallelRateFields Date="_date" DocumentDate="_docDate" Values="_parRates" Totals="_totals?.Parallel"
                                             ValuesChanged="@(v => { _parRates = v; _auto?.EditedNow(); })" />
                         <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="@L.T("Prices include tax")" Color="Color.Primary" Dense="true" />
-                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="@L.T("External document no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="@L.T("External doc. no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var r in ctx.ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
@@ -131,7 +131,7 @@ else
                     @if (doc.CurrencyRate != null) { <Field Label="@L.T("Exchange rate (manual)")" Value="@doc.CurrencyRate.Value.ToString("0.######")" /> }
                     <ParallelRateFields ReadOnly="true" Date="@DateTime.Parse(doc.Date)" Values="doc.ParallelRates" />
                     <Field Label="@L.T("Prices include tax")" Value="@(doc.PricesIncludeTax ? L.T("Yes") : L.T("No"))" />
-                    <Field Label="@L.T("External document no.")" Value="@doc.ExternalDocumentNo" />
+                    <Field Label="@L.T("External doc. no.")" Value="@doc.ExternalDocumentNo" />
                     <Field Label="@L.T("Reason code")" Value="@doc.ReasonCode" />
                     <Field Label="@L.T("Document date")" Value="@(doc.DocumentDate ?? doc.Date)" />
                     <Field Label="@(IsSales ? L.T("Salesperson") : L.T("Purchaser"))" Value="@doc.Salesperson" />
@@ -384,7 +384,7 @@ else
             <MudSelect T="string" @bind-Value="_copyReason" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var r in Ctx().ReasonCodes) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Description</MudSelectItem> }
             </MudSelect>
-            <MudTextField T="string" @bind-Value="_copyExt" Label="@L.T("External document no.")" Placeholder="@L.T("Blank follows the original invoice")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudTextField T="string" @bind-Value="_copyExt" Label="@L.T("External doc. no.")" Placeholder="@L.T("Blank follows the original invoice")" Variant="Variant.Outlined" Margin="Margin.Dense" />
             @if (!Debit)
             {
                 <MudCheckBox T="bool" @bind-Value="_copyExact" Label="@L.T("Reverse at original cost")" Color="Color.Primary" Dense="true" />
@@ -463,7 +463,7 @@ else
     bool IsSales => (_draftSide ?? SideSeg ?? SideQuery) != "purchase";
     string SideKey => IsSales ? "sales" : "purchase";
     string KindText => Debit ? L.T("Debit memo") : L.T("Credit memo");
-    string SideText => (IsSales ? L.T("Sales") : L.T("Purchases")) + KindText;
+    string SideText => IsSales ? (Debit ? L.T("Sales debit memo") : L.T("Sales credit memo")) : (Debit ? L.T("Purchase debit memo") : L.T("Purchase credit memo"));
     string PartyText => IsSales ? L.T("Customer") : L.T("Vendor");
     string ListBase => Debit ? "/trade/debit-notes" : "/trade/credit-memos";
     string CardBase => $"{ListBase}/{SideKey}";
@@ -724,7 +724,7 @@ else
         if (!Debit)
             cols.Add(DataCol<NoteRow>.Number("remaining", L.T("Unapplied"), r => r.Remaining ?? 0m, Format: "N2", BlankZero: true, Cell: ApplyCell));
         cols.Add(DataCol<NoteRow>.Text("reason", L.T("Reason code"), r => r.Reason ?? ""));
-        cols.Add(DataCol<NoteRow>.Text("ext", L.T("External document no."), r => r.Ext ?? ""));
+        cols.Add(DataCol<NoteRow>.Text("ext", L.T("External doc. no."), r => r.Ext ?? ""));
         cols.Add(DataCol<NoteRow>.Text("doc", L.T("Documents posted"), r => r.PostedNo ?? "", Href: r => r.PostedNo == null ? null : $"/gl/doc/{r.PostedNo}"));
         cols.Add(DataCol<NoteRow>.Text("corrects", L.T("Correction of"), r => Links.GetValueOrDefault(r.No) ?? "", MinWidth: 90,
             Href: r => Links.TryGetValue(r.No, out var o) ? PostedDocActions.PostedHref(o) : null));

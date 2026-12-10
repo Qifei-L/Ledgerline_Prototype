@@ -29,7 +29,7 @@
             <div class="ll-form-grid two">
                 @if (!_blank)
                 {
-                    <MudSelect T="string" @bind-Value="_bus" Label="@L.T("Gen. business posting group")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelect T="string" @bind-Value="_bus" Label="@L.T("Gen. bus. posting group")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var g in _view.Bus.Where(g => g.Code != "")) { <MudSelectItem T="string" Value="g.Code">@GroupText(g)</MudSelectItem> }
                     </MudSelect>
                 }
@@ -106,7 +106,7 @@
     /// The columns of a tab: business group (the tab with an empty business group does not list it, it is all empty), product group, this group's accounts, edit.
     List<DataCol<Row>> ColsOf(Section s) => _cols.TryGetValue(s.Key, out var c) ? c : _cols[s.Key] =
     [
-        .. s.BlankBus ? [] : new[] { DataCol<Row>.Text("bus", L.T("Gen. business posting group"), g => B(g.GenBus)) },
+        .. s.BlankBus ? [] : new[] { DataCol<Row>.Text("bus", L.T("Gen. bus. posting group"), g => B(g.GenBus)) },
         DataCol<Row>.Text("prod", L.T("General product posting group"), g => B(g.GenProd)),
         .. s.Fields.Select(f => DataCol<Row>.Text(f.Key, f.Label, g => g.Accs[f.Key].Label, MinWidth: 150)),
         DataCol<Row>.Text("edit", "", g => "", Cell: EditCell, MinWidth: 40, Sortable: false, Filterable: false),

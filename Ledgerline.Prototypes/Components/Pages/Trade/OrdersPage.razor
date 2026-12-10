@@ -88,7 +88,7 @@ else
                         </MudSelect>
                         <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
                         <MudCheckBox T="bool" Value="_incl" ValueChanged="@(v => { _incl = v; _auto?.EditedNow(); })" Label="@L.T("Prices include tax")" Color="Color.Primary" Dense="true" Disabled="posted" />
-                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="@L.T("External document no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="@L.T("External doc. no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         <MudTextField T="string" Value="_comment" ValueChanged="@(v => { _comment = v; _auto?.EditedNow(); })" Label="@L.T("Notes")" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         <MudSelect T="string" Value="_terms" ValueChanged="@(v => { _terms = v; _auto?.EditedNow(); })" Label="@L.T("Payment terms")" Placeholder="@(L.T("Per the {0} card", PartyText))" Clearable="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -136,7 +136,7 @@ else
                     <Field Label="@L.T("Currency")" Value="@(order.Currency ?? L.T("Local currency"))" />
                     @if (order.CurrencyRate != null) { <Field Label="@L.T("Exchange rate (manual)")" Value="@order.CurrencyRate.Value.ToString("0.######")" /> }
                     <Field Label="@L.T("Prices include tax")" Value="@(order.PricesIncludeTax ? L.T("Yes") : L.T("No"))" />
-                    <Field Label="@L.T("External document no.")" Value="@order.ExternalDocumentNo" />
+                    <Field Label="@L.T("External doc. no.")" Value="@order.ExternalDocumentNo" />
                     <Field Label="@L.T("Notes")" Value="@order.Comment" />
                     @if (order.PrepaymentPercent > 0) { <Field Label="@L.T("Prepayment %")" Value="@order.PrepaymentPercent.ToString("0.##")" /> }
                     <Field Label="@L.T("Payment terms")" Value="@order.PaymentTerms" />
@@ -254,7 +254,7 @@ else
         <DialogContent>
             <div class="ll-form-grid">
                 <DateField @bind-Value="_postDate" Label="@L.T("Posting date")" Required="true" Width="100%" />
-                <MudTextField T="string" @bind-Value="_postExt" Label="@L.T("External document no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudTextField T="string" @bind-Value="_postExt" Label="@L.T("External doc. no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </div>
             <MudDataGrid T="PostLine" Items="@_postLines" Dense="true" Elevation="0" Outlined="true" Hover="true" Class="mt-2"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
@@ -299,7 +299,7 @@ else
             <MudText Class="mb-2">@L.T("A prepayment invoice is raised at the order's prepayment of {0}%.", _prepPct.ToString("0.##"))</MudText>
             <div class="ll-form-grid">
                 <DateField @bind-Value="_postDate" Label="@L.T("Posting date")" Required="true" Width="100%" />
-                <MudTextField T="string" @bind-Value="_postExt" Label="@L.T("External document no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudTextField T="string" @bind-Value="_postExt" Label="@L.T("External doc. no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </div>
         </DialogContent>
         <DialogActions>
@@ -465,7 +465,7 @@ else
         DataCol<OrderView>.Number("amount", L.T("Amount (excl. tax)"), o => o.Lines.Sum(l => Net(l.Qty, l.Price, l.LineDiscountPct)), Format: "N2"),
         DataCol<OrderView>.Text("delivered", IsSales ? L.T("Shipped / ordered") : L.T("Received / ordered"), o => Progress(o.Lines.Sum(l => l.QtyDelivered), o.Lines.Sum(l => l.Qty))),
         DataCol<OrderView>.Text("invoiced", L.T("Invoiced / ordered"), o => Progress(o.Lines.Sum(l => l.QtyInvoiced), o.Lines.Sum(l => l.Qty))),
-        DataCol<OrderView>.Text("ext", L.T("External document no."), o => o.ExternalDocumentNo ?? ""),
+        DataCol<OrderView>.Text("ext", L.T("External doc. no."), o => o.ExternalDocumentNo ?? ""),
         DataCol<OrderView>.Int("docs", L.T("Posted documents count"), o => o.PostedDocuments.Count),
     ];
     List<DataCol<OrderView>>? _listCols;

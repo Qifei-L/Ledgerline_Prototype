@@ -129,3 +129,41 @@ All four stages are done. What is left is outside this task:
 - `i18n/pagecheck.py <en|zh> [port]`: starts the built host (in-memory, seed language = arg) on a free port, signs in with the seeded demo admin, fetches 28 pages with the culture cookie, prints HTTP status, Chinese characters and title per page and host-log exceptions; stops only its own PID.
 - `i18n/ui.sh scan|apply <name> <paths> [--cs]`: razor / Prototypes .cs rewriter (`rscan`/`rapply` in `tool/Razor.cs`), work dirs `work/ui-*`; `i18n/verify.sh`: builds both, zh json compare, missing-zh, counters. `i18n/checknorm.py`: L.Norm key ambiguity check.
 - Comment tool: `dotnet i18n/tool/bin/Release/net10.0/i18ntool.dll cmscan|cmapply|cmstrip <outdir> <paths...>`.
+
+## Language switch 500 and the same class (items 1 to 3)
+
+Root cause: `PageMap.Everything` was a static list holding translated module, group and page names. It was built once, in the language of the first request. After the switch to Chinese the menu looked up `Everything.First(p => p.Module == mod)` with a Chinese `mod` against English text (or the other way round), found nothing and threw `Sequence contains no matching element` (`PageMap.ModuleHome`, from `TopNav.razor`).
+
+Fix (commit 7a211a0): `PageInfo` holds language-neutral keys (`ModuleKey`, `GroupKey`, `NameKey`, `WhatKey`); `Module`, `Group`, `Name`, `What` translate with `L.T` only when displayed. Menu code, `MainLayout.razor`, `SettingsAreaPage.razor`, `DeveloperModePage.razor` compare keys only.
+
+Other instances of the class, all fixed:
+- About 50 razor pages with `static readonly` display tables (column lists, option lists, labels) are now `static T X => L.Cached<T>(() => ...)` (cache is per language and call site): Home, ApplicationDocs, BankPages, BankPaymentDocs, BankTransferDocs, CvEntries, DtlEntries, PartyCardLists, PartyList, GlChangeLog, GlCoa, GlDocs, GlEntries, GlIleList, GlItems, GlValueList, GlVouchers, InvDocsPage, PhysCountsPage, PriceListPage, RevaluationPage, TransfersPage, GeneralSetupPage, PartyLookupsPage, VatEntries, VatReturnsPage, WhtEntriesPage, InvoicesPage, NoteDocs, OrdersPage, ReturnOrdersPage and others.
+- `src/Ledgerline.Application/Query/TableQueryEngine.cs` `CatalogByName`: static dictionary keyed by translated names, now `L.Cached`.
+- `src/Ledgerline.Domain/Finance/ExchAdjust.cs`: buckets and register keys built from the stored account type text; now `L.Canon` for keys and `L.Same` for comparisons. `Tables/ExchAdjTable.cs` uses `L.Same`; `Infrastructure/Postgres/PgLedgerTables.cs` queries `account_type = any(@t)` with `L.Forms(accountType)` (both languages).
+- Stored or browser-sent text compared with `L.Same`: `Application/Ledger/TaxApp.cs` (147, 272), `Domain/Common/BcMaster.cs` (BookModule.Parse), `Domain/Common/FeatureSwitches.cs` (ParseLevel), `Domain/GeneralLedger/GlFeatures.cs` (AccKind.Parse), `Domain/GeneralLedger/Analysis.cs` (390, 391, 396, 405), `Pages/Finance/DtlEntries.razor` (38), `Pages/Gl/GlDocs.razor` (29), `Pages/Tax/VatReturnsPage.razor` (9).
+- `&#12288;` (a Chinese-only space) became `&emsp;` in `BankPaymentDocs.razor`, `GlValueList.razor`, `Shared/TotalsLine.razor` (commit c2b963b).
+- New helpers in `Domain/Common/L.cs`: `Same`, `Canon`, `Forms`, `Lower`.
+
+Checked and left (seed data or language neutral): BcConfigService `_states`, model default properties (BcMaster Name/Unit, FinReport.DateFilter), DraftLog keys (same request), localStorage recent pages (paths only), AiChatStore drafts, ToolCatalog / StandardReports (English only), AccountingSkills cache (file content).
+
+Page check (`pagecheck.py alt`, one host, cookie language en, zh, en): 350 pages per pass (every PageMap route generated from the code, a new and an existing card per document type created through REST, list pages with `?side=`).
+
+| pass | language | pages | failures | host log exceptions |
+|---|---|---|---|---|
+| 1 | en | 350 | 0 | 0 |
+| 2 | zh | 350 | 0 | 0 |
+| 3 | en | 350 | 0 | 0 |
+
+The check was run against the old code too and reproduces the 500 (94 failures, 564 log exceptions).
+
+Known and not fixed (owner decision): four menu entries return 404 in the original too: `/settings/companies`, `/settings/my`, `/settings/approvals`, `/settings/approval-delegates` (listed as known in the script). Application documents have no REST endpoint, so only the new card is checked.
+
+## English wording (item 4) and captions (item 5)
+
+Done as a rename of keys together with their call sites; the Chinese values are unchanged (verify IDENTICAL).
+- Required: Posting -> Post (buttons and confirm dialogs, 26 sites), Shipping -> Ship (buttons), Post and create new -> Post and new, Lines -> Line (column header, 29 sites), Common -> General (31 sites; the tax scope "General" became "Both"), Print output -> Print, composed titles in sentence case through `L.Lower` ("New sales invoice", 35 sites).
+- Merged into one English term per Chinese term: Unposted -> Not posted, Payment voucher -> Payment document, Receipt voucher -> Receipt document, Reversing document -> Reversal document, Telephone -> Phone, pcs -> Piece, Remark -> Notes, Ending balance -> Closing balance, month -> Month, Invoicing invoices -> Invoices issued, (no warehouse) -> (No warehouse), (not set) -> (Not set), Transfer-from/to warehouse -> From/To warehouse, The bank statement is posted -> The statement is already posted.
+- Captions: External document no. -> External doc. no., Gen. business posting group -> Gen. bus. posting group, Customer/Vendor posting group -> Cust./Vend. posting group.
+- Bug found on the way: the debit memo title read "New salesDebit memo" (concatenated parts); `NoteDocs.razor` `SideText` now uses whole keys.
+- Layout (`wwwroot/app.css`, English only through `html[lang="en"]`, Chinese unchanged): label column 100px -> 140px (`--ll-row-label`), gaps before the unit, price and discount headers, quantity header 72px. Checked at 1280px on sales and purchase invoice, orders, return orders, credit and debit memos, voucher, bank documents, application: no truncated label or header.
+- Not done: the full review of all zh.json keys is limited to the renames above; remaining gerund-style keys are left as they are where the Chinese is a noun.

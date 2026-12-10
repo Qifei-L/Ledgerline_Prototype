@@ -1494,6 +1494,10 @@ h1:focus { outline: none; }
 .ll-line-table .mud-table-body input { min-width: 0; }
 .ll-line-table .mud-table-body .ll-dt-num input { text-align: right; }
 .ll-line-table .mud-table-head .ll-dt-num { text-align: right; }
+/* English captions are longer than the Chinese ones: the unit and the unit price headers keep a gap to the right-aligned number headers before them. */
+html[lang="en"] .ll-line-table th.ll-lc-unit, html[lang="en"] .ll-line-table th.ll-lc-price, html[lang="en"] .ll-line-table th.ll-lc-disc { padding-left: 12px; }
+html[lang="en"] .ll-line-table th.ll-lc-qty { white-space: nowrap; }
+html[lang="en"] .ll-line-table th.ll-lc-qty { width: 72px; }
 /* The last column that Mud inline editing brings (for the check mark, which we do not use): takes no width. */
 .ll-line-table .mud-table-head th:last-child { width: 1px; padding: 0; }
 .ll-line-table .mud-table-body td:last-child { padding: 0; }
@@ -1697,6 +1701,8 @@ h1:focus { outline: none; }
 /* Edit rows without a frame (.ll-form-grid.ll-rows, General / More / Shipping and invoicing of the sales invoice): one field per row, a grey label on the left (fixed width), and right of it the text directly, with no frame;
    a light line appears on hover and gets darker when clicked into. The address block (.ll-addr) uses the same label width inside it, and its values line up on the left with the field values. */
 .ll-form-grid.ll-rows { gap: 2px 32px; --ll-row-label: 100px; }
+/* English labels are longer (Gen. bus. posting group, External doc. no.): a wider label column, the Chinese layout stays at 100px. */
+html[lang="en"] .ll-form-grid.ll-rows { --ll-row-label: 140px; }
 .ll-rows .mud-input-control { margin: 0 !important; }
 .ll-rows .mud-input-control > .mud-input-control-input-container { display: flex; flex-direction: row; align-items: center; min-height: 28px; }
 .ll-rows .mud-input-control > .mud-input-control-input-container > label.mud-input-label {

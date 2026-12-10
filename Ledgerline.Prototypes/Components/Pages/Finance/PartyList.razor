@@ -70,7 +70,7 @@
     {
         var l = new List<(string, Action)>();
         if (_cur != null) l.Add((L.T("Currency {0}", _cur), () => _cur = null));
-        if (_group != null) l.Add(($"{(side == CvSide.Customer ? L.T("Customer posting group") : L.T("Vendor posting group"))} {_group}", () => _group = null));
+        if (_group != null) l.Add(($"{(side == CvSide.Customer ? L.T("Cust. posting group") : L.T("Vend. posting group"))} {_group}", () => _group = null));
         if (_hasBal) l.Add((L.T("Has a balance"), () => _hasBal = false));
         if (_overdue) l.Add((L.T("Has overdue"), () => _overdue = false));
         return l;
@@ -82,7 +82,7 @@
             <MudSelect T="string" @bind-Value="_cur" Label="@L.T("Currency")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var c in all.Select(r => r.C.Currency).Distinct()) { <MudSelectItem T="string" Value="c">@c</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="_group" Label="@(side == CvSide.Customer ? L.T("Customer posting group") : L.T("Vendor posting group"))" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="_group" Label="@(side == CvSide.Customer ? L.T("Cust. posting group") : L.T("Vend. posting group"))" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var g in all.Select(r => Group(side, r.C)).Where(g => !string.IsNullOrEmpty(g)).Distinct()) { <MudSelectItem T="string" Value="g">@g</MudSelectItem> }
             </MudSelect>
             <MudCheckBox T="bool" @bind-Value="_hasBal" Label="@L.T("Has a balance")" Dense="true" Color="Color.Primary" />
@@ -100,7 +100,7 @@
         DataCol<Row>.Text("name", L.T("Name"), r => r.C.Name, MinWidth: 180, Href: r => $"{Ui.PartyPath(side)}/{r.C.Id}"),
         DataCol<Row>.Text("currency", L.T("Currency"), r => r.C.Currency, MinWidth: 50),
         DataCol<Row>.Text("terms", L.T("Payment terms"), r => r.C.PaymentTerms, MinWidth: 90),
-        DataCol<Row>.Text("group", side == CvSide.Customer ? L.T("Customer posting group") : L.T("Vendor posting group"), r => side == CvSide.Customer ? r.C.CustomerGroup : r.C.VendorGroup, MinWidth: 90),
+        DataCol<Row>.Text("group", side == CvSide.Customer ? L.T("Cust. posting group") : L.T("Vend. posting group"), r => side == CvSide.Customer ? r.C.CustomerGroup : r.C.VendorGroup, MinWidth: 90),
         DataCol<Row>.Money("balance", L.T("Balance (local currency)"), r => r.S.Balance, Href: r => $"{Ui.Root(side)}/entries?contact={r.C.Id}&open=true"),
         DataCol<Row>.Money("due", L.T("Overdue balance (local currency)"), r => r.S.BalanceDue, MinWidth: 110),
         DataCol<Row>.Int("open", L.T("Open invoices"), r => r.S.OpenInvoices),

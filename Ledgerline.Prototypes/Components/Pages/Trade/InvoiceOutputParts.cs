@@ -17,7 +17,7 @@ public static class InvoiceOutputParts
         var list = new List<(string, string?)>
         {
             (L.T("Date"), d.DocumentDate ?? d.Date), (L.T("Due date"), d.DueDate), (L.T("Payment terms"), d.PaymentTerms), (L.T("Currency"), d.Currency),
-            (L.T("External document no."), d.ExternalDocumentNo), (L.T("Payment method"), d.PaymentMethod), (L.T("Shipment method"), d.ShipmentMethod),
+            (L.T("External doc. no."), d.ExternalDocumentNo), (L.T("Payment method"), d.PaymentMethod), (L.T("Shipment method"), d.ShipmentMethod),
             (L.T("Carrier"), d.ShippingAgent), (L.T("Tracking no."), d.PackageTrackingNo),
         };
         return list.Where(x => !string.IsNullOrWhiteSpace(x.Item2)).Select(x => (x.Item1, x.Item2!)).ToList();

@@ -66,12 +66,12 @@
     {
         <Field Label="@L.T("Where to copy the sales address from for quotes")" Value="@s.CopySellToAddr.Text()" Importance="Importance.Additional" />
     }
-    <Field Label="@L.T("Gen. business posting group")"><MudLink Href="/setup/general" Typo="Typo.inherit">@c.GenBus</MudLink></Field>
+    <Field Label="@L.T("Gen. bus. posting group")"><MudLink Href="/setup/general" Typo="Typo.inherit">@c.GenBus</MudLink></Field>
     <Field Label="@L.T("Tax mapping rules")" Summary="@(fp?.Code ?? "")" Tip="@L.T("Blank uses the item's default tax; once set, tax is mapped automatically by the rules")">
         @if (fp != null) { <MudLink Href="/setup/vat" Typo="Typo.inherit">@(string.IsNullOrEmpty(fp.Name) ? fp.Code : $"{fp.Code} {fp.Name}")</MudLink> }
         else { <span>@L.T("(default)")</span> }
     </Field>
-    <Field Label="@(cust ? L.T("Customer posting group") : L.T("Vendor posting group"))" Importance="Importance.Promoted" Summary="@groupCode">
+    <Field Label="@(cust ? L.T("Cust. posting group") : L.T("Vend. posting group"))" Importance="Importance.Promoted" Summary="@groupCode">
         <MudLink Href="@(cust ? "/setup/customer-groups" : "/setup/vendor-groups")" Typo="Typo.inherit">@groupCode</MudLink>
     </Field>
     <Field Label="@(cust ? L.T("Receivables account") : L.T("Payables account"))" Value="@k.GroupAccount" />

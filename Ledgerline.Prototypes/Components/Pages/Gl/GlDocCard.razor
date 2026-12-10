@@ -30,7 +30,7 @@
                 <Field Label="@L.T("Posting date")" Value="@d.Date.ToString("yyyy-MM-dd")" Importance="Importance.Promoted" />
                 @if (d.DocumentDate != null && d.DocumentDate != d.Date) { <Field Label="@L.T("Document date")" Value="@d.DocumentDate.Value.ToString("yyyy-MM-dd")" /> }
                 @if (d.VatDate != null && d.VatDate != d.Date) { <Field Label="@L.T("VAT date")" Value="@d.VatDate.Value.ToString("yyyy-MM-dd")" /> }
-                @if (d.ExtDocNo != "") { <Field Label="@(sale ? L.T("External document no.") : receipt ? L.T("Vendor shipment no.") : L.T("Vendor invoice no."))" Value="@d.ExtDocNo" /> }
+                @if (d.ExtDocNo != "") { <Field Label="@(sale ? L.T("External doc. no.") : receipt ? L.T("Vendor shipment no.") : L.T("Vendor invoice no."))" Value="@d.ExtDocNo" /> }
                 @if (d.Kind == GlKind.Transfer)
                 {
                     <Field Label="@L.T("From warehouse")" Value="@v.Location" />

@@ -142,9 +142,9 @@ public sealed class SpreadsheetImporter : ISpreadsheetImporter
             var code = row.Get("code", "contactcode", "no", L.InChinese("Code"), L.InChinese("Number"));
             var customerRaw = row.Get("customer", "iscustomer", L.InChinese("Customer"), L.InChinese("Is customer"));
             var vendorRaw = row.Get("vendor", "isvendor", L.InChinese("Vendor"), L.InChinese("Is vendor"));
-            var genBus = row.Get("genbuspostinggroup", "genbus", L.InChinese("Gen. business posting group"));
-            var custGrp = row.Get("customerpostinggroup", "customergroup", L.InChinese("Customer posting group"));
-            var vendGrp = row.Get("vendorpostinggroup", "vendorgroup", L.InChinese("Vendor posting group"));
+            var genBus = row.Get("genbuspostinggroup", "genbus", L.InChinese("Gen. bus. posting group"));
+            var custGrp = row.Get("customerpostinggroup", "customergroup", L.InChinese("Cust. posting group"));
+            var vendGrp = row.Get("vendorpostinggroup", "vendorgroup", L.InChinese("Vend. posting group"));
             var vatRegNo = row.Get("vatregistrationno", "vatregno", "taxid", L.InChinese("Tax no."), L.InChinese("VAT registration no."));
             var country = row.Get("country", L.InChinese("Country (alias)"));
             var fiscalPos = row.Get("fiscalposition", L.InChinese("Tax mapping rules (alias)"));

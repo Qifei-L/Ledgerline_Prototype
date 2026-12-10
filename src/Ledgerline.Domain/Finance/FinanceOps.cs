@@ -180,7 +180,7 @@ public static class FinanceOps
     {
         var list = customer ? m.CustomerGroups : m.VendorGroups;
         var g = GlOps.PutPartyGroup(m, list, new PartyGroupReq(r.Code, r.Account));
-        var table = customer ? L.T("Customer posting group") : L.T("Vendor posting group");
+        var table = customer ? L.T("Cust. posting group") : L.T("Vend. posting group");
         void Set(string? code, Func<int> get, Action<int> set, string field)
         {
             if (code == null) return;

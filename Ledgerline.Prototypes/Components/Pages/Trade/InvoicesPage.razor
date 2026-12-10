@@ -56,7 +56,7 @@ else
                 <MudMenuItem Href="/setup/vat" Target="_blank">@L.T("Tax types and rates")</MudMenuItem>
                 <MudMenuItem Href="/gl/deferral-templates" Target="_blank">@L.T("Deferral template")</MudMenuItem>
                 <MudDivider />
-                <MudMenuItem Href="@(IsSales ? "/setup/customer-groups" : "/setup/vendor-groups")" Target="_blank">@(IsSales ? L.T("Customer posting group") : L.T("Vendor posting group"))</MudMenuItem>
+                <MudMenuItem Href="@(IsSales ? "/setup/customer-groups" : "/setup/vendor-groups")" Target="_blank">@(IsSales ? L.T("Cust. posting group") : L.T("Vend. posting group"))</MudMenuItem>
                 <MudMenuItem Href="/setup/general" Target="_blank">@L.T("General posting setup")</MudMenuItem>
                 <MudMenuItem Href="/setup/inventory" Target="_blank">@L.T("Inventory posting setup")</MudMenuItem>
                 <MudMenuItem Href="/todo/no-series" Target="_blank">@L.T("Numbering rules")</MudMenuItem>
@@ -110,16 +110,16 @@ else
                         </MudSelect>
                         <RateField Currency="@_currency" Date="_date" Value="_rate" ValueChanged="@(v => { _rate = v; _auto?.EditedNow(); })" />
                         @* Customer / vendor posting group: the default is the one on the card and it can only be changed to an alternative group of that group (as BC); a change only applies to this document; lists code, description and receivable / payable account. *@
-                        <MudSelect T="string" Value="_partyGroup" ValueChanged="@(v => { _partyGroup = v; _auto?.EditedNow(); })" Label="@(IsSales ? L.T("Customer posting group") : L.T("Vendor posting group"))"
+                        <MudSelect T="string" Value="_partyGroup" ValueChanged="@(v => { _partyGroup = v; _auto?.EditedNow(); })" Label="@(IsSales ? L.T("Cust. posting group") : L.T("Vend. posting group"))"
                                    ToStringFunc="@(code => GroupText(ctx, code))" Disabled="@(_contact == null)" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var g in GroupChoices(ctx)) { <MudSelectItem T="string" Value="@g.Code">@GroupText(ctx, g.Code)</MudSelectItem> }
                         </MudSelect>
                         @* General business posting group: the default is the one on the party card and a change only applies to this document (which account income and cost are recorded to). Not used by an invoice with only account lines. *@
-                        <MudSelect T="string" Value="_genBus" ValueChanged="@(v => { _genBus = v; _auto?.EditedNow(); })" Label="@L.T("Gen. business posting group")"
+                        <MudSelect T="string" Value="_genBus" ValueChanged="@(v => { _genBus = v; _auto?.EditedNow(); })" Label="@L.T("Gen. bus. posting group")"
                                    ToStringFunc="@(code => BusText(ctx, code))" Disabled="@(_contact == null || doc?.PostsAsBill == true)" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var g in ctx.GenBusGroups ?? []) { <MudSelectItem T="string" Value="@g.Code">@BusText(ctx, g.Code)</MudSelectItem> }
                         </MudSelect>
-                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="@L.T("External document no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudTextField T="string" Value="_ext" ValueChanged="@(v => { _ext = v; _auto?.EditedNow(); })" Label="@L.T("External doc. no.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
                         <DateField Value="_vatDate" ValueChanged="@(d => { _vatDate = d; _auto?.EditedNow(); })" Label="@L.T("VAT date")" Width="100%" Disabled="@(doc?.PostsAsBill == true)" />
                         <PersonPicker Value="@_person" ValueChanged="@(v => { _person = v; _auto?.EditedNow(); })" Label="@(IsSales ? L.T("Salesperson") : L.T("Purchaser"))" />
@@ -165,11 +165,11 @@ else
                     <ParallelRateFields ReadOnly="true" Date="@DateTime.Parse(doc.Date)" Values="doc.ParallelRates" />
                     <Field Label="@L.T("Prices include tax")" Value="@(doc.PricesIncludeTax ? L.T("Yes") : L.T("No"))" />
                     @if (doc.InvoiceDiscountPct != 0) { <Field Label="@L.T("Invoice discount %")" Value="@(L.T("{0:0.##} (discounted {1:N2})", doc.InvoiceDiscountPct, doc.InvoiceDiscountAmount))" /> }
-                    <Field Label="@L.T("External document no.")" Value="@doc.ExternalDocumentNo" />
+                    <Field Label="@L.T("External doc. no.")" Value="@doc.ExternalDocumentNo" />
                     <Field Label="@L.T("Notes")" Value="@doc.Comment" />
                     <Field Label="@L.T("Reason code")" Value="@doc.ReasonCode" />
-                    <Field Label="@L.T("Gen. business posting group")" Value="@doc.GenBus" />
-                    <Field Label="@(IsSales ? L.T("Customer posting group") : L.T("Vendor posting group"))" Value="@doc.PartyGroup" />
+                    <Field Label="@L.T("Gen. bus. posting group")" Value="@doc.GenBus" />
+                    <Field Label="@(IsSales ? L.T("Cust. posting group") : L.T("Vend. posting group"))" Value="@doc.PartyGroup" />
                     <Field Label="@L.T("Document date")" Value="@(doc.DocumentDate ?? doc.Date)" />
                     <Field Label="@(IsSales ? L.T("Salesperson") : L.T("Purchaser"))" Value="@doc.Salesperson" />
                     <Field Label="@L.T("VAT date")" Value="@doc.VatDate" />
@@ -905,7 +905,7 @@ else
         DataCol<InvoiceDraftView>.Text("due", L.T("Due date"), d => d.DueDate ?? ""),
         DataCol<InvoiceDraftView>.Text("currency", L.T("Currency"), d => d.Currency ?? ""),
         DataCol<InvoiceDraftView>.Number("amount", L.T("Amount (excl. tax)"), d => d.TotalAmount, Format: "N2"),
-        DataCol<InvoiceDraftView>.Text("ext", L.T("External document no."), d => d.ExternalDocumentNo ?? ""),
+        DataCol<InvoiceDraftView>.Text("ext", L.T("External doc. no."), d => d.ExternalDocumentNo ?? ""),
         DataCol<InvoiceDraftView>.Text("doc", L.T("Invoices posted"), d => d.PostedDocument ?? "", Href: d => d.PostedDocument == null ? null : $"/gl/doc/{d.PostedDocument}"),
         DataCol<InvoiceDraftView>.Text("corrects", L.T("Correction of"), d => Links.GetValueOrDefault(d.No) ?? "", MinWidth: 90,
             Href: d => Links.TryGetValue(d.No, out var o) ? PostedDocActions.PostedHref(o) : null),
