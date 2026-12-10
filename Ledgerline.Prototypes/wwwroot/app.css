@@ -1129,7 +1129,10 @@ h1:focus { outline: none; }
 .ll-inv-top .ll-inv-label { line-height: var(--ll-inv-line); margin-bottom: 0; font-size: var(--ll-fs-sm); }
 .ll-inv-top .ll-inv-kv dd { font-size: var(--ll-fs-sm); }
 .ll-inv-top .ll-inv-party, .ll-inv-top .ll-inv-addr { line-height: var(--ll-inv-line); margin-bottom: 0; }
-.ll-inv-top .ll-inv-kv { row-gap: 0; align-items: baseline; }
+/* 名称（地址第一行）只加粗、不放大：放大会把那一行撑高 1 像素，下面各行跟着错开。 */
+.ll-inv-top .ll-inv-party, .ll-inv-top .ll-inv-addr::first-line { font-size: var(--ll-fs-sm); }
+/* 右边一栏每行正好 24px（不按基线排：中英文混排时基线对齐会把行高算成 23.9，越往下越偏）。 */
+.ll-inv-top .ll-inv-kv { row-gap: 0; align-items: start; grid-auto-rows: var(--ll-inv-line); }
 .ll-inv-top .ll-inv-kv dt, .ll-inv-top .ll-inv-kv dd { line-height: var(--ll-inv-line); }
 @page ll-a4 { size: A4; margin: 18mm 16mm 14mm; }
 .ll-inv-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding-bottom: 20px; border-bottom: 2px solid var(--ll-ink); }
@@ -1158,7 +1161,8 @@ h1:focus { outline: none; }
 .ll-inv-notes { min-width: 0; max-width: 420px; }
 .ll-inv-warn { color: var(--ll-gray-600); font-size: var(--ll-fs-sm); line-height: 1.55; }
 .ll-inv-totals { min-width: 260px; column-gap: 0; }
-.ll-inv-totals dd { padding-left: 32px; }
+/* 金额和名称同一字号，和左边提示 / 备注的第一行同高（含税合计另按 .grand 放大）。 */
+.ll-inv-totals dd { padding-left: 32px; font-size: var(--ll-fs-sm); }
 .ll-inv-totals .grand { font-weight: 700; color: var(--ll-ink); font-size: var(--ll-fs-md); padding-top: 8px; margin-top: 2px; border-top: 1px solid var(--ll-ink); }
 .ll-inv-totals .sub { font-size: var(--ll-fs-xs); padding-top: 10px; }
 .ll-inv-foot { display: flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--ll-border); color: var(--ll-gray-600); font-size: var(--ll-fs-xs); }

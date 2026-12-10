@@ -125,13 +125,14 @@ public static class InvoiceOutputParts
         // 往来方一栏从第一列起，收货地址一栏从「说明」列起，并排（字伸到右边空格子里）；日期等在右两列，名称灰、值靠右。
         // 都用同一套行，一行 24 像素。地址第一行加粗；地址第一行就是往来方名称时不再单写名称（同打印页）。
         var bill = new List<(string Text, double Size, bool Bold, XLColor Color)> { (d.Side == "sales" ? "客户" : "供应商", sm, false, gray) };
-        if (d.BillTo == null || d.BillTo.Name != d.Contact) bill.Add((d.Contact ?? "", fbase, true, ink));
-        if (d.BillTo != null) bill.AddRange(d.BillTo.Lines().Select((s, i) => (s, i == 0 ? fbase : sm, i == 0, ink)));
+        // 名称只加粗、和别的行同一字号（同打印页：字号不同会高低错开）。
+        if (d.BillTo == null || d.BillTo.Name != d.Contact) bill.Add((d.Contact ?? "", sm, true, ink));
+        if (d.BillTo != null) bill.AddRange(d.BillTo.Lines().Select((s, i) => (s, sm, i == 0, ink)));
         var ship = new List<(string Text, double Size, bool Bold, XLColor Color)>();
         if (d.ShipTo != null)
         {
             ship.Add(("收货地址", sm, false, gray));
-            ship.AddRange(d.ShipTo.Lines().Select((s, i) => (s, i == 0 ? fbase : sm, i == 0, ink)));
+            ship.AddRange(d.ShipTo.Lines().Select((s, i) => (s, sm, i == 0, ink)));
         }
         var kv = Fields(d);
         var topRows = new[] { bill.Count, ship.Count, kv.Count }.Max();
