@@ -3,7 +3,7 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 一次对一个账套 schema 的访问：一个连接；写的时候再带一个事务（Commit 了才算数，没 Commit 就回滚）。
+/// One access to a book schema: one connection; when writing, a transaction too (only counts once Commit is called, rolled back without Commit).
 public sealed class PgBookSession : IDisposable
 {
     public NpgsqlConnection Conn { get; }
@@ -33,14 +33,14 @@ public sealed class PgBookSession : IDisposable
     }
 }
 
-/// 业务模块存储（审批、文件、固定资产……）找账套 schema 的办法：
-///   * 账套 id（各模块数据里的 BookId，就是账套登记里的 id）→ 登记里的账套代码 → schema。
-///   * 模块数据的 id 全库唯一（计数器在 mgmt.module_counter），所以"只给 id"的查找可以逐个账套 schema 找。
+/// How business module stores find the book schema:
+///   * book id (the BookId in module data is the id in the book registry) -> the book code in the registry -> schema.
+///   * The ids of module data are unique across the database (the counter is in mgmt.module_counter), so lookups that "only give an id" can search the book schemas one by one.
 public sealed class PgBooks(PgDatabase db)
 {
     public PgDatabase Db => db;
 
-    /// 账套 id → schema 名；登记里没有这个账套返回 null。
+    /// Book id -> schema name; null if the registry does not have this book.
     public string? SchemaOf(int bookId)
     {
         using var c = db.Source.OpenConnection();
@@ -49,21 +49,21 @@ public sealed class PgBooks(PgDatabase db)
         return cmd.ExecuteScalar() is string code ? PgDatabase.SchemaOf(code) : null;
     }
 
-    /// 读：账套不存在返回 null（调用方当成"没有数据"）。
+    /// Read: if the book does not exist return null (the caller takes it as "no data").
     public PgBookSession? TryRead(int bookId)
     {
         var schema = SchemaOf(bookId);
         return schema == null ? null : OpenSchema(schema, write: false);
     }
 
-    /// 写：账套不存在抛"账套不存在"。
+    /// Write: if the book does not exist throw "book does not exist".
     public PgBookSession Write(int bookId)
     {
         var schema = SchemaOf(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
         return OpenSchema(schema, write: true);
     }
 
-    /// 写：账套不存在返回 null（内存版对"找不到就不动"的方法用）。
+    /// Write: if the book does not exist return null (used by the in-memory version for methods that "do nothing when not found").
     public PgBookSession? TryWrite(int bookId)
     {
         var schema = SchemaOf(bookId);
@@ -79,9 +79,9 @@ public sealed class PgBooks(PgDatabase db)
 
     public NpgsqlConnection Open() => db.Source.OpenConnection();
 
-    // ---------- 逐个账套找（只给 id 的方法用） ----------
+    // ---------- Search the books one by one (for methods that only give an id) ----------
 
-    /// 有这张表的所有账套 schema。
+    /// All book schemas that have this table.
     public List<string> Schemas(NpgsqlConnection c, string table)
     {
         var list = new List<string>();
@@ -93,7 +93,7 @@ public sealed class PgBooks(PgDatabase db)
         return list;
     }
 
-    /// 哪个账套 schema 里这张表有满足条件的行（条件的参数写成 $1、$2……）；没有返回 null。
+    /// Which book schema has a row in this table that meets the condition (the condition's parameters are written as $1, $2 ...); null if none.
     public string? OwnerWhere(NpgsqlConnection c, string table, string where, params object?[] ps)
     {
         var schemas = Schemas(c, table);
@@ -106,9 +106,9 @@ public sealed class PgBooks(PgDatabase db)
 
     public string? OwnerOf(NpgsqlConnection c, string table, int id) => OwnerWhere(c, table, "id = $1", id);
 
-    // ---------- id 计数器 ----------
+    // ---------- id counters ----------
 
-    /// 下一个 id（计数器在 mgmt.module_counter，跟着调用方的事务走，回滚了就不占号）。
+    /// The next id (the counter is in mgmt.module_counter and follows the caller's transaction, so a rollback does not use up a number).
     public int NextId(PgBookSession s, string counter)
     {
         using var cmd = s.Cmd(
@@ -117,7 +117,7 @@ public sealed class PgBooks(PgDatabase db)
         return Convert.ToInt32(cmd.ExecuteScalar());
     }
 
-    /// 用了一个指定的 id：计数器至少推到它。
+    /// A specified id was used: the counter is pushed at least to it.
     public void Reserve(PgBookSession s, string counter, int id)
     {
         using var cmd = s.Cmd(
@@ -126,8 +126,8 @@ public sealed class PgBooks(PgDatabase db)
         cmd.ExecuteNonQuery();
     }
 
-    /// 和内存版一样：给了 id（>0）且全库没人用就照用，否则取下一个；用了更大的 id 就把计数器推到它后面。
-    /// 计数器名 = 表名。
+    /// Same as the in-memory version: a given id (> 0) that nobody in the whole database uses is used as it is, otherwise the next one is taken; if a larger id was used the counter is pushed past it.
+    /// Counter name = table name.
     public int AllocateId(PgBookSession s, string table, int requested)
     {
         if (requested > 0 && OwnerOf(s.Conn, table, requested) == null)

@@ -23,7 +23,7 @@ public sealed class InMemoryNotificationService : INotificationService, IDisposa
     ];
 
     readonly object _lock = new();
-    /// 通知和个人偏好存放处：默认在内存里；postgres 模式换成管理库的表。
+    /// Where notifications and personal preferences are kept: in memory by default; in postgres mode replaced by tables of the management database.
     readonly INotificationStore _store;
     readonly IUserStore? _users;
     readonly IMembershipStore? _memberships;
@@ -420,10 +420,10 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
     public const int MaxRetentionDays = 3650;
 
     readonly object _lock = new();
-    /// 保留策略存放处：默认在内存里；postgres 模式换成管理库的表。
+    /// Where retention policies are kept: in memory by default; in postgres mode replaced by tables of the management database.
     readonly IRetentionPolicyStore _policies;
     readonly Dictionary<RetentionTarget, Func<DateTime, int?, bool, (int Candidates, int Purged)>> _customHandlers = new();
-    /// "已清理"标记（登录审计、后台任务不真删，只记一笔）：默认在内存里；postgres 模式换成管理库的表。
+    /// "Cleaned" marks (login audit and background jobs are not really deleted, only a record is made): in memory by default; in postgres mode replaced by tables of the management database.
     readonly IRetentionPurgeStore _purged;
     const string AuditKind = "AuthAudit";
     const string JobKind = "BackgroundJobs";
@@ -637,7 +637,7 @@ public sealed class InMemoryRetentionPolicyService : IRetentionPolicyService
             (RetentionTarget.Backups, 30)
         };
 
-        // 库里已经有策略（postgres 模式重启）就不再补默认值，不然管理员改过的会被覆盖、删掉的会回来。
+        // If the database already has policies (restart in postgres mode), the defaults are not added again, otherwise what the administrator changed would be overwritten and what was deleted would come back.
         if (_policies.All().Count > 0) return;
 
         foreach (var (target, days) in defaults)

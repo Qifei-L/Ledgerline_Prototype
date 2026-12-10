@@ -32,7 +32,7 @@ public sealed class ChainedSecretProvider : ISecretProvider
 
     readonly object _lock = new();
     readonly byte[] _masterKey;
-    /// 加密后的条目存放处：默认在内存里；postgres 模式换成管理库的表（库里只有密文；主密钥在环境变量里，不在库里）。
+    /// Where encrypted entries are kept: in memory by default; in postgres mode replaced by tables of the management database (only ciphertext in the database; the master key is in the environment variable, not in the database).
     readonly ISecretVaultStore _vault;
 
     public ChainedSecretProvider(ISecretVaultStore? vault = null)
@@ -188,7 +188,7 @@ public sealed class ChainedSecretProvider : ISecretProvider
         }
     }
 
-    /// 库里的密文是用另一个主密钥加的（没设 LEDGERLINE_VAULT_MASTER_KEY 时每次启动都是新的随机主密钥）就读不出来：当作没有值。
+    /// If the ciphertext in the database was encrypted with another master key (without LEDGERLINE_VAULT_MASTER_KEY set, every startup has a new random master key) it cannot be read: it is treated as having no value.
     string? TryDecrypt(StoredSecret entry)
     {
         try { return Decrypt(entry); }

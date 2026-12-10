@@ -73,7 +73,7 @@
 .ll-dt.ll-dt-compact .mud-table-body .mud-table-cell { height: 28px; font-size: var(--ll-fs-xs); padding: 0 8px; }
 .ll-dt.ll-dt-roomy .mud-table-body .mud-table-cell { height: 42px; font-size: var(--ll-fs-base); padding: 0 12px; }
 
-/* 不要斑马纹：行底都是白的，只留一条很淡的分隔线 */
+/* No zebra stripes: the row background is all white, with only a very light divider line */
 
 .ll-dt .mud-table-foot .mud-table-cell { background: var(--ll-surface-subtle); font-weight: 600; padding: 7px 10px; border-top: 1px solid var(--ll-border); border-bottom: none; white-space: nowrap; }
 .ll-dt .mud-table-body .mud-table-row:last-child .mud-table-cell { border-bottom: none; }

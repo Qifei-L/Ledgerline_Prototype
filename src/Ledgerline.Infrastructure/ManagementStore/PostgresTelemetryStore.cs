@@ -5,8 +5,8 @@ using NpgsqlTypes;
 
 namespace Ledgerline.Infrastructure.ManagementStore;
 
-/// 遥测状态存在管理库：mgmt.telemetry_state（总计，一行）、mgmt.telemetry_route（每条路由的累计 + 最近样本数组）、
-/// mgmt.telemetry_slow_operation（慢操作）。只在启动时读、后台每 60 秒写，请求路径不碰数据库。
+/// Telemetry state is stored in the management database: mgmt.telemetry_state (totals, one row), mgmt.telemetry_route (accumulation of each route + array of latest samples),
+/// mgmt.telemetry_slow_operation (slow operations). Read only at startup and written by the background every 60 seconds; the request path does not touch the database.
 public sealed class PostgresTelemetryStore(PgDatabase db) : ITelemetryStore
 {
     public bool IsPersistent => true;
@@ -67,7 +67,7 @@ public sealed class PostgresTelemetryStore(PgDatabase db) : ITelemetryStore
             cmd.ExecuteNonQuery();
         }
 
-        // 路由：覆盖累计数字、整体替换样本；快照里没有的路由（被重置掉的）删掉。
+        // Routes: the accumulated numbers are overwritten and the samples replaced as a whole; routes not in the snapshot (that were reset) are deleted.
         using (var cmd = PgSql.Cmd(c, "delete from mgmt.telemetry_route where route_key <> all ($1)", (object)s.Routes.Select(r => r.RouteKey).ToArray()))
         {
             cmd.Transaction = tx;
@@ -85,7 +85,7 @@ public sealed class PostgresTelemetryStore(PgDatabase db) : ITelemetryStore
             cmd.ExecuteNonQuery();
         }
 
-        // 慢操作：先裁掉被环挤出去的（编号比快照里最小的还小；快照空 = 全清），再追加编号比库里最大的还大的。
+        // Slow operations: first trim those pushed out by the ring (number smaller than the smallest in the snapshot; empty snapshot = clear all), then append those with a number larger than the largest in the database.
         long maxStored;
         using (var cmd = PgSql.Cmd(c, "select coalesce(max(id), 0) from mgmt.telemetry_slow_operation"))
         {

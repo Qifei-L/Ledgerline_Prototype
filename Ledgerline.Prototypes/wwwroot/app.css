@@ -13,8 +13,8 @@
     --ll-fs-lg: 20px;   /* page titles (.ll-title, .ll-cardtitle) */
     --ll-fs-xl: 22px;   /* formal report paper title (.ll-rep-title) */
 
-    /* 配色「乙 中性灰」（2026-12-09 定）：页面上所有颜色只从这里取；MainLayout 的 Mud 主题用同一组值。
-       紫色只用在主按钮、logo、当前菜单和链接上。 */
+    /* Palette B, neutral grey (decided 2026-12-09): every colour on the pages comes only from here; the Mud theme in MainLayout uses the same values.
+       Purple is used only on primary buttons, the logo, the current menu item and links. */
     --ll-accent: #5b4bdb;
     --ll-accent-hover: #4a3bc4;
     --ll-accent-soft: #f1effd;
@@ -39,12 +39,12 @@
     --ll-warn-bg: #fffbeb;
     --ll-warn-border: #fde68a;
     --ll-info-bg: #f5f3ff;
-    /* 文字只用这两个（再加 --ll-fs-*）：正文和次要文字。 */
+    /* Text uses only these two (plus --ll-fs-*): body text and secondary text. */
     --ll-ink: var(--ll-text);
     --ll-gray-600: var(--ll-muted);
     --ll-shadow-xs: 0 1px 2px rgba(28, 25, 23, 0.04);
     --ll-shadow-sm: 0 1px 3px rgba(28, 25, 23, 0.06), 0 1px 2px rgba(28, 25, 23, 0.03);
-    /* 弹出层（菜单、下拉、搜索结果）和遮罩 */
+    /* Popups (menus, dropdowns, search results) and the backdrop */
     --ll-shadow-pop: 0 12px 32px -8px rgba(28, 25, 23, 0.16), 0 2px 6px rgba(28, 25, 23, 0.05);
     --ll-scrim: rgba(28, 25, 23, 0.25);
 }
@@ -272,12 +272,12 @@ html, body {
 /* Count after an option in a select (e.g. items per category). */
 .ll-select-count { margin-left: 6px; color: var(--ll-muted-2); font-size: var(--ll-fs-xs); }
 
-/* Saved views row above a list: label, view chips, then "存为视图" right after them. */
+/* Saved views row above a list: label, view chips, then "Save as view" right after them. */
 .ll-views { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
 .ll-views-label { font-size: var(--ll-fs-xs); color: var(--ll-muted); margin-right: 4px; }
 .ll-views-name { flex: 0 0 160px; margin: 0 4px !important; }
 
-/* Filter box under the 筛选 button: two columns of selects, 清除 at the bottom; a clear backdrop closes it. */
+/* Filter box under the Filter button: two columns of selects, Clear at the bottom; a clear backdrop closes it. */
 .ll-filter-anchor { position: relative; display: inline-flex; }
 .ll-filter-pop { margin-top: 6px; border: 1px solid var(--ll-border); border-radius: 10px; }
 .ll-filter-box { width: 480px; padding: 16px 16px 8px; outline: none; }
@@ -297,7 +297,7 @@ html, body {
 .ll-lookups-nav .n { color: var(--ll-muted-2); font-size: var(--ll-fs-xs); font-weight: 400; }
 .ll-lookups-title { font-size: var(--ll-fs-md); font-weight: 600; color: var(--ll-text); margin: 2px 0 8px; }
 
-/* Small status tag after a name in a list cell (e.g. 销售冻结). */
+/* Small status tag after a name in a list cell (e.g. Sales blocked). */
 .ll-tag-warn { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: var(--ll-warn-bg); color: var(--ll-warn); font-size: var(--ll-fs-xs); line-height: 18px; vertical-align: 1px; }
 
 /* ---------- list filters ---------- */
@@ -322,7 +322,7 @@ html, body {
 .mud-simple-table table td[style*="text-align:right"] { font-variant-numeric: tabular-nums; font-family: var(--ll-font-mono); }
 .mud-simple-table.ll-kvt table td { padding: 5px 10px; font-size: var(--ll-fs-base); }
 
-/* ---------- 预览过账 side panel ---------- */
+/* ---------- Preview posting side panel ---------- */
 .ll-panel-scrim { position: fixed; inset: 0; z-index: 1300; background: var(--ll-scrim); }
 .ll-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 1301; width: min(1100px, 92vw); background: var(--ll-surface);
     box-shadow: -6px 0 24px rgba(28, 25, 23, 0.18); display: flex; flex-direction: column; }
@@ -338,10 +338,10 @@ html, body {
 @media (max-width: 1100px) { .ll-cardpage { grid-template-columns: minmax(0, 1fr); } }
 .ll-cardmain { min-width: 0; }
 
-/* FastTab = MudExpansionPanel（CardPage 用一个 MudExpansionPanels 装起来）。这里只放标题和收起时右边摘要的排法 */
+/* FastTab = MudExpansionPanel (CardPage wraps them in one MudExpansionPanels). Only the title and the layout of the summary on the right when collapsed are here. */
 .ll-ft-panels { margin-bottom: 16px; }
-/* 几个 FastTab 是一张卡片：白底和圆角只在外面这一层（圆角外的部分裁掉）；每一块自己不要圆角、不要上下外边距、不要底色
-   （Mud 默认每块各有 8px 圆角，展开时上下再各拉开 16px，块和块之间就露出背景色和缺角）。块和块之间只有一条分隔线。 */
+/* Several FastTabs make one card: the white background and rounded corners are only on the outer layer (what is outside the corners is clipped); each block itself has no rounded corners, no top / bottom margin and no background
+   (Mud by default gives every block 8px rounded corners and pulls them 16px apart top and bottom when expanded, so the background and notches show between blocks). Between blocks there is only a divider line. */
 .ll-ft-panels { background: var(--mud-palette-surface); border-radius: 8px; overflow: hidden; }
 .ll-ft-panels > .mud-expand-panel { margin: 0 !important; border-radius: 0 !important; background: transparent !important; }
 .ll-ft-panels > .mud-expand-panel + .mud-expand-panel { border-top: 1px solid var(--ll-border) !important; }
@@ -918,7 +918,7 @@ html, body {
     margin-bottom: 4px;
 }
 
-/* 报表抬头：标题在上，公司名在标题下面 */
+/* Report heading: title on top, company name under the title */
 .ll-rep-company {
     font-size: var(--ll-fs-md);
     font-weight: 400;
@@ -1087,20 +1087,20 @@ h1:focus { outline: none; }
 }
 
 /* Clean Print / PDF Mode: hides all app chrome, prints ONLY the formal report sheet */
-/* 单据上的地址（AddressSection.razor）：没有框的文字块，和一个表单字段一样宽。上面一行小字标签和「更换」「编辑」链接，下面几行地址。 */
-/* 四列的表单格子（发运与开票）：四个字段一行，两个地址各占两列，左边和第 1、第 3 个字段对齐。窄屏并成两列。 */
+/* Address on a document (AddressSection.razor): a text block without a frame, as wide as one form field. A small label line on top with the "Change" and "Edit" links, then the address lines below. */
+/* Four-column form grid (shipping and invoicing): four fields in a row, the two addresses take two columns each, aligned with the 1st and 3rd fields on the left. Narrow screens merge into two columns. */
 .ll-form-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-/* 地址只有一个字段宽：第一个在第 1 列下面，第二个在第 3 列下面（「更换」「编辑」靠在这一列的右边线上）。 */
+/* The address is one field wide: the first under column 1, the second under column 3 ("Change" and "Edit" sit on the right edge line of this column). */
 .ll-form-grid.four > .ll-addr { grid-column: 1; }
 .ll-form-grid.four > .ll-addr ~ .ll-addr { grid-column: 3; }
 @media (max-width: 1099.95px) {
     .ll-form-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .ll-form-grid.four > .ll-addr ~ .ll-addr { grid-column: 2; }
 }
-/* 左边留 15px = 输入框的边线 1px + 里面的字离边 14px：地址的字和上面字段里的字左边齐。 */
+/* Left padding 15px = 1px input border + 14px of text inside: the address text lines up on the left with the text in the fields above. */
 .ll-addr { min-width: 0; padding: 8px 0 0 15px; }
 .ll-addr-head { display: flex; align-items: baseline; gap: 12px; font-size: var(--ll-fs-xs); line-height: 18px; margin-bottom: 4px; }
-.ll-addr-label { color: var(--ll-gray-600); margin-right: auto; } /* 「更换」「编辑」靠右边 */
+.ll-addr-label { color: var(--ll-gray-600); margin-right: auto; } /* "Change" and "Edit" sit at the right */
 .ll-addr-head .mud-button-root { min-width: 0; height: 18px; padding: 0; font-size: inherit; font-weight: 400; line-height: 18px; vertical-align: baseline; }
 .ll-addr-head .mud-button-root:hover { background: none; text-decoration: underline; }
 .ll-addr-text { white-space: pre-line; line-height: 1.55; font-size: var(--ll-fs-sm); color: var(--ll-ink); }
@@ -1109,29 +1109,29 @@ h1:focus { outline: none; }
 .ll-addr-rows dt { color: var(--ll-gray-600); }
 .ll-addr-rows dt { line-height: 20px; }
 .ll-addr-rows dd { margin: 0; color: var(--ll-ink); min-width: 0; border-bottom: 1px solid transparent; }
-/* 不带框的编辑行：平时就是一行字；鼠标移上去出一条浅线，点进去线变深。 */
+/* Edit row without a frame: normally just a line of text; a light line appears on hover and gets darker when clicked into. */
 .ll-addr-rows dd:hover { border-bottom-color: var(--ll-border-strong); }
 .ll-addr-rows dd:focus-within { border-bottom-color: var(--ll-accent); }
 .ll-addr-rows .mud-input-control { margin: 0; }
 .ll-addr-rows .mud-input-control > .mud-input-control-input-container > .mud-input.mud-input-text { margin: 0; font-size: var(--ll-fs-sm); }
 .ll-addr-rows .mud-input > input.mud-input-root { height: 20px; padding: 0; font-size: var(--ll-fs-sm); color: var(--ll-ink); }
 
-/* 发票输出页（InvoiceOutput.razor）：一张 A4 纸（210 × 297 mm，页边 18 / 16 mm）。左上公司、右上标题和单号；往来方和地址在左，
-   日期等一列在右；行表数字靠右；合计一列在右下；页脚贴纸底。打印时也按 A4（只管这一种纸，别的报表不受影响）。
-   字只用 --ll-ink / --ll-gray-600 / --ll-fs-*。 */
+/* Invoice output page (InvoiceOutput.razor): one A4 sheet (210 x 297 mm, margins 18 / 16 mm). Company top left, title and number top right; party and address on the left,
+   a column of date etc. on the right; line table numbers right-aligned; totals in a column at the bottom right; footer at the bottom of the sheet. It also prints as A4 (only this paper size, other reports are not affected).
+   Text uses only --ll-ink / --ll-gray-600 / --ll-fs-*. */
 .ll-rep-bar.ll-inv-bar { max-width: 210mm; }
 .ll-rep-sheet.ll-inv { box-sizing: border-box; width: 210mm; max-width: none; min-height: 297mm; padding: 18mm 16mm 14mm;
     display: flex; flex-direction: column; color: var(--ll-ink); font-size: var(--ll-fs-base); page: ll-a4; }
 .ll-rep-sheet.ll-inv .ll-inv-foot { margin-top: auto; }
 .ll-rep-sheet.ll-inv .ll-inv-bottom { margin-bottom: 40px; }
-/* 上半部左右两栏按同一行高（24px）排：左边「客户 / 收货地址」和右边「日期」同一行，名称和「付款条件」同一行，往下逐行对齐。 */
+/* The left and right columns of the upper half are laid out on the same row height (24px): "Customer / ship-to address" on the left and "Date" on the right are on the same row, the name and "Payment terms" on the same row, and so on down, line by line. */
 .ll-inv-top { --ll-inv-line: 24px; }
 .ll-inv-top .ll-inv-label { line-height: var(--ll-inv-line); margin-bottom: 0; font-size: var(--ll-fs-sm); }
 .ll-inv-top .ll-inv-kv dd { font-size: var(--ll-fs-sm); }
 .ll-inv-top .ll-inv-party, .ll-inv-top .ll-inv-addr { line-height: var(--ll-inv-line); margin-bottom: 0; }
-/* 名称（地址第一行）只加粗、不放大：放大会把那一行撑高 1 像素，下面各行跟着错开。 */
+/* The name (first address line) is only bold, not enlarged: enlarging would make that row 1 pixel taller and the rows below would shift. */
 .ll-inv-top .ll-inv-party, .ll-inv-top .ll-inv-addr::first-line { font-size: var(--ll-fs-sm); }
-/* 右边一栏每行正好 24px（不按基线排：中英文混排时基线对齐会把行高算成 23.9，越往下越偏）。 */
+/* Each row of the right column is exactly 24px (not baseline-aligned: with mixed Chinese and English text, baseline alignment would make the row height 23.9, drifting further down). */
 .ll-inv-top .ll-inv-kv { row-gap: 0; align-items: start; grid-auto-rows: var(--ll-inv-line); }
 .ll-inv-top .ll-inv-kv dt, .ll-inv-top .ll-inv-kv dd { line-height: var(--ll-inv-line); }
 @page ll-a4 { size: A4; margin: 18mm 16mm 14mm; }
@@ -1161,7 +1161,7 @@ h1:focus { outline: none; }
 .ll-inv-notes { min-width: 0; max-width: 420px; }
 .ll-inv-warn { color: var(--ll-gray-600); font-size: var(--ll-fs-sm); line-height: 1.55; }
 .ll-inv-totals { min-width: 260px; column-gap: 0; }
-/* 金额和名称同一字号，和左边提示 / 备注的第一行同高（含税合计另按 .grand 放大）。 */
+/* Amounts and names use the same font size, at the same height as the first line of the notes / remarks on the left (the total including tax is enlarged separately by .grand). */
 .ll-inv-totals dd { padding-left: 32px; font-size: var(--ll-fs-sm); }
 .ll-inv-totals .grand { font-weight: 700; color: var(--ll-ink); font-size: var(--ll-fs-md); padding-top: 8px; margin-top: 2px; border-top: 1px solid var(--ll-ink); }
 .ll-inv-totals .sub { font-size: var(--ll-fs-xs); padding-top: 10px; }
@@ -1173,7 +1173,7 @@ h1:focus { outline: none; }
     .ll-content { padding: 0 !important; max-width: none !important; }
     .ll-rep-sheet { box-shadow: none !important; border: none !important; max-width: none !important; padding: 0 !important; margin: 0 !important; }
     body, html { background: var(--ll-surface) !important; }
-    /* A4 发票：页边由 @page 给，纸本身不再留白、不撑满高度（撑满会多出一页）。 */
+    /* A4 invoice: the margins come from @page, the paper itself no longer keeps white space and is not stretched to full height (stretching would give an extra page). */
     .ll-rep-sheet.ll-inv { width: auto !important; min-height: 0 !important; }
 }
 
@@ -1254,10 +1254,10 @@ h1:focus { outline: none; }
 .ll-card-actions { display: flex; gap: 6px; }
 /* 草稿自动保存的状态（正在保存… / 已保存 / 保存失败），在卡片按钮左边 */
 .ll-autosave { align-self: center; margin-right: 6px; white-space: nowrap; color: var(--ll-gray-600); font-size: var(--ll-fs-xs); }
-/* a number typed straight into a table cell (实盘数量) */
+/* a number typed straight into a table cell (counted quantity) */
 .ll-cell-input.mud-input-control { margin: 0 0 0 auto !important; width: 110px; }
 .ll-cell-input .mud-input-outlined input { padding: 2px 8px; height: 22px; text-align: right; }
-/* 物料清单 component rows and the small read-only tables inside dialogs */
+/* Assembly BOM component rows and the small read-only tables inside dialogs */
 .ll-bom-line { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
 .ll-bom-line .ll-bom-item { flex: 1 1 auto; }
 .ll-bom-line .ll-bom-qty { flex: 0 0 120px; }
@@ -1268,7 +1268,7 @@ h1:focus { outline: none; }
 .ll-mini-table .ll-short { color: var(--ll-danger); font-weight: 600; }
 .ll-reval { max-width: 960px; }
 
-/* 查找分录 */
+/* Lookup entries */
 .ll-nav-search { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
 .ll-nav-search .mud-input-control { flex: 0 0 auto; width: auto; margin: 0; }
 .ll-nav-opt { display: flex; gap: 12px; align-items: baseline; white-space: nowrap; }
@@ -1285,8 +1285,8 @@ h1:focus { outline: none; }
 .ll-nav-tabs { margin-top: 4px; }
 .ll-nav-open { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 
-/* 首页：AI 对话 + 历史记录 */
-/* ---------- AI 对话（首页）：一个框，左边历史，右边对话 ---------- */
+/* Home page: AI chat + history */
+/* ---------- AI chat (home page): one box, history on the left, chat on the right ---------- */
 .ll-crumbs[hidden] { display: none; }
 .ll-ai { display: flex; margin-top: 14px; height: calc(100vh - 78px); min-height: 420px; background: var(--ll-surface); border: 1px solid var(--ll-border); border-radius: 10px; overflow: hidden; }
 .ll-ai-side { width: 248px; flex: 0 0 248px; display: flex; flex-direction: column; background: var(--ll-surface-subtle); border-right: 1px solid var(--ll-border); padding: 12px 8px; }
@@ -1326,7 +1326,7 @@ h1:focus { outline: none; }
 .ll-ai-body { flex: 1; min-width: 0; }
 .ll-ai-text { padding-top: 2px; font-size: var(--ll-fs-base); line-height: 1.7; white-space: pre-wrap; word-break: break-word; color: var(--ll-text); }
 .ll-ai-failed { color: var(--ll-muted); }
-/* 回答正文（Markdown） */
+/* Answer body (Markdown) */
 .ll-ai-md { white-space: normal; }
 .ll-ai-md > :first-child { margin-top: 0; }
 .ll-ai-md > :last-child { margin-bottom: 0; }
@@ -1349,10 +1349,10 @@ h1:focus { outline: none; }
 .ll-ai-md th, .ll-ai-md td { padding: 6px 12px; border-bottom: 1px solid var(--ll-border-subtle); text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ll-ai-md th { font-weight: 700; color: var(--ll-text-2); border-bottom-color: var(--ll-border); }
 .ll-ai-md th[style*="right"], .ll-ai-md td[style*="right"] { text-align: right; }
-/* 回答下面的按钮：最后一条一直显示，其余移上去才显示 */
+/* Buttons under an answer: the last one is always shown, the others only on hover */
 .ll-ai-actions { display: flex; gap: 2px; margin: 6px 0 0 -6px; min-height: 26px; visibility: hidden; }
 .ll-ai-msg.bot:hover .ll-ai-actions, .ll-ai-msg.bot.last .ll-ai-actions, .ll-ai-msg.user:hover .ll-ai-actions { visibility: visible; }
-/* 自己发的问题：气泡 + 下面的「修改」 */
+/* Questions the user sent: bubble + "Edit" below */
 .ll-ai-user { display: flex; flex-direction: column; align-items: flex-end; max-width: 75%; }
 .ll-ai-user .ll-ai-bubble { max-width: 100%; }
 .ll-ai-user .ll-ai-actions { margin: 4px -6px 0 0; }
@@ -1365,7 +1365,7 @@ h1:focus { outline: none; }
 .ll-ai-edit-send { border: 0; background: var(--ll-accent); color: var(--ll-surface); }
 .ll-ai-edit-send:hover { background: var(--ll-accent-hover); }
 .ll-ai-edit-send:disabled { background: var(--ll-border); color: var(--ll-muted-2); cursor: default; }
-/* @ 引用列表：在输入框上方 */
+/* @ reference list: above the input box */
 .ll-ai-mention { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; max-height: 340px; overflow-y: auto; padding: 4px; background: var(--ll-surface); border: 1px solid var(--ll-border); border-radius: 10px; box-shadow: var(--ll-shadow-pop); }
 .ll-ai-mention-item { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; font-size: var(--ll-fs-sm); color: var(--ll-text); cursor: pointer; }
 .ll-ai-mention-item.active { background: var(--ll-border-subtle); }
@@ -1393,7 +1393,7 @@ h1:focus { outline: none; }
 .ll-nav-dialog .mud-dialog-content { min-height: 70vh; max-height: 80vh; overflow-y: auto; }
 .ll-adj-none { padding: 12px 16px; border: 1px solid var(--ll-border); border-radius: 6px; background: var(--ll-surface); color: var(--ll-muted); font-size: var(--ll-fs-sm); }
 
-/* 凭证单：抬头一行 + 白底分录卡片 + 底部合计条，不左右滚动 */
+/* Voucher document: one header row + white entry card + bottom totals bar, no sideways scrolling */
 .ll-vch-head { background: var(--ll-surface); border: 1px solid var(--ll-border); border-radius: 8px; padding: 12px 16px; box-shadow: var(--ll-shadow-xs); }
 .ll-vch-head-row { display: flex; align-items: center; gap: 12px; }
 .ll-vch-head-row .mud-input-control { margin: 0; }
@@ -1408,7 +1408,7 @@ h1:focus { outline: none; }
 .ll-vch-sum { display: flex; align-items: baseline; gap: 8px; font-size: var(--ll-fs-sm); color: var(--ll-muted); }
 .ll-vch-sum b { font-size: var(--ll-fs-base); font-weight: 600; color: var(--ll-text); font-variant-numeric: tabular-nums; }
 
-/* 附件弹窗里加文件的框：拖进来或点一下选 */
+/* The box for adding files in the attachment dialog: drag in or click to choose */
 .ll-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 16px; border: 1.5px dashed var(--ll-border-strong); border-radius: 8px;
     background: var(--ll-surface-subtle); color: var(--ll-text-2); font-size: var(--ll-fs-sm); text-align: center; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
 .ll-drop .mud-icon-root { color: var(--ll-muted); }
@@ -1416,12 +1416,12 @@ h1:focus { outline: none; }
 .ll-drop:hover .mud-icon-root, .ll-drop.on .mud-icon-root { color: var(--ll-accent); }
 .ll-drop-sub { font-size: var(--ll-fs-xs); color: var(--ll-muted); }
 
-/* 实物盘点 */
+/* Physical count */
 .ll-count-head { display: flex; align-items: center; gap: 16px; margin: 16px 0 8px; }
-/* 发票行：样式照列表（DataTable 的 ll-dt）。列宽固定：表头给的宽度说了算，点开一行编辑时列宽不跳；
-   商品、说明两列分剩下的宽度；窄屏不再挤，表格最窄 1080px，在框里横向滚动。 */
+/* Invoice lines: styled like a list (ll-dt of DataTable). Column widths are fixed: the widths given by the header decide, and column widths do not jump when a row is opened for editing;
+   the item and description columns share the remaining width; narrow screens are no longer squeezed, the table is at least 1080px wide and scrolls sideways inside the box. */
 .ll-line-table table.mud-table-root { table-layout: fixed; width: 100%; }
-/* 各列的宽度：编号占表格的 22%，说明列不写宽度（拿剩下的）。 */
+/* Column widths: the number takes 22% of the table, the description column has no width written (it takes what is left). */
 .ll-line-table th.ll-lc-no { width: 40px; }
 .ll-line-table th.ll-lc-type { width: 96px; }
 .ll-line-table th.ll-lc-item { width: 22%; }
@@ -1434,14 +1434,14 @@ h1:focus { outline: none; }
 .ll-line-table th.ll-lc-amt { width: 120px; }
 .ll-line-table th.ll-lc-defer { width: 130px; }
 .ll-line-table th.ll-lc-dim { width: 200px; }
-/* 合计行：左边整单折扣 %（一个下划线小输入框），右边合计。 */
+/* Totals row: the invoice discount % on the left (a small underlined input), the totals on the right. */
 .ll-line-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ll-line-disc { display: inline-flex; align-items: center; gap: 8px; font-weight: 400; color: var(--ll-gray-600); }
 .ll-line-disc .mud-input-control { width: 56px; flex: none; margin: 0; }
 .ll-line-disc .mud-input, .ll-line-disc input { font-size: inherit; text-align: right; }
-/* × 那一格：只放一个小按钮，不留左右空白，也不出省略号。 */
+/* The x cell: only a small button, no space left or right, and no ellipsis. */
 .ll-dt.ll-line-table .mud-table-body .mud-table-row td.mud-table-cell.ll-lc-x { padding: 0 2px; text-overflow: clip; }
-/* 窗口不到 1700 宽：各列收一档，说明列还留得出地方。 */
+/* Window narrower than 1700: each column goes down one step, so that the description column still has room. */
 @media (max-width: 1699.95px) {
     .ll-line-table th.ll-lc-type { width: 84px; }
     .ll-line-table th.ll-lc-item { width: 18%; }
@@ -1455,7 +1455,7 @@ h1:focus { outline: none; }
     .ll-line-table th.ll-lc-defer { width: 110px; }
     .ll-line-table th.ll-lc-dim { width: 130px; }
 }
-/* 窗口不到 1400 宽：各列再收紧，平板横屏（1024）也排得下，不出横向滚动条。 */
+/* Window narrower than 1400: columns are tightened again, so that it also fits on a tablet in landscape (1024) without a horizontal scrollbar. */
 @media (max-width: 1399.95px) {
     .ll-line-table th.ll-lc-type { width: 84px; }
     .ll-line-table th.ll-lc-item { width: 18%; }
@@ -1468,41 +1468,41 @@ h1:focus { outline: none; }
     .ll-line-table th.ll-lc-amt { width: 96px; }
     .ll-line-table th.ll-lc-defer { width: 104px; }
     .ll-line-table th.ll-lc-dim { width: 90px; }
-    /* 这一档地方小：标签不要边框和左右空白，只剩字，两个税码还排得下。 */
+    /* At this small size: the tag has no border and no left / right space, only the text, so the two tax codes still fit. */
     .ll-line-table .mud-chip.ll-tag { padding: 0; border: 0; }
     .ll-line-table .ll-tags { gap: 6px; }
 }
-/* 行上选好的税、维度：每个一个小标签，排成一行不折行（行高不变）；排不下时标签自己缩短、显示省略号，鼠标放上去看全。 */
+/* The tax and dimensions chosen on the line: each is a small tag, laid out in one row without wrapping (row height unchanged); when they do not fit the tag shortens itself and shows an ellipsis, and the full text is seen on hover. */
 .ll-tags { display: flex; flex-wrap: nowrap; gap: 3px; overflow: hidden; }
 .mud-chip.ll-tag { flex: 0 1 auto; min-width: 0; margin: 0; height: 20px; padding: 0 6px; font-size: var(--ll-fs-sm); color: var(--ll-ink); }
-/* 编辑中的那一行：输入框里的字和不编辑的行一样大，点进去字不跳。 */
+/* The row being edited: the text in the input boxes is as large as in rows not being edited, so the text does not jump when clicked into. */
 .ll-line-table .mud-table-body .mud-input,
 .ll-line-table .mud-table-body .mud-input input,
 .ll-line-table .mud-table-body .mud-select-input { font-size: inherit; }
 .mud-chip.ll-tag .mud-chip-content { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 窗口不到 960 宽：行表格排不下，藏起表格，只显示「换设备」的提示。 */
+/* Window narrower than 960: the row table does not fit, so the table is hidden and only the "switch device" hint is shown. */
 .ll-line-narrow { display: none; }
 @media (max-width: 959.95px) {
     .ll-line-table { display: none; }
     .ll-line-narrow { display: flex; }
 }
-/* 太长的商品名显示省略号（鼠标放上去看全名）；太长的说明在列宽里折行。 */
+/* An item name that is too long shows an ellipsis (the full name on hover); a description that is too long wraps inside the column width. */
 .ll-line-table .ll-line-cut { overflow: hidden; text-overflow: ellipsis; }
 .ll-line-table .ll-line-wrap { white-space: normal; padding: 4px 0; }
-/* 编辑中的那一行：输入框正好占满自己那一列；数字列的输入框里也靠右。 */
+/* The row being edited: the input box exactly fills its own column; in number columns the text in the input is right-aligned too. */
 .ll-line-table .mud-table-body .mud-input-control { width: 100%; min-width: 0; }
 .ll-line-table .mud-table-body input { min-width: 0; }
 .ll-line-table .mud-table-body .ll-dt-num input { text-align: right; }
 .ll-line-table .mud-table-head .ll-dt-num { text-align: right; }
-/* Mud 行内编辑自带的最后一列（放 ✓ 的，我们不用）：不占宽度。 */
+/* The last column that Mud inline editing brings (for the check mark, which we do not use): takes no width. */
 .ll-line-table .mud-table-head th:last-child { width: 1px; padding: 0; }
 .ll-line-table .mud-table-body td:last-child { padding: 0; }
 .ll-line-table .mud-table-body td:last-child > * { display: none; }
-/* 每一行一样高（空行、文字行、编辑中的行都是），换行编辑时上下不跳。 */
+/* Every row has the same height (empty rows, text rows and the row being edited), so there is no jumping up and down when editing moves to another row. */
 .ll-line-table .mud-table-body tr.mud-table-row > td.mud-table-cell { height: 44px; }
-/* 表尾合计：靠右，对着金额列。 */
+/* Table footer total: right-aligned, facing the amount column. */
 .ll-line-table .mud-table-foot .ll-count-sum { color: var(--ll-ink); }
-/* 核销单底部合计条：随页面滚动贴在底部 */
+/* Totals bar at the bottom of the application document: sticks to the bottom as the page scrolls */
 .ll-apply-bar { position: sticky; bottom: 0; z-index: 3; }
 .ll-apply-table th, .ll-apply-table td { white-space: nowrap; }
 .ll-count-sum { font-size: var(--ll-fs-sm); color: var(--ll-muted); }
@@ -1557,7 +1557,7 @@ h1:focus { outline: none; }
 .ll-mega-link.active { background: var(--ll-accent-soft); color: var(--ll-accent); font-weight: 600; }
 .ll-mega-icon { font-size: 16px !important; width: 16px !important; height: 16px !important; color: var(--ll-muted); }
 .ll-mega-link.active .ll-mega-icon { color: var(--ll-accent); }
-/* 还没做的页面：灰字 + 虚线下划线 */
+/* Page not built yet: grey text + dashed underline */
 .ll-mega-link.todo { color: var(--ll-gray-600); }
 .ll-mega-link.todo .ll-mega-icon { opacity: .5; }
 .ll-mega-link.todo::after { content: attr(data-todo); margin-left: auto; font-size: var(--ll-fs-xs); color: var(--ll-gray-600); border: 1px dashed currentColor; border-radius: 4px; padding: 0 4px; line-height: 16px; }
@@ -1630,11 +1630,11 @@ h1:focus { outline: none; }
 .ll-reval-lines { width: 100%; }
 .ll-reval-lines td { vertical-align: middle; }
 
-/* Warehouse dialog: section labels (常规 / 通信). */
+/* Warehouse dialog: section labels (General / Communication). */
 .ll-loc-sec { font-size: var(--ll-fs-sm); font-weight: 600; color: var(--ll-muted); margin: 6px 0 8px; }
 .ll-loc-sec + .mud-grid { margin-bottom: 10px; }
 
-/* 设置区页：顶部 6 个区切换，下面按小组列设置项 */
+/* Settings area page: 6 area switches at the top, setting items listed by small group below */
 .ll-setup { max-width: 960px; }
 .ll-setup-areas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
 .ll-setup-area { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--ll-border); border-radius: 999px; color: var(--ll-ink); text-decoration: none; font-size: var(--ll-fs-sm); background: var(--ll-surface); }
@@ -1652,7 +1652,7 @@ h1:focus { outline: none; }
 .ll-setup-item.todo .ll-setup-name { color: var(--ll-gray-600); }
 .ll-setup-tag { margin-left: 6px; font-size: var(--ll-fs-xs); font-weight: 400; border: 1px dashed currentColor; border-radius: 4px; padding: 0 4px; }
 
-/* 开发者模式页 */
+/* Developer mode page */
 .ll-dev { max-width: 1100px; }
 .ll-dev-note { color: var(--ll-gray-600); margin: 4px 0 12px 12px; line-height: 1.7; }
 .ll-dev-group { margin-bottom: 14px; }
@@ -1660,7 +1660,7 @@ h1:focus { outline: none; }
 .ll-dev-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); padding-left: 28px; }
 .ll-xfer-mode { color: var(--ll-muted); font-size: var(--ll-fs-sm); }
 
-/* ---------- 登录、当前用户 ---------- */
+/* ---------- Login, current user ---------- */
 .ll-login { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--ll-bg); }
 .ll-login-card { width: 360px; background: var(--ll-surface); border: 1px solid var(--ll-border); border-radius: 12px; padding: 32px 28px; box-shadow: var(--ll-shadow-sm); }
 .ll-login-brand { display: flex; align-items: center; gap: 8px; margin-bottom: 24px; }
@@ -1677,12 +1677,12 @@ h1:focus { outline: none; }
 .ll-lang button.on { background: var(--ll-surface-subtle); color: var(--ll-text); }
 .ll-login-lang { display: flex; justify-content: flex-end; margin-bottom: 8px; }
 
-/* 输入框统一小一号：MudBlazor 的 Dense 最小也有 39px 高、15px 字；这里把所有带边框的 Dense 输入框压到约 30px 高、13px 字
-   （和顶栏的公司选择一样高）。只改这一处，页面上照常写 Variant.Outlined + Margin.Dense。 */
+/* Inputs are made one size smaller everywhere: Dense in MudBlazor is at least 39px high and 15px text; here every Dense input with a border is pressed down to about 30px high and 13px text
+   (as high as the company selector in the top bar). Only this one place is changed, and pages are still written as Variant.Outlined + Margin.Dense. */
 .mud-input.mud-input-outlined.mud-input-margin-dense { font-size: var(--ll-fs-sm); }
 .mud-input.mud-input-outlined.mud-input-margin-dense .mud-input-slot { padding-top: 7px; padding-bottom: 7px; font-size: var(--ll-fs-sm); }
 .mud-input-label.mud-input-label-outlined.mud-input-label-margin-dense { font-size: var(--ll-fs-sm); transform: translate(14px, 8px) scale(1); }
-/* 同一字号家族：输入框文字 / 下拉已选值 / 占位符 / 下拉列表项都是 --ll-fs-sm，列表行压到和输入框差不多高（约 30px）。 */
+/* The same font size family: input text / selected dropdown value / placeholder / dropdown list items are all --ll-fs-sm, and list rows are pressed to about the height of an input (about 30px). */
 .mud-input.mud-input-outlined.mud-input-margin-dense .mud-select-input,
 .mud-input.mud-input-outlined.mud-input-margin-dense input,
 .mud-input.mud-input-outlined.mud-input-margin-dense input::placeholder { font-size: var(--ll-fs-sm); }
@@ -1694,8 +1694,8 @@ h1:focus { outline: none; }
 .mud-shrink ~ label.mud-input-label.mud-input-label-outlined.mud-input-label-margin-dense,
 .mud-input-control:focus-within label.mud-input-label.mud-input-label-outlined.mud-input-label-margin-dense { transform: translate(14px, -6px) scale(.85); }
 
-/* 无框编辑行（.ll-form-grid.ll-rows，销售发票的常规 / 更多 / 发运与开票）：每个字段一行，左边灰色标签（固定宽），右边直接是字，没有框；
-   鼠标移上去出一条浅线，点进去线变深。地址块（.ll-addr）在里面用同样的标签宽，值和字段的值左边齐。 */
+/* Edit rows without a frame (.ll-form-grid.ll-rows, General / More / Shipping and invoicing of the sales invoice): one field per row, a grey label on the left (fixed width), and right of it the text directly, with no frame;
+   a light line appears on hover and gets darker when clicked into. The address block (.ll-addr) uses the same label width inside it, and its values line up on the left with the field values. */
 .ll-form-grid.ll-rows { gap: 2px 32px; --ll-row-label: 100px; }
 .ll-rows .mud-input-control { margin: 0 !important; }
 .ll-rows .mud-input-control > .mud-input-control-input-container { display: flex; flex-direction: row; align-items: center; min-height: 28px; }
@@ -1715,20 +1715,20 @@ h1:focus { outline: none; }
 .ll-rows .ll-addr-rows dd, .ll-rows .ll-addr-rows dd:hover, .ll-rows .ll-addr-rows dd:focus-within { border-bottom: 0; }
 .ll-rows .ll-addr-head { line-height: 28px; margin-bottom: 0; font-size: var(--ll-fs-sm); }
 .ll-rows .ll-addr-head .mud-button-root { height: 28px; line-height: 28px; }
-/* 行里所有的字同一种：字号、字距都一样，只有颜色分标签（灰）和内容（黑）。 */
+/* All text in a row is the same: the font size and letter spacing are the same, and only the colour separates label (grey) from content (black). */
 .ll-rows label.mud-input-label, .ll-rows .mud-input, .ll-rows .mud-input-slot, .ll-rows .ll-addr-rows, .ll-rows .ll-addr-rows dt, .ll-rows .ll-addr-head, .ll-rows .ll-addr-head .mud-button-root {
     font-family: inherit !important; font-size: var(--ll-fs-sm) !important; font-weight: 400 !important; letter-spacing: normal !important;
 }
-/* 发运与开票和上面两块一样是三列：付款方式、运输方式、承运商一排，运单号下一排第 1 列，收货地址在第 1 列、开票地址在第 2 列，
-   这样三块的标签和内容都在同一条竖线上。标签不留左内边距（和地址的标签齐），右边图标贴到列的右边线。 */
+/* Shipping and invoicing has three columns like the two blocks above: payment method, shipment method and shipping agent in one row, the tracking number in the next row in column 1, the ship-to address in column 1 and the invoice address in column 2,
+   so the labels and contents of the three blocks are all on the same vertical lines. The label has no left padding (lined up with the address label), and the icon on the right sticks to the right edge line of the column. */
 .ll-form-grid.ll-rows > .ll-addr { grid-column: 1; }
 .ll-form-grid.ll-rows > .ll-addr ~ .ll-addr { grid-column: 2; }
 .ll-rows .mud-input-control > .mud-input-control-input-container > label.mud-input-label { padding: 0 !important; }
 .ll-rows .mud-input.mud-input-outlined { padding-right: 0 !important; }
 
-/* 单据行下面（InvoicesPage）：左边备注，右边合计竖着列（标签左、金额右对齐），最后一行含税合计加粗、上面一条线。 */
+/* Under the document lines (InvoicesPage): remarks on the left, totals listed vertically on the right (label on the left, amount right-aligned), the last row total including tax in bold with a line above it. */
 .ll-doc-foot { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 48px; align-items: start; margin-top: 16px; }
-/* 紧跟在发票行表格下面时，和表格是同一张白卡片：表格去掉下圆角和下阴影，备注 / 合计接在下面，白底、同样的边线，下圆角在这里。 */
+/* When right under the invoice lines table it is one white card with the table: the table loses its lower rounded corners and lower shadow, and the remarks / totals follow below with a white background and the same border, and the lower rounded corners are here. */
 .ll-line-table:has(+ .ll-doc-foot) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; box-shadow: none; }
 .ll-line-table + .ll-doc-foot {
     margin-top: 0; padding: 16px 16px 20px; background: var(--mud-palette-surface);
@@ -1745,7 +1745,7 @@ h1:focus { outline: none; }
 .ll-doc-disc .off { color: var(--ll-gray-600); }
 .ll-doc-disc .mud-input-control { width: 64px; flex: none; margin: 0; }
 .ll-doc-disc .mud-input, .ll-doc-disc input { font-size: inherit; text-align: right; }
-/* 过账后的发票：发票行是只读表格，备注和合计自己一张白卡片。 */
+/* Invoice after posting: the invoice lines are a read-only table, and the remarks and totals have a white card of their own. */
 .ll-doc-foot.solo { padding: 16px 16px 20px; background: var(--mud-palette-surface); border: 1px solid var(--ll-border); border-radius: 10px; }
 .ll-doc-note-label { font-size: var(--ll-fs-sm); color: var(--ll-gray-600); margin-bottom: 4px; }
 .ll-doc-note-text { font-size: var(--ll-fs-sm); color: var(--ll-ink); white-space: pre-line; }

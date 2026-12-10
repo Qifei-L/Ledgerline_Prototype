@@ -5,15 +5,15 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 选哪种存储：Ledgerline:Store = json（默认，和以前完全一样）、postgres（Ledgerline:Postgres:ConnectionString）
-/// 或 direct（同一个连接串；账本不常驻内存，每次操作一个数据库事务，见 DirectBookStore）。
+/// Which storage to use: Ledgerline:Store = json (default, exactly as before), postgres (Ledgerline:Postgres:ConnectionString)
+/// or direct (the same connection string; the ledger is not kept resident in memory, one database transaction per operation, see DirectBookStore).
 public static class StoreMode
 {
-    /// 数据放在 PostgreSQL 里（postgres 和 direct 两种）：管理库、模块表、备份等都一样走数据库。
+    /// Data is kept in PostgreSQL (the two modes postgres and direct): the management database, module tables, backups etc. all go through the database the same way.
     public static bool IsPostgres(IServiceProvider sp) =>
         string.Equals(Mode(sp), "postgres", StringComparison.OrdinalIgnoreCase) || IsDirect(sp);
 
-    /// direct：账本本身也不常驻内存，每次操作载入、写回、提交。
+    /// direct: the ledger itself is not kept resident in memory either; each operation loads, writes back and commits.
     public static bool IsDirect(IServiceProvider sp) =>
         string.Equals(Mode(sp), "direct", StringComparison.OrdinalIgnoreCase);
 
@@ -23,7 +23,7 @@ public static class StoreMode
         sp.GetService<IConfiguration>()?["Ledgerline:Postgres:ConnectionString"]
         ?? throw new InvalidOperationException(L.T("Ledgerline:Store=postgres / direct needs Ledgerline:Postgres:ConnectionString to be configured"));
 
-    /// 注册一个存储端口：postgres 模式用 Pg 实现，其余模式用原来的内存实现。
+    /// Register a storage port: postgres mode uses the Pg implementation, other modes use the original in-memory implementation.
     public static IServiceCollection AddStore<TPort, TMemory, TPg>(this IServiceCollection services)
         where TPort : class where TMemory : class, TPort where TPg : class, TPort =>
         services.AddSingleton<TPort>(sp => IsPostgres(sp)
@@ -31,8 +31,8 @@ public static class StoreMode
             : ActivatorUtilities.CreateInstance<TMemory>(sp));
 }
 
-/// 一个 PostgreSQL 数据库：一个管理区（schema mgmt）加每个账套一个 schema（book_&lt;小写代码&gt;）。
-/// 建表只有两份嵌入的脚本：0001_management.sql、0001_book.sql（账套那份在每个账套的 schema 里各应用一次）。
+/// One PostgreSQL database: one management area (schema mgmt) plus one schema per book (book_&lt;lowercase code&gt;).
+/// There are only two embedded scripts for creating tables: 0001_management.sql, 0001_book.sql (the book one is applied once in the schema of each book).
 public sealed class PgDatabase : IDisposable
 {
     public const string Mgmt = "mgmt";
@@ -54,16 +54,16 @@ public sealed class PgDatabase : IDisposable
 
     public PgDatabase(IServiceProvider sp) : this(StoreMode.ConnectionString(sp)) { }
 
-    /// 账套代码 → schema 名：book_ + 小写，非字母数字的字符换成下划线。
+    /// Book code -> schema name: book_ + lower case, with non-alphanumeric characters replaced by underscores.
     public static string SchemaOf(string code) =>
         "book_" + new string(code.Trim().ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
 
-    /// 账套库的表结构（读自第一个建好的账套 schema；所有账套一样）。
+    /// The table structure of the book database (read from the first created book schema; the same for all books).
     public PgCatalog BookCatalog => _bookCatalog ?? throw new InvalidOperationException(L.T("No book schema has been created yet"));
 
     BookTables? _bookTables;
 
-    /// 快照 ↔ 表的对应（登记一次，所有账套共用）。要先建过一个账套 schema。
+    /// The mapping between snapshot <-> tables (registered once, shared by all books). A book schema must have been created first.
     public BookTables BookTables
     {
         get
@@ -72,7 +72,7 @@ public sealed class PgDatabase : IDisposable
         }
     }
 
-    /// 保证账套的 schema 和表都在（没有就按嵌入脚本建）。
+    /// Make sure the book's schema and tables are there (if not, create them from the embedded script).
     public void EnsureBookSchema(string schema)
     {
         lock (_lock)
@@ -93,7 +93,7 @@ public sealed class PgDatabase : IDisposable
         return (bool)cmd.ExecuteScalar()!;
     }
 
-    /// 删掉一个账套的整个 schema（目前没有页面或接口调它；删账套流程出现时用）。
+    /// Delete the whole schema of a book (no page or interface calls it at present; to be used when the delete-book flow appears).
     public void DropBookSchema(string schema)
     {
         if (!schema.StartsWith("book_", StringComparison.Ordinal)) throw new ArgumentException(L.T("Only book schemas can be dropped"));
@@ -106,17 +106,17 @@ public sealed class PgDatabase : IDisposable
         }
     }
 
-    /// schema 已经在库里被别处删掉了：只更新"已建好"登记。
+    /// The schema has already been deleted elsewhere in the database: only update the "already created" registry.
     public void ForgetBookSchema(string schema)
     {
         lock (_lock) _ready.Remove(schema);
     }
 
-    /// 账套改了代码（schema 已经在库里改名）：参数依次是旧代码、新代码、旧 schema、新 schema。
-    /// 各账套的存储（PostgresBookStore）靠它把内存里"上次保存的行"和当前公司代码换到新键下。
+    /// A book's code was changed (the schema was already renamed in the database): the parameters are old code, new code, old schema, new schema in order.
+    /// The store of each book (PostgresBookStore) uses it to move the in-memory "rows of the last save" and the current company code to the new key.
     public event Action<string, string, string, string>? BookRenamed;
 
-    /// 库里的 schema 改名成功后调：更新"已建好"登记并通知各存储。
+    /// Called after the schema rename in the database succeeds: update the "already created" registry and notify the stores.
     public void NotifyBookRenamed(string oldCode, string newCode, string oldSchema, string newSchema)
     {
         lock (_lock)
@@ -126,8 +126,8 @@ public sealed class PgDatabase : IDisposable
         BookRenamed?.Invoke(oldCode, newCode, oldSchema, newSchema);
     }
 
-    /// 一个账套的模块数据被整体换掉（复制、重置、从备份恢复、删除）：参数是账套 id。
-    /// 在内存里缓存了这个账套设置的服务（BcConfigService）靠它丢掉缓存。
+    /// A book's module data was replaced as a whole (copy, reset, restore from backup, delete): the parameter is the book id.
+    /// Services that cache this book's settings in memory (BcConfigService) use it to drop their cache.
     public event Action<int>? BookDataReplaced;
 
     public void NotifyBookDataReplaced(int bookId) => BookDataReplaced?.Invoke(bookId);

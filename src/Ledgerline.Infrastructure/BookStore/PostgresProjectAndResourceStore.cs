@@ -5,8 +5,8 @@ using Ledgerline.Infrastructure.Postgres;
 
 namespace Ledgerline.Infrastructure.BookStore;
 
-/// 项目与资源的 PostgreSQL 实现：表在账套 schema 里（Sql/0001_book.sql），行为和 InMemoryProjectAndResourceStore 一一对应
-/// （排序、id 分配、找不到时的反应、编号大小写）；每个方法直接查表，不在内存里留工作集。
+/// The PostgreSQL implementation of projects and resources: the tables are in the book schema (Sql/0001_book.sql), and the behavior corresponds one to one to InMemoryProjectAndResourceStore
+/// (ordering, id assignment, reaction when not found, case of numbers); each method queries the table directly and keeps no working set in memory.
 public sealed class PostgresProjectAndResourceStore : IProjectAndResourceStore
 {
     readonly object _lock = new();

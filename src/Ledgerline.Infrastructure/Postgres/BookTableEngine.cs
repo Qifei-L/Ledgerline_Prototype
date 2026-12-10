@@ -3,7 +3,7 @@ using Ledgerline.Domain.GeneralLedger;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 一次读写涉及的所有行：表名 → 行（行和表的列同序）。
+/// All the rows one read / write involves: table name -> rows (the rows have the same order as the table's columns).
 public sealed class RowSet : Dictionary<string, List<object?[]>>
 {
     public RowSet() : base(StringComparer.Ordinal) { }
@@ -15,18 +15,18 @@ public sealed class RowSet : Dictionary<string, List<object?[]>>
     }
 }
 
-/// 账本快照里的一个集合（或一组设置）对应的表：怎么从快照里取出行、怎么把行装回快照。
+/// The table corresponding to one collection (or one group of settings) in the ledger snapshot: how to take the rows out of the snapshot and how to put the rows back into the snapshot.
 public interface IBookTable
 {
     string Name { get; }
-    /// 自己和所有子表的表名，父在前子在后（写入按这个顺序，删除按相反顺序）。
+    /// Itself and all child tables, parents first and children after (written in this order, deleted in the reverse order).
     IEnumerable<string> Names { get; }
     void Seal(PgCatalog catalog);
     void Collect(GlSnapshot s, RowSet rows);
     void Apply(GlSnapshot s, RowSet rows);
 }
 
-/// 子表：挂在父对象的某个列表属性下。
+/// Child table: hangs under a list property of the parent object.
 public interface IBookKid<TParent>
 {
     string Name { get; }
@@ -34,11 +34,11 @@ public interface IBookKid<TParent>
     void Seal(PgCatalog catalog);
     void CollectFor(TParent parent, object?[] parentKey, RowSet rows);
     void ApplyTo(Dictionary<string, TParent> parents, RowSet rows);
-    /// 自己和所有子孙表：(表名, 装"最上层父表主键"的列)——直连模式按最上层父的键一批取回 / 删除子行。
+    /// Itself and all descendant tables: (table name, the column holding the top-level parent table's primary key) - direct mode fetches / deletes child rows in batches by the top-level parent's key.
     IEnumerable<(string Table, string TopCol)> KidTables();
 }
 
-/// 一张"列表表"的公共部分：每个元素一行，列 = 对象属性 + 外加列（pos、父表主键）。
+/// The common part of a "list table": one row per element, columns = object properties + extra columns (pos, parent table primary key).
 public abstract class BookNode<T> where T : class
 {
     public string Name { get; }
@@ -47,7 +47,7 @@ public abstract class BookNode<T> where T : class
     readonly List<string> _skip = new();
     protected readonly List<IBookKid<T>> Kids = new();
     protected int PosIdx = -1;
-    /// 本表里接收"父表主键"的列（按父表主键列的顺序）。
+    /// The columns of this table that receive the "parent table primary key" (in the order of the parent table's primary key columns).
     protected readonly string[] ParentCols;
     int[] _parentIdx = [];
 
@@ -74,7 +74,7 @@ public abstract class BookNode<T> where T : class
         Kids.Add(kid);
     }
 
-    /// 这个属性不存进本表（它的内容在别的表里）。
+    /// This property is not stored in this table (its content is in another table).
     public void AlsoSkip(string property) => _skip.Add(property);
 
     protected void CollectItems(IList<T>? items, object?[]? parentKey, RowSet rows)
@@ -108,18 +108,18 @@ public abstract class BookNode<T> where T : class
         foreach (var kid in Kids) kid.ApplyTo(byKey, rows);
     }
 
-    // ---- 直连模式的行表（PgRowTable）用：只读 / 只写某几个父对象下的子行 ----
+    // ---- For the row tables of direct mode (PgRowTable): read / write only the child rows under certain parent objects ----
     public PgTableInfo TableInfo => Info;
     public PgMap<T> RowMap => Map;
     public bool HasKids => Kids.Count > 0;
 
-    /// 所有子孙表：(表名, 装最上层父表主键的列)，父在前子在后。
+    /// All descendant tables: (table name, the column holding the top-level parent table's primary key), parents first and children after.
     public IEnumerable<(string Table, string TopCol)> KidTables() => Kids.SelectMany(k => k.KidTables());
 
-    /// 这些父对象（行已读回）的子行放回父对象（rows 里是按父键一批读回的所有子孙表的行）。
+    /// Put the child rows of these parent objects (rows already read back) back into the parent objects (rows holds the rows of all descendant tables read back in a batch by parent key).
     public void ApplyKidRows(List<(T Obj, object?[] Row)> items, RowSet rows) => ApplyKids(items, rows);
 
-    /// 一个父对象现在的全部子孙行（每个子孙表一项，空表也有一项）。
+    /// All the descendant rows a parent object has now (one entry per descendant table, an empty table also has one entry).
     public RowSet CollectKidRows(T obj, object?[] parentRow)
     {
         var rs = new RowSet();
@@ -132,7 +132,7 @@ public abstract class BookNode<T> where T : class
     protected string ParentKeyOf(object?[] row) => PgTableInfo.Join(_parentIdx.Select(i => row[i]));
 }
 
-/// 快照上的一个列表（Docs、M.Accounts……）一张表。
+/// One table for a list on the snapshot (Docs, M.Accounts ...).
 public sealed class BookList<T> : BookNode<T>, IBookTable where T : class
 {
     readonly Func<GlSnapshot, List<T>?> _get;
@@ -153,7 +153,7 @@ public sealed class BookList<T> : BookNode<T>, IBookTable where T : class
         ApplyKids(items, rows);
     }
 
-    /// 给列表元素挂子表：getter 取父对象上的子列表，parentCols 是子表里装父表主键的列。
+    /// Hang child tables under a list element: the getter takes the child list on the parent object, and parentCols are the columns in the child table holding the parent table's primary key.
     public BookKid<T, TC> Kid<TC>(string name, Expression<Func<T, List<TC>>> prop, params string[] parentCols) where TC : class
     {
         var (get, set) = Accessors(prop);
@@ -162,7 +162,7 @@ public sealed class BookList<T> : BookNode<T>, IBookTable where T : class
         return kid;
     }
 
-    /// 子表的内容不是父对象上的一个现成列表（如字典、客户侧/供应商侧）：自己给取法和装法，propertyOnParent 是父对象上要跳过的属性名。
+    /// The content of a child table is not a ready-made list on the parent object (such as a dictionary, customer side / vendor side): give the way to take and put it yourself, and propertyOnParent is the property name on the parent object to skip.
     public BookKid<T, TC> KidOf<TC>(string name, string propertyOnParent, Func<T, IList<TC>?> get, Action<T, List<TC>> set, params string[] parentCols) where TC : class
     {
         var kid = new BookKid<T, TC>(name, get, set, parentCols);
@@ -179,7 +179,7 @@ public sealed class BookList<T> : BookNode<T>, IBookTable where T : class
     }
 }
 
-/// 子表（父对象的一个列表属性）。
+/// Child table (a list property of the parent object).
 public sealed class BookKid<TP, T> : BookNode<T>, IBookKid<TP> where T : class
 {
     readonly Func<TP, IList<T>?> _get;
@@ -220,7 +220,7 @@ public sealed class BookKid<TP, T> : BookNode<T>, IBookKid<TP> where T : class
     }
 }
 
-/// 一对象一行的设置表（id 固定为 1）。
+/// A setup table with one row per object (id fixed to 1).
 public sealed class BookSingle<T> : BookNode<T>, IBookTable where T : class
 {
     readonly Func<GlSnapshot, T?> _get;

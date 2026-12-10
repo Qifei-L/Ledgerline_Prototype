@@ -5,8 +5,8 @@ using Ledgerline.Infrastructure.Postgres;
 
 namespace Ledgerline.Infrastructure.BookStore;
 
-/// 固定资产的 PostgreSQL 实现：表在账套 schema 里（Sql/0001_book.sql），行为和 InMemoryFixedAssetStore 一一对应
-/// （排序、id 分配、找不到时的反应、编号大小写）；每个方法直接查表，不在内存里留工作集。
+/// The PostgreSQL implementation of fixed assets: the tables are in the book schema (Sql/0001_book.sql), and the behavior corresponds one to one to InMemoryFixedAssetStore
+/// (ordering, id assignment, reaction when not found, case of numbers); each method queries the table directly and keeps no working set in memory.
 public sealed class PostgresFixedAssetStore : IFixedAssetStore
 {
     readonly object _lock = new();
@@ -144,7 +144,7 @@ public sealed class PostgresFixedAssetStore : IFixedAssetStore
         var norm = Key(code);
         lock (_lock)
         {
-            // 内存版按 (账套, 大写编号) 精确找
+            // The in-memory version finds exactly by (book, upper-case number)
             return _bookDefs.ForBook(_books, bookId).FirstOrDefault(d => d.BookId == bookId && d.Code == norm);
         }
     }
@@ -216,7 +216,7 @@ public sealed class PostgresFixedAssetStore : IFixedAssetStore
         {
             var copy = assetBook.Clone();
             copy.BookCode = norm;
-            // 折旧账簿跟着固定资产卡走：资产在哪个账套，就存哪个账套的 schema（内存版不查资产，这里必须查才能定位）。
+            // Depreciation books follow the fixed asset card: whichever book the asset is in, that book's schema is used (the in-memory version does not look up the asset, but here it must, to locate it).
             using var c = _books.Open();
             var schema = _books.OwnerOf(c, "fa_asset", copy.AssetId)
                 ?? throw new NotFoundDomainException(L.T("Fixed asset does not exist: #{0}", copy.AssetId));

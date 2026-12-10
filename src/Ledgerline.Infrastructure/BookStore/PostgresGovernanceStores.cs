@@ -6,8 +6,8 @@ using Ledgerline.Infrastructure.Postgres;
 
 namespace Ledgerline.Infrastructure.BookStore;
 
-// 编号规则、审批的 PostgreSQL 实现：表在账套 schema 里（Sql/0001_book.sql），行为和 InMemoryNoSeriesStore / InMemoryApprovalStore
-// 一一对应（排序、id 分配、找不到时的反应）；每个方法直接查表，不在内存里留工作集。
+// The PostgreSQL implementation of numbering rules and approval: the tables are in the book schema (Sql/0001_book.sql), and the behavior corresponds one to one to InMemoryNoSeriesStore / InMemoryApprovalStore
+// (ordering, id assignment, reaction when not found); each method queries the table directly and keeps no working set in memory.
 
 public sealed class PostgresNoSeriesStore : INoSeriesStore
 {
@@ -146,7 +146,7 @@ public sealed class PostgresNoSeriesStore : INoSeriesStore
         lock (_lock)
         {
             using var s = _books.Write(bookId);
-            // 锁住这个账套的编号系列行，别的进程同时取号会等到这次提交。
+            // Lock this book's number series row, so that another process taking a number at the same time waits until this commit.
             using (var cmd = s.Cmd($"select 1 from {PgRows.Q(s.Schema, "no_series")} where book_id = $1 for update", bookId))
                 cmd.ExecuteNonQuery();
 
@@ -163,7 +163,7 @@ public sealed class PostgresNoSeriesStore : INoSeriesStore
             }
             catch
             {
-                // 内存版里引擎对编号行做的改动（用尽时关闭编号行）在抛异常前就已经留下了：这里同样存下来再抛。
+                // In the in-memory version the change the engine makes to the number row (closing the number row when used up) has already been left behind before the exception is thrown: here it is likewise saved and then thrown.
                 _t.Put(s, series);
                 s.Commit();
                 throw;

@@ -32,13 +32,13 @@ namespace Ledgerline.Infrastructure;
 
 public static class DependencyInjection
 {
-    /// 只注册基础设施自己的适配器（内存存储、令牌、邮件、PDF、日志、汇率源等）；应用层服务由宿主组装。
+    /// Registers only the infrastructure's own adapters (in-memory stores, tokens, mail, PDF, logging, rate sources etc.); application layer services are assembled by the host.
     public static IServiceCollection AddLedgerlineInfrastructure(
         this IServiceCollection services,
         string? dataDirectory = null)
     {
-        // 管理库：组织、用户、角色、成员、账套登记、令牌、审计、偏好、设备、任务队列
-        // 存储方式由 Ledgerline:Store 选：json（默认，内存 + 文件快照，和以前一样）或 postgres（Ledgerline:Postgres:ConnectionString）。
+        // Management database: organizations, users, roles, members, book registry, tokens, audit, preferences, devices, job queue
+        // The storage mode is chosen by Ledgerline:Store: json (default, memory + file snapshot, as before) or postgres (Ledgerline:Postgres:ConnectionString).
         services.AddSingleton(sp => new PgDatabase(sp));
         services.AddSingleton<PgAppSettings>();
         services.AddStore<IBookRegistryStore, InMemoryBookRegistryStore, PostgresBookRegistryStore>();
@@ -53,11 +53,11 @@ public static class DependencyInjection
         services.AddStore<ISyncDeviceStore, InMemorySyncDeviceStore, PostgresSyncDeviceStore>();
         services.AddStore<IJobQueueStore, InMemoryJobQueueStore, PostgresJobQueueStore>();
 
-        // 账套库：账本本身 + 各业务模块的账套内存储
+        // Book database: the ledger itself + the in-book stores of each business module
         services.AddSingleton<IBookStore>(sp =>
         {
             if (StoreMode.IsDirect(sp) && int.TryParse(sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>()?["Ledgerline:Direct:SetupCacheBooks"], out var cap) && cap > 0)
-                DirectBookStore.SetupCacheBooks = cap;   // 设置缓存最多留多少个账套（默认 32）
+                DirectBookStore.SetupCacheBooks = cap;   // How many books the setup cache keeps at most (default 32)
             return StoreMode.IsDirect(sp)
                 ? new DirectBookStore(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<PgAppSettings>(), "current_company")
                 : StoreMode.IsPostgres(sp)
@@ -69,7 +69,7 @@ public static class DependencyInjection
             : StoreMode.IsPostgres(sp)
                 ? new PostgresBookStoreFactory(sp.GetRequiredService<PgDatabase>())
                 : new NoBookStoreFactory());
-        // 整本账套的生命周期（复制、重置、备份、恢复、改码、删）：postgres 模式带上所有模块表，其余模式什么都不做
+        // The lifecycle of a whole book (copy, reset, backup, restore, change code, delete): postgres mode brings all module tables, other modes do nothing
         services.AddSingleton<IBookLifecycleStore>(sp => StoreMode.IsPostgres(sp)
             ? new PostgresBookLifecycle(sp.GetRequiredService<PgDatabase>(), sp.GetRequiredService<IBlobStorage>())
             : new NoBookLifecycleStore());
@@ -86,7 +86,7 @@ public static class DependencyInjection
         services.AddStore<IManufacturingStore, InMemoryManufacturingStore, PostgresManufacturingStore>();
         services.AddStore<IServiceManagementStore, InMemoryServiceManagementStore, PostgresServiceManagementStore>();
 
-        // 平台里原来放在服务内存里的状态：备份、数据驻留、开发发件箱（运行日志在下面的运行时部分）
+        // State that the platform used to keep in service memory: backups, data residency, the development outbox (the runtime log is in the runtime part below)
         services.AddStore<IBackupStore, InMemoryBackupStore, PostgresBackupStore>();
         services.AddStore<IResidencyStore, InMemoryResidencyStore, PostgresResidencyStore>();
         services.AddStore<IOutboxMailStore, MemoryOutboxMailStore, PostgresOutboxMailStore>();
@@ -103,7 +103,7 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
 
-        // Files blob backend (Memory or LocalDisk); postgres 模式下"Memory"换成账套库里的 file_blob 表，LocalDisk 照旧
+        // Files blob backend (Memory or LocalDisk); in postgres mode "Memory" is replaced by the file_blob table in the book database, LocalDisk as before
         services.AddSingleton<IBlobStorage>(sp =>
         {
             var opts = sp.GetRequiredService<IOptions<LedgerlineRuntimeOptions>>().Value;
@@ -114,7 +114,7 @@ public static class DependencyInjection
                 : new InMemoryBlobStorage();
         });
 
-        // 汇率源：加一个来源 = Platform/BuiltInRateSourceProviders.cs 里写一个类 + 这里注册一行
+        // Rate sources: adding a source = writing a class in Platform/BuiltInRateSourceProviders.cs + one registration line here
         services.AddSingleton<IRateSourceProvider, FrankfurterRateSourceProvider>();
 
         // Domain event bus & background job worker
@@ -143,7 +143,7 @@ public static class DependencyInjection
         services.AddSingleton<INotificationService, InMemoryNotificationService>();
         services.AddSingleton<IRetentionPolicyService, InMemoryRetentionPolicyService>();
         services.AddSingleton<IWebhookService, InMemoryWebhookService>();
-        // 遥测：请求路径只更新内存；postgres 模式下后台每 60 秒把状态写进管理库、启动时读回来（TelemetryFlushWorker）
+        // Telemetry: the request path only updates memory; in postgres mode the background writes the state to the management database every 60 seconds and reads it back at startup (TelemetryFlushWorker)
         services.AddStore<ITelemetryStore, InMemoryTelemetryStore, PostgresTelemetryStore>();
         services.AddSingleton<InMemoryTelemetryCollector>();
         services.AddSingleton<ITelemetryCollector>(sp => sp.GetRequiredService<InMemoryTelemetryCollector>());

@@ -6,10 +6,10 @@ using NpgsqlTypes;
 
 namespace Ledgerline.Infrastructure.ManagementStore;
 
-// 服务对象里原来只放在内存里的状态（清理标记、Webhook、密钥库、邮件、MCP 确认票据）的 PostgreSQL 实现，表见 Sql/0001_management.sql
-// （邮件的场景模板按账套存，在 Sql/0001_book.sql）。方法的行为和 InfraStatePorts.cs 里对应的内存实现一一对应；每个方法直接查表。
+// The PostgreSQL implementation of state that service objects used to keep only in memory (cleanup marks, webhooks, secret vault, mail, MCP confirmation tickets), see Sql/0001_management.sql for the tables
+// (the scenario templates of mail are stored per book, in Sql/0001_book.sql). The behavior of the methods corresponds one to one to the in-memory implementation in InfraStatePorts.cs; each method queries the table directly.
 
-/// 保留策略的"已清理"标记在 mgmt.retention_purged。
+/// The "cleaned" marks of the retention policy are in mgmt.retention_purged.
 public sealed class PostgresRetentionPurgeStore(PgDatabase db) : IRetentionPurgeStore
 {
     public IReadOnlySet<long> Marked(string kind)
@@ -35,10 +35,10 @@ public sealed class PostgresRetentionPurgeStore(PgDatabase db) : IRetentionPurge
     }
 }
 
-/// Webhook 订阅在 mgmt.webhook_subscription（签名密钥原文也在这一行，和内存里一样是原文），投递记录在 mgmt.webhook_delivery。
+/// Webhook subscriptions are in mgmt.webhook_subscription (the plain text of the signing secret is in this row too, as in memory it is plain text), delivery records in mgmt.webhook_delivery.
 public sealed class PostgresWebhookStore(PgDatabase db) : IWebhookStore
 {
-    /// 订阅表的一行 = 订阅对象 + 签名密钥原文。
+    /// One row of the subscription table = the subscription object + the plain text of the signing secret.
     sealed class Row
     {
         public int Id { get; set; }
@@ -82,7 +82,7 @@ public sealed class PostgresWebhookStore(PgDatabase db) : IWebhookStore
     public WebhookSubscription AddSubscription(WebhookSubscription model, string rawSecret)
     {
         var row = ToRow(model, rawSecret);
-        row.Id = 0; // 自增 id 由数据库给
+        row.Id = 0; // The auto-increment id is given by the database
         _s.Insert(row);
         return ToModel(row);
     }
@@ -101,7 +101,7 @@ public sealed class PostgresWebhookStore(PgDatabase db) : IWebhookStore
     public void AddDelivery(WebhookDeliveryLog log, int keep)
     {
         _d.Insert(log.Clone());
-        // 只留最近 keep 条（编号是按时间顺序领的）。
+        // Keep only the latest keep (the numbers are issued in time order).
         _d.Execute("delete from mgmt.webhook_delivery where id <= (select id from mgmt.webhook_delivery order by id desc offset $1 limit 1)", keep);
     }
 
@@ -111,7 +111,7 @@ public sealed class PostgresWebhookStore(PgDatabase db) : IWebhookStore
             : _d.Many("book_id = $1", "attempted_at_utc desc, id desc", take, bookId);
 }
 
-/// 密钥库在 mgmt.secret_vault：只有密文（nonce、密文、tag），主密钥不在库里。
+/// The secret vault is in mgmt.secret_vault: only ciphertext (nonce, ciphertext, tag); the master key is not in the database.
 public sealed class PostgresSecretVaultStore(PgDatabase db) : ISecretVaultStore
 {
     const string Cols = "key, nonce, ciphertext, tag, updated_at_utc";
@@ -159,7 +159,7 @@ public sealed class PostgresSecretVaultStore(PgDatabase db) : ISecretVaultStore
     }
 }
 
-/// 邮件：发件账户在 mgmt.email_account，已发记录在 mgmt.sent_email，每个账套自己设置过的场景模板在账套库的 email_scenario。
+/// Mail: sender accounts are in mgmt.email_account, sent records in mgmt.sent_email, and the scenario templates each book has set itself in email_scenario of the book database.
 public sealed class PostgresEmailStore(PgDatabase db) : IEmailStore
 {
     readonly PgEntity<EmailAccount> _a = new(db, "email_account", x => x.Id, (x, id) => x.Id = (int)id);
@@ -183,7 +183,7 @@ public sealed class PostgresEmailStore(PgDatabase db) : IEmailStore
             cmd.Parameters.Add(new NpgsqlParameter { Value = del });
             cmd.ExecuteNonQuery();
         }
-        // 先改已有的，再加新的（新增的 Id 由数据库给并回填）。
+        // Change the existing ones first, then add the new ones (the Id of a new one is given by the database and filled back).
         var existing = save.Where(a => a.Id > 0).Select(map.ToRow).ToList();
         PgRows.Update(c, tx, PgDatabase.Mgmt, table, existing);
         var idIdx = table.Index("id");
@@ -200,7 +200,7 @@ public sealed class PostgresEmailStore(PgDatabase db) : IEmailStore
         tx.Commit();
     }
 
-    // ---------- 场景模板（账套库） ----------
+    // ---------- Scenario templates (book database) ----------
 
     PgMap<EmailScenarioMapping> ScenarioMap
     {
@@ -228,7 +228,7 @@ public sealed class PostgresEmailStore(PgDatabase db) : IEmailStore
         s.Commit();
     }
 
-    // ---------- 已发记录 ----------
+    // ---------- Sent records ----------
 
     public SentEmailRecord AddSent(SentEmailRecord record, int keep)
     {
@@ -251,7 +251,7 @@ public sealed class PostgresEmailStore(PgDatabase db) : IEmailStore
             cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Text, Value = record.AttachmentNames.ToArray() });
             id = Convert.ToInt32(cmd.ExecuteScalar());
         }
-        // 只留最近 keep 条。
+        // Keep only the latest keep.
         using (var cmd = new NpgsqlCommand("delete from mgmt.sent_email where id <= (select id from mgmt.sent_email order by id desc offset $1 limit 1)", c, tx))
         {
             cmd.Parameters.Add(new NpgsqlParameter { Value = keep });
@@ -285,7 +285,7 @@ public sealed class PostgresEmailStore(PgDatabase db) : IEmailStore
     }
 }
 
-/// MCP 两步确认票据在 mgmt.mcp_confirmation_ticket。
+/// MCP two-step confirmation tickets are in mgmt.mcp_confirmation_ticket.
 public sealed class PostgresMcpTicketStore(PgDatabase db) : IMcpTicketStore
 {
     const string Cols = "token, user_id, book_id, tool_name, args_json, preview_summary, created_at_utc, expires_at_utc, consumed";

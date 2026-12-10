@@ -9,7 +9,7 @@ using NpgsqlTypes;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 属性值 ↔ 数据库值的转换：枚举存代码（没有代码的存名字）、带类型的编号存整数、简单值列表存数组、自由结构存 jsonb。
+/// Conversion between property values and database values: enums store the code (the name when there is no code), typed numbers store an integer, simple value lists store an array, free structures store jsonb.
 static class PgConv
 {
     public static readonly JsonSerializerOptions Json = new()
@@ -46,7 +46,7 @@ static class PgConv
             var make = Expression.Lambda<Func<int, object>>(Expression.Convert(Expression.New(ctor, p), typeof(object)), p).Compile();
             return (v => v == null ? null : ((ITypedIntId)v).Value, v => v == null ? null : make(Convert.ToInt32(v)));
         }
-        // date 列读回来是 DateOnly；程序里的日期一直是 DateTime（零点）。
+        // A date column is read back as DateOnly; dates in the program are always DateTime (midnight).
         if (core == typeof(DateTime)) return (v => v, v => v is DateOnly d ? d.ToDateTime(TimeOnly.MinValue) : v);
         return (v => v, v => v == null || v.GetType() == core ? v : Convert.ChangeType(v, core));
     }
@@ -122,7 +122,7 @@ static class PgConv
         return (To, From);
     }
 
-    /// 写进数据库前按列类型把 DateTime 的 Kind 摆正（timestamptz 要 UTC，date/timestamp 要无 Kind）。
+    /// Before writing to the database, set the Kind of a DateTime right according to the column type (timestamptz needs UTC, date/timestamp need no Kind).
     public static object? ForWrite(object? v, PgColumn col)
     {
         if (v == null) return null;
@@ -134,11 +134,11 @@ static class PgConv
     }
 }
 
-/// 把一个类（Domain 里的数据类）的公开读写属性对到一张表的列：列名去掉下划线、不分大小写，和属性名相同。
-/// 表里有、属性里没有的列（pos、父表主键、id 这类）是"外加列"，由调用方自己填。
+/// Map the public read-write properties of a class (a data class in Domain) to the columns of a table: the column name with underscores removed, case-insensitive, equals the property name.
+/// Columns the table has but the properties do not (pos, parent table primary key, id and the like) are "extra columns", filled in by the caller.
 public sealed class PgMap<T> where T : class
 {
-    // 有无参构造函数就用它；位置记录（record BudgetEntry(int AccountId, …)）没有，就造一个空对象再逐个属性赋值。
+    // If there is a parameterless constructor it is used; a positional record (record BudgetEntry(int AccountId, ...)) has none, so an empty object is built and then each property is assigned.
     static readonly Func<T> Create = typeof(T).GetConstructor(Type.EmptyTypes) != null
         ? Expression.Lambda<Func<T>>(Expression.New(typeof(T))).Compile()
         : () => (T)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(T));
@@ -155,8 +155,8 @@ public sealed class PgMap<T> where T : class
     public PgTableInfo Table { get; }
     readonly Bind?[] _bind;
 
-    /// only：只映射这几个属性（一个表由几个对象拼成一行时用）；skip：这些属性不存；
-    /// honorJsonIgnore：账本快照里标了 [JsonIgnore] 的属性不存（管理库的令牌哈希要存，传 false）。
+    /// only: map only these properties (used when one row is put together from several objects); skip: these properties are not stored;
+    /// honorJsonIgnore: properties marked [JsonIgnore] in the ledger snapshot are not stored (the token hash of the management database must be stored, so pass false).
     public PgMap(PgTableInfo table, string[]? only = null, string[]? skip = null, bool honorJsonIgnore = true)
     {
         Table = table;
@@ -195,7 +195,7 @@ public sealed class PgMap<T> where T : class
             Expression.Assign(Expression.Property(o, p), Expression.Convert(v, p.PropertyType)), o, v).Compile();
     }
 
-    /// 一个属性值换成这一列在数据库里的值（查询参数用：枚举存代码 / 名字等）。
+    /// Turn a property value into the value of this column in the database (for query parameters: enums store the code / name etc.).
     public object? ToDb(string column, object? value)
     {
         var i = Table.Index(column);
@@ -203,7 +203,7 @@ public sealed class PgMap<T> where T : class
         return PgConv.ForWrite(b.To(value), Table.Columns[i]);
     }
 
-    /// 把对象的属性填进行里对应的列（其余列不动）。
+    /// Fill the object's properties into the corresponding columns of the row (other columns are left alone).
     public void FillRow(T obj, object?[] row)
     {
         for (var i = 0; i < _bind.Length; i++)
@@ -217,7 +217,7 @@ public sealed class PgMap<T> where T : class
         return row;
     }
 
-    /// 把行里的值写回对象的属性。
+    /// Write the values in the row back to the object's properties.
     public void Apply(object?[] row, T obj)
     {
         for (var i = 0; i < _bind.Length; i++)

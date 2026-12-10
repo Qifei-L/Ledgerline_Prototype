@@ -6,8 +6,8 @@ using Ledgerline.Infrastructure.Postgres;
 
 namespace Ledgerline.Infrastructure.ManagementStore;
 
-// 管理库的 PostgreSQL 实现（schema mgmt）：方法的行为和 InMemory* 一一对应（排序、id 分配、找不到时的反应）；
-// 每个方法直接查表，不在内存里留工作集。
+// The PostgreSQL implementation of the management database (schema mgmt): the behavior of the methods corresponds one to one to InMemory* (ordering, id assignment, reaction when not found);
+// each method queries the table directly and keeps no working set in memory.
 
 public sealed class PostgresBookRegistryStore(PgDatabase db) : IBookRegistryStore
 {
@@ -141,7 +141,7 @@ public sealed class PostgresUserPreferenceStore(PgDatabase db) : IUserPreference
     readonly PgEntity<UserPreferences> _global = new(db, "user_preference");
     readonly PgEntity<BookUserPreferences> _book = new(db, "book_user_preference");
 
-    // 库里的自由键值读回来是普通字典；程序里一直按不分大小写用。
+    // Free key-values in the database are read back as an ordinary dictionary; the program always uses them case-insensitively.
     static UserPreferences Fix(UserPreferences p)
     {
         p.Extra = new Dictionary<string, string>(p.Extra ?? [], StringComparer.OrdinalIgnoreCase);
@@ -195,7 +195,7 @@ public sealed class PostgresAuthAuditStore(PgDatabase db) : IAuthAuditStore
 
     public AuthAuditEntry Append(AuthAuditEntry entry)
     {
-        entry.Id = 0; // 自增 id 由数据库给
+        entry.Id = 0; // The auto-increment id is given by the database
         _t.Insert(entry);
         return entry;
     }
@@ -256,7 +256,7 @@ public sealed class PostgresOrgStore(PgDatabase db) : IOrgStore
 
 public sealed class PostgresApiTokenStore(PgDatabase db) : IApiTokenStore
 {
-    // TokenHash 在接口的 JSON 里不输出，但库里要存它（按哈希找令牌）。
+    // TokenHash is not output in the interface's JSON, but the database must store it (tokens are found by hash).
     readonly PgEntity<PersonalApiToken> _t = new(db, "api_token", t => t.Id, (t, id) => t.Id = (int)id, honorJsonIgnore: false);
 
     public PersonalApiToken Add(PersonalApiToken token)
@@ -338,7 +338,7 @@ public sealed class PostgresJobQueueStore(PgDatabase db) : IJobQueueStore
         return _t.Many(where.Count == 0 ? null : string.Join(" and ", where), "id desc", Math.Clamp(limit, 1, 500), ps.ToArray());
     }
 
-    /// 原子地认领到期的任务：一条语句选出并改成 Running，多个实例同时取也不会取到同一条。
+    /// Claim due jobs atomically: one statement selects and changes them to Running, so several instances fetching at the same time never get the same one.
     public IReadOnlyList<BackgroundJob> DequeueReady(DateTime nowUtc, int maxCount = 10)
     {
         var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
@@ -351,7 +351,7 @@ public sealed class PostgresJobQueueStore(PgDatabase db) : IJobQueueStore
     }
 }
 
-/// 默认账本当前打开的公司（原来文件存储里的 company.txt）。
+/// The company the default ledger currently has open (the company.txt of the earlier file store).
 public sealed class PgAppSettings(PgDatabase db)
 {
     public string? Get(string key)

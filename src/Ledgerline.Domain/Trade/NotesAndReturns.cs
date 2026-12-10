@@ -83,42 +83,42 @@ public static class NoteText
 
 public class NoteDraft
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public NoteDocKind Kind { get; set; }
     public ContactId ContactId { get; set; }
     public DateTime Date { get; set; }
-    /// 单据日期（空 = 过账日期）：借项通知单的到期日从它算。
+    /// Document date (empty = posting date): the due date of a debit memo counts from it.
     public DateTime? DocumentDate { get; set; }
     public LocationId LocationId { get; set; }
     public string Currency { get; set; } = "";
-    /// 汇率（外币才有；空 = 过账日期的汇率表汇率）。
+    /// Exchange rate (foreign currency only; empty = the rate table's on the posting date).
     public decimal? CurrencyRate { get; set; }
-    /// 平行币种汇率：币种 → 1 本位币 = ? 该币种（null / 没有的币种 = 汇率表里换算日期那天的）。
+    /// Parallel currency rates: currency -> 1 local currency = ? of that currency (null / a currency not there = the rate table's on the translation date).
     public Dictionary<string, decimal>? ParallelRates { get; set; }
-    /// 价格含税（过账时倒算税；false = 不含税）。
+    /// Prices including tax (the tax is worked back out at posting; false = excluding tax).
     public bool PricesIncludeTax { get; set; }
-    /// 销售员 / 采购员代码（空 = 没有）。
+    /// Salesperson / purchaser code (empty = none).
     public string? Salesperson { get; set; }
-    /// 地址快照：收货地址 / 开票地址（采购：收货地址 / 供应商地址）。
+    /// Address snapshot: ship-to address / invoice address (purchases: ship-to address / vendor address).
     public DocAddress? ShipTo { get; set; }
     public DocAddress? BillTo { get; set; }
     public string ExtDocNo { get; set; } = "";
     public string AppliesToDocNo { get; set; } = "";
     public string ReasonCode { get; set; } = "";
     public bool ExactCostReversing { get; set; } = true;
-    /// 单据上的部门 / 项目（覆盖默认）、增值税日期（空 = 过账日期）、备注：过账时带到单据上。
+    /// Department / project on the document (overriding the default), VAT date (empty = posting date), remarks: carried onto the documents at posting.
     public string? Dept { get; set; }
     public string? Project { get; set; }
     public DateTime? VatDate { get; set; }
     public string Comment { get; set; } = "";
-    /// 到期日（只用于借项通知单；空 = 按往来方的付款条件算）。
+    /// Due date (only for debit memos; empty = worked out from the party's payment terms).
     public DateTime? DueDate { get; set; }
     public NoteStatus Status { get; set; } = NoteStatus.Draft;
     public string PostedDocNo { get; set; } = "";
-    /// 更正自: the posted note this draft corrects (posting it 冲销es that note first, in the same write).
+    /// Corrected from: the posted note this draft corrects (posting it reverses that note first, in the same write).
     public string? CorrectsDocNo { get; set; }
     public List<NoteDraftLine> Lines { get; set; } = new();
 }
@@ -134,7 +134,7 @@ public class NoteDraftLine
     public string Description { get; set; } = "";
     public decimal Qty { get; set; } = 1m;
     public decimal UnitPrice { get; set; }
-    /// 行折扣 %（商品行、附加费行；0 = 没有）。
+    /// Line discount % (item lines, additional fee lines; 0 = none).
     public decimal LineDiscountPct { get; set; }
     public decimal Amount { get; set; }
     public List<int> TaxIds { get; set; } = new();
@@ -198,7 +198,7 @@ public class ReturnOrderLine
     public int ItemId { get; set; }
     public decimal Qty { get; set; }
     public decimal UnitPrice { get; set; }
-    /// 行折扣 %（0 = 没有）。
+    /// Line discount % (0 = none).
     public decimal LineDiscountPct { get; set; }
     public List<int> TaxIds { get; set; } = new();
     public decimal QtyReturned { get; set; }
@@ -217,31 +217,31 @@ public class ReturnOrderLine
 
 public class ReturnOrder
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public ReturnOrderSide Side { get; set; }
     public ContactId ContactId { get; set; }
     public DateTime Date { get; set; }
-    /// 单据日期（空 = 过账日期）：收货 / 发货 / 开贷项过账出的单据都带上。
+    /// Document date (empty = posting date): carried by the documents posted by receipt / shipment / credit memo.
     public DateTime? DocumentDate { get; set; }
     public LocationId LocationId { get; set; }
     public string Currency { get; set; } = "";
-    /// 汇率（外币才有；空 = 各次过账日期的汇率表汇率）。
+    /// Exchange rate (foreign currency only; empty = the rate table's on each posting date).
     public decimal? CurrencyRate { get; set; }
-    /// 价格含税（贷项过账时倒算税；false = 不含税）。
+    /// Prices including tax (the tax is worked back out when the credit memo posts; false = excluding tax).
     public bool PricesIncludeTax { get; set; }
-    /// 销售员 / 采购员代码（空 = 没有）：收货 / 发货 / 贷项的单据都带上它。
+    /// Salesperson / purchaser code (empty = none): the documents of the receipt / shipment / credit memo all carry it.
     public string? Salesperson { get; set; }
-    /// 地址快照：收货地址 / 开票地址（采购：收货地址 / 供应商地址）；收货 / 发货 / 贷项的单据都带上。
+    /// Address snapshot: ship-to address / invoice address (purchases: ship-to address / vendor address); the documents of the receipt / shipment / credit memo all carry it.
     public DocAddress? ShipTo { get; set; }
     public DocAddress? BillTo { get; set; }
     public string ExtDocNo { get; set; } = "";
     public string OrigInvoiceNo { get; set; } = "";
     public string ReasonCode { get; set; } = "";
     public bool ExactCostReversing { get; set; } = true;
-    /// 单据上的部门 / 项目、增值税日期（只用于开出的贷项通知单）、备注：收货 / 发货 / 开贷项过账时带到单据上。
+    /// Department / project, VAT date (only for the credit memo issued), remarks on the document: carried onto the documents when posting receipt / shipment / credit memo.
     public string? Dept { get; set; }
     public string? Project { get; set; }
     public DateTime? VatDate { get; set; }
@@ -249,7 +249,7 @@ public class ReturnOrder
     public ReturnOrderStatus Status { get; set; } = ReturnOrderStatus.Open;
     public List<ReturnOrderLine> Lines { get; set; } = new();
     public List<string> PostedDocs { get; set; } = new();
-    /// 还没收货 / 发货 / 开贷项过：还能改、能删。
+    /// Not yet received / shipped / credit-memoed: it can still be changed and deleted.
     [JsonIgnore] public bool Editable => PostedDocs.Count == 0 && Lines.All(l => l.QtyReturned == 0m && l.QtyCredited == 0m);
 }
 
@@ -392,7 +392,7 @@ public static class NoteOps
         return m.NoteDrafts.NextSeq(kind.DraftPrefix(), true);
     }
 
-    /// 更正 of a posted note: a new draft copied from the draft it was posted from (same kind, party, date, invoice and lines).
+    /// Correction of a posted note: a new draft copied from the draft it was posted from (same kind, party, date, invoice and lines).
     public static NoteDraft CopyForCorrection(BcMaster m, NoteDraft src, string correctsNo)
     {
         var x = JsonSerializer.Deserialize<NoteDraft>(JsonSerializer.Serialize(src))!;
@@ -410,7 +410,7 @@ public static class NoteOps
         m.NoteDrafts.ByNo(no, true)
         ?? throw new NotFoundDomainException(L.T("Document draft not found: {0}", no));
 
-    /// 原因代码要是账套里有的（空 = 不填），和其他单据一样。
+    /// The reason code must be one that exists in the book (empty = not filled in), as with other documents.
     internal static void RequireReason(BcMaster m, string? code)
     {
         if (!string.IsNullOrWhiteSpace(code) && m.ReasonCodes.All(x => x.Code != code.Trim()))
@@ -419,10 +419,10 @@ public static class NoteOps
 
     static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
-    /// 保存草稿（页面边填边存）：no 空 = 新建，否则改这张还没过账的草稿。往来方、行上的商品 / 科目 / 附加费、数量、单价、金额
-    /// 都可以先空着，过账时才查（CheckForPost）；填了的要认得出来（往来方是这一边的、原发票、原因代码、仓库、币种、科目、税种、附加费存在）。
-    /// 数量、单价、金额不能是负数。商品行没填单价时按价格表取默认价；税没给（null）时按商品 / 附加费的默认税（和 BuildLines 一样），
-    /// 给了空列表就是不带税。
+    /// Save a draft (the page saves as it is filled in): no empty = create, otherwise change this unposted draft. The party, the item / account / additional fee on a line, quantity, unit price and amount
+    /// may all be empty at first and are only checked at posting (CheckForPost); what is filled in must be recognizable (the party is of this side, the original invoice, reason code, warehouse, currency, account, tax code and additional fee exist).
+    /// Quantity, unit price and amount may not be negative. An item line without a unit price takes the default price from the price list; when tax is not given (null) the default tax of the item / additional fee is used (as in BuildLines),
+    /// and an empty list means no tax.
     public static NoteDraft SaveNoteDraft(GlBook gl, NoteDocKind kind, string? no, NoteDraftReq r)
     {
         var m = gl.M;
@@ -479,7 +479,7 @@ public static class NoteOps
         return draft;
     }
 
-    /// 草稿行（宽松）：没选的商品 / 科目 / 附加费记 0 / 空，过账时再查。
+    /// Draft lines (lenient): an unpicked item / account / additional fee is recorded as 0 / empty and checked at posting.
     static List<NoteDraftLine> DraftLines(GlBook gl, NoteDocKind kind, Contact? contact, DateTime date, string currency, List<NoteDraftLineReq> reqLines, NoteDraft? old)
     {
         var m = gl.M;
@@ -547,8 +547,8 @@ public static class NoteOps
         return built;
     }
 
-    /// 商品行没填单价时的默认价：价格表，否则（销售）商品价、（采购）最近直接成本 / 标准成本，和 BuildLines 一样；没选商品为 0。
-    /// 商品价、成本是本位币：外币单据按汇率表当天的汇率折成单据币种；汇率表没有这天的汇率时为 0（草稿照存，过账时再要汇率）。
+    /// The default price of an item line without a unit price: the price list, otherwise (sales) the item price, (purchases) the last direct cost / standard cost, as in BuildLines; 0 when no item is picked.
+    /// The item price and cost are in local currency: a foreign-currency document converts them to the document currency at the rate table's rate of that day; 0 when the rate table has no rate for that day (the draft is saved anyway and the rate is asked for at posting).
     static decimal DefaultPrice(GlBook gl, bool isSales, Item? item, Contact? contact, string currency, decimal qty, DateTime date)
     {
         if (item == null) return 0m;
@@ -559,8 +559,8 @@ public static class NoteOps
         catch (ArgumentException) { return 0m; }
     }
 
-    /// 过账前要查的（保存草稿时不查）：往来方、至少一行、每行选了商品 / 科目 / 附加费且数量、金额大于 0、科目是过账科目、
-    /// 原因代码存在、有存货商品的贷项通知单要有仓库。
+    /// What is checked before posting (not when saving a draft): the party, at least one line, each line has an item / account / additional fee picked and quantity and amount above 0, the account is a posting account,
+    /// the reason code exists, and a credit memo with inventory items has a warehouse.
     static void CheckForPost(GlBook gl, NoteDraft d, string? reasonOverride)
     {
         var m = gl.M;
@@ -1028,7 +1028,7 @@ public static class NoteOps
         }
     }
 
-    /// 试过账一遍（不保存）：更正草稿连同先冲销原单一起试；给页面算税额、含税合计、本位币金额，和过账用同一条路。
+    /// Trial posting once (not saved): a correction draft is tried together with reversing the original first; works out the tax amount, total including tax and local-currency amounts for the page, through the same path as posting.
     public static PostingPreview PreviewNoteDraft(GlBook gl, string no)
     {
         var draft = Draft(gl.M, no);
@@ -1043,7 +1043,7 @@ public static class NoteOps
         });
     }
 
-    /// 按草稿生成并过账通知单（GlBook.Post），不动草稿本身。
+    /// Generate and post the note from the draft (GlBook.Post), without touching the draft itself.
     static GlDoc PostDoc(GlBook gl, NoteDraft draft, PostNoteReq? r)
     {
                 var m = gl.M;
@@ -1077,7 +1077,7 @@ public static class NoteOps
                     // Only Credit Memos link AppliesToDocId (so PartyEntry auto-applies to open invoice; Debit Notes NEVER cancel/apply to orig).
                     if (!draft.Kind.IsDebitNote())
                         d.AppliesToDocId = DocId.From(orig.Id);
-                    // 原发票上改过的过账组跟着走：贷项 / 借项记到和原发票同样的收入、应收科目。
+                    // The posting groups changed on the original invoice follow along: the credit / debit memo is recorded to the same income and receivable accounts as the original invoice.
                     d.GenBus = orig.GenBus; d.PartyGroup = orig.PartyGroup;
                 }
 
@@ -1495,10 +1495,10 @@ public static class ReturnOrderOps
         return order;
     }
 
-    /// 保存退货订单（页面边填边存）：no 空 = 新建，否则改这张还没收货 / 发货 / 开贷项过的退货订单。往来方、商品、数量可以先空着，
-    /// 收货 / 发货 / 开贷项时才查（CheckForAction）；填了的要认得出来（原发票是这一边的已过账发票、往来方、仓库、币种、原因代码、
-    /// 存货商品、税种）。行上给了原发票行（OrigLine，从 0 起）时按那一行带出原商品分录号、单价、税；没给时和 NewReturnOrder 一样
-    /// 按商品找原发票上的第一行。单价没填：原发票行的单价，否则价格表 / 默认价；税没给（null）：原发票行的税，否则商品的默认税。
+    /// Save a return order (the page saves as it is filled in): no empty = create, otherwise change this return order that has not been received / shipped / credit-memoed. The party, item and quantity may be empty at first,
+    /// and are only checked at receipt / shipment / credit memo (CheckForAction); what is filled in must be recognizable (the original invoice is a posted invoice of this side, the party, warehouse, currency, reason code,
+    /// inventory item, tax code). When a line gives the original invoice line (OrigLine, from 0) the original item entry number, unit price and tax are taken from that line; when not given it is the same as NewReturnOrder:
+    /// the first line on the original invoice by item. Unit price not filled in: the original invoice line's unit price, otherwise the price list / default price; tax not given (null): the original invoice line's tax, otherwise the item's default tax.
     public static ReturnOrder SaveReturnOrder(GlBook gl, string? no, ReturnOrderReq r)
     {
         var m = gl.M;
@@ -1645,7 +1645,7 @@ public static class ReturnOrderOps
         return o;
     }
 
-    /// 删除退货订单：只有还没收货 / 发货 / 开贷项过的。
+    /// Delete a return order: only one not yet received / shipped / credit-memoed.
     public static ReturnOrder DeleteReturnOrder(BcMaster m, string no)
     {
         var o = Order(m, no);
@@ -1655,7 +1655,7 @@ public static class ReturnOrderOps
         return o;
     }
 
-    /// 收货 / 发货 / 开贷项前要查的（保存时不查）：往来方、仓库、至少一行、每行选了商品且数量大于 0、单价不小于 0、原因代码存在。
+    /// What is checked before receipt / shipment / credit memo (not when saving): the party, warehouse, at least one line, each line has an item picked and quantity above 0, unit price not below 0, the reason code exists.
     static void CheckForAction(GlBook gl, ReturnOrder o, string? reasonOverride)
     {
         var m = gl.M;

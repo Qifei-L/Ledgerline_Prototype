@@ -7,8 +7,8 @@ using NpgsqlTypes;
 
 namespace Ledgerline.Infrastructure.BookStore;
 
-/// 高级仓库的 PostgreSQL 实现：表在账套 schema 里（Sql/0001_book.sql），行为和 InMemoryWmsStore 一一对应
-/// （排序、id 分配、找不到时的反应、编号大小写、库位内容数量为 0 即删除）；每个方法直接查表，不在内存里留工作集。
+/// The PostgreSQL implementation of advanced warehouse: the tables are in the book schema (Sql/0001_book.sql), and the behavior corresponds one to one to InMemoryWmsStore
+/// (ordering, id assignment, reaction when not found, case of numbers, a bin content with quantity 0 is deleted); each method queries the table directly and keeps no working set in memory.
 public sealed class PostgresWmsStore : IWmsStore
 {
     readonly object _lock = new();

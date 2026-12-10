@@ -2,8 +2,8 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 管理库里一张"一行一个对象"的表的读写：按条件查、插入、按主键更新、按条件删除。
-/// 条件里的参数写成 $1、$2……，按位置传。每次调用自己取一个连接（连接池）。
+/// Reading and writing a "one row, one object" table in the management database: query by condition, insert, update by primary key, delete by condition.
+/// The parameters in a condition are written as $1, $2 ... and passed by position. Each call takes its own connection (connection pool).
 public sealed class PgEntity<T> where T : class, new()
 {
     readonly PgDatabase _db;
@@ -14,7 +14,7 @@ public sealed class PgEntity<T> where T : class, new()
 
     public PgTableInfo Table => _map.Table;
 
-    /// getId/setId：表的 id 列是自增的，Add 时没给 id（≤0）就让数据库给，给了且没被占用就照用。
+    /// getId/setId: the id column of the table is auto-increment, so when Add is given no id (<= 0) the database gives one, and when one is given and not taken it is used as it is.
     public PgEntity(PgDatabase db, string table, Func<T, long>? getId = null, Action<T, long>? setId = null, bool honorJsonIgnore = true)
     {
         _db = db;
@@ -35,7 +35,7 @@ public sealed class PgEntity<T> where T : class, new()
         Raw($"select {_map.Table.ColumnList} from {_q}" + (where == null ? "" : " where " + where) +
             (orderBy == null ? "" : " order by " + orderBy) + (limit == null ? "" : " limit " + limit), ps);
 
-    /// 自己写的语句，结果列必须是这张表的全部列、按表里的列顺序（select 列表用 Table.ColumnList，update … returning 同理）。
+    /// For statements you write yourself, the result columns must be all the columns of this table, in the table's column order (the select list uses Table.ColumnList, and so does update ... returning).
     public List<T> Raw(string sql, params object?[] ps)
     {
         using var c = _db.Source.OpenConnection();
@@ -61,7 +61,7 @@ public sealed class PgEntity<T> where T : class, new()
         return (bool)cmd.ExecuteScalar()!;
     }
 
-    /// 插入。有自增 id 的表：id>0 且没被占用就用它，否则让数据库给并回填。
+    /// Insert. For tables with an auto-increment id: an id > 0 that is not taken is used, otherwise the database gives one and it is filled back.
     public T Insert(T obj)
     {
         using var c = _db.Source.OpenConnection();
@@ -80,7 +80,7 @@ public sealed class PgEntity<T> where T : class, new()
             _setId!(obj, Convert.ToInt64(id));
             if (withId)
             {
-                // 显式给了 id：把自增序列推到它后面，之后让数据库给的 id 不会撞上。
+                // An id was given explicitly: push the auto-increment sequence past it, so that ids the database gives later will not collide with it.
                 using var seq = new NpgsqlCommand($"select setval(pg_get_serial_sequence('{_q}', 'id'), (select max(id) from {_q}))", c);
                 seq.ExecuteNonQuery();
             }
@@ -95,7 +95,7 @@ public sealed class PgEntity<T> where T : class, new()
         return (bool)cmd.ExecuteScalar()!;
     }
 
-    /// 按主键更新其余列；返回是否找到这一行。
+    /// Update the other columns by primary key; returns whether the row was found.
     public bool Update(T obj)
     {
         using var c = _db.Source.OpenConnection();
@@ -110,7 +110,7 @@ public sealed class PgEntity<T> where T : class, new()
         return cmd.ExecuteNonQuery() > 0;
     }
 
-    /// 插入，主键已存在就改（主键就是表的主键列）。
+    /// Insert, and if the primary key already exists change it (the primary key is the table's primary key columns).
     public void Upsert(T obj)
     {
         if (!Update(obj)) Insert(obj);

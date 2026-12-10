@@ -4,8 +4,8 @@ using Ledgerline.Infrastructure.Postgres;
 
 namespace Ledgerline.Infrastructure.BookStore;
 
-// 银行对账的 PostgreSQL 实现：表在账套 schema 里（Sql/0001_book.sql），方法的行为和 InMemoryBankImportStore / InMemoryPaymentMatchStore
-// 一一对应（排序、id 分配、找不到时的反应）；每个方法直接查表，不在内存里留工作集。
+// The PostgreSQL implementation of bank reconciliation: the tables are in the book schema (Sql/0001_book.sql), and the methods behave
+// exactly like InMemoryBankImportStore / InMemoryPaymentMatchStore (ordering, id assignment, reaction when not found); each method queries the table directly and keeps no working set in memory.
 
 public sealed class PostgresBankImportStore : IBankImportStore
 {
@@ -128,7 +128,7 @@ public sealed class PostgresBankImportStore : IBankImportStore
         {
             using var s = _books.TryWrite(bookId);
             if (s == null) return;
-            // 找不到（或账套对不上）就不动：条件里带 book_id。
+            // Not found (or the book does not match) means nothing is touched: book_id is in the condition.
             using var cmd = s.Cmd(
                 $"update {PgRows.Q(s.Schema, "bank_import_line")} set is_matched = true, matched_doc_no = $1, matched_cv_entry_no = $2 where id = $3 and book_id = $4",
                 docNo, cvEntryNo, lineId, bookId);

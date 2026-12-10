@@ -4,10 +4,10 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-// 主数据大表的数据库实现（直连模式）：商品、往来方（+ 子表）、汇率、物料清单、计划参数、价格行、默认维度。
-// 按号 / 按名 / 按编码各一条带索引的 SQL（见 0001_book.sql 里的 item_*、contact_*、exch_rate_* 索引）；同一行在一次操作里只有一个对象（身份表）。
+// The database implementation (direct mode) of the big master data tables: items, parties (+ child tables), exchange rates, assembly BOMs, planning parameters, price lines, default dimensions.
+// One indexed SQL statement each by number / by name / by code (see the item_*, contact_*, exch_rate_* indexes in 0001_book.sql); the same row has only one object in one operation (identity table).
 
-/// 商品（item，主键 id）。
+/// Item (item, primary key id).
 public sealed class PgItemTable(PgOpContext ctx) : PgRowTable<Item>(ctx, "item"), IItemTable
 {
     public Item? ById(int id) => Loaded(id) ?? QueryOne("where id = @i", "pos", ("i", id));
@@ -58,7 +58,7 @@ public sealed class PgItemTable(PgOpContext ctx) : PgRowTable<Item>(ctx, "item")
     public void Changed() { }
 }
 
-/// 往来方（contact，主键 id）+ 子表：联系人、维度规则、客户侧 / 供应商侧（含地址、银行账户）。
+/// Party (contact, primary key id) + child tables: contacts, dimension rules, customer side / vendor side (with addresses, bank accounts).
 public sealed class PgContactTable(PgOpContext ctx) : PgRowTable<Contact>(ctx, "contact"), IContactTable
 {
     public Contact? ById(int id) => Loaded(id) ?? QueryOne("where id = @i", "pos", ("i", id));
@@ -95,7 +95,7 @@ public sealed class PgContactTable(PgOpContext ctx) : PgRowTable<Contact>(ctx, "
     public IEnumerable<Contact> Parties() => Query("where is_customer or is_vendor");
 }
 
-/// 汇率（exch_rate，主键 pos）。
+/// Exchange rate (exch_rate, primary key pos).
 public sealed class PgExchRateTable(PgOpContext ctx) : PgRowTable<ExchRate>(ctx, "exch_rate"), IExchRateTable
 {
     public ExchRate? OfDate(string currency, DateTime d) => QueryOne("where currency = @c and starting_date = @d", "pos", ("c", currency), ("d", d));
@@ -103,7 +103,7 @@ public sealed class PgExchRateTable(PgOpContext ctx) : PgRowTable<ExchRate>(ctx,
         QueryOne("where currency = @c and starting_date <= @d", "starting_date desc, pos", ("c", currency), ("d", date));
     public bool AnyOnOrBefore(string currency, DateTime date) => Exists("where currency = @c and starting_date <= @d", ("c", currency), ("d", date));
     public IReadOnlyList<ExchRate> OfCurrency(string currency) => Query("where currency = @c", null, ("c", currency));
-    /// 和内存实现一样：把整张表按这个比较排好（List.Sort，同样的输入顺序给同样的结果），再整个重写（pos 是主键）。
+    /// Same as the in-memory implementation: sort the whole table by this comparison (List.Sort, the same input order gives the same result), then rewrite it all (pos is the primary key).
     public void Sort(Comparison<ExchRate> comparison)
     {
         var all = Query("");
@@ -138,7 +138,7 @@ public sealed class PgPriceLineTable(PgOpContext ctx) : PgRowTable<PriceLine>(ct
             ("s", Db("side", side)), ("i", itemId), ("c", contactId), ("cur", currency), ("q", qty), ("d", date)) is { } v ? Convert.ToDecimal(v) : null;
 }
 
-/// 商品 / 往来方的默认维度（item_dim / contact_dim，主键 = 商品 / 往来方 id）：一行一个对象没有，每次改动当场写（同一事务）；读过的值记在对象里。
+/// Default dimensions of items / parties (item_dim / contact_dim, primary key = item / party id): there is no one-row-one-object, and every change is written on the spot (in the same transaction); the values read are remembered in the object.
 public sealed class PgDimTable : IDimTable, IPgTable
 {
     readonly PgOpContext _ctx;
@@ -245,7 +245,7 @@ public sealed class PgDimTable : IDimTable, IPgTable
     }
 }
 
-/// 递延计划（deferral_schedule，主键 id）+ 子表：每期一行。
+/// Deferral schedule (deferral_schedule, primary key id) + child table: one row per period.
 public sealed class PgDeferralScheduleTable(PgOpContext ctx) : PgRowTable<DeferralSchedule>(ctx, "deferral_schedule"), IDeferralScheduleTable
 {
     public IReadOnlyList<DeferralSchedule> ActiveOfDoc(int docId, string docNo) =>

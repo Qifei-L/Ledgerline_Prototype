@@ -5,16 +5,16 @@ using Ledgerline.Infrastructure.Postgres;
 
 namespace Ledgerline.Infrastructure.BookStore;
 
-/// BC 设置（postgres 模式）：用户过账窗口、维度和维度值、默认维度、维度组合和被挡的值对、商品计量单位、商品变体，各一张类型化的表（账套库 Sql/0001_book.sql）。
-/// bc_config_state 有这个账套的一行 = 已经初始化过（里面四个 next_* 是各表下一个 id）。
-/// 这几张表的 id 是每个账套自己从 1 数起的，复制账套时不平移（见 PostgresBookLifecycle.LocalIdTables）。
+/// BC setup (postgres mode): user posting window, dimensions and dimension values, default dimensions, dimension combinations and blocked value pairs, item units of measure, item variants, each one a typed table (book database Sql/0001_book.sql).
+/// A row of bc_config_state for this book = already initialized (the four next_* in it are the next id of each table).
+/// The ids of these tables count from 1 in each book itself, and are not shifted when a book is copied (see PostgresBookLifecycle.LocalIdTables).
 public sealed class PostgresBcConfigStore : IBcConfigStore
 {
     readonly PgDatabase _db;
     readonly PgBooks _books;
     readonly object _gate = new();
 
-    // 对象 ↔ 行的对应要读表结构，第一次用的时候才建（那时一定已经建过账套 schema）。
+    // The mapping between objects and rows has to read the table structure, so it is built the first time it is used (the book schema has certainly been created by then).
     Maps? _maps;
 
     sealed class Maps(PgCatalog c)
@@ -35,7 +35,7 @@ public sealed class PostgresBcConfigStore : IBcConfigStore
     {
         _db = db;
         _books = new PgBooks(db);
-        // 账套的模块数据被整体换掉（复制、重置、恢复、删除）：转告用了这份设置的服务丢掉缓存。
+        // A book's module data was replaced as a whole (copy, reset, restore, delete): tell the services that use this setup to drop their caches.
         db.BookDataReplaced += id => BookDataReplaced?.Invoke(id);
     }
 
@@ -55,7 +55,7 @@ public sealed class PostgresBcConfigStore : IBcConfigStore
         return row;
     }
 
-    // ---------- 读 ----------
+    // ---------- Read ----------
 
     public BcConfigData? Load(int bookId)
     {
@@ -107,7 +107,7 @@ public sealed class PostgresBcConfigStore : IBcConfigStore
         return data;
     }
 
-    // ---------- 写 ----------
+    // ---------- Write ----------
 
     public void Initialize(int bookId, BcConfigData data)
     {
@@ -115,7 +115,7 @@ public sealed class PostgresBcConfigStore : IBcConfigStore
         if (s == null) return;
         var m = M;
 
-        // 已经初始化过就什么都不做（两个线程同时种，只有第一个写进去）。
+        // If already initialized do nothing (when two threads seed at the same time only the first one writes).
         using (var cmd = s.Cmd($"insert into {PgRows.Q(s.Schema, "bc_config_state")} (book_id, next_default_dim_id, next_combination_id, next_uom_id, next_variant_id) " +
                                "values ($1, $2, $3, $4, $5) on conflict (book_id) do nothing",
                    bookId, data.NextDefaultDimId, data.NextCombinationId, data.NextUomId, data.NextVariantId))
@@ -223,7 +223,7 @@ public sealed class PostgresBcConfigStore : IBcConfigStore
     {
         using var s = _books.TryWrite(bookId);
         if (s == null) return;
-        // 维度值挂在维度下面，删维度时连带删（外键 on delete cascade）。
+        // Dimension values hang under a dimension, and are deleted with it when the dimension is deleted (foreign key on delete cascade).
         Exec(s, $"delete from {Q(s, "bc_dimension")} where book_id = $1", bookId);
         InsertDimensions(s, bookId, M, dimensions);
         s.Commit();
@@ -251,7 +251,7 @@ public sealed class PostgresBcConfigStore : IBcConfigStore
     {
         using var s = _books.TryWrite(bookId);
         if (s == null) return;
-        // 被挡的值对挂在规则下面，删规则时连带删。
+        // Blocked value pairs hang under a rule, and are deleted with it when the rule is deleted.
         Exec(s, $"delete from {Q(s, "bc_dimension_combination")} where id = $1", rule.Id);
         InsertCombination(s, bookId, M, rule);
         Exec(s, $"update {Q(s, "bc_config_state")} set next_combination_id = $2 where book_id = $1", bookId, nextId);

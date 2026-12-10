@@ -10,10 +10,10 @@ using NpgsqlTypes;
 
 namespace Ledgerline.Infrastructure.ManagementStore;
 
-// 平台里原来只放在服务内存里的状态（备份、数据驻留、运行日志、开发发件箱）的 PostgreSQL 实现，表在管理库（Sql/0001_management.sql）。
-// 方法的行为和对应的内存实现一一对应；每个方法直接查表。
+// The PostgreSQL implementation of state the platform used to keep only in service memory (backups, data residency, runtime log, development outbox); the tables are in the management database (Sql/0001_management.sql).
+// The behavior of the methods corresponds one to one to the in-memory implementation; each method queries the table directly.
 
-/// 小工具：一条带位置参数（$1、$2……）的命令。
+/// A small helper: one command with positional parameters ($1, $2 ...).
 static class PgSql
 {
     public static NpgsqlCommand Cmd(NpgsqlConnection c, string sql, params object?[] ps)
@@ -26,7 +26,7 @@ static class PgSql
     public static NpgsqlParameter Bytes(byte[]? v) => new() { NpgsqlDbType = NpgsqlDbType.Bytea, Value = (object?)v ?? DBNull.Value };
 }
 
-/// 备份存在 mgmt.book_backup：账本快照、账套登记行副本、模块表内容各一列。
+/// Backups are stored in mgmt.book_backup: the ledger snapshot, the copy of the book's registry row, and the module table content, one column each.
 public sealed class PostgresBackupStore(PgDatabase db) : IBackupStore
 {
     const string Meta = "backup_id, source_book_id, source_book_code, source_book_name, created_at_utc, size_bytes, sha256, is_automatic, notes";
@@ -53,7 +53,7 @@ public sealed class PostgresBackupStore(PgDatabase db) : IBackupStore
     public StoredBackup? Find(string backupId)
     {
         using var c = db.Source.OpenConnection();
-        // 备份编号不分大小写（和内存版的字典一样）。
+        // Backup ids are case-insensitive (like the dictionary of the in-memory version).
         using var cmd = PgSql.Cmd(c, "select " + Meta + ", snapshot_utf8, source_book_json, module_data from mgmt.book_backup where lower(backup_id) = lower($1)", backupId);
         using var r = cmd.ExecuteReader();
         if (!r.Read()) return null;
@@ -64,7 +64,7 @@ public sealed class PostgresBackupStore(PgDatabase db) : IBackupStore
     public IReadOnlyList<BookBackupRecord> List(int? bookId = null)
     {
         using var c = db.Source.OpenConnection();
-        // backup_id 用 collate "C"：和内存版的 Ordinal 比较一致。
+        // backup_id uses collate "C": consistent with the Ordinal comparison of the in-memory version.
         using var cmd = PgSql.Cmd(c, "select " + Meta + " from mgmt.book_backup where $1::integer is null or source_book_id = $1 " +
                                      "order by created_at_utc desc, backup_id collate \"C\" desc", bookId);
         using var r = cmd.ExecuteReader();
@@ -101,7 +101,7 @@ public sealed class PostgresBackupStore(PgDatabase db) : IBackupStore
         Notes: r.IsDBNull(8) ? "" : r.GetString(8));
 }
 
-/// 明确分配过的数据驻留区域在 mgmt.book_residency，每个账套一行。
+/// Data residency regions that were explicitly assigned are in mgmt.book_residency, one row per book.
 public sealed class PostgresResidencyStore(PgDatabase db) : IResidencyStore
 {
     public BookResidencyAssignment? Find(int bookId)
@@ -129,8 +129,8 @@ public sealed class PostgresResidencyStore(PgDatabase db) : IResidencyStore
     }
 }
 
-/// 运行日志存在 mgmt.runtime_log：只追加，最多留最近 2000 条（和内存环形缓冲一样）。
-/// 每条日志都走这里，所以写库在后台成批做：Append 只取个 id（程序里按顺序发）、入队；后台每半秒一批写入，查询前先把队里的写完。
+/// The runtime log is in mgmt.runtime_log: append-only, keeping at most the latest 2000 entries (like the in-memory ring buffer).
+/// Every log entry goes through here, so writing to the database is done in batches in the background: Append only takes an id (issued in order in the program) and enqueues; the background writes a batch every half second, and the queue is written out before a query.
 public sealed class PostgresRuntimeLogStore : IRuntimeLogStore, IDisposable
 {
     readonly PgDatabase _db;
@@ -190,7 +190,7 @@ public sealed class PostgresRuntimeLogStore : IRuntimeLogStore, IDisposable
         return list;
     }
 
-    /// 把队里的日志成批写进库，再把超出容量的旧日志删掉。写不进去就丢这一批（日志不能反过来拖垮程序）。
+    /// Write the queued logs to the database in a batch, then delete old logs beyond the capacity. If it cannot be written the batch is dropped (the log must not drag the program down in return).
     void Flush()
     {
         lock (_flushLock)
@@ -221,7 +221,7 @@ public sealed class PostgresRuntimeLogStore : IRuntimeLogStore, IDisposable
             }
             catch
             {
-                // 日志写库失败不能影响程序运行
+                // A failure to write the log to the database must not affect the running of the program
             }
         }
     }
@@ -234,7 +234,7 @@ public sealed class PostgresRuntimeLogStore : IRuntimeLogStore, IDisposable
     }
 }
 
-/// 开发发件箱存在 mgmt.outbox_mail：只追加，最多留最近 2000 封。
+/// The development outbox is in mgmt.outbox_mail: append-only, keeping at most the latest 2000 mails.
 public sealed class PostgresOutboxMailStore(PgDatabase db) : IOutboxMailStore
 {
     public void Add(DispatchedEmail mail, int keep)
@@ -268,7 +268,7 @@ public sealed class PostgresOutboxMailStore(PgDatabase db) : IOutboxMailStore
     }
 }
 
-/// 站内通知在 mgmt.user_notification，个人偏好在 mgmt.notification_setting。
+/// In-app notifications are in mgmt.user_notification, personal preferences in mgmt.notification_setting.
 public sealed class PostgresNotificationStore(PgDatabase db) : INotificationStore
 {
     readonly PgEntity<UserNotification> _n = new(db, "user_notification", x => x.Id, (x, id) => x.Id = id);
@@ -277,9 +277,9 @@ public sealed class PostgresNotificationStore(PgDatabase db) : INotificationStor
     public UserNotification Add(UserNotification item, int maxStored)
     {
         var copy = item.Clone();
-        copy.Id = 0; // 自增 id 由数据库给
+        copy.Id = 0; // The auto-increment id is given by the database
         _n.Insert(copy);
-        // 超过上限：按"已关闭的先、已读的先、最旧的先"删掉多出来的（和内存版一样）。
+        // Over the limit: delete the excess in the order "closed first, read first, oldest first" (same as the in-memory version).
         _n.Execute(
             "delete from mgmt.user_notification where id in (select id from mgmt.user_notification " +
             "order by dismissed desc, is_read desc, created_at_utc asc, id asc " +
@@ -336,7 +336,7 @@ public sealed class PostgresNotificationStore(PgDatabase db) : INotificationStor
     public void PutSetting(MyNotificationSetting setting) => _s.Upsert(setting.Clone());
 }
 
-/// 保留策略在 mgmt.retention_policy。
+/// Retention policies are in mgmt.retention_policy.
 public sealed class PostgresRetentionPolicyStore(PgDatabase db) : IRetentionPolicyStore
 {
     readonly PgEntity<RetentionPolicy> _t = new(db, "retention_policy", p => p.Id, (p, id) => p.Id = (int)id);
@@ -351,7 +351,7 @@ public sealed class PostgresRetentionPolicyStore(PgDatabase db) : IRetentionPoli
     public RetentionPolicy Add(RetentionPolicy policy)
     {
         var copy = policy.Clone();
-        copy.Id = 0; // 自增 id 由数据库给
+        copy.Id = 0; // The auto-increment id is given by the database
         _t.Insert(copy);
         return copy.Clone();
     }

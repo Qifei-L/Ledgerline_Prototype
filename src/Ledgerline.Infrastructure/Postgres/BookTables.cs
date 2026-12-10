@@ -6,32 +6,32 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 账本快照（GlSnapshot）↔ 账套 schema 里的表。
-/// 每个集合一张表（见 Sql/0001_book.sql）；这里登记每张表对应快照里的哪个集合、子表挂在哪个列表属性下。
-/// Collect：快照 → 行；Build：行 → 快照。两个方向都不碰业务逻辑。
+/// Ledger snapshot (GlSnapshot) <-> the tables in the book schema.
+/// One table per collection (see Sql/0001_book.sql); here each table is registered with which collection in the snapshot it corresponds to and which list property its child tables hang under.
+/// Collect: snapshot -> rows; Build: rows -> snapshot. Neither direction touches business logic.
 public sealed class BookTables
 {
     readonly List<IBookTable> _roots = new();
     readonly List<string> _names = new();
     readonly PgCatalog _catalog;
 
-    /// 平行币种金额字典（槽位 → 金额）在库里的一行。
+    /// One row in the database of the parallel currency amount dictionary (slot -> amount).
     public sealed class SlotAmount
     {
         public int Slot { get; set; }
         public decimal Amount { get; set; }
     }
 
-    /// 所有表名，父在前子在后。
+    /// All table names, parents first and children after.
     public IReadOnlyList<string> Names => _names;
 
     public PgTableInfo Info(string table) => _catalog[table];
 
-    /// 一张列表表（含子表树）的映射节点：直连模式的行表用它读写子行。
+    /// The mapping node of a list table (including its child table tree): the row tables of direct mode use it to read and write child rows.
     public BookList<T> Node<T>(string table) where T : class =>
         _roots.OfType<BookList<T>>().First(n => n.Name == table);
 
-    /// 一张顶层表和它所有子孙表的表名。
+    /// The table names of a top-level table and all its descendant tables.
     public IEnumerable<string> TreeOf(string root) => _roots.First(r => r.Name == root).Names;
 
     public BookTables(PgCatalog catalog)
@@ -46,7 +46,7 @@ public sealed class BookTables
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 读写整个快照
+    // Read and write the whole snapshot
     // ---------------------------------------------------------------------------------------------
 
     public RowSet Collect(GlSnapshot snap)
@@ -64,7 +64,7 @@ public sealed class BookTables
         return snap;
     }
 
-    /// 读一个 schema 里所有表的全部行。
+    /// Read all rows of all tables in a schema.
     public RowSet Read(NpgsqlConnection conn, string schema)
     {
         var rows = new RowSet();
@@ -76,7 +76,7 @@ public sealed class BookTables
         return rows;
     }
 
-    /// 读一个事务里的表：skip 返回 true 的表不读（调用方已经有它们的行，如直连模式的设置缓存）。
+    /// Read the tables in a transaction: tables for which skip returns true are not read (the caller already has their rows, such as the setup cache of direct mode).
     public RowSet Read(NpgsqlConnection conn, NpgsqlTransaction? tx, string schema, Func<string, bool>? skip)
     {
         var rows = new RowSet();
@@ -89,7 +89,7 @@ public sealed class BookTables
         return rows;
     }
 
-    /// 列表按 pos 读回（子表按"父主键 + pos"），保证顺序和写进去时一样。
+    /// Lists are read back by pos (child tables by "parent key + pos"), so that the order is the same as when written.
     public static string? OrderBy(PgTableInfo t)
     {
         if (t.TryIndex("pos") == null) return null;
@@ -98,7 +98,7 @@ public sealed class BookTables
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 登记
+    // Registration
     // ---------------------------------------------------------------------------------------------
 
     BookList<T> Top<T>(string table, Expression<Func<GlSnapshot, List<T>>> list) where T : class
@@ -109,10 +109,10 @@ public sealed class BookTables
         return node;
     }
 
-    /// 表对象（M 里的单据、草稿、主数据）：读时复制成 List，写回时整表替换。
+    /// Table objects (documents, drafts, master data in M): copied into a List when read, and the whole table is replaced when written back.
     BookList<T> Top<T>(string table, Func<GlSnapshot, Ledgerline.Domain.Tables.IRowTable<T>> sel) where T : class
     {
-        // 数据库实现的表对象（直连模式）：行在库里，不整表读写（它们自己在 Flush 时写）。
+        // Table objects of the database implementation (direct mode): the rows are in the database and the whole table is not read or written (they write themselves at Flush).
         var node = new BookList<T>(table, s => sel(s) is Ledgerline.Domain.Tables.IDbBacked ? new List<T>() : sel(s).ScanAll().ToList(),
             (s, l) => { if (sel(s) is not Ledgerline.Domain.Tables.IDbBacked) sel(s).ReplaceAll(l); });
         _roots.Add(node);
@@ -127,7 +127,7 @@ public sealed class BookTables
 
     void Register()
     {
-        // 一、设置（单行）
+        // 1. Setup (single row)
         _roots.Add(new SettingTable());
         One<CompanyInfo>("company_info", s => s.M.Company);
         One<InventorySettings>("inventory_settings", s => s.M.InvSetup);
@@ -137,7 +137,7 @@ public sealed class BookTables
         One<VatSettings>("vat_settings", s => s.M.Vat);
         One<PrepaymentSetup>("prepayment_setup", s => s.M.Prepayment);
 
-        // 二、主数据
+        // 2. Master data
         Top<Account>("account", s => s.M.Accounts);
         Top<GroupCode>("gen_bus_group", s => s.M.GenBusGroups);
         Top<GroupCode>("gen_prod_group", s => s.M.GenProdGroups);
@@ -163,7 +163,7 @@ public sealed class BookTables
         var contact = Top<Contact>("contact", s => s.M.Contacts);
         contact.Kid<PartyPerson>("contact_person", c => c.People, "contact_id");
         contact.Kid<PartyDimRule>("contact_dim_rule", c => c.DimRules, "contact_id");
-        // 客户侧、供应商侧：pos 0 = 客户，1 = 供应商
+        // Customer side, vendor side: pos 0 = customer, 1 = vendor
         var side = contact.KidOf<PartySide>("contact_side", "Cust",
             c => new List<PartySide> { c.Cust, c.Vend },
             (c, l) => { c.Cust = l[0]; if (l.Count > 1) c.Vend = l[1]; }, "contact_id");
@@ -200,7 +200,7 @@ public sealed class BookTables
         Top<DeferralSchedule>("deferral_schedule", s => s.M.DeferralSchedules)
             .Kid<DeferralPeriod>("deferral_schedule_period", d => d.Periods, "schedule_id");
 
-        // 三、财务报表定义、保存的视图
+        // 3. Financial report definitions, saved views
         Top<FrRowDef>("fin_row_def", s => s.M.FinRowDefs).Kid<FrRowLine>("fin_row_line", d => d.Lines, "row_def_name");
         Top<FrColDef>("fin_col_def", s => s.M.FinColDefs).Kid<FrColLine>("fin_col_line", d => d.Lines, "col_def_name");
         Top<FinancialReport>("fin_report", s => s.M.FinReports);
@@ -212,12 +212,12 @@ public sealed class BookTables
         _roots.Add(new DimTable("contact_dim", "contact_id", s => s.ContactDims, (s, d) => s.ContactDims = d));
         Top<BudgetEntry>("budget_entry", s => s.Budget);
 
-        // 四、单据及其行
+        // 4. Documents and their lines
         var doc = Top<GlDoc>("gl_doc", s => s.Docs);
         doc.Kid<GlLine>("gl_line", d => d.Lines, "doc_id")
            .Kid<ChargeAssign>("gl_line_charge_assign", l => l.Assign, "doc_id", "line_pos");
 
-        // 五、分录和登记
+        // 5. Entries and registers
         var entry = Top<GlEntry>("gl_entry", s => s.Entries);
         entry.KidOf<SlotAmount>("gl_entry_parallel", "Parallel", ParallelOut, (e, l) => e.Parallel = ParallelIn(l), "entry_no");
         Top<GlRegister>("gl_register", s => s.Registers);
@@ -236,7 +236,7 @@ public sealed class BookTables
         Top<ReminderDoc>("fin_charge_memo", s => s.FinChargeMemos).Kid<ReminderLine>("fin_charge_memo_line", r => r.Lines, "memo_no");
         Top<ExchAdjRegister>("exch_adj_register", s => s.ExchAdjRegisters);
 
-        // 六、业务单据和草稿
+        // 6. Business documents and drafts
         Top<ApplicationDoc>("application_doc", s => s.M.ApplicationDocs)
             .Kid<ApplicationDocLine>("application_doc_line", d => d.Lines, "doc_id");
         Top<PaymentDoc>("payment_doc", s => s.M.PaymentDocs)
@@ -268,7 +268,7 @@ public sealed class BookTables
         Top<PriceLine>("price_line", s => s.M.PriceLines);
     }
 
-    // Dictionary<int,decimal> 的两个方向。GlEntry 和 DtlEntry 各自的 Parallel 属性类型一样，但没有共同接口，所以各写一份取法。
+    // The two directions of Dictionary<int,decimal>. The Parallel property types of GlEntry and DtlEntry are the same but there is no common interface, so each has its own accessor.
     static IList<SlotAmount>? ParallelOut(GlEntry e) => ToSlots(e.Parallel);
     static IList<SlotAmount>? ParallelOut(DtlEntry e) => ToSlots(e.Parallel);
 
@@ -278,10 +278,10 @@ public sealed class BookTables
     static Dictionary<int, decimal> ParallelIn(List<SlotAmount> l) => l.ToDictionary(x => x.Slot, x => x.Amount);
 
     // ---------------------------------------------------------------------------------------------
-    // 不是"一个列表一张表"的几张表
+    // A few tables that are not "one list, one table"
     // ---------------------------------------------------------------------------------------------
 
-    /// book_setting：快照上的标量和 BcMaster 上的标量拼成一行。
+    /// book_setting: the scalars on the snapshot and the scalars on BcMaster put together into one row.
     sealed class SettingTable : IBookTable
     {
         PgTableInfo _info = null!;
@@ -320,7 +320,7 @@ public sealed class BookTables
         }
     }
 
-    /// Dictionary&lt;int, 类&gt; 一张表：键一列、类的属性各一列。
+    /// One table for a Dictionary&lt;int, class&gt;: one column for the key and one column for each property of the class.
     sealed class IntDictTable<TV> : IBookTable where TV : class
     {
         readonly string _keyCol;
@@ -370,7 +370,7 @@ public sealed class BookTables
         }
     }
 
-    /// 商品 / 往来方的默认维度：键 → (部门, 项目)。
+    /// Default dimensions of items / parties: key -> (department, project).
     sealed class DimTable : IBookTable
     {
         readonly string _keyCol;
@@ -422,7 +422,7 @@ public sealed class BookTables
         }
     }
 
-    /// 科目的默认递延模板：科目系统号 → 模板代码。
+    /// The default deferral template of accounts: account system id -> template code.
     sealed class AccountDeferralTable : IBookTable
     {
         PgTableInfo _info = null!;
@@ -461,7 +461,7 @@ public sealed class BookTables
         }
     }
 
-    /// 各页面显示哪些列：页面 → 列名列表。
+    /// Which columns each page shows: page -> list of column names.
     sealed class ColumnPrefTable : IBookTable
     {
         PgTableInfo _info = null!;

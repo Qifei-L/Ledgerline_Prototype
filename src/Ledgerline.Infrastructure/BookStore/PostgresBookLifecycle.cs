@@ -9,16 +9,16 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.BookStore;
 
-/// 账套整本的生命周期（postgres 模式）：账本快照以外的数据 = 账套 schema 里除 BookTables 登记的那些表以外的所有表（业务模块表）。
-/// 表的清单、父子顺序都从数据库目录读出来，不在程序里再抄一份；程序里只记三样东西：
-///   * 哪些表是"设置类"（复制账套不带交易时只带它们）；
-///   * 哪些列引用别的模块表的 id（复制时跟着重新编号）；
-///   * 存储键里带账套 id 的列（file_attachment / file_blob 的 storage_key）。
-/// 模块表的 id 全库唯一（计数器在 mgmt.module_counter），所以复制到另一个账套时 id 不能原样带过去：
-/// 每张表整体往上平移一个差值，新 id 都落在计数器后面，引用这张表 id 的列平移同一个差值，最后把计数器推到新的最大值。
+/// The lifecycle of a whole book (postgres mode): the data outside the ledger snapshot = all tables in the book schema except those registered in BookTables (business module tables).
+/// The list of tables and the parent-child order are read from the database catalog, not copied again in the program; the program only remembers three things:
+///   * which tables are "setup tables" (only they are copied when a book is copied without transactions);
+///   * which columns refer to the ids of other module tables (renumbered when copying);
+///   * the columns whose storage key carries the book id (storage_key of file_attachment / file_blob).
+/// The ids of module tables are unique across the database (the counter is in mgmt.module_counter), so when copying to another book the ids cannot be taken over as they are:
+/// each table is shifted up by a difference as a whole, so the new ids all fall after the counter, the columns that refer to this table's ids are shifted by the same difference, and finally the counter is pushed to the new maximum.
 public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : IBookLifecycleStore
 {
-    /// 默认账本当前打开的公司，存在 mgmt.app_setting（和 PostgresBookStore 用的键一样）。
+    /// The company the default ledger currently has open, stored in mgmt.app_setting (the same key as PostgresBookStore uses).
     const string CurrentCompanyKey = "current_company";
     const string Magic = "LL-MODULES-1";
 
@@ -26,7 +26,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
     readonly object _lock = new();
     List<string>? _modules;
 
-    /// 复制账套不带交易时只复制的表：纯设置，不依赖账本里的单据。
+    /// Tables copied when a book is copied without transactions: pure setup, not depending on documents in the ledger.
     static readonly HashSet<string> SetupTables = new(StringComparer.Ordinal)
     {
         "no_series", "no_series_line", "approval_rule", "approval_delegate", "payment_match_rule", "fa_book_definition",
@@ -36,19 +36,19 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
         "bc_dimension_combination", "bc_dimension_combination_pair", "bc_item_uom", "bc_item_variant"
     };
 
-    /// 有 id 列但 id 是"每个账套自己从 1 数起"的表（计数器在 bc_config_state 里，不在 mgmt.module_counter）：复制时 id 原样带过去，不平移。
+    /// Tables that have an id column but whose id "counts from 1 in each book itself" (the counter is in bc_config_state, not in mgmt.module_counter): when copying the ids are taken over as they are, not shifted.
     static readonly HashSet<string> LocalIdTables = new(StringComparer.Ordinal)
     {
         "bc_default_dimension", "bc_dimension_combination", "bc_item_uom", "bc_item_variant"
     };
 
-    /// 不带交易复制时要清成空的列（设置里记的"用到哪了"）。
+    /// Columns to empty when copying without transactions (the "where it is used" recorded in settings).
     static readonly Dictionary<string, string[]> ClearedWhenSetupOnly = new(StringComparer.Ordinal)
     {
         ["no_series_line"] = ["last_date_used", "last_no_used"]
     };
 
-    /// 引用别的模块表 id 的列：表 → (列, 被引用的表)。列是 integer 或 integer[]；0 / 空表示没引用，不动。
+    /// Columns that refer to the ids of other module tables: table -> (column, the referenced table). The column is integer or integer[]; 0 / empty means no reference and is left alone.
     static readonly Dictionary<string, (string Column, string Target)[]> Refs = new(StringComparer.Ordinal)
     {
         ["bank_import_line"] = [("batch_id", "bank_import_batch")],
@@ -81,7 +81,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
     public bool Persistent => true;
 
     // ---------------------------------------------------------------------------------------------
-    // 代码检查
+    // Code check
     // ---------------------------------------------------------------------------------------------
 
     public void CheckCodeFree(string code, int? excludeBookId = null)
@@ -103,7 +103,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 复制
+    // Copy
     // ---------------------------------------------------------------------------------------------
 
     public void CopyModuleData(int sourceBookId, int targetBookId, bool includeTransactions)
@@ -129,7 +129,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 重置
+    // Reset
     // ---------------------------------------------------------------------------------------------
 
     public void ClearModuleData(int bookId)
@@ -150,10 +150,10 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 备份、恢复
+    // Backup, restore
     // ---------------------------------------------------------------------------------------------
 
-    /// 备份内容（gzip）：魔数、源账套号、表数；每张表：表名、列数、COPY BINARY 的原始字节。一个可重复读的事务里读完，所以是一致的一刻。
+    /// Backup content (gzip): magic number, source book id, number of tables; each table: table name, number of columns, the raw bytes of COPY BINARY. It is read in one repeatable-read transaction, so it is a consistent moment.
     public byte[]? ExportModuleData(int bookId)
     {
         var schema = _books.SchemaOf(bookId) ?? throw new NotFoundDomainException(L.T("Book does not exist: #{0}", bookId));
@@ -216,7 +216,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
         {
             var tables = Modules(conn, dst);
             Truncate(conn, tx, dst, tables);
-            // 备份的内容先原样装进临时表（临时表没有外键），再按复制账套同样的规则换 id、换账套号后写进账套 schema。
+            // The content of the backup is first loaded as it is into temporary tables (temporary tables have no foreign keys), then written into the book schema with the ids and book id replaced by the same rules as copying a book.
             foreach (var (name, bytes) in loaded)
             {
                 Exec(conn, tx, $"create temp table \"tmp_{name}\" (like {PgRows.Q(dst, name)}) on commit drop");
@@ -233,7 +233,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 改代码、删账套
+    // Change code, delete book
     // ---------------------------------------------------------------------------------------------
 
     public void RenameBook(int bookId, string oldCode, string newCode)
@@ -276,7 +276,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
                 if (!BlobsInDatabase) keys = StorageKeys(conn, tx, PgRows.Q(schema, "file_attachment"));
                 Exec(conn, tx, $"drop schema \"{schema}\" cascade");
             }
-            // 管理库里指向这个账套的行（账套登记行删掉时，成员关系靠外键连带删）。
+            // Rows in the management database that point to this book (when the book's registry row is deleted, memberships are deleted along by foreign key).
             Exec(conn, tx, $"delete from mgmt.book_user_preference where book_id = {bookId}");
             Exec(conn, tx, $"delete from mgmt.auth_audit where book_id = {bookId}");
             Exec(conn, tx, $"delete from mgmt.background_job where book_id = {bookId}");
@@ -298,18 +298,18 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 内部
+    // Internal
     // ---------------------------------------------------------------------------------------------
 
-    /// 业务模块表（不在 BookTables 里的表），父表在前、子表在后。
+    /// Business module tables (tables not in BookTables), parents first and children after.
     List<string> Modules(NpgsqlConnection conn, string schema)
     {
         lock (_lock)
         {
             if (_modules != null) return _modules;
             var gl = db.BookTables.Names.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            gl.Add(DirectBookStore.VersionTable); // 直连模式的设置缓存版本，不是业务模块表
-            gl.Add(DirectBookStore.CounterTable); // 直连模式的号码计数器，同上
+            gl.Add(DirectBookStore.VersionTable); // Setup cache version of direct mode, not a business module table
+            gl.Add(DirectBookStore.CounterTable); // Number counters of direct mode, same as above
             var all = db.BookCatalog.Tables.Keys.Where(n => !gl.Contains(n)).OrderBy(n => n, StringComparer.Ordinal).ToList();
 
             var parents = all.ToDictionary(n => n, _ => new HashSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
@@ -358,7 +358,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
         return keys;
     }
 
-    /// 文件内容不在账套库里（本地磁盘等）时，复制账套 / 恢复要把源账套的文件内容也复制到新账套的键下。
+    /// When file contents are not in the book database (local disk etc.), copying a book / restoring must also copy the source book's file contents under the new book's keys.
     void CopyBlobFiles(IReadOnlyList<string> newKeys, int sourceBookId, int targetBookId)
     {
         if (BlobsInDatabase) return;
@@ -377,13 +377,13 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
         foreach (var key in keys) blobs.Delete(key);
     }
 
-    /// 把一批模块表的行从源（srcOf 给每张表的完整名字）写进账套 schema：账套号换新的、id 平移、引用跟着平移、存储键换前缀。
+    /// Write the rows of a batch of module tables from the source (srcOf gives the full name of each table) into the book schema: the book id replaced with the new one, ids shifted, references shifted along, storage keys with a new prefix.
     void Transfer(NpgsqlConnection conn, NpgsqlTransaction tx, IReadOnlyList<string> tables, Func<string, string> srcOf,
         string dstSchema, int srcBookId, int dstBookId, bool setupOnly)
     {
         var catalog = db.BookCatalog;
 
-        // 每张有 id 列的表：平移差值（新 id = 旧 id + 差值，落在计数器后面）和平移后的最大 id。
+        // For each table that has an id column: the shift difference (new id = old id + difference, falling after the counter) and the largest id after the shift.
         var shift = new Dictionary<string, long>(StringComparer.Ordinal);
         var newMax = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var t in tables.OrderBy(n => n, StringComparer.Ordinal))
@@ -429,7 +429,7 @@ public sealed class PostgresBookLifecycle(PgDatabase db, IBlobStorage blobs) : I
             Exec(conn, tx, $"update mgmt.module_counter set last_id = greatest(last_id, {max}) where name = '{t}'");
     }
 
-    /// 列平移：大于 0 的加差值，0 / 空不动；数组每个元素各自平移。
+    /// Column shift: those above 0 get the difference added, 0 / empty are left alone; each element of an array is shifted on its own.
     static string Shift(string col, long by, bool array) => array
         ? $"case when {col} is null then null else array(select (case when x > 0 then x + {by} else x end)::integer from unnest({col}) with ordinality u(x, n) order by n) end"
         : $"(case when {col} > 0 then {col} + {by} else {col} end)::integer";

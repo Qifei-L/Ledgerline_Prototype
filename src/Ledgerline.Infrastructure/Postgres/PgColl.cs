@@ -4,9 +4,9 @@ using NpgsqlTypes;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 业务模块里一个集合的一张表（账套 schema 里）：每个对象一行，列和对象属性按名字对上（PgMap），
-/// 对象上的子列表放子表（父表 id + pos）。所有方法都在调用方给的会话（连接 + 事务）里做。
-/// 读出来的对象都是新建的，调用方想怎么改都不会碰到库里的行（和内存版返回克隆一样）。
+/// One table for a collection in a business module (in the book schema): one row per object, columns matched to object properties by name (PgMap),
+/// and the child lists on the object go to child tables (parent table id + pos). All methods work in the session (connection + transaction) given by the caller.
+/// The objects read out are all newly built, so whatever the caller does to them never touches the rows in the database (like the in-memory version returning clones).
 public sealed class PgColl<T> where T : class
 {
     readonly PgDatabase _db;
@@ -24,7 +24,7 @@ public sealed class PgColl<T> where T : class
         _bookOf = bookOf;
     }
 
-    /// 给集合挂一张子表：prop 是对象上的子列表，parentCol 是子表里装父表 id 的列。
+    /// Hang a child table under the collection: prop is the child list on the object, and parentCol is the column in the child table holding the parent table's id.
     public PgColl<T> Kid<TC>(string table, Expression<Func<T, List<TC>>> prop, string parentCol) where TC : class
     {
         var (get, set) = BookList<T>.Accessors(prop);
@@ -43,9 +43,9 @@ public sealed class PgColl<T> where T : class
         }
     }
 
-    // ---------- 读 ----------
+    // ---------- Read ----------
 
-    /// 按条件读（条件参数写成 $1、$2……），按主键排；带上子表。
+    /// Read by condition (the condition's parameters are written as $1, $2 ...), ordered by primary key; with child tables.
     public List<T> Select(PgBookSession s, string? where = null, params object?[] ps)
     {
         var info = Info;
@@ -76,14 +76,14 @@ public sealed class PgColl<T> where T : class
         return items;
     }
 
-    /// 一个账套里的全部（账套不存在就是空）。
+    /// Everything in one book (empty if the book does not exist).
     public List<T> ForBook(PgBooks books, int bookId)
     {
         using var s = books.TryRead(bookId);
         return s == null ? [] : Select(s, "book_id = $1", bookId);
     }
 
-    /// 按 id 取，且要属于这个账套（和内存版 TryGetValue(id) && BookId == bookId 一样）。
+    /// Get by id, and it must belong to this book (the same as TryGetValue(id) && BookId == bookId in the in-memory version).
     public T? Get(PgBooks books, int bookId, int id)
     {
         using var s = books.TryRead(bookId);
@@ -92,7 +92,7 @@ public sealed class PgColl<T> where T : class
         return found != null && _bookOf(found) == bookId ? found : null;
     }
 
-    /// 只给 id：逐个账套 schema 找。
+    /// Only an id is given: search the book schemas one by one.
     public T? FindAnywhere(PgBooks books, int id)
     {
         using var c = books.Open();
@@ -102,12 +102,12 @@ public sealed class PgColl<T> where T : class
         return Select(s, "id = $1", id).FirstOrDefault();
     }
 
-    /// 已在会话里：按 id 取（不看账套）。
+    /// Already in a session: get by id (the book is not looked at).
     public T? One(PgBookSession s, int id) => Select(s, "id = $1", id).FirstOrDefault();
 
-    // ---------- 写 ----------
+    // ---------- Write ----------
 
-    /// 新增一行（含子表）。
+    /// Add one row (with child tables).
     public void Insert(PgBookSession s, T obj)
     {
         var row = Map.ToRow(obj);
@@ -117,7 +117,7 @@ public sealed class PgColl<T> where T : class
         foreach (var kid in _kids) kid.Write(s, obj, key);
     }
 
-    /// 整个换掉：先按主键删旧行（子表跟着删），再写新的（含子表）。
+    /// Replace the whole thing: first delete the old row by primary key (child tables are deleted along), then write the new one (with child tables).
     public void Put(PgBookSession s, T obj)
     {
         var info = Info;
@@ -129,7 +129,7 @@ public sealed class PgColl<T> where T : class
         foreach (var kid in _kids) kid.Write(s, obj, key);
     }
 
-    /// 按主键删一行（子表跟着删）；返回删了几行。
+    /// Delete one row by primary key (child tables are deleted along); returns how many rows were deleted.
     public int Delete(PgBookSession s, T obj)
     {
         var row = Map.ToRow(obj);
@@ -150,7 +150,7 @@ public sealed class PgColl<T> where T : class
     }
 }
 
-/// 子表：挂在父对象的一个列表属性下，主键 = 父表 id + pos。
+/// Child table: hangs under a list property of the parent object, primary key = parent table id + pos.
 interface IPgKid<TP>
 {
     void Write(PgBookSession s, TP parent, int parentId);

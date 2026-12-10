@@ -4,14 +4,14 @@ using NpgsqlTypes;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 行表（随机编号、可删除、有子表：单据、草稿、订单……）的数据库实现的公共部分。
-///   · 一行 = 一个主键（单列：id / no / pos）+ pos 列（追加顺序，列表的顺序和 TrimTo 靠它）。子表树用 BookTables 里已有的映射（BookList / BookKid）。
-///   · 身份表：同一行在一次操作里只有一个对象，查两次拿到同一个。键 = 主键的字符串形式。
-///   · 每个已载入的对象记着"上次和库同步时"的行和子行（用对象现在的属性重新生成，不是读回来的行——日期、小数、jsonb 的写法差异不会造成假的改动）。
-///   · 新增的行先放在待写缓冲里；Flush（每次查询之前）把所有已载入的对象重新生成一遍和记着的比较，变了的 UPDATE，子行变了的父行先删子行再插。
-///     这张表的原地修改（`Lines = ...`、状态、数量）大多不经过 Touch，所以每次 Flush 比较全部已载入的对象；一次操作里载入的行不多。
-///   · Remove 立刻删行（子表靠 on delete cascade）；TrimTo(count) = 删 pos 最大的几行（撤销 / 试过账回滚）。
-///   · Count 缓存：第一次读库里的 count 和 max(pos)，之后随 Add / Remove / TrimTo 变；操作内有账套锁，没有别人改。
+/// The common part of the database implementation of row tables (random numbers, deletable, with child tables: documents, drafts, orders ...).
+///   - One row = one primary key (a single column: id / no / pos) + a pos column (append order, which the list order and TrimTo rely on). The child table tree uses the mapping already in BookTables (BookList / BookKid).
+///   - Identity table: the same row has only one object in one operation, and querying twice gets the same one. Key = the string form of the primary key.
+///   - Every loaded object remembers the row and child rows "as of the last sync with the database" (regenerated from the object's current properties, not the rows read back - so differences in how dates, decimals and jsonb are written cause no false changes).
+///   - Added rows are first put in a pending-write buffer; Flush (before every query) regenerates all loaded objects and compares them with what is remembered, UPDATEs those that changed, and for a parent row whose child rows changed deletes the child rows first and inserts again.
+///     In-place changes to this table (`Lines = ...`, status, quantity) mostly do not go through Touch, so each Flush compares all loaded objects; not many rows are loaded in one operation.
+///   - Remove deletes the row at once (child tables by on delete cascade); TrimTo(count) = delete the rows with the largest pos (undo / trial posting rollback).
+///   - Count cache: the first time the count and max(pos) in the database are read, and after that it changes with Add / Remove / TrimTo; the book lock is taken inside an operation, so nobody else changes it.
 public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTable where T : class
 {
     protected readonly PgOpContext Ctx;
@@ -48,11 +48,11 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
 
     public string TableName => Info.Name;
     protected string Table => PgRows.Q(Ctx.Schema, Info.Name);
-    /// 同一账套 schema 里另一张表（子查询用）。
+    /// Another table in the same book schema (used by subqueries).
     protected string Tb(string table) => PgRows.Q(Ctx.Schema, table);
 
     // ---------------------------------------------------------------------------------------------
-    // 数量、增删
+    // Count, add and remove
     // ---------------------------------------------------------------------------------------------
 
     void EnsureCounts()
@@ -70,13 +70,13 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
 
     public void Add(T row) => _pending.Add(row);
 
-    /// 这个对象在表里（载入过或新增了）吗。
+    /// Is this object in the table (loaded or added).
     public bool Contains(T row) => _st.ContainsKey(row) || _pending.Any(x => ReferenceEquals(x, row));
 
-    /// 身份表里这个主键的对象（载入过且已写进库的）；没有 = null（调用方再查库）。
+    /// The object of this primary key in the identity table (loaded and already written to the database); none = null (the caller queries the database again).
     protected T? Loaded(object key) => _byKey.GetValueOrDefault(PgTableInfo.Join([key]));
 
-    /// 这个对象的追加位置（pos）；不在表里 = -1。先 Flush，保证新增的对象有位置。
+    /// The append position (pos) of this object; not in the table = -1. Flush first, so that added objects have a position.
     protected int PosOf(T row)
     {
         Flush();
@@ -110,7 +110,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
 
     public void ReplaceRows(IEnumerable<object> rows) => ReplaceAll(rows.Cast<T>());
 
-    /// 砍回 count 行：删 pos 最大的几行，同时丢掉身份表里这些行。
+    /// Cut back to count rows: delete the rows with the largest pos, and drop these rows from the identity table at the same time.
     public void TrimTo(int count)
     {
         Flush();
@@ -129,7 +129,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 查询
+    // Queries
     // ---------------------------------------------------------------------------------------------
 
     public IEnumerable<T> ScanAll()
@@ -138,12 +138,12 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
         return Query("", ScanOrder);
     }
 
-    /// 整表扫描的顺序（缺省按追加顺序 pos）。
+    /// The order of a full table scan (by append order pos by default).
     protected virtual string? ScanOrder => null;
 
     public IEnumerable<object> ScanRows() => Query("").Cast<object>();
 
-    /// 带条件的查询：先 Flush，再 select，每一行换成身份表里的对象（没载入过的新造并登记，子行一批取回）。order 缺省按 pos。
+    /// A query with conditions: Flush first, then select, and each row is replaced by the object in the identity table (those never loaded are newly built and registered, child rows fetched in a batch). order defaults to pos.
     protected List<T> Query(string where, string? order = null, params (string Name, object? Value)[] args) =>
         QueryCore(where, order, null, null, args);
 
@@ -192,7 +192,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
         return rows.Select(r => _byKey[Info.KeyOf(r)]).ToList();
     }
 
-    /// 这些父行的所有子孙表的行，一批取回（按最上层父键 = any）。
+    /// The rows of all descendant tables of these parent rows, fetched in a batch (by top-level parent key = any).
     RowSet ReadKidRows(List<object?[]> parents)
     {
         var rs = new RowSet();
@@ -230,7 +230,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 写
+    // Write
     // ---------------------------------------------------------------------------------------------
 
     public void MarkDirty(object row) { }
@@ -245,10 +245,10 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
             _cleared = false;
         }
 
-        var deletes = new List<object?[]>();                 // 主键变了的行：旧行
-        var rewrite = new List<(T Obj, State St)>();         // 主键变了的行：整个重新插入
+        var deletes = new List<object?[]>();                 // A row whose primary key changed: the old row
+        var rewrite = new List<(T Obj, State St)>();         // A row whose primary key changed: inserted again as a whole
         var updates = new List<object?[]>();
-        var kidFix = new List<(object Key, State St)>();     // 子行变了的父行
+        var kidFix = new List<(object Key, State St)>();     // A parent row whose child rows changed
         foreach (var (obj, st) in _st.ToList())
         {
             var now = RowOf(obj, st.Pos);
@@ -346,10 +346,10 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 给各表写查询形状用的小工具（先 Flush）
+    // Small helpers for writing the query shapes of each table (Flush first)
     // ---------------------------------------------------------------------------------------------
 
-    /// 一个属性值换成这一列的数据库值（查询参数）。
+    /// Turn a property value into the database value of this column (query parameter).
     protected object? Db(string column, object? value) => Node.RowMap.ToDb(column, value);
 
     protected object? Scalar(string sql, params (string Name, object? Value)[] args)
@@ -378,7 +378,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
         return res;
     }
 
-    /// 两列（整数 id、文字）的结果：id → 名称。
+    /// Result of two columns (integer id, text): id -> name.
     protected Dictionary<int, string> IdNames(string sql, params (string Name, object? Value)[] args)
     {
         Flush();
@@ -401,7 +401,7 @@ public abstract class PgRowTable<T> : IRowTable<T>, IRowScan, IRowReplace, IPgTa
         return res;
     }
 
-    /// 前缀-序号 里最大序号 + 1（和内存实现一样：序号不是整数的行算 0）。「前缀-」之后全是数字的才算；ignoreCase 时前缀不分大小写。
+    /// Largest sequence in prefix-sequence + 1 (same as the in-memory implementation: a row whose sequence is not an integer counts as 0). Only what is all digits after "prefix-" counts; with ignoreCase the prefix is case-insensitive.
     protected int NextSeqOf(string noColumn, string prefix, bool ignoreCase)
     {
         var p = prefix + "-";

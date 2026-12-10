@@ -8,24 +8,24 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.BookStore;
 
-/// PostgreSQL 直连存储（Ledgerline:Store=direct）：账本不常驻内存，没有进程级的"上次保存的行"。
-/// 一次操作 = 一个数据库事务：
-///   写：开事务 → 按 schema 加 pg_advisory_xact_lock（同一本账同一时刻只有一个写）→ 从库里载入一本新账 →
-///       命令 → 和"这次操作载入的行"比较，只写差异 → 提交。出错整个回滚。
-///   读：可重复读的只读事务，载入一本新账，不加锁。
-/// 载入和写差异用的还是 BookTables（快照 ↔ 行）和 PostgresBookStore 同一套办法。
-/// 唯一的进程内缓存是"设置类表"的行：按 (schema, setup_epoch, setup_version) 取用；
-/// 写操作只要改了设置类表（按差异判断）或整本重写，就在同一个事务里把 setup_version 加一。缓存里放的是行（不是对象），
-/// 每次操作都从行重新造对象，所以一次操作的改动不会漏进缓存。
-/// 同一个异步调用流里的 TryLoad / Save 属于当前这次操作（AsyncLocal）；没有操作时直接调用 = 整本操作（建账、复制、重置）：
-/// TryLoad 单独读一次，Save 整本替换（truncate + 全部写入）。
+/// PostgreSQL direct store (Ledgerline:Store=direct): the ledger is not kept resident in memory, and there is no process-level "last saved rows".
+/// One operation = one database transaction:
+///   Write: open a transaction -> take pg_advisory_xact_lock by schema (only one writer per book at a time) -> load a fresh book from the database ->
+///       command -> compare with "the rows loaded by this operation", write only the differences -> commit. On error the whole thing is rolled back.
+///   Read: a repeatable-read read-only transaction, load a fresh book, no lock.
+/// Loading and writing differences still use BookTables (snapshot <-> rows), the same way as PostgresBookStore.
+/// The only in-process cache is the rows of the "setup tables": used by (schema, setup_epoch, setup_version);
+/// a write operation that changed a setup table (judged by the differences) or rewrote the whole book adds one to setup_version in the same transaction. The cache holds rows (not objects),
+/// and objects are rebuilt from the rows on every operation, so the changes of one operation cannot leak into the cache.
+/// TryLoad / Save in the same async call flow belong to the current operation (AsyncLocal); a direct call with no operation = a whole-book operation (creating, copying, resetting a book):
+/// TryLoad reads once by itself, and Save replaces the whole book (truncate + write everything).
 public sealed class DirectBookStore : IDirectBookStore
 {
     public const string VersionTable = "book_version";
     public const string CounterTable = "book_counter";
 
-    /// 不是"设置类"的表：每次操作都从库里读（账本分录、单据、草稿、订单、主数据里的大表、每次操作都会变的设置行）。
-    /// 其余的表都当设置类缓存；漏列一张只是多缓存了它——写它时差异检测照样让版本加一，所以不会错。
+    /// Tables that are not "setup tables": read from the database on every operation (ledger entries, documents, drafts, orders, big tables in master data, setup rows that change on every operation).
+    /// All other tables are cached as setup tables; missing one in the list just caches it more - writing it makes difference detection add one to the version anyway, so nothing goes wrong.
     static readonly HashSet<string> Live = new(StringComparer.Ordinal)
     {
         "book_setting",
@@ -47,9 +47,9 @@ public sealed class DirectBookStore : IDirectBookStore
 
     static bool IsSetup(string table) => !Live.Contains(table);
 
-    /// 已经换成数据库表对象的表（见 PgLedgerTables.cs）：操作里的账本不整表读它们、也不把它们当快照的一部分保存；
-    /// 它们自己在保存时（Flush）把新增和改动写进库。
-    /// 单据 / 草稿 / 订单这些行表（带子表）的顶层表名；它们和子表一起算数据库表对象。
+    /// Tables that were replaced by database table objects (see PgLedgerTables.cs): the ledger in an operation does not read them whole, and does not save them as part of the snapshot;
+    /// they write their additions and changes to the database themselves at save time (Flush).
+    /// The top-level table names of the row tables (with child tables) of documents / drafts / orders; together with their child tables they count as database table objects.
     static readonly string[] DbRowRoots = ["gl_doc", "vat_return_period", "vat_return", "bank_rec", "reminder_doc", "fin_charge_memo", "voucher_doc", "payment_doc", "bank_transfer_doc",
         "inv_doc", "warehouse_transfer", "reval_draft", "phys_count", "assembly_record", "invoice_draft", "note_draft", "application_doc", "return_order", "trade_order",
         "item", "contact", "exch_rate", "bom", "item_planning", "price_line", "item_dim", "contact_dim", "deferral_schedule"];
@@ -60,11 +60,11 @@ public sealed class DirectBookStore : IDirectBookStore
 
     static readonly HashSet<string> DbBacked = new(StringComparer.Ordinal) { "change_log", "time_register", "gl_entry", "gl_entry_parallel", "cv_entry", "dtl_entry", "dtl_entry_parallel", "gl_register", "exch_adj_register", "wht_entry", "vat_entry", "bank_entry", "ile", "value_entry" };
 
-    /// 一个 schema 的设置缓存：版本和设置类表的行（只读，不改里面的行）。
+    /// The setup cache of one schema: the version and the rows of the setup tables (read-only, the rows inside are not changed).
     sealed record SetupEntry(Guid Epoch, int Version, Dictionary<string, List<object?[]>> Rows);
 
-    /// 设置缓存最多留多少个账套（最近最少用的先丢）。默认 32；环境变量 LEDGERLINE_SETUP_CACHE_BOOKS 或配置 Ledgerline:Direct:SetupCacheBooks 改。
-    /// 缓存里是设置类表的行，不是账本；账套再多，进程内存也不随账套数增长。
+    /// How many books the setup cache keeps at most (the least recently used are dropped first). Default 32; changed by the environment variable LEDGERLINE_SETUP_CACHE_BOOKS or the configuration Ledgerline:Direct:SetupCacheBooks.
+    /// The cache holds the rows of setup tables, not the ledger; however many books there are, process memory does not grow with the number of books.
     public static int SetupCacheBooks { get; set; } = int.TryParse(Environment.GetEnvironmentVariable("LEDGERLINE_SETUP_CACHE_BOOKS"), out var n) && n > 0 ? n : 32;
 
     readonly PgDatabase _db;
@@ -73,11 +73,11 @@ public sealed class DirectBookStore : IDirectBookStore
     string? _current;
     readonly AsyncLocal<Op?> _op = new();
 
-    // 设置缓存是进程级的（所有账套的存储实例共用），按 schema 一条。
+    // The setup cache is process-level (shared by the store instances of all books), one entry per schema.
     static readonly object CacheLock = new();
     static readonly Dictionary<string, LinkedListNode<(string Schema, SetupEntry Entry)>> Cache = new(StringComparer.Ordinal);
-    static readonly LinkedList<(string Schema, SetupEntry Entry)> CacheOrder = new();   // 最近用的在前
-    /// 现在缓存了多少个账套的设置（调试 / 测试台用）。
+    static readonly LinkedList<(string Schema, SetupEntry Entry)> CacheOrder = new();   // Most recently used first
+    /// How many books' setup are cached now (for debugging / the test bench).
     public static int SetupCacheCount { get { lock (CacheLock) return Cache.Count; } }
     static void CacheRemove(string schema)
     {
@@ -95,7 +95,7 @@ public sealed class DirectBookStore : IDirectBookStore
         }
     }
 
-    /// 默认账本用：当前公司记在管理库的 app_setting 里。
+    /// For the default ledger: the current company is recorded in app_setting of the management database.
     public DirectBookStore(PgDatabase db, PgAppSettings settings, string settingKey)
     {
         _db = db;
@@ -104,7 +104,7 @@ public sealed class DirectBookStore : IDirectBookStore
         db.BookRenamed += OnBookRenamed;
     }
 
-    /// 其余账本用：公司代码从账套代码起，只在内存里改。
+    /// For other ledgers: the company code starts from the book code and is only changed in memory.
     public DirectBookStore(PgDatabase db, string companyCode)
     {
         _db = db;
@@ -164,7 +164,7 @@ public sealed class DirectBookStore : IDirectBookStore
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 一次操作
+    // One operation
     // ---------------------------------------------------------------------------------------------
 
     sealed class Op : IBookOperation
@@ -175,13 +175,13 @@ public sealed class DirectBookStore : IDirectBookStore
         public NpgsqlTransaction Tx { get; }
         public bool Write { get; }
         public HashSet<string> Locked { get; } = new(StringComparer.Ordinal);
-        /// schema → 这次操作载入（或写过）时库里的行：下次保存和它比较。
+        /// schema -> the rows in the database when this operation loaded (or wrote): compared against by the next save.
         public Dictionary<string, RowSet> Baseline { get; } = new(StringComparer.Ordinal);
-        /// 提交成功后放进设置缓存的内容（这次操作写过设置类表）。
+        /// What is put into the setup cache after a successful commit (this operation wrote setup tables).
         public Dictionary<string, SetupEntry> Primed { get; } = new(StringComparer.Ordinal);
-        /// schema → 号码计数器表载入（或写过）时的内容：下次写计数器只写变了的。
+        /// schema -> the content of the number counter table when loaded (or written): next time only what changed is written to the counters.
         public Dictionary<string, Dictionary<string, int>> Counters { get; } = new(StringComparer.Ordinal);
-        /// schema → 这次操作里绑到那个 schema 的数据库表对象。
+        /// schema -> the database table objects bound to that schema in this operation.
         public Dictionary<string, PgOpContext> Contexts { get; } = new(StringComparer.Ordinal);
 
         public void FlushAll()
@@ -206,7 +206,7 @@ public sealed class DirectBookStore : IDirectBookStore
                 }
                 else
                 {
-                    // 只读操作不提交（Dispose 时回滚）。不设 read only：试过账（DryRun）会让数据库表对象把试写的行 Flush 进来，最后一起回滚。
+                    // A read-only operation does not commit (rolled back on Dispose). Not set read only: a trial posting (DryRun) makes the database table objects Flush the trial-written rows in, and in the end all is rolled back together.
                     Tx = Conn.BeginTransaction(IsolationLevel.RepeatableRead);
                 }
             }
@@ -218,7 +218,7 @@ public sealed class DirectBookStore : IDirectBookStore
             owner._op.Value = this;
         }
 
-        /// 写操作对这个 schema 加咨询锁（同一事务里只加一次）。
+        /// A write operation takes the advisory lock on this schema (only once in the same transaction).
         public void Lock(string schema)
         {
             if (!Write || !Locked.Add(schema)) return;
@@ -236,7 +236,7 @@ public sealed class DirectBookStore : IDirectBookStore
             foreach (var (schema, entry) in Primed) PutCache(schema, entry);
         }
 
-        /// 回到操作开头的保存点（这次操作写的数据全部撤销），再把号码计数器写进去，提交。
+        /// Go back to the savepoint at the start of the operation (all data written by this operation is undone), then write the number counters in, and commit.
         public void Abandon(GlBook book)
         {
             if (_done || !Write) return;
@@ -252,7 +252,7 @@ public sealed class DirectBookStore : IDirectBookStore
 
         public void Dispose()
         {
-            try { Tx.Dispose(); }   // 没提交就回滚；基线和待放进缓存的内容随操作一起丢弃
+            try { Tx.Dispose(); }   // If not committed, roll back; the baseline and the content to be put into the cache are discarded with the operation
             finally
             {
                 Conn.Dispose();
@@ -263,7 +263,7 @@ public sealed class DirectBookStore : IDirectBookStore
 
     public IBookOperation Begin(bool write) => new Op(this, write);
 
-    /// 40001（可重复读下改了别人刚提交的行）、23505（主键冲突）、40P01（死锁）、25P02（事务已因前一个错误中止：失败后撤销时又碰数据库，原来的冲突错误被盖住）。
+    /// 40001 (changed a row just committed by someone else under repeatable read), 23505 (primary key conflict), 40P01 (deadlock), 25P02 (the transaction was already aborted by a previous error: touching the database again when undoing after a failure covers the original conflict error).
     public bool IsConflict(Exception e)
     {
         for (var x = e; x != null; x = x.InnerException!)
@@ -272,7 +272,7 @@ public sealed class DirectBookStore : IDirectBookStore
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 号码计数器
+    // Number counters
     // ---------------------------------------------------------------------------------------------
 
     const string DocSeqPrefix = "doc_seq:";
@@ -301,7 +301,7 @@ public sealed class DirectBookStore : IDirectBookStore
         return new GlBook.NumberCounters(d.GetValueOrDefault("doc_id"), seq, d.GetValueOrDefault("last_txn"));
     }
 
-    /// 把计数器表改成 now：和 last（表里现在的内容，null = 不知道，整个重写）不同的才写。返回表里现在的内容。
+    /// Change the counter table to now: only write what differs from last (the content now in the table, null = unknown, rewrite everything). Returns the content now in the table.
     static Dictionary<string, int> WriteCounters(NpgsqlConnection conn, NpgsqlTransaction tx, string schema, Dictionary<string, int> now, Dictionary<string, int>? last)
     {
         var t = PgRows.Q(schema, CounterTable);
@@ -331,7 +331,7 @@ public sealed class DirectBookStore : IDirectBookStore
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 载入
+    // Load
     // ---------------------------------------------------------------------------------------------
 
     public bool TryLoad(GlBook book)
@@ -348,7 +348,7 @@ public sealed class DirectBookStore : IDirectBookStore
             return LoadInto(op.Conn, op.Tx, schema, tables, book, op);
         }
 
-        // 没有操作：单独读一次（默认账本启动时、没有写入）。
+        // No operation: read once by itself (when the default ledger starts, with no write).
         using var conn = _db.Source.OpenConnection();
         using var tx = conn.BeginTransaction(IsolationLevel.RepeatableRead);
         return LoadInto(conn, tx, schema, tables, book, null);
@@ -360,7 +360,7 @@ public sealed class DirectBookStore : IDirectBookStore
         SetupEntry? hit;
         hit = CacheGet(schema, epoch, version);
 
-        // 操作里的账本：数据库表对象不整表读；绑好表对象，FromSnapshot 就不会往里灌行。
+        // The ledger in an operation: database table objects are not read whole; with the table objects bound, FromSnapshot will not fill rows into them.
         if (op != null)
         {
             var ctx = new PgOpContext(conn, tx, schema, _db.BookCatalog, tables);
@@ -422,7 +422,7 @@ public sealed class DirectBookStore : IDirectBookStore
 
         bool Fail()
         {
-            // 载入不了（库里没有、旧格式）：数据库表对象不再用，调用方按起始数据重建，保存时整本替换。
+            // Cannot be loaded (nothing in the database, old format): the database table objects are no longer used, the caller rebuilds from the starting data, and the whole book is replaced on save.
             if (op != null) { book.UnbindTables(); op.Contexts.Remove(schema); }
             return false;
         }
@@ -437,17 +437,17 @@ public sealed class DirectBookStore : IDirectBookStore
             return Fail();
         }
 
-        // 这次操作载入时库里的内容：先从刚拼好的快照取一份行（FromSnapshot 会改快照里的对象）。
+        // What the database had when this operation loaded: take a copy of the rows from the snapshot just assembled (FromSnapshot changes the objects in the snapshot).
         if (op != null) op.Baseline[schema] = tables.Collect(snap);
         book.FromSnapshot(snap, rowsInStore: op != null);
-        // 更改日志、时间登记在 M 里（M 是整个读进来的设置 + 主数据）：载入后把这两张表换成数据库表对象，行不读。
+        // The change log and time register are in M (M is the setup + master data read in whole): after loading, these two tables are replaced by database table objects, and their rows are not read.
         if (op != null)
         {
             book.M.ChangeLog = new PgChangeLogTable(op.Contexts[schema]);
             book.M.TimeRegister = PgTimeRegisterTable.Create(op.Contexts[schema]);
 
         }
-        // 以前的操作（失败的也算）留下的号码计数器：不低于它们。
+        // The number counters left by earlier operations (failed ones count too): not lower than them.
         var counters = ReadCounters(conn, tx, schema);
         book.RaiseCounters(CountersOf(counters));
         book.MaterializeAccountInfo();
@@ -477,7 +477,7 @@ public sealed class DirectBookStore : IDirectBookStore
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 保存
+    // Save
     // ---------------------------------------------------------------------------------------------
 
     public void Save(GlBook book)
@@ -486,14 +486,14 @@ public sealed class DirectBookStore : IDirectBookStore
         _db.EnsureBookSchema(schema);
         var tables = _db.BookTables;
         var op0 = _op.Value;
-        // 操作里：先把数据库表对象的新增和改动写进库，快照里不带它们。
+        // In an operation: first write the additions and changes of the database table objects to the database; the snapshot does not carry them.
         if (op0 != null)
         {
             if (!op0.Write) throw new InvalidOperationException(L.T("A read-only operation cannot save the ledger"));
             if (op0.Contexts.TryGetValue(schema, out var ctx0)) ctx0.FlushAll();
         }
         var rows = tables.Collect(book.ToSnapshot(skipDbBacked: true));
-        // M.Clock 是操作期间临时盖上的"现在"（BookCommandExecutor 用完恢复）；活账本上它永远不会留下，所以也不存进库。
+        // M.Clock is the "now" temporarily stamped during the operation (BookCommandExecutor restores it after use); on the live ledger it never stays, so it is not stored in the database either.
         foreach (var r in rows.Of("book_setting")) r[tables.Info("book_setting").Index("clock")] = null;
 
         if (op0 is { } op)
@@ -505,7 +505,7 @@ public sealed class DirectBookStore : IDirectBookStore
             return;
         }
 
-        // 没有操作：整本替换，自己开事务、自己加锁。
+        // No operation: replace the whole book, opening its own transaction and taking its own lock.
         using var conn = _db.Source.OpenConnection();
         using var tx = conn.BeginTransaction();
         using (var cmd = new NpgsqlCommand("select pg_advisory_xact_lock(hashtextextended(@s, 0))", conn, tx))
@@ -550,7 +550,7 @@ public sealed class DirectBookStore : IDirectBookStore
         cmd.ExecuteNonQuery();
     }
 
-    /// 整个替换（先清空所有表再全部写入）。
+    /// Replace everything (first empty all tables, then write everything).
     static void WriteAll(NpgsqlConnection conn, NpgsqlTransaction tx, string schema, BookTables tables, RowSet rows)
     {
         using (var cmd = new NpgsqlCommand("truncate table " + string.Join(", ", tables.Names.Select(n => PgRows.Q(schema, n))) + " cascade", conn, tx))
@@ -563,7 +563,7 @@ public sealed class DirectBookStore : IDirectBookStore
         }
     }
 
-    /// 只写和这次操作载入时不同的行：先按子到父的顺序删，再按父到子的顺序改和加。返回有没有改到设置类表。
+    /// Write only the rows that differ from when this operation loaded: first delete in child-to-parent order, then change and add in parent-to-child order. Returns whether a setup table was changed.
     static bool WriteDifference(NpgsqlConnection conn, NpgsqlTransaction tx, string schema, BookTables tables, RowSet last, RowSet now)
     {
         var plans = new List<(PgTableInfo Info, List<object?[]> Insert, List<object?[]> Update, List<object?[]> Delete)>();
@@ -607,7 +607,7 @@ public sealed class DirectBookStore : IDirectBookStore
                 throw new InvalidOperationException(L.T("Duplicate primary key in table {0}: {1}", info.Name, info.KeyOf(r).Replace('\u001f', '/')));
     }
 
-    /// 删掉一个公司的整个 schema。
+    /// Delete the whole schema of a company.
     public void Drop(string companyCode)
     {
         var schema = Schema(companyCode);
@@ -616,7 +616,7 @@ public sealed class DirectBookStore : IDirectBookStore
     }
 }
 
-/// 给 MultiBookManager 的每个账套各造一个直连存储：公司代码从账套代码起，schema 在第一次保存时建。
+/// Build one direct store for each book of MultiBookManager: the company code starts from the book code, and the schema is created on the first save.
 public sealed class DirectBookStoreFactory(PgDatabase db) : IBookStoreFactory
 {
     public IBookStore? Create(string companyCode) => new DirectBookStore(db, companyCode);

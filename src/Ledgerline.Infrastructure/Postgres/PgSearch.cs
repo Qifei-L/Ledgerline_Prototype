@@ -1,7 +1,7 @@
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 全局搜索候选的 SQL 条件：把几个字段连成一个小写文本（字段之间用 chr(1) 隔开，所以搜索词不会跨字段），
-/// 条件 = 整个搜索词出现在里面，或（多词搜索时）每个词都出现。比 C# 里的打分宽（只会多给，不会少给）。
+/// The SQL condition of global search candidates: several fields are joined into one lower-case text (the fields are separated by chr(1), so a search term does not span fields),
+/// the condition = the whole search term appears in it, or (in a multi-term search) every term appears. It is looser than the scoring in C# (it only gives more, never fewer).
 static class PgSearch
 {
     public static (string Where, (string Name, object? Value)[] Args) Where(string hayExpr, string term, string[] tokens, string prefix = "t")

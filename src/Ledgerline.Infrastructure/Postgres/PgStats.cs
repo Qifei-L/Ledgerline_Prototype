@@ -3,8 +3,8 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 调试用计数器（直连模式压测用，默认关闭）：数据库语句条数、从数据库读回的行数。
-/// 语句条数来自 Npgsql 的 Activity（每条命令一个）；行数在各读取循环里累加（PgStats.Read 代替 reader.Read）。
+/// Debug counters (for direct mode stress tests, off by default): number of database statements, number of rows read back from the database.
+/// The number of statements comes from the Activity of Npgsql (one per command); the number of rows is accumulated in each read loop (PgStats.Read replaces reader.Read).
 public static class PgStats
 {
     static long _rows, _statements;
@@ -28,7 +28,7 @@ public static class PgStats
     public static long Rows => Interlocked.Read(ref _rows);
     public static long Statements => Interlocked.Read(ref _statements);
 
-    /// 等于 reader.Read()；开着计数时顺手记一行。
+    /// Equal to reader.Read(); when counting is on, one row is also recorded.
     public static bool Read(NpgsqlDataReader r)
     {
         var ok = r.Read();
@@ -48,9 +48,9 @@ public static class PgStats
         return ok;
     }
 
-    /// 按语句文字累计读回的行数（排查哪条语句读得多时才开）。
+    /// The number of rows read back, accumulated by statement text (only turned on when investigating which statement reads a lot).
     public static bool TrackSql { get; set; }
     public static readonly Dictionary<string, long> BySql = new();
-    /// 某条语句读到第 3000 行时的调用栈（找整表扫描是谁发起的）。
+    /// The call stack when a statement reads its 3000th row (to find out who started a full table scan).
     public static readonly Dictionary<string, string> Stacks = new();
 }

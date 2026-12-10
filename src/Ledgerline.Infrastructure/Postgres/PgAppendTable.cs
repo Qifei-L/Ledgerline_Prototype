@@ -4,10 +4,10 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 直连模式一次操作用的库连接：连接、事务、账套 schema。数据库表对象都挂在它上面；操作结束前（保存时）统一 Flush。
+/// The database connection used by one direct-mode operation: connection, transaction, book schema. The database table objects all hang under it; they are all Flushed together before the operation ends (at save time).
 public sealed class PgOpContext(NpgsqlConnection conn, NpgsqlTransaction tx, string schema, PgCatalog catalog, BookTables books)
 {
-    /// 表结构 + 子表映射树（行表读写子行用）。
+    /// Table structure + child table mapping tree (used by row tables to read and write child rows).
     public BookTables Books { get; } = books;
     public NpgsqlConnection Conn { get; } = conn;
     public NpgsqlTransaction Tx { get; } = tx;
@@ -18,12 +18,12 @@ public sealed class PgOpContext(NpgsqlConnection conn, NpgsqlTransaction tx, str
     public IReadOnlyList<IPgTable> Tables => _tables;
     public void Add(IPgTable t) => _tables.Add(t);
 
-    /// 所有数据库表对象把新增和改动的行写进库（在同一个事务里）。这是操作结束前的一次：对所有已载入的行再比较一遍（安全网）。
+    /// All database table objects write their added and changed rows to the database (in the same transaction). This is the one before the operation ends: it compares all loaded rows once more (a safety net).
     public void FlushAll()
     {
         foreach (var t in _tables) t.FlushFull();
     }
-    /// 业务代码在原地修改一行之前调 Touch（GlBook.Touch），这里记下"这一行可能变了"；之后的 Flush 只比较这些行和新增的行。
+    /// Business code calls Touch (GlBook.Touch) before changing a row in place, and this records "this row may have changed"; the later Flush only compares these rows and the added rows.
     public void MarkDirty(object row)
     {
         foreach (var t in _tables) t.MarkDirty(row);
@@ -32,17 +32,17 @@ public sealed class PgOpContext(NpgsqlConnection conn, NpgsqlTransaction tx, str
 
 public interface IPgTable : IDbBacked
 {
-    /// 对应的表名（这张表不再从快照整表读写）。
+    /// The corresponding table name (this table is no longer read or written whole from the snapshot).
     string TableName { get; }
-    /// 写出新增的行和被 Touch 过的行的改动（每次查询之前调）。
+    /// Write the added rows and the changes of rows that were Touched (called before every query).
     void Flush();
-    /// 操作结束前：另外把所有已载入的行再比较一遍（没有 Touch 的原地修改也不会丢）。
+    /// Before the operation ends: also compare all loaded rows once more (an in-place change that was not Touched is not lost either).
     void FlushFull();
     void MarkDirty(object row);
 }
 
-/// 脏行检测的调试检查：环境变量 LEDGERLINE_DIRTYCHECK=1 时，每次 Flush 都把所有已载入的行比较一遍，
-/// 发现"没有 Touch 过却变了"的行就记一行（表名 + 行号），用来找漏掉 Touch 的原地修改。
+/// Debug check of dirty row detection: when the environment variable LEDGERLINE_DIRTYCHECK=1, every Flush compares all loaded rows,
+/// and a row that "changed without being Touched" is recorded (table name + row number), used to find in-place changes that missed Touch.
 public static class PgDirtyCheck
 {
     public static bool On { get; set; } = Environment.GetEnvironmentVariable("LEDGERLINE_DIRTYCHECK") == "1";
@@ -50,19 +50,19 @@ public static class PgDirtyCheck
     public static void Missed(string table, string key) => Sink?.Invoke($"[dirty-miss] {table} {key}");
 }
 
-/// 子表（如 gl_entry_parallel）：父对象上的一个子列表，每个子对象一行，键 = 父键列 + 别的列。
+/// Child table (such as gl_entry_parallel): a child list on the parent object, one row per child object, key = parent key columns + other columns.
 public interface IPgChild<T> where T : class
 {
     PgTableInfo Info { get; }
-    /// 子表里装父行 no 的列（载入时按它 = any(号) 取）。
+    /// The column in the child table holding the parent row's no (when loading fetched by it = any(numbers)).
     string NoColumn { get; }
-    /// 父对象现在的子行（整行，父键列和 pos 已填好）。
+    /// The child rows the parent object has now (whole rows, with the parent key columns and pos filled in).
     List<object?[]> RowsOf(T parent, int no);
-    /// 载入时：把子行放回父对象（行已按父键、pos 排好；父没有子行时不调）。
+    /// When loading: put the child rows back into the parent object (rows already sorted by parent key and pos; not called when the parent has no child rows).
     void Apply(T parent, List<object?[]> rows);
 }
 
-/// 子表是 Dictionary&lt;int, decimal&gt;（槽位 → 金额）的子行：gl_entry_parallel、dtl_entry_parallel。
+/// Child rows of a table that is a Dictionary&lt;int, decimal&gt; (slot -> amount): gl_entry_parallel, dtl_entry_parallel.
 public sealed class PgSlotChild<T> : IPgChild<T> where T : class
 {
     readonly Func<T, Dictionary<int, decimal>?> _get;
@@ -72,7 +72,7 @@ public sealed class PgSlotChild<T> : IPgChild<T> where T : class
     public PgTableInfo Info { get; }
     public string NoColumn { get; }
 
-    /// fillKey：把父键列填进子行（参数：子行、父对象、父 no）。
+    /// fillKey: fill the parent key columns into the child row (parameters: child row, parent object, parent no).
     public PgSlotChild(PgTableInfo info, string noColumn, Action<object?[], T, int> fillKey,
         Func<T, Dictionary<int, decimal>?> get, Action<T, Dictionary<int, decimal>> set)
     {
@@ -108,8 +108,8 @@ public sealed class PgSlotChild<T> : IPgChild<T> where T : class
         _set(parent, rows.ToDictionary(r => Convert.ToInt32(r[_slot]), r => Convert.ToDecimal(r[_amount])));
 }
 
-/// 整表扫描日志：直连模式下每次 ScanAll() 都记一行（表名 + 调用点），看哪些地方还在整表扫描。
-/// 默认不输出；环境变量 LEDGERLINE_SCANLOG=1 时写到 Console，也可以给 Sink 挂别的处理。
+/// Full table scan log: in direct mode every ScanAll() records a line (table name + call site), to see which places still scan whole tables.
+/// No output by default; when the environment variable LEDGERLINE_SCANLOG=1 it is written to Console, and other handlers can also be attached to Sink.
 public static class PgScanLog
 {
     public static Action<string>? Sink { get; set; } =
@@ -129,16 +129,16 @@ public static class PgScanLog
     }
 }
 
-/// 追加型表（行号 = 位置）的数据库实现的公共部分。
-///   · 身份表：一行（按 No）在一次操作里只有一个对象，查两次拿到同一个。
-///   · 新增的行先放在待写缓冲里，Flush 时 INSERT。
-///   · 脏行：业务代码原地改一行之前会 Touch（GlBook.Touch → PgOpContext.MarkDirty），被 Touch 过的行记在 _dirty 里
-///     （整个操作里一直留着）；Flush 只把 _dirty 里的行重新生成数据库行，和载入 / 上次写入时的行比较，不同的才 UPDATE。
-///     操作结束前的 FlushFull 再把身份表里所有行比较一遍，没有 Touch 的原地修改也不会丢（调试检查见 PgDirtyCheck）。
-///   · 任何聚合 / 范围查询之前先 Flush 这张表，保证 SQL 看得到本次操作里的新增和改动。
-///   · TrimTo(count)（撤销 / 试过账回滚）= delete where no > count，同时丢掉身份表里那些行。
-///   · Count 缓存在对象里：第一次取 max(no)，Add 加一，TrimTo 设回；操作内加了账套锁，没有别人改。
-///   · 子表（AddChild）：载入时按父号一批取，Flush 时比较子行，变了的父行先删子行再插。
+/// The common part of the database implementation of append-only tables (row number = position).
+///   - Identity table: one row (by No) has only one object in one operation, and querying twice gets the same one.
+///   - Added rows are first put in a pending-write buffer, and INSERTed at Flush.
+///   - Dirty rows: before business code changes a row in place it Touches (GlBook.Touch -> PgOpContext.MarkDirty), and rows that were Touched are recorded in _dirty
+///     (kept for the whole operation); Flush only regenerates database rows for the rows in _dirty, compares them with the row at load / last write, and only UPDATEs those that differ.
+///     FlushFull before the operation ends compares all rows in the identity table once more, so in-place changes without Touch are not lost either (for the debug check see PgDirtyCheck).
+///   - Before any aggregate / range query this table is Flushed first, so that the SQL sees the additions and changes of this operation.
+///   - TrimTo(count) (undo / trial posting rollback) = delete where no > count, and those rows in the identity table are dropped at the same time.
+///   - Count is cached in the object: the first time max(no) is taken, Add adds one, TrimTo sets it back; the book lock is taken inside an operation, so nobody else changes it.
+///   - Child tables (AddChild): fetched in a batch by parent number when loading, and child rows are compared at Flush; for a changed parent row the child rows are deleted first and then inserted.
 public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : class
 {
     protected readonly PgOpContext Ctx;
@@ -158,7 +158,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
     readonly string _keyCol;
     readonly int _off;
 
-    /// keyColumn / keyOffset：行号对应的列（缺省 no；cv_entry 的号在每一方各自编，位置用 pos 列，号 = pos + 1）。
+    /// keyColumn / keyOffset: the column the row number corresponds to (default no; the number of cv_entry is numbered on each side separately, the position uses the pos column, number = pos + 1).
     protected PgAppendTable(PgOpContext ctx, string table, Func<T, int> noOf, string[]? skip = null, string keyColumn = "no", int keyOffset = 0)
     {
         Ctx = ctx;
@@ -197,10 +197,10 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         _pending.Add(row);
     }
 
-    /// 子类要按别的键记行（如 cv_entry 的"一方 + 号"）时用：一行进了身份表（新增或载入）。
+    /// Used when a subclass records rows by another key (such as "side + number" of cv_entry): a row entered the identity table (added or loaded).
     protected virtual void Registered(T row, int key) { }
 
-    /// 身份表里这个号的行（没载入过 = null）。
+    /// The row of this number in the identity table (null if never loaded).
     protected T? LoadedAt(int key) => _loaded.GetValueOrDefault(key);
 
     public void MarkDirty(object row)
@@ -220,7 +220,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
 
     public T? Last() => Count == 0 ? null : Find(Count);
 
-    /// 取行：号不在范围内抛 ArgumentOutOfRangeException（和以前 List 下标一样）。
+    /// Get a row: a number out of range throws ArgumentOutOfRangeException (same as the earlier List index).
     protected T GetOrThrow(int no) => Find(no) ?? throw new ArgumentOutOfRangeException(nameof(no));
 
     public IEnumerable<T> ScanAll()
@@ -252,19 +252,19 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         _dirty.RemoveWhere(r => _noOf(r) > count);
         foreach (var k in _kidRows)
             foreach (var no in k.Keys.Where(n => n > count).ToList()) k.Remove(no);
-        Exec($"delete from {Q} where \"{_keyCol}\" > {count - _off}");   // 子表靠 on delete cascade 跟着删
+        Exec($"delete from {Q} where \"{_keyCol}\" > {count - _off}");   // Child tables are deleted along by on delete cascade
         _count = count;
     }
 
-    /// 带条件的查询：先 Flush，再 select，每一行换成身份表里的对象（没载入过的新造并登记）。order 缺省按 no。
+    /// A query with conditions: Flush first, then select, and each row is replaced by the object in the identity table (those never loaded are newly built and registered). order defaults to no.
     protected List<T> Query(string where, string? order = null, params (string Name, object? Value)[] args) =>
         QueryCore(where, order, null, null, args);
 
-    /// 只要第一行（order 要给）：limit 1。
+    /// Only the first row (order must be given): limit 1.
     protected T? QueryOne(string where, string order, params (string Name, object? Value)[] args) =>
         QueryCore(where, order, 1, null, args).FirstOrDefault();
 
-    /// 分页：offset / limit。
+    /// Paging: offset / limit.
     protected List<T> QueryPage(string where, string order, int skip, int? take, params (string Name, object? Value)[] args) =>
         QueryCore(where, order, take, skip, args);
 
@@ -289,7 +289,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         return rows.Select(Identity).ToList();
     }
 
-    // 没载入过的行的子行，一批取回来，放在 _pendingKids 里等 Identity 用。
+    // The child rows of rows never loaded, fetched in a batch and put in _pendingKids to wait for Identity to use.
     Dictionary<int, List<object?[]>[]>? _incomingKids;
 
     void LoadKids(List<object?[]> rows)
@@ -341,7 +341,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         return obj;
     }
 
-    /// 一个属性值换成这一列的数据库值（查询参数）。
+    /// Turn a property value into the database value of this column (query parameter).
     protected object? Db(string column, object? value) => Map.ToDb(column, value);
 
     protected decimal ScalarDecimal(string sql, params (string Name, object? Value)[] args) =>
@@ -355,7 +355,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
 
     protected string Table => Q;
 
-    /// 一个标量查询（聚合）：先 Flush。
+    /// A scalar query (aggregate): Flush first.
     protected object? Scalar(string sql, params (string Name, object? Value)[] args)
     {
         Flush();
@@ -408,7 +408,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
                 var kr = _children[c].RowsOf(obj, no);
                 if (SameRows(_kidRows[c][no], kr)) continue;
                 if (full && !_dirty.Contains(obj)) PgDirtyCheck.Missed(_children[c].Info.Name, no.ToString());
-                (kidChanged ??= new()).Add(c * 100_000_000 + no);   // 子表下标 + 父号
+                (kidChanged ??= new()).Add(c * 100_000_000 + no);   // Child table index + parent number
                 _kidRows[c][no] = kr;
             }
         }
@@ -451,7 +451,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         return true;
     }
 
-    /// 子行变了的父行：先删它的子行，再插新的。
+    /// A parent row whose child rows changed: delete its child rows first, then insert the new ones.
     void WriteKids(List<int> changed)
     {
         for (var c = 0; c < _children.Count; c++)
@@ -468,7 +468,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         }
     }
 
-    // 简单的两列 / 三列 / 一列整数的结果；先 Flush 再查。
+    // Results of simple two-column / three-column / one-column integers; Flush first and then query.
     protected List<(T1, T2)> Pairs<T1, T2>(string sql, (string, object?)[] args)
     {
         var res = new List<(T1, T2)>();
@@ -491,7 +491,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         return res;
     }
 
-    /// 一个整数 + 两个金额（按科目的借方、贷方发生额）。
+    /// One integer + two amounts (the debit and credit turnover per account).
     protected List<(int, decimal, decimal)> IntDecDec(string sql, params (string Name, object? Value)[] args)
     {
         var res = new List<(int, decimal, decimal)>();
@@ -525,7 +525,7 @@ public abstract class PgAppendTable<T> : IAppendTable<T>, IPgTable where T : cla
         return res;
     }
 
-    /// 取一个标量，取不到（空表）是 null。
+    /// Fetch a scalar; null if none (empty table).
     protected T2? ScalarOf<T2>(string sql, params (string Name, object? Value)[] args) where T2 : struct =>
         Scalar(sql, args) is { } v ? (T2)Convert.ChangeType(v, typeof(T2)) : null;
 }

@@ -2,7 +2,7 @@ using Ledgerline.Domain.Reporting;
 
 namespace Ledgerline.Domain.GeneralLedger;
 
-/// 往来与购销功能开关 (应收应付 + 销售采购): parts a book can leave off, from simple use (local currency, invoices straight
+/// Party and trade feature switches (receivables and payables + sales and purchases): parts a book can leave off, from simple use (local currency, invoices straight
 /// away, credit memos straight away) to the full set. Off = new use is refused; data already there stays.
 /// A feature that data still uses can't be turned off.
 public enum TradeFeature
@@ -30,7 +30,7 @@ public static class TradeFeatureText
 
     public static TradeFeature ParseFeature(string s) => FeatureSwitches.Parse<TradeFeature>(s, Text, L.T("Customers/vendors and sales/purchases"));
 
-    /// The features a level turns on. 简单: none. 标准: 多币种、付款折扣、催款、订单、价格表、退货订单. 完整: all.
+    /// The features a level turns on. Simple: none. Standard: multiple currencies, payment discounts, reminders, orders, price lists, return orders. Full: all.
     public static HashSet<TradeFeature> On(FeatureLevel l) => l switch
     {
         FeatureLevel.Simple => [],
@@ -42,7 +42,7 @@ public static class TradeFeatureText
 
 public partial class BcMaster
 {
-    /// 往来与购销功能开关: the features turned off in this book (none listed = all on).
+    /// Party and trade feature switches: the features turned off in this book (none listed = all on).
     public List<TradeFeature> TradeFeaturesOff { get; set; } = new();
     public bool TradeFeatureOn(TradeFeature f) => !TradeFeaturesOff.Contains(f);
 
@@ -62,7 +62,7 @@ public partial class BcMaster
     /// A currency other than the book's own ("" = the book's own).
     public bool IsForeign(string? currency) => !string.IsNullOrEmpty(currency) && !currency.Equals(Company.Currency, StringComparison.OrdinalIgnoreCase);
 
-    /// 多币种 off: a contact, bank account or document can only be in the book's currency.
+    /// Multiple currencies off: a contact, bank account or document can only be in the book's currency.
     public void CheckCurrency(string? currency, string what)
     {
         if (IsForeign(currency)) RequireTradeFeature(TradeFeature.MultiCurrency, L.T("{0} cannot use foreign currency {1}", what, currency));

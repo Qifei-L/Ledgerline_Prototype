@@ -3,18 +3,18 @@ using NpgsqlTypes;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-/// 一列：名字、PostgreSQL 类型（来自建表脚本，程序里不再重复写一遍）。
+/// One column: name, PostgreSQL type (from the table creation script, not written out again in the program).
 public sealed class PgColumn
 {
     public required string Name { get; init; }
     public required NpgsqlDbType DbType { get; init; }
     public bool IsArray { get; init; }
     public bool IsJson => DbType == NpgsqlDbType.Jsonb;
-    /// 参数/COPY 用的完整类型（数组列带 Array 标志）。
+    /// The full type used for parameters / COPY (array columns carry the Array flag).
     public NpgsqlDbType ParamType => IsArray ? NpgsqlDbType.Array | DbType : DbType;
 }
 
-/// 一张表的结构：列顺序和主键列，从数据库目录读出来。
+/// The structure of one table: column order and primary key columns, read from the database catalog.
 public sealed class PgTableInfo
 {
     public required string Name { get; init; }
@@ -41,15 +41,15 @@ public sealed class PgTableInfo
 
     public object?[] NewRow() => new object?[Columns.Length];
 
-    /// 主键拼成字符串，做差异比较时当字典键用。
+    /// The primary key joined into a string, used as a dictionary key for difference comparison.
     public string KeyOf(object?[] row) => Join(KeyIdx.Select(i => row[i]));
 
-    /// 一组值拼成键字符串（子表用它按"父表主键"找父行，格式和 KeyOf 一致）。
+    /// A group of values joined into a key string (used by child tables to find the parent row by "parent table primary key", in the same format as KeyOf).
     public static string Join(IEnumerable<object?> parts) =>
         string.Join('\u001f', parts.Select(p => Convert.ToString(p, System.Globalization.CultureInfo.InvariantCulture) ?? ""));
 }
 
-/// 一个 schema 里全部表的结构（所有账套 schema 的表完全一样，只读一次）。
+/// The structure of all tables in a schema (the tables of all book schemas are exactly the same, read only once).
 public sealed class PgCatalog(IReadOnlyDictionary<string, PgTableInfo> tables)
 {
     public IReadOnlyDictionary<string, PgTableInfo> Tables { get; } = tables;
@@ -99,7 +99,7 @@ public sealed class PgCatalog(IReadOnlyDictionary<string, PgTableInfo> tables)
         return new PgCatalog(tables);
     }
 
-    /// information_schema 的类型名（或数组元素的 udt 名）→ Npgsql 类型。
+    /// The type name of information_schema (or the udt name of an array element) -> Npgsql type.
     static NpgsqlDbType TypeOf(string name) => name switch
     {
         "integer" or "int4" => NpgsqlDbType.Integer,

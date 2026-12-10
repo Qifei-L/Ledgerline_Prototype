@@ -58,7 +58,7 @@ public sealed class InMemoryBcConfigStore : IBcConfigStore
     readonly object _lock = new();
     readonly Dictionary<int, BcConfigData> _books = new();
 
-#pragma warning disable CS0067 // 内存模式没有"整体换掉"的操作，事件永远不触发
+#pragma warning disable CS0067 // The in-memory mode has no "replace as a whole" operation, so the event never fires
     public event Action<int>? BookDataReplaced;
 #pragma warning restore CS0067
 

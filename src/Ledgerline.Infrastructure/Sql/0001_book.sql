@@ -1,18 +1,18 @@
--- 账套库：每个账套一个 schema（book_<小写代码>），这份脚本在每个账套的 schema 里各应用一次，表名不带 schema。
--- 开发阶段没有迁移链：要加表或列就直接改这个文件（已有的库要重建 schema）。所有语句可重复执行。
+-- Book database: one schema per book (book_<lowercase code>); this script is applied once in the schema of each book, and table names carry no schema.
+-- There is no migration chain in the development stage: to add a table or column just edit this file (an existing database must have its schema rebuilt). All statements can be run repeatedly.
 --
--- 约定：
---   * 一个集合一张表，列和 Domain 里数据类的属性一一对应（列名 = 属性名的下划线写法，程序启动时对不上会直接报错）。
---   * 主键用代码里已有的自然键（Id、No、代码）；没有自然键的表用 pos（列表里的位置）。
---   * pos 记列表顺序，读出来按它排；子表主键 = 父表主键 + pos，外键指向同 schema 的父表，删父表连带删子表。
---   * 枚举列存程序里的代码（没有代码的枚举存成员名）；简单值列表（税码 Id 等）用数组列；
---     只有保存的筛选 / 分析布局这种自由结构用 jsonb。
---   * 数量金额用不限定小数位的 numeric，保证和内存里的小数完全一样；日期用 date，带时刻的用 timestamp，UTC 时刻用 timestamptz。
---   * 总账分录、商品分录等账本分录表主要是追加；索引只建查询用的几个（单据号、科目、往来方、商品、过账日期）。
+-- Conventions:
+--   * One table per collection; the columns correspond one to one to the properties of the data class in Domain (column name = the underscore form of the property name; a mismatch at startup is reported directly).
+--   * The primary key uses the natural key already in the code (Id, No, code); a table without a natural key uses pos (the position in the list).
+--   * pos records the list order and rows are read back sorted by it; a child table's primary key = parent table primary key + pos, the foreign key points to the parent table of the same schema, and deleting a parent deletes its child rows.
+--   * Enum columns store the code used in the program (enums without a code store the member name); simple value lists (tax code Ids etc.) use array columns;
+--     only free structures such as saved filters / analysis layouts use jsonb.
+--   * Quantities and amounts use numeric without a fixed number of decimals, so they are exactly the same as the decimals in memory; dates use date, those with a time of day use timestamp, UTC instants use timestamptz.
+--   * Ledger entry tables such as G/L entries and item entries are mainly append-only; only the few indexes used by queries are built (document no., account, party, item, posting date).
 
--- 直连模式（Ledgerline:Store=direct）的设置缓存版本：写入时只要有"设置类"表发生变化（或整本重写），同一个事务里把 setup_version 加一。
--- setup_epoch 在 schema 建好时生成一次（删掉重建、改码后新建都会换），进程内的设置缓存按 (schema, epoch, setup_version) 取用。
--- 这张表不在 BookTables 登记里（不属于账本快照），也不是业务模块表（PostgresBookLifecycle 排除它）。
+-- Setup cache version of direct mode (Ledgerline:Store=direct): when a write changes a "setup" table (or rewrites the whole book), setup_version is increased by one in the same transaction.
+-- setup_epoch is generated once when the schema is created (it changes on delete and rebuild, and on creation after a code change), and the in-process setup cache is used by (schema, epoch, setup_version).
+-- This table is not registered in BookTables (it is not part of the ledger snapshot) and is not a business module table either (PostgresBookLifecycle excludes it).
 create table if not exists book_version (
     id             smallint primary key check (id = 1),
     setup_epoch    uuid not null default gen_random_uuid(),
@@ -20,16 +20,16 @@ create table if not exists book_version (
 );
 insert into book_version (id) values (1) on conflict (id) do nothing;
 
--- 直连模式：号码计数器（单据 id doc_id、交易号 last_txn、各类凭证的流水号 doc_seq:<类型>）上次留下的值。
--- 操作失败回滚后，号码已经用掉的位置不退回（和一直留在内存里的账本一样），所以失败的操作也把它们写进来；成功的操作写它们当前的值。
--- 载入时和从分录算出来的值取较大者。这张表不在 BookTables 登记里，也不是业务模块表（PostgresBookLifecycle 排除它）。
+-- Direct mode: the values the number counters (document id doc_id, transaction no. last_txn, the running numbers of each kind of voucher doc_seq:<kind>) left last time.
+-- After a failed operation is rolled back, the positions of numbers already used are not given back (like a ledger that stays in memory), so failed operations also write them in; a successful operation writes their current values.
+-- When loading, the larger of this and the value computed from the entries is taken. This table is not registered in BookTables and is not a business module table either (PostgresBookLifecycle excludes it).
 create table if not exists book_counter (
     name   text primary key,
     value  integer not null
 );
 
 -- ===================================================================================================
--- 一、单行表：账本的设置（id 固定为 1）
+-- 1. Single-row tables: ledger settings (id fixed to 1)
 -- ===================================================================================================
 
 create table if not exists book_setting (
@@ -102,7 +102,7 @@ create table if not exists prepayment_setup (
 );
 
 -- ===================================================================================================
--- 二、主数据
+-- 2. Master data
 -- ===================================================================================================
 
 create table if not exists account (
@@ -110,7 +110,7 @@ create table if not exists account (
 );
 create index if not exists account_code_ix on account (code);
 
--- 过账组 / 查找代码：一个集合一张表，列一样
+-- Posting groups / lookup codes: one table per collection, with the same columns
 create table if not exists gen_bus_group (id integer primary key, pos integer not null, code text, description text);
 create table if not exists gen_prod_group (id integer primary key, pos integer not null, code text, description text);
 create table if not exists inv_group (id integer primary key, pos integer not null, code text, description text);
@@ -176,7 +176,7 @@ create table if not exists contact_dim_rule (
     primary key (contact_id, pos)
 );
 
--- 客户侧 / 供应商侧（pos 0 = 客户，1 = 供应商）
+-- Customer side / vendor side (pos 0 = customer, 1 = vendor)
 create table if not exists contact_side (
     contact_id integer not null references contact (id) on delete cascade, pos integer not null,
     no text, blocked text, person_code text, responsibility_center text, bill_pay_to_no text, prices_including_vat boolean,
@@ -344,7 +344,7 @@ create table if not exists parallel_currency (
     rounding_gain_account_id integer, rounding_loss_account_id integer
 );
 
--- 递延（BC: Deferrals）：模板、科目的默认模板、已过账单据的递延计划（每期一行）。
+-- Deferrals (BC: Deferrals): templates, the default template of accounts, and the deferral schedules of posted documents (one row per period).
 create table if not exists deferral_template (
     id integer primary key, pos integer not null, code text, description text, account_id integer, periods integer, start text
 );
@@ -364,7 +364,7 @@ create table if not exists deferral_schedule_period (
 );
 
 -- ===================================================================================================
--- 三、财务报表定义、保存的视图
+-- 3. Financial report definitions, saved views
 -- ===================================================================================================
 
 create table if not exists fin_row_def (name text primary key, pos integer not null, description text);
@@ -392,13 +392,13 @@ create table if not exists fin_report (
 
 create table if not exists saved_view (
     page text not null, name text not null, pos integer not null,
-    filters jsonb,      -- 页面存的筛选条件，键值各页面不同
+    filters jsonb,      -- filters stored by the page; the keys and values differ per page
     primary key (page, name)
 );
 
 create table if not exists saved_analysis (
     page text not null, name text not null, pos integer not null,
-    layout jsonb,       -- 分析布局：行、列、取值、筛选，结构自由
+    layout jsonb,       -- analysis layout: rows, columns, values, filters; free structure
     primary key (page, name)
 );
 
@@ -417,7 +417,7 @@ create table if not exists budget_entry (
 );
 
 -- ===================================================================================================
--- 四、单据（过账用的 GlDoc）及其行
+-- 4. Documents (GlDoc used for posting) and their lines
 -- ===================================================================================================
 
 create table if not exists gl_doc (
@@ -427,8 +427,8 @@ create table if not exists gl_doc (
     correction boolean, vat_date date, document_date date, currency text, rate numeric, entered_rate numeric,
     prices_include_tax boolean, salesperson text, ship_to jsonb, bill_to jsonb, payment_terms text, due_date date,
     pmt_disc_date date, pmt_disc_pct numeric, ext_doc_no text, original_doc_no text, comment text,
-    parallel_rates jsonb,   -- 单据上手填的平行币种汇率：{币种: 汇率}，没有 = 空
-    gen_bus text, party_group text   -- 单据上改的一般业务过账组、客户 / 供应商过账组（空 = 往来方卡片上的）
+    parallel_rates jsonb,   -- parallel currency rates typed on the document: {currency: rate}, none = empty
+    gen_bus text, party_group text   -- general business posting group, customer / vendor posting group changed on the document (empty = the party card's)
 );
 create index if not exists gl_doc_no_ix on gl_doc (no);
 create index if not exists gl_doc_date_ix on gl_doc (date);
@@ -462,7 +462,7 @@ create table if not exists gl_line_charge_assign (
 create index if not exists gl_line_charge_assign_ile_ix on gl_line_charge_assign (ile_no);
 
 -- ===================================================================================================
--- 五、分录和登记（追加为主）
+-- 5. Entries and registers (mainly append-only)
 -- ===================================================================================================
 
 create table if not exists gl_entry (
@@ -487,7 +487,7 @@ create index if not exists gl_entry_project_ix on gl_entry (project) where proje
 create index if not exists gl_entry_closing_ix on gl_entry (date) where closing;
 create index if not exists gl_entry_nodoc_ix on gl_entry (no) where doc_id = 0;
 
--- 平行币种金额：每个平行币种槽位一行
+-- Parallel currency amounts: one row per parallel currency slot
 create table if not exists gl_entry_parallel (
     entry_no integer not null references gl_entry (no) on delete cascade, slot integer not null, pos integer not null,
     amount numeric,
@@ -534,7 +534,7 @@ create table if not exists vat_entry (
     real_non_deductible boolean, unrealized_entry_no integer, paid_with text, cv_application_no integer, closed boolean,
     closed_by_no integer, reversed boolean, reversed_by_no integer, reversal_of_no integer,
     currency text, base_fcy numeric, amount_fcy numeric, non_deductible_fcy numeric,
-    par_base jsonb, par_amount jsonb, par_non_deductible jsonb   -- 平行币种金额：{槽位: 金额}，没有 = 空
+    par_base jsonb, par_amount jsonb, par_non_deductible jsonb   -- parallel currency amounts: {slot: amount}, none = empty
 );
 create index if not exists vat_entry_date_ix on vat_entry (posting_date);
 create index if not exists vat_entry_doc_ix on vat_entry (doc_no);
@@ -571,7 +571,7 @@ create table if not exists cv_entry (
     max_payment_tolerance numeric, open boolean, closed_by_no integer, closed_at timestamp, closed_by_amount numeric,
     account_id integer, posting_group text, transaction_no integer, register_no integer, last_reminder_level integer,
     last_reminder_due date, last_fin_charge_date date, reversed boolean, reversal_of_no integer,
-    primary key (side, no)      -- 客户和供应商各自从 1 编号，所以键带上 side
+    primary key (side, no)      -- customers and vendors are each numbered from 1, so the key carries side
 );
 create index if not exists cv_entry_contact_ix on cv_entry (contact_id, side);
 create index if not exists cv_entry_doc_ix on cv_entry (doc_no);
@@ -622,7 +622,7 @@ create table if not exists bank_rec_line (
     primary key (rec_pos, pos)
 );
 
--- 催款单、财务费用通知单：同一个类，两个集合，各一对表
+-- Reminders and finance charge memos: the same class, two collections, one pair of tables each
 create table if not exists reminder_doc (
     no text primary key, pos integer not null, fin_charge boolean, contact_id integer, currency text, posting_date date,
     document_date date, due_date date, terms text, level integer, issued boolean, issued_no text, entry_no integer
@@ -652,7 +652,7 @@ create table if not exists exch_adj_register (
 );
 
 -- ===================================================================================================
--- 六、业务单据和草稿
+-- 6. Business documents and drafts
 -- ===================================================================================================
 
 create table if not exists application_doc (
@@ -871,7 +871,7 @@ create table if not exists price_line (
     min_qty numeric, unit_price numeric, start_date date, end_date date
 );
 
--- 行表（单据、草稿、订单）的查询形状用的索引（直连模式）
+-- Indexes for the query shapes of row tables (documents, drafts, orders) (direct mode)
 create index if not exists gl_doc_nolower_ix on gl_doc (lower(no));
 create index if not exists gl_doc_posted_ix on gl_doc (kind, date) where posted;
 create index if not exists gl_doc_applies_ix on gl_doc (applies_to_doc_id) where applies_to_doc_id <> 0;
@@ -916,12 +916,12 @@ create index if not exists return_fulfillment_doc_ix on return_fulfillment_ref (
 
 
 -- ===================================================================================================
--- 二、业务模块表（原来各 InMemory*Store 里的数据）：银行对账、文件、固定资产、编号与审批、生产、售后、项目与资源、高级购销、仓库。
--- 这些表的 id 是全库唯一的（计数器在 mgmt.module_counter 里），所以"只给 id、不给账套"的查找可以逐个账套 schema 找。
--- 每个对象一行，带 book_id（账套登记里的 id）；子列表在子表里，主键 = 父表主键 + pos，删父行连带删子行。
+-- 2. Business module tables (the data that was in each InMemory*Store): bank reconciliation, files, fixed assets, numbering and approval, manufacturing, after-sales service, projects and resources, advanced trade, warehouse.
+-- The ids of these tables are unique across the database (the counter is in mgmt.module_counter), so lookups that "give only an id, not a book" can search the book schemas one by one.
+-- One row per object, with book_id (the id in the book registry); child lists are in child tables, primary key = parent table primary key + pos, and deleting a parent row deletes its child rows.
 -- ===================================================================================================
 
--- ---------- 银行对账单导入、自动配款 ----------
+-- ---------- Bank statement import, automatic matching ----------
 
 create table if not exists bank_import_batch (
     id integer primary key, book_id integer not null, bank_account_code text, format text, file_name text,
@@ -960,7 +960,7 @@ create table if not exists payment_match_proposal (
     primary key (session_id, pos)
 );
 
--- ---------- 文件中心、单据历史 ----------
+-- ---------- File center, document history ----------
 
 create table if not exists file_attachment (
     id integer primary key, book_id integer not null, file_name text, content_type text, size_bytes bigint, sha256 text,
@@ -970,19 +970,19 @@ create table if not exists file_attachment (
 create index if not exists file_attachment_book_ix on file_attachment (book_id, sha256);
 create index if not exists file_attachment_key_ix on file_attachment (storage_key);
 
--- 文件内容（键 = book-<账套 id>/<sha256>）
+-- File content (key = book-<book id>/<sha256>)
 create table if not exists file_blob (
     storage_key text primary key, content bytea not null
 );
 
--- snapshot_json 存程序给的原文（不动键序和空白），所以用 text，不用 jsonb。
+-- snapshot_json stores the original text given by the program (key order and whitespace untouched), so it uses text, not jsonb.
 create table if not exists document_archive (
     id integer primary key, book_id integer not null, doc_type text, doc_no text, version integer, snapshot_json text,
     archived_by_user_id integer, archived_by_name text, archived_at_utc timestamptz, reason text
 );
 create index if not exists document_archive_book_ix on document_archive (book_id, doc_type, doc_no);
 
--- ---------- 固定资产 ----------
+-- ---------- Fixed assets ----------
 
 create table if not exists fa_asset (
     id integer primary key, book_id integer not null, code text, name text, class_code text, subclass_code text,
@@ -1017,7 +1017,7 @@ create table if not exists fa_insurance_policy (
 );
 create index if not exists fa_insurance_policy_book_ix on fa_insurance_policy (book_id, policy_no);
 
--- ---------- 编号规则 ----------
+-- ---------- Numbering rules ----------
 
 create table if not exists no_series (
     id integer primary key, book_id integer not null, code text, name text, default_nos boolean, manual_nos boolean
@@ -1031,14 +1031,14 @@ create table if not exists no_series_line (
     primary key (series_id, pos)
 );
 
--- 已用过的编号（series_code 存大写；同一系列里编号不分大小写，重复的忽略）
+-- Numbers already used (series_code is stored in upper case; within one series numbers are case-insensitive, and duplicates are ignored)
 create table if not exists no_series_used_number (
     book_id integer not null, series_code text not null, number text not null,
     primary key (book_id, series_code, number)
 );
 create unique index if not exists no_series_used_number_ci_uq on no_series_used_number (book_id, series_code, lower(number));
 
--- ---------- 审批 ----------
+-- ---------- Approval ----------
 
 create table if not exists approval_rule (
     id integer primary key, book_id integer not null, name text, doc_type text, min_amount numeric, max_amount numeric,
@@ -1066,7 +1066,7 @@ create table if not exists approval_entry (
     primary key (request_id, pos)
 );
 
--- ---------- 生产（BOM、工作中心、工艺路线、生产订单、委外） ----------
+-- ---------- Manufacturing (BOM, work centers, routings, production orders, subcontracting) ----------
 
 create table if not exists production_bom (
     id integer primary key, book_id integer not null, code text, version text, parent_item_code text, status text,
@@ -1112,7 +1112,7 @@ create table if not exists subcontract_order (
 );
 create index if not exists subcontract_order_book_ix on subcontract_order (book_id, no);
 
--- ---------- 售后服务 ----------
+-- ---------- After-sales service ----------
 
 create table if not exists service_item (
     id integer primary key, book_id integer not null, code text, name text, serial_no text, item_code text, customer_code text,
@@ -1151,7 +1151,7 @@ create table if not exists service_order_line (
     primary key (order_id, pos)
 );
 
--- ---------- 项目与资源 ----------
+-- ---------- Projects and resources ----------
 
 create table if not exists resource_master (
     id integer primary key, book_id integer not null, code text, name text, type text, base_uom text, direct_unit_cost numeric,
@@ -1193,7 +1193,7 @@ create table if not exists project_wip_entry (
 );
 create index if not exists project_wip_entry_book_ix on project_wip_entry (book_id, project_id);
 
--- ---------- 高级购销（框架订单、请购、直运、阶梯价、撤销记录） ----------
+-- ---------- Advanced trade (blanket orders, purchase requisitions, drop shipment, tiered prices, undo records) ----------
 
 create table if not exists blanket_order (
     id integer primary key, book_id integer not null, side text, no text, contact_code text, currency text, valid_from date,
@@ -1243,7 +1243,7 @@ create table if not exists fulfillment_undo (
 );
 create index if not exists fulfillment_undo_book_ix on fulfillment_undo (book_id, order_no);
 
--- ---------- 仓库（库位、库位内容、作业、调拨单、存货重估） ----------
+-- ---------- Warehouse (bins, bin contents, operations, transfer orders, inventory revaluation) ----------
 
 create table if not exists warehouse_bin (
     id integer primary key, book_id integer not null, location_code text, code text, name text, zone_type text,
@@ -1251,7 +1251,7 @@ create table if not exists warehouse_bin (
 );
 create index if not exists warehouse_bin_book_ix on warehouse_bin (book_id, location_code, code);
 
--- lot_key = 批号去空格转大写（没有批号为空串），是内容的唯一键；lot_no 存原样。
+-- lot_key = lot number with spaces removed and upper-cased (empty string when there is no lot), the unique key of the content; lot_no stores it as given.
 create table if not exists bin_content (
     book_id integer not null, location_code text not null, bin_code text not null, item_code text not null,
     lot_key text not null, lot_no text, qty numeric, updated_at_utc timestamptz,
@@ -1290,8 +1290,8 @@ create table if not exists inventory_revaluation (
 );
 create index if not exists inventory_revaluation_book_ix on inventory_revaluation (book_id, item_code);
 
--- ---------- 设置类：邮件场景、阶梯价与价格行的对应、BC 设置（维度、过账窗口、计量单位、变体） ----------
--- 这几张表都是"设置"，复制账套不带交易时也要带（见 PostgresBookLifecycle.SetupTables）。
+-- ---------- Setup tables: mail scenarios, mapping of tiered prices to price lines, BC setup (dimensions, posting window, units of measure, variants) ----------
+-- These tables are all "setup", and are also copied when a book is copied without transactions (see PostgresBookLifecycle.SetupTables).
 
 create table if not exists email_scenario (
     book_id integer not null, scenario text not null, account_code text, subject_template text, body_template text,
@@ -1299,12 +1299,12 @@ create table if not exists email_scenario (
     primary key (book_id, scenario)
 );
 
--- 阶梯价规则 → 它同步出来的价格行（账本里 PriceLine 的 Id）；复制账套时 rule_id 跟着阶梯价规则平移。
+-- Tiered price rule -> the price lines it synchronized (the Id of PriceLine in the ledger); when a book is copied rule_id is shifted along with the tiered price rules.
 create table if not exists tiered_price_rule_link (
     rule_id integer primary key, book_id integer not null, price_line_id integer not null
 );
 
--- BC 设置的"用到哪了"：有这一行 = 这个账套的 BC 设置已经初始化过（删光了也不再补种子）；四个 next_* 是各表下一个 id。
+-- The "where it is used" of BC setup: having this row = this book's BC setup has been initialized (it is not seeded again even if everything was deleted); the four next_* are the next id of each table.
 create table if not exists bc_config_state (
     book_id integer primary key, next_default_dim_id integer not null, next_combination_id integer not null,
     next_uom_id integer not null, next_variant_id integer not null

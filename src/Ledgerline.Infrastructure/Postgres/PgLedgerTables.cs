@@ -4,19 +4,19 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-// 账本分录类大表的数据库实现（直连模式）。每个查询形状一条带索引的 SQL，见各表的注释和 0001_book.sql 里的索引。
+// The database implementation (direct mode) of the big ledger entry tables. One indexed SQL statement per query shape; see the comments of each table and the indexes in 0001_book.sql.
 
-/// 过账登记簿（gl_register，主键 no）。
+/// Posting register (gl_register, primary key no).
 public sealed class PgRegisterTable(PgOpContext ctx) : PgAppendTable<GlRegister>(ctx, "gl_register", r => r.No), IRegisterTable
 {
     public GlRegister Get(int no) => GetOrThrow(no);
 
-    /// where source_code = $1 order by no（索引 gl_register_source_ix）。
+    /// where source_code = $1 order by no (index gl_register_source_ix).
     public IReadOnlyList<GlRegister> OfSource(string sourceCode) =>
         Query("where source_code = @c", null, ("c", sourceCode));
 }
 
-/// 汇率重估登记（exch_adj_register，主键 no）。
+/// Exchange rate adjustment register (exch_adj_register, primary key no).
 public sealed class PgExchAdjTable(PgOpContext ctx) : PgAppendTable<ExchAdjRegister>(ctx, "exch_adj_register", r => r.No), IExchAdjTable
 {
     public IReadOnlyList<ExchAdjRegister> OfEndDate(DateTime endDate) => Query("where end_date = @d", null, ("d", endDate));
@@ -28,7 +28,7 @@ public sealed class PgExchAdjTable(PgOpContext ctx) : PgAppendTable<ExchAdjRegis
             ("d", endDate), ("s", slot), ("t", accountType), ("g", group), ("c", currency), ("a", accountId))?.AdjustedAmount ?? 0;
 }
 
-/// 预提所得税分录（wht_entry，主键 no）。
+/// Withholding entry (wht_entry, primary key no).
 public sealed class PgWhtTable(PgOpContext ctx) : PgAppendTable<WhtEntry>(ctx, "wht_entry", r => r.No), IWhtTable
 {
     public IReadOnlyList<WhtEntry> OfDocNo(string docNo) => Query("where doc_no = @n", null, ("n", docNo));
@@ -49,7 +49,7 @@ public sealed class PgWhtTable(PgOpContext ctx) : PgAppendTable<WhtEntry>(ctx, "
     public DateTime? MaxDate() => Scalar($"select max(date) from {Table}") is { } d ? Convert.ToDateTime(d) : null;
 }
 
-/// 增值税分录（vat_entry，主键 no）。
+/// VAT entry (vat_entry, primary key no).
 public sealed class PgVatTable(PgOpContext ctx) : PgAppendTable<VatEntry>(ctx, "vat_entry", r => r.No), IVatTable
 {
     public VatEntry Get(int no) => GetOrThrow(no);
@@ -75,7 +75,7 @@ public sealed class PgVatTable(PgOpContext ctx) : PgAppendTable<VatEntry>(ctx, "
     public int CountOfTax(int taxId) => ScalarInt($"select count(*) from {Table} where tax_id = @t", ("t", taxId));
 }
 
-/// 银行分类账分录（bank_entry，主键 no）。
+/// Bank ledger entry (bank_entry, primary key no).
 public sealed class PgBankEntryTable(PgOpContext ctx) : PgAppendTable<BankEntry>(ctx, "bank_entry", r => r.No), IBankEntryTable
 {
     public BankEntry Get(int no) => GetOrThrow(no);
@@ -104,7 +104,7 @@ public sealed class PgBankEntryTable(PgOpContext ctx) : PgAppendTable<BankEntry>
     public decimal CashBalanceLcy() => ScalarDecimal($"select coalesce(sum(amount_lcy), 0) from {Table} where not coalesce(reversed, false)");
 }
 
-/// where 条件的拼法：只加给了值的条件。
+/// How the where condition is built: only the conditions that were given a value are added.
 sealed class Conds
 {
     readonly List<string> _where = new();
@@ -129,7 +129,7 @@ sealed class Conds
     public (string, object?)[] Args => _args.ToArray();
 }
 
-/// 商品分类账（ile，主键 no）。索引：ile_item_ix (item_id, date)、ile_doc_ix (doc_id)、ile_docno_ix、ile_apply_ix、ile_loc_ix。
+/// Item ledger (ile, primary key no). Indexes: ile_item_ix (item_id, date), ile_doc_ix (doc_id), ile_docno_ix, ile_apply_ix, ile_loc_ix.
 public sealed class PgIleTable(PgOpContext ctx) : PgAppendTable<Ile>(ctx, "ile", r => r.No), IIleTable
 {
     public Ile Get(int no) => GetOrThrow(no);
@@ -204,7 +204,7 @@ public sealed class PgIleTable(PgOpContext ctx) : PgAppendTable<Ile>(ctx, "ile",
     public List<int> InterimAccounts() => Ints($"select interim_account_id from {Table} group by interim_account_id order by min(no)");
 }
 
-/// 价值分录（value_entry，主键 no）。索引：value_entry_ile_ix、value_entry_item_ix、value_entry_docno_ix、value_entry_charge_ix。
+/// Value entry (value_entry, primary key no). Indexes: value_entry_ile_ix, value_entry_item_ix, value_entry_docno_ix, value_entry_charge_ix.
 public sealed class PgValueTable(PgOpContext ctx) : PgAppendTable<ValueEntry>(ctx, "value_entry", r => r.No), IValueTable
 {
     public ValueEntry Get(int no) => GetOrThrow(no);
@@ -260,7 +260,7 @@ public sealed class PgValueTable(PgOpContext ctx) : PgAppendTable<ValueEntry>(ct
         var where = c.Where;
         if (ileNos != null && orDocNo != null)
         {
-            // (ile_no = any(p0) or doc_no = @@) 里的第二个占位符单独给值
+            // The second placeholder in (ile_no = any(p0) or doc_no = @@) is given its value separately
             where = where.Replace("doc_no = @p0)", "doc_no = @pdoc)");
             args.Add(("pdoc", orDocNo));
         }
@@ -271,7 +271,7 @@ public sealed class PgValueTable(PgOpContext ctx) : PgAppendTable<ValueEntry>(ct
     public (Dictionary<int, decimal> Cost, Dictionary<int, decimal> Expected, Dictionary<int, decimal> Invoiced) SumsByIle(ICollection<int> ileNos)
     {
         var l = ileNos.ToArray();
-        // 键的出现顺序、「有一条不为 0 就有这个键（合计可以是 0）」都和内存实现一致。
+        // The order in which keys appear, and "a key exists if one is not 0 (the total may be 0)", are both the same as the in-memory implementation.
         var a = IntDecDec($"select ile_no, coalesce(sum(amount), 0), 0 from {Table} where ile_no = any(@l) group by ile_no order by min(no)", ("l", l));
         var b = IntDecDec($"select ile_no, coalesce(sum(expected_amount), 0), 0 from {Table} where ile_no = any(@l) and coalesce(expected_amount, 0) <> 0 group by ile_no order by min(no)", ("l", l));
         var d = IntDecDec($"select ile_no, coalesce(sum(invoiced_qty), 0), 0 from {Table} where ile_no = any(@l) and coalesce(invoiced_qty, 0) <> 0 group by ile_no order by min(no)", ("l", l));
@@ -301,10 +301,10 @@ public sealed class PgValueTable(PgOpContext ctx) : PgAppendTable<ValueEntry>(ct
             .ToDictionary(x => (x.Item1, x.Item2), x => x.Item3);
 }
 
-/// 总账分录（gl_entry，主键 no）+ 平行币种金额子表（gl_entry_parallel）。
-/// 索引：gl_entry_account_ix (account_id, date)、gl_entry_doc_ix (doc_id)、gl_entry_docno_ix (doc_no)、gl_entry_docno_lower_ix (lower(doc_no))、
-/// gl_entry_txn_ix (transaction_no)、gl_entry_register_ix (register_no)、gl_entry_date_ix (date)、gl_entry_source_ix (source_code)、
-/// gl_entry_reason_ix (reason_code)、gl_entry_dept_ix (dept)、gl_entry_project_ix (project)、gl_entry_closing_ix (date) where closing。
+/// G/L entry (gl_entry, primary key no) + parallel currency amount child table (gl_entry_parallel).
+/// Indexes: gl_entry_account_ix (account_id, date), gl_entry_doc_ix (doc_id), gl_entry_docno_ix (doc_no), gl_entry_docno_lower_ix (lower(doc_no)),
+/// gl_entry_txn_ix (transaction_no), gl_entry_register_ix (register_no), gl_entry_date_ix (date), gl_entry_source_ix (source_code),
+/// gl_entry_reason_ix (reason_code), gl_entry_dept_ix (dept), gl_entry_project_ix (project), gl_entry_closing_ix (date) where closing.
 public sealed class PgEntryTable : PgAppendTable<GlEntry>, IEntryTable
 {
     public PgEntryTable(PgOpContext ctx) : base(ctx, "gl_entry", r => r.No, skip: [nameof(GlEntry.Parallel)])
@@ -318,7 +318,7 @@ public sealed class PgEntryTable : PgAppendTable<GlEntry>, IEntryTable
     public IReadOnlyList<GlEntry> OfDocNo(string docNo) => Query("where doc_no = @n", null, ("n", docNo));
     public IReadOnlyList<GlEntry> OfTransaction(int transactionNo) => Query("where transaction_no = @t", null, ("t", transactionNo));
     public IReadOnlyList<GlEntry> OfRegisterNo(int registerNo) => Query("where register_no = @r", null, ("r", registerNo));
-    /// 和内存实现一样：跳过 max(0, from-1) 行，取 max(0, to-from+1) 行（from 小于 1 时多取几行）。
+    /// Same as the in-memory implementation: skip max(0, from-1) rows and take max(0, to-from+1) rows (a few more rows are taken when from is below 1).
     public IReadOnlyList<GlEntry> RangeByNo(int fromNo, int toNo)
     {
         var skip = Math.Max(0, fromNo - 1);
@@ -426,9 +426,9 @@ public sealed class PgEntryTable : PgAppendTable<GlEntry>, IEntryTable
         ScalarInt($"select count(*) from {Table} where {(reason ? "reason_code" : "source_code")} = @c", ("c", code));
 }
 
-/// 客户 / 供应商分类账分录（cv_entry）。号在每一方各自编（主键 side + no），所以"位置"用 pos 列（号 = pos + 1）：
-/// Count / After / TrimTo 是按位置；Find(side, no) 先查身份表（一方 + 号）再查库。索引：cv_entry_pos_ix (pos)、cv_entry_side_ix (side, pos)、
-/// cv_entry_contact_ix (contact_id, side)、cv_entry_doc_ix (doc_no)、cv_entry_txn_ix (transaction_no)、cv_entry_open_ix (contact_id) where open。
+/// Customer / vendor ledger entry (cv_entry). The number is numbered on each side separately (primary key side + no), so the "position" uses the pos column (number = pos + 1):
+/// Count / After / TrimTo work by position; Find(side, no) looks in the identity table (side + number) first and then in the database. Indexes: cv_entry_pos_ix (pos), cv_entry_side_ix (side, pos),
+/// cv_entry_contact_ix (contact_id, side), cv_entry_doc_ix (doc_no), cv_entry_txn_ix (transaction_no), cv_entry_open_ix (contact_id) where open.
 public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable, ICvPartyStats, ICvOpenAt
 {
     readonly Dictionary<CvEntry, int> _pos;
@@ -494,7 +494,7 @@ public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable, ICvPartyStats,
             "side, no", ("d", key), ("sc", Db("side", CvSide.Customer)), ("sv", Db("side", CvSide.Vendor)), ("cu", customers), ("ve", vendors),
             ("cur", currencies?.ToArray()));
 
-    /// 账龄用：截至 asOf 还有余额的分录和余额。明细分录按分录汇总（索引 dtl_entry_entry_ix），再按号取这些分录；不读已结清的分录。
+    /// For aging: entries that still have a balance as of asOf, and the balances. The detailed entries are summed by entry (index dtl_entry_entry_ix), then those entries are fetched by number; settled entries are not read.
     public List<(CvEntry Entry, decimal Rem, decimal RemLcy)> OpenAt(CvSide side, DateTime asOf)
     {
         Ctx.FlushAll();
@@ -511,8 +511,8 @@ public sealed class PgCvTable : PgAppendTable<CvEntry>, ICvTable, ICvPartyStats,
         return entries.Select(e => (e, sums[e.No].Rem, sums[e.No].RemLcy)).ToList();
     }
 
-    /// 全部往来方的统计，一条 SQL：每条分录的明细分录先按分录汇总（截至 asOf 的金额、本位币金额、本年的付款折扣），再按往来方汇总；
-    /// 最后一笔付款另取一条。口径和 CvLedger.Stats 一样（未冲销 = 没标冲销也不是冲销分录；余额包括冲销了的分录）。
+    /// Statistics of all parties in one SQL: the detailed entries of each entry are first summed by entry (amount as of asOf, LCY amount, this year's payment discount), then summed by party;
+    /// the last payment is fetched separately. The basis is the same as CvLedger.Stats (not reversed = not marked as reversed and not a reversal entry; the balance includes reversed entries).
     public Dictionary<int, CvPartyStats> PartyStats(CvSide side, DateTime asOf, ICollection<int>? contactIds)
     {
         Ctx.FlushAll();
@@ -542,7 +542,7 @@ where e.side = @s{partyFilter} group by e.contact_id";
             cmd.Parameters.AddWithValue("s", Db("side", side)!);
             cmd.Parameters.AddWithValue("a", asOf);
             cmd.Parameters.AddWithValue("y", year);
-            cmd.Parameters.AddWithValue("disc", nameof(DtlType.PaymentDiscount));   // dtl_entry.type 存的是枚举名
+            cmd.Parameters.AddWithValue("disc", nameof(DtlType.PaymentDiscount));   // dtl_entry.type stores the enum name
             cmd.Parameters.AddWithValue("inv", Db("doc_type", CvDocType.Invoice)!);
             cmd.Parameters.AddWithValue("pay", Db("doc_type", CvDocType.Payment)!);
             if (contactIds != null) cmd.Parameters.AddWithValue("ids", contactIds.ToArray());
@@ -572,8 +572,8 @@ where e.side = @s and {es} and e.doc_type = @pay and e.date <= @a{partyFilter} o
     }
 }
 
-/// 明细客户 / 供应商分类账分录（dtl_entry，No = 位置，客户和供应商共用）+ 平行币种子表（dtl_entry_parallel）。
-/// 索引：dtl_entry_no_ix (no)、dtl_entry_entry_ix (side, entry_no)、dtl_entry_application_ix (application_no)、dtl_entry_party_ix (side, contact_id)。
+/// Detailed Cust. / Vend. Ledger Entry (dtl_entry, No = position, shared by customers and vendors) + parallel currency child table (dtl_entry_parallel).
+/// Indexes: dtl_entry_no_ix (no), dtl_entry_entry_ix (side, entry_no), dtl_entry_application_ix (application_no), dtl_entry_party_ix (side, contact_id).
 public sealed class PgDtlTable : PgAppendTable<DtlEntry>, IDtlTable
 {
     public PgDtlTable(PgOpContext ctx) : base(ctx, "dtl_entry", r => r.No, skip: [nameof(DtlEntry.Parallel)])
@@ -603,7 +603,7 @@ public sealed class PgDtlTable : PgAppendTable<DtlEntry>, IDtlTable
             [("s", Db("side", side)), ("e", entryNo), ("t", Db("type", DtlType.Application))]).ToDictionary(x => x.Item1, x => x.Item2);
 }
 
-/// 更改日志（change_log，主键 no，只追加）。M.ChangeLog 在直连操作里换成它（载入后换，见 DirectBookStore）。
+/// Change log (change_log, primary key no, append-only). M.ChangeLog is replaced by it in a direct-mode operation (replaced after loading, see DirectBookStore).
 public sealed class PgChangeLogTable(PgOpContext ctx) : PgAppendTable<ChangeLogEntry>(ctx, "change_log", r => r.No), IChangeLogTable, IRowScan
 {
     public int NextNo() => Count + 1;
@@ -619,7 +619,7 @@ public sealed class PgChangeLogTable(PgOpContext ctx) : PgAppendTable<ChangeLogE
     }
 }
 
-/// 用户过账时间登记（time_register，主键 pos；行没有自己的号，位置 = 号，pos + 1）。过账时原地更新 LastAt、Postings。
+/// User posting time register (time_register, primary key pos; a row has no number of its own, position = number, pos + 1). LastAt and Postings are updated in place at posting.
 public sealed class PgTimeRegisterTable : PgAppendTable<TimeRegisterEntry>, ITimeRegisterTable, IRowScan
 {
     readonly Dictionary<TimeRegisterEntry, int> _pos;

@@ -10,7 +10,7 @@ namespace Ledgerline.Infrastructure.Ai;
 
 /// Configurable LLM client adapter (ported from Rust crates/infra/llm).
 /// Reads Ai:Endpoint / Ai:ApiKey / Ai:Model / Ai:Provider from IConfiguration.
-/// 只在配了 Ai:Endpoint 和 Ai:ApiKey 时注册；没配时用应用层的 LocalDevLlmClient。
+/// Registered only when Ai:Endpoint and Ai:ApiKey are configured; when not configured the application layer's LocalDevLlmClient is used.
 public sealed class ConfigurableLlmClient : ILlmClient, IDisposable
 {
     readonly string? _endpoint;

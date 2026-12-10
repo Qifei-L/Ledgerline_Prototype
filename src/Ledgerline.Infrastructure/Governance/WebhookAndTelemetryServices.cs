@@ -32,7 +32,7 @@ public sealed class InMemoryWebhookService : IWebhookService, IDisposable
     };
 
     readonly object _lock = new();
-    /// 订阅和投递记录存放处：默认在内存里；postgres 模式换成管理库的表。
+    /// Where subscriptions and delivery records are kept: in memory by default; in postgres mode replaced by tables of the management database.
     readonly IWebhookStore _store;
 
     readonly HttpClient _httpClient;
@@ -554,7 +554,7 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
     int _inFlight;
     long _nextSlowId;
 
-    /// 状态存放处：请求路径只更新内存；启动时读一次，之后由后台定时（TelemetryFlushWorker）调 Flush 整份写回去。
+    /// Where the state is kept: the request path only updates memory; it is read once at startup, and after that the background timer (TelemetryFlushWorker) calls Flush to write the whole thing back.
     readonly ITelemetryStore _store;
     readonly ILogger<InMemoryTelemetryCollector>? _logger;
     readonly object _flushLock = new();
@@ -579,7 +579,7 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
         }
     }
 
-    /// 时间取到微秒：数据库的 timestamptz 只有微秒，这样存回再读出来和内存里的一模一样。
+    /// Time is taken to the microsecond: the database's timestamptz only has microseconds, so what is stored and read back is exactly the same as in memory.
     static DateTime NowUtc() => new(DateTime.UtcNow.Ticks / 10 * 10, DateTimeKind.Utc);
 
     public void RecordRequest(string method, string route, int statusCode, double durationMs, string? errorDetail = null)
@@ -712,8 +712,8 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
         }
     }
 
-    /// 把当前状态写进存放处（存放处不落地时什么都不做）。距上次保存没有新的请求 / 操作就跳过；
-    /// 写失败只记日志，下一轮再试，不往外抛——它从来不在请求路径上跑。
+    /// Write the current state to the store (when the store does not persist, nothing is done). If there has been no new request / operation since the last save it is skipped;
+    /// a failed write is only logged and tried again in the next round, never thrown outward - it never runs on the request path.
     public void Flush()
     {
         if (!_store.IsPersistent) return;
@@ -734,7 +734,7 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
         }
     }
 
-    /// 当前全部状态的一份副本（每个路由、慢操作环各自在自己的锁里读，不挡请求）。
+    /// A copy of the whole current state (each route and the slow-operation ring are read under their own lock, without blocking requests).
     TelemetryState Snapshot()
     {
         var routes = _buckets.Select(kv => kv.Value.Export(kv.Key)).ToList();
@@ -761,11 +761,11 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
             slowOps);
     }
 
-    /// 判断"自上次保存以来有没有变过"用的指纹：开始时间、总数、慢操作编号、各路由累计次数之和。
+    /// The fingerprint used to judge "whether it has changed since the last save": start time, total, slow operation number, sum of the accumulated counts of all routes.
     static string Signature(TelemetryState s) =>
         $"{s.StartedAtUtc.Ticks}|{s.TotalRequests}|{s.TotalErrors}|{s.NextSlowId}|{s.Routes.Count}|{s.Routes.Sum(r => r.TotalCount)}|{s.SlowOperations.Count}";
 
-    /// 启动时把读回来的状态装进内存（只在构造时调，那时还没有请求）。
+    /// At startup load the state read back into memory (only called in the constructor, when there are no requests yet).
     void Restore(TelemetryState s)
     {
         Interlocked.Exchange(ref _startedAtTicks, s.StartedAtUtc.Ticks);
@@ -811,7 +811,7 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
         double _maxMs;
         DateTime _lastSeenUtc = DateTime.UtcNow;
 
-        /// 从保存的状态重建（样本从旧到新，放回环形窗口的前面，下一个写在它们后面）。
+        /// Rebuild from the saved state (samples from old to new, put at the front of the ring window, and the next one is written after them).
         public static RouteBucket From(TelemetryRouteState s)
         {
             var b = new RouteBucket
@@ -829,7 +829,7 @@ public sealed class InMemoryTelemetryCollector : ITelemetryCollector
             return b;
         }
 
-        /// 累计数字和样本（从旧到新）的一份副本。
+        /// A copy of the accumulated numbers and samples (from old to new).
         public TelemetryRouteState Export(string routeKey)
         {
             lock (_lock)

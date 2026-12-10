@@ -10,7 +10,7 @@ namespace Ledgerline.Infrastructure.Mail;
 
 public sealed record DispatchedEmail(string AccountCode, EmailMessage Message, DateTime DispatchedAtUtc);
 
-/// 发件箱存放处：只追加，最多留最近 keep 封。默认在内存里；postgres 模式换成管理库的表。
+/// Where the outbox is kept: append-only, keeping at most the latest keep mails. In memory by default; in postgres mode replaced by tables of the management database.
 public interface IOutboxMailStore
 {
     void Add(DispatchedEmail mail, int keep);

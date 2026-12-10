@@ -6,23 +6,23 @@ using Npgsql;
 
 namespace Ledgerline.Infrastructure.BookStore;
 
-/// PostgreSQL 账本存储：每个公司代码一个 schema（book_&lt;小写代码&gt;），快照拆在真正的表里（见 Sql/0001_book.sql）。
-/// 过账代码照旧在内存里的 GlBook 上做；这里只管"载入"和"保存"：
-///   TryLoad：读出这个 schema 所有表 → 拼成 GlSnapshot → book.FromSnapshot。
-///   Save：book.ToSnapshot → 拆成各表的行 → 和上次载入/保存时的行比较 → 同一个事务里只写差异（新增、改动、删除）。
-///   保存失败整个事务回滚，"上次保存的行"保持原样，下次保存还是和它比。
-/// 一个存储实例对应一本账（MultiBookManager 的 StoreOf）；同一个实例里换公司（CurrentCompany）就是换 schema。
+/// PostgreSQL ledger store: one schema per company code (book_&lt;lowercase code&gt;), the snapshot is split into real tables (see Sql/0001_book.sql).
+/// Posting code still works on the in-memory GlBook as before; this only handles "load" and "save":
+///   TryLoad: read all tables of this schema -> assemble a GlSnapshot -> book.FromSnapshot.
+///   Save: book.ToSnapshot -> split into the rows of each table -> compare with the rows of the last load / save -> write only the differences (additions, changes, deletions) in one transaction.
+///   If a save fails the whole transaction is rolled back, the "rows of the last save" stay as they were, and the next save is compared with them again.
+/// One store instance corresponds to one book (StoreOf of MultiBookManager); changing company (CurrentCompany) inside the same instance means changing schema.
 public sealed class PostgresBookStore : IBookStore
 {
     readonly PgDatabase _db;
     readonly PgAppSettings? _settings;
     readonly string? _settingKey;
     readonly object _lock = new();
-    /// schema → 上次载入或保存成功时库里的行。
+    /// schema -> the rows in the database at the last successful load or save.
     readonly Dictionary<string, RowSet> _saved = new(StringComparer.Ordinal);
     string? _current;
 
-    /// 默认账本用：当前公司记在管理库的 app_setting 里（原来文件存储的 company.txt）。
+    /// For the default ledger: the current company is recorded in app_setting of the management database (the company.txt of the earlier file store).
     public PostgresBookStore(PgDatabase db, PgAppSettings settings, string settingKey)
     {
         _db = db;
@@ -31,7 +31,7 @@ public sealed class PostgresBookStore : IBookStore
         db.BookRenamed += OnBookRenamed;
     }
 
-    /// 其余账本用：公司代码从账套代码起，只在内存里改（和 InMemoryBookStore 一样）。
+    /// For other ledgers: the company code starts from the book code and is only changed in memory (like InMemoryBookStore).
     public PostgresBookStore(PgDatabase db, string companyCode)
     {
         _db = db;
@@ -39,8 +39,8 @@ public sealed class PostgresBookStore : IBookStore
         db.BookRenamed += OnBookRenamed;
     }
 
-    /// 账套改了代码（库里的 schema 已经改名、设置里的当前公司也已经改了）：
-    /// "上次保存的行"换到新 schema 名下（不然下次保存会当成没载入过、整个重写），当前公司指向旧代码的换成新代码。
+    /// The book's code was changed (the schema in the database has been renamed, and the current company in settings has been changed too):
+    /// move the "rows of the last save" under the new schema name (otherwise the next save would take it as never loaded and rewrite everything), and a current company pointing to the old code is changed to the new one.
     void OnBookRenamed(string oldCode, string newCode, string oldSchema, string newSchema)
     {
         lock (_lock)
@@ -94,7 +94,7 @@ public sealed class PostgresBookStore : IBookStore
                 return false;
             }
 
-            // 库里现在的内容：先从刚拼好的快照取一份行（FromSnapshot 会改快照里的对象）。
+            // What the database has now: take a copy of the rows from the snapshot just assembled (FromSnapshot changes the objects in the snapshot).
             _saved[schema] = tables.Collect(snap);
             book.FromSnapshot(snap);
             return true;
@@ -119,7 +119,7 @@ public sealed class PostgresBookStore : IBookStore
         }
     }
 
-    /// 这个实例还没载入过这个 schema：整个替换（先清空所有表再全部写入）。
+    /// This instance has not loaded this schema yet: replace everything (first empty all tables, then write everything).
     static void WriteAll(NpgsqlConnection conn, NpgsqlTransaction tx, string schema, BookTables tables, RowSet rows)
     {
         using (var cmd = new NpgsqlCommand("truncate table " + string.Join(", ", tables.Names.Select(n => PgRows.Q(schema, n))) + " cascade", conn, tx))
@@ -132,7 +132,7 @@ public sealed class PostgresBookStore : IBookStore
         }
     }
 
-    /// 只写和上次不同的行：先按子到父的顺序删，再按父到子的顺序改和加。
+    /// Write only the rows that differ from last time: first delete in child-to-parent order, then change and add in parent-to-child order.
     static void WriteDifference(NpgsqlConnection conn, NpgsqlTransaction tx, string schema, BookTables tables, RowSet last, RowSet now)
     {
         var plans = new List<(PgTableInfo Info, List<object?[]> Insert, List<object?[]> Update, List<object?[]> Delete)>();
@@ -167,7 +167,7 @@ public sealed class PostgresBookStore : IBookStore
         }
     }
 
-    /// 同一张表里主键重复：数据本身有问题（要么是代码里 Id/No 重了），写库前就报清楚，不要悄悄丢行。
+    /// Duplicate primary key in one table: the data itself has a problem (the Id/No is duplicated in code), so report it clearly before writing to the database, and do not silently drop rows.
     static void CheckKeys(PgTableInfo info, List<object?[]> rows)
     {
         var seen = new HashSet<string>();
@@ -176,7 +176,7 @@ public sealed class PostgresBookStore : IBookStore
                 throw new InvalidOperationException(L.T("Duplicate primary key in table {0}: {1}", info.Name, info.KeyOf(r).Replace('\u001f', '/')));
     }
 
-    /// 删掉一个公司的整个 schema（目前没有页面或接口调它；删账套流程出现时用）。
+    /// Delete the whole schema of a company (no page or interface calls it at present; to be used when the delete-book flow appears).
     public void Drop(string companyCode)
     {
         lock (_lock)
@@ -188,13 +188,13 @@ public sealed class PostgresBookStore : IBookStore
     }
 }
 
-/// 给 MultiBookManager 的每个账套各造一个存储（postgres 模式）：公司代码从账套代码起，schema 在第一次保存时建。
+/// Build one store for each book of MultiBookManager (postgres mode): the company code starts from the book code, and the schema is created on the first save.
 public sealed class PostgresBookStoreFactory(PgDatabase db) : IBookStoreFactory
 {
     public IBookStore? Create(string companyCode) => new PostgresBookStore(db, companyCode);
 }
 
-/// json 模式：不另造存储，账套用纯内存存储（和以前一样）。
+/// json mode: no separate store, the book uses a pure in-memory store (as before).
 public sealed class NoBookStoreFactory : IBookStoreFactory
 {
     public IBookStore? Create(string companyCode) => null;

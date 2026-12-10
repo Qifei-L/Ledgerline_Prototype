@@ -7,12 +7,12 @@ using Ledgerline.Domain.Platform;
 
 namespace Ledgerline.Infrastructure.Platform;
 
-// 汇率源：每个类对应一个网上的汇率接口，在 DependencyInjection 里各注册一行。加来源照着写一个类即可。
-// 拉不到（连不上、来源报错、这天没有数据）一律抛 RateFetchException，不用任何内置数字顶替。
+// Rate sources: each class corresponds to an online rate interface, with one registration line each in DependencyInjection. To add a source just write a class in the same way.
+// If it cannot be fetched (can't connect, the source reports an error, no data for this day) always throw RateFetchException, and never substitute any built-in numbers.
 
-/// Frankfurter（v2，https://frankfurter.dev）：各国央行公布的汇率，不要钥匙，可按历史日期取。用哪家央行由账套决定，会计不挑：
-/// 和瑞尔有关的账套（本位币 KHR、有 KHR 外币或平行币种、或国家 KH）先取柬埔寨国家银行（NBC，官方汇率），NBC 没有的币种再取
-/// 欧洲央行（ECB）；其他账套只取 ECB。每个币种取请求日期当天或之前最近一天的数（往前看 14 天：周末、节假日没有数）。
+/// Frankfurter (v2, https://frankfurter.dev): the rates published by national central banks, no key needed, historical dates available. Which central bank is used is decided by the book, and the accountant does not choose:
+/// books related to the riel (local currency KHR, with KHR as a foreign or parallel currency, or country KH) first take the National Bank of Cambodia (NBC, official rate), and currencies NBC does not have are taken from
+/// the European Central Bank (ECB); other books only take ECB. For each currency the figure of the requested day or the nearest earlier day is taken (looking back 14 days: there are no figures on weekends and holidays).
 public sealed class FrankfurterRateSourceProvider : IRateSourceProvider
 {
     const string Api = "https://api.frankfurter.dev/v2";
@@ -26,12 +26,12 @@ public sealed class FrankfurterRateSourceProvider : IRateSourceProvider
         LiveHttpSupported: true,
         Description: L.T("Exchange rates published by central banks: books related to the riel use the National Bank of Cambodia (NBC); currencies NBC does not publish, and all other books, use the European Central Bank (ECB)"));
 
-    /// 每家央行公布哪些币种（/v2/providers），一天取一次。
+    /// Which currencies each central bank publishes (/v2/providers), fetched once a day.
     static (DateTime At, Dictionary<string, HashSet<string>> Map)? _providers;
     static readonly SemaphoreSlim ProvidersLock = new(1, 1);
 
-    /// q.From 空：每个币种一条（q.Date 当天或之前最近一天）。q.From 有值：q.From ~ q.Date 里每个公布日一条，另加 q.From 之前最近的
-    /// 一个公布日（q.From 是周末、节假日时，那几天用它）；按年分段去取。
+    /// q.From empty: one per currency (q.Date or the nearest earlier day). q.From set: one for every publication day in q.From ~ q.Date, plus the nearest
+    /// publication day before q.From (used for those days when q.From is a weekend or holiday); fetched in segments by year.
     public async Task<IReadOnlyList<FetchedExchangeRate>> FetchRatesAsync(RateQuery q, CancellationToken ct = default)
     {
         var to = RateHttp.NotAfterToday(q.Date);
@@ -63,7 +63,7 @@ public sealed class FrankfurterRateSourceProvider : IRateSourceProvider
             {
                 if (range)
                 {
-                    // q.From 之前只留最近的一天；之后每天都要（同一天重复的取一条）。
+                    // Before q.From only the nearest day is kept; after it every day is needed (one is taken when the same day is repeated).
                     var before = g.Where(r => r.Date < start).MaxBy(r => r.Date);
                     var days = g.Where(r => r.Date >= start).GroupBy(r => r.Date).Select(d => d.First());
                     foreach (var r in before is null ? days : days.Prepend(before))
@@ -95,7 +95,7 @@ public sealed class FrankfurterRateSourceProvider : IRateSourceProvider
     }
 }
 
-/// 汇率源共用的 HTTPS 取数和解析。
+/// HTTPS fetching and parsing shared by the rate sources.
 internal static class RateHttp
 {
     const int MaxAnswerBytes = 8 * 1024 * 1024;
@@ -117,12 +117,12 @@ internal static class RateHttp
         return client;
     }
 
-    /// Frankfurter v2 的一条汇率：1 Base = Rate Quote，Date 那天。
+    /// One rate of Frankfurter v2: 1 Base = Rate Quote, on the day Date.
     internal sealed record RateRow(DateTime Date, string Base, string Quote, decimal Rate);
 
     internal static DateTime NotAfterToday(DateTime date) => date.Date > DateTime.UtcNow.Date ? DateTime.UtcNow.Date : date.Date;
 
-    /// 取一个网址的文本；任何失败都变成一句给会计看的话。
+    /// Fetch the text of a URL; any failure becomes one sentence for the accountant.
     internal static async Task<string> GetStringAsync(string source, string url, CancellationToken ct)
     {
         if (!IsSafePublicHttpsUrl(url)) throw new RateFetchException(L.T("The address of {0} is not a public HTTPS address", source));
@@ -155,7 +155,7 @@ internal static class RateHttp
     internal static bool TryDate(string? s, out DateTime d) =>
         DateTime.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d);
 
-    /// Frankfurter v2 的汇率：`[{ "date", "base", "quote", "rate" }]`（没有数据时是空数组）；看不懂时 null。
+    /// Frankfurter v2 rates: `[{ "date", "base", "quote", "rate" }]` (an empty array when there is no data); null when it cannot be understood.
     internal static List<RateRow>? ParseRateRows(string body)
     {
         try
@@ -179,7 +179,7 @@ internal static class RateHttp
         catch (JsonException) { return null; }
     }
 
-    /// Frankfurter v2 的央行列表 `[{ "key", "pivot_currency", "currencies": [...] }]`：每家（key 大写）公布的币种，含它的枢轴币。
+    /// Frankfurter v2 list of central banks `[{ "key", "pivot_currency", "currencies": [...] }]`: the currencies each (key upper-case) publishes, including its pivot currency.
     internal static Dictionary<string, HashSet<string>>? ParseProviders(string body)
     {
         try
@@ -227,7 +227,7 @@ internal static class RateHttp
         return false;
     }
 
-    /// 只许公网 HTTPS（不许本机、内网、链路本地、CGNAT 地址）。
+    /// Only public HTTPS is allowed (no localhost, intranet, link-local or CGNAT addresses).
     static bool IsSafePublicHttpsUrl(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;

@@ -26,33 +26,33 @@ public static class OrderText
 
 public class TradeOrder
 {
-    /// 版本：新建 = 1，每保存一次加 1（并发修改检查用）。
+    /// Version: new = 1, add 1 on every save (for the concurrent-change check).
     public int Version { get; set; } = 1;
     public int Id { get; set; }
     public string No { get; set; } = "";
     public OrderSide Side { get; set; }
     public int ContactId { get; set; }
     public DateTime Date { get; set; }
-    /// 单据日期（空 = 过账日期）：订单过账出的单据都带上，到期日从它算。
+    /// Document date (empty = posting date): carried by all documents the order posts, and the due date counts from it.
     public DateTime? DocumentDate { get; set; }
     public int LocationId { get; set; }
-    /// 币种: blank = LCY. Copied from the customer / vendor card unless given.
+    /// Currency: blank = LCY. Copied from the customer / vendor card unless given.
     public string Currency { get; set; } = "";
-    /// 汇率 typed on the order (foreign currency only; null = the rate table's on each posting date): every document it posts takes it.
+    /// Exchange rate typed on the order (foreign currency only; null = the rate table's on each posting date): every document it posts takes it.
     public decimal? CurrencyRate { get; set; }
-    /// 价格含税（开票时倒算税；收货 / 发货单不带税）。
+    /// Prices including tax (the tax is worked back out when invoicing; receipts / shipments carry no tax).
     public bool PricesIncludeTax { get; set; }
-    /// 销售员 / 采购员代码（空 = 没有）：收货 / 发货 / 开票的单据都带上它。
+    /// Salesperson / purchaser code (empty = none): the documents of receipt / shipment / invoicing all carry it.
     public string? Salesperson { get; set; }
-    /// 地址快照：收货地址 / 开票地址（采购：收货地址 / 供应商地址）；收货 / 发货 / 开票的单据都带上。
+    /// Address snapshot: ship-to address / invoice address (purchases: ship-to address / vendor address); the documents of receipt / shipment / invoicing all carry it.
     public DocAddress? ShipTo { get; set; }
     public DocAddress? BillTo { get; set; }
     public string ExtDocNo { get; set; } = "";
-    /// 预付款百分比 (Prepayment %): the share of the order invoiced in advance.
+    /// Prepayment %: the share of the order invoiced in advance.
     public decimal PrepaymentPct { get; set; }
-    /// 备注 (BC: Comments), copied to the order's invoices when 订单备注带到发票 is on.
+    /// Remarks (BC: Comments), copied to the order's invoices when copy order comments to the invoice is on.
     public string Comment { get; set; } = "";
-    /// 原因代码、付款条件、到期日、增值税日期、部门、项目：存在订单上，订单过账出的每张收发货单 / 发票都带上（空 = 过账时的默认）。
+    /// Reason code, payment terms, due date, VAT date, department, project: stored on the order, and carried by every receipt / shipment / invoice the order posts (empty = the default at posting).
     public string? ReasonCode { get; set; }
     public string? PaymentTerms { get; set; }
     public DateTime? DueDate { get; set; }
@@ -71,14 +71,14 @@ public class OrderLine
     public int ItemId { get; set; }
     public decimal Qty { get; set; }
     public decimal Price { get; set; }
-    /// 行折扣 %（0 = 没有）：收货 / 发货 / 开票的行都带上它。
+    /// Line discount % (0 = none): the lines of receipt / shipment / invoicing all carry it.
     public decimal LineDiscountPct { get; set; }
     /// Taxes stated on the order line; null = the item's default taxes through the contact's fiscal position, at invoicing.
     public List<int>? TaxIds { get; set; }
-    /// 行上的部门、项目（空 = 按订单表头，再按往来方 / 商品 / 科目的默认）。
+    /// Department and project on the line (empty = per the order header, then the party / item / account default).
     public string? Dept { get; set; }
     public string? Project { get; set; }
-    /// 已收货数量 (purchase) / 已发货数量 (sales).
+    /// Quantity received (purchase) / quantity shipped (sales).
     public decimal QtyDelivered { get; set; }
     public decimal QtyInvoiced { get; set; }
     /// Purchase: the receipt lines this order line was received on, for invoicing from them (BC: Get Receipt Lines).
@@ -135,8 +135,8 @@ public partial class BcMaster
 public record OrderReq(string Type, string Contact, DateTime Date, string? Location, List<OrderLineReq> Lines,
     string? CurrencyCode = null, string? ExternalDocNo = null, decimal PrepaymentPercent = 0, string? Comment = null);
 public record OrderLineReq(string Item, decimal Qty, decimal? Price = null, List<string>? Taxes = null);
-/// 订单草稿保存（OrderOps.SaveOrder）：往来方、商品可以先空着，数量可以先为 0。Lines 里的 LineNo 是已有行的行号（新行为空）；
-/// Price 空 = 新行按价格表等取默认价、已有行不变；Taxes 空 = 开票时按商品默认税（经往来方的税务映射）。
+/// Saving an order draft (OrderOps.SaveOrder): the party and item may be empty at first, and the quantity may be 0. LineNo in Lines is the line number of an existing line (empty for a new line);
+/// Price empty = a new line takes the default price from the price list etc., an existing line is unchanged; Taxes empty = at invoicing the item's default tax (through the party's tax mapping).
 public record OrderDraftReq(string Type, string? Contact, DateTime Date, string? Location = null, string? CurrencyCode = null,
     string? ExternalDocNo = null, decimal PrepaymentPercent = 0, string? Comment = null, List<OrderDraftLineReq>? Lines = null,
     string? ReasonCode = null, string? PaymentTermsCode = null, DateTime? DueDate = null, DateTime? VatDate = null, string? Dept = null, string? Project = null,
@@ -170,8 +170,8 @@ public static class OrderOps
         return o;
     }
 
-    /// 收货 / 发货 / 开票前要查的（草稿保存时不查）：NewOrder 建单时就查过的那几条——往来方、至少一行、每行有商品且数量大于 0、
-    /// 有存货商品时要有仓库。NewOrder 建的订单总是满足，所以对它们不改变什么。
+    /// What is checked before receipt / shipment / invoicing (not when saving the draft): the checks NewOrder already made when creating the order - the party, at least one line, each line has an item and quantity above 0,
+    /// a warehouse when there are inventory items. Orders built by NewOrder always satisfy it, so nothing changes for them.
     public static void CheckComplete(BcMaster m, TradeOrder o)
     {
         var who = o.Side == OrderSide.Sales ? L.T("Customer") : L.T("Vendor");
@@ -195,10 +195,10 @@ public static class OrderOps
     public static bool LinePosted(OrderLine l) =>
         l.QtyDelivered != 0 || l.QtyInvoiced != 0 || l.PrepaidGross != 0 || l.Receipts.Count > 0 || l.Shipments.Count > 0;
 
-    /// 订单草稿保存（页面边填边存）：no 空 = 新建（和 NewOrder 同样的开关、币种、往来方、冻结商品检查，但允许先不选往来方、
-    /// 先不选商品、数量先为 0——这些到收货 / 发货 / 开票时由 CheckComplete 查）；否则改这张未完成的订单。
-    /// 改单按 BC 的规则：什么都没过账时整张可改；有了收发货 / 开票 / 预付款后，往来方、币种、仓库不能改，已过账的行不能删、不能换商品，
-    /// 数量不能少于已收发 / 已开票数量，已开票或开过预付款的行不能改单价和税；开过预付款后预付款百分比不能改。
+    /// Saving an order draft (the page saves as it is filled in): no empty = create (the same switches, currency, party and blocked-item checks as NewOrder, but the party and items may be left unpicked and the quantity 0 at first
+    /// - these are checked by CheckComplete at receipt / shipment / invoicing); otherwise change this order that is not complete.
+    /// Changing an order follows BC's rules: when nothing has posted the whole order can be changed; once there is a receipt / shipment / invoice / prepayment, the party, currency and warehouse cannot be changed, posted lines cannot be deleted or have their item changed,
+    /// the quantity cannot be less than the quantity received / shipped / invoiced, lines that have been invoiced or had a prepayment cannot change unit price and tax; after a prepayment the prepayment % cannot be changed.
     public static TradeOrder SaveOrder(GlBook gl, string? no, OrderDraftReq r)
     {
         var m = gl.M;
@@ -320,7 +320,7 @@ public static class OrderOps
         catch (Exception e) when (e is ArgumentException or Ledgerline.Domain.Platform.ValidationDomainException) { return 0; }
     }
 
-    /// 删除订单：只有还没过账任何东西（没收发货、没开票、没预付款）的未完成订单。
+    /// Delete an order: only an incomplete order that has posted nothing yet (no receipt / shipment, no invoice, no prepayment).
     public static TradeOrder DeleteOrder(BcMaster m, string no)
     {
         var o = Order(m, no);
@@ -382,7 +382,7 @@ public static class OrderOps
     static List<(OrderLine Line, decimal Qty)> Pick(TradeOrder o, List<OrderQtyReq>? given, Func<OrderLine, decimal> open, string what,
         string? blankRule = null)
     {
-        // 默认发货 / 收货数量 = 空白 (销售 / 采购设置): nothing is taken by default; every line says how much.
+        // Default quantity to ship / receive = blank (Sales / Purchases setup): nothing is taken by default; every line says how much.
         if (given == null && blankRule != null) throw new ArgumentException(L.T("{0}: {1} must give the {2} quantity of every line", blankRule, o.No, what));
         if (given == null) return o.Lines.Where(l => open(l) > 0).Select(l => (l, open(l))).ToList();
         var picked = new List<(OrderLine, decimal)>();
@@ -403,7 +403,7 @@ public static class OrderOps
 
     static List<string>? TaxCodes(BcMaster m, OrderLine l) => l.TaxIds?.Select(id => m.Tax(id)!.Code).ToList();
 
-    /// 订单合计用：整张订单（每行全部数量）当一张发票开出时的过账请求——只给试过账（GlBook.DryRun）算税额、含税合计，不真过账。
+    /// For order totals: the posting request for the whole order (the full quantity of every line) invoiced as one invoice - only for trial posting (GlBook.DryRun) to work out the tax amount and total including tax, not really posted.
     public static DocReq TotalsRequest(GlBook gl, TradeOrder o)
     {
         var m = gl.M;
@@ -415,7 +415,7 @@ public static class OrderOps
             PaymentTermsCode: o.PaymentTerms, DueDate: o.DueDate, DocumentDate: o.DocumentDate, CurrencyRate: o.CurrencyRate, PricesIncludeTax: o.PricesIncludeTax, Salesperson: o.Salesperson, ShipTo: o.ShipTo, BillTo: o.BillTo);
     }
 
-    /// 行上没选税时，开票会用的税：商品的默认销项 / 进项税，经往来方的税务映射（和 GlOps 过账时一样）。
+    /// The tax used at invoicing when no tax is picked on a line: the item's default output / input tax, through the party's tax mapping (the same as when GlOps posts).
     public static List<string> DefaultTaxCodes(BcMaster m, TradeOrder o, OrderLine l)
     {
         if (m.ItemById(l.ItemId) is not { } item) return [];
@@ -423,12 +423,12 @@ public static class OrderOps
         return m.ResolveTaxes(use == TaxUse.Sale ? item.SalesTaxIds : item.PurchaseTaxIds, m.ContactById(o.ContactId), use).Select(t => t.Code).ToList();
     }
 
-    /// 默认发货 / 收货数量 = 空白: the rule's text for Pick, or null when the order's remaining quantity is the default.
+    /// Default quantity to ship / receive = blank: the rule's text for Pick, or null when the order's remaining quantity is the default.
     static string? BlankRule(BcMaster m, OrderSide side) => side == OrderSide.Sales
         ? m.SalesSetup.DefaultQtyToShip == DefaultQtyMode.Blank ? L.T("The \"default shipment quantity\" in sales setup is blank") : null
         : m.PurchaseSetup.DefaultQtyToReceive == DefaultQtyMode.Blank ? L.T("The \"default receipt quantity\" in purchase setup is blank") : null;
 
-    /// 过账时检查预付款 (销售 / 采购设置): an order with a prepayment % can't ship, receive or be invoiced until its prepayment
+    /// Check prepayment when posting (Sales / Purchases setup): an order with a prepayment % can't ship, receive or be invoiced until its prepayment
     /// invoice is posted and fully paid.
     static void CheckPrepayment(GlBook gl, TradeOrder o)
     {
@@ -444,7 +444,7 @@ public static class OrderOps
             throw new ArgumentException(L.T("{0} has \"Check prepayment when posting\" on: {2:N2}{3} of the prepayment of {1} is still unpaid", setup, o.No, Math.Abs(unpaid), (o.Currency == "" ? "" : " " + o.Currency)));
     }
 
-    /// 订单备注带到发票 (销售 / 采购设置): the order's 备注 onto its invoice.
+    /// Copy order comments to the invoice (Sales / Purchases setup): the order's remarks onto its invoice.
     static void CopyComment(BcMaster m, TradeOrder o, GlDoc d)
     {
         var on = o.Side == OrderSide.Sales ? m.SalesSetup.CopyCommentsToInvoice : m.PurchaseSetup.CopyCommentsToInvoice;
@@ -503,7 +503,7 @@ public static class OrderOps
         });
     }
 
-    /// 撤销收货 (BC: Undo Receipt): reverses whole receipt OR specific line quantities that are still uninvoiced;
+    /// Undo Receipt (BC: Undo Receipt): reverses whole receipt OR specific line quantities that are still uninvoiced;
     /// proportionally reverses expected cost (1409 / 220202) and restores order QtyDelivered / OrderReceipt accurately.
     public static GlDoc UndoReceipt(GlBook gl, string no, CancelReq? r) =>
         UndoReceiptLines(gl, no, new UndoLinesReq(r?.Date, null, r?.ReasonCode));
@@ -606,7 +606,7 @@ public static class OrderOps
         });
     }
 
-    /// Sales order: post a Sales Shipment (BC: Ship). Posts outbound stock & expected COGS (发出商品) without recognizing revenue/AR yet.
+    /// Sales order: post a Sales Shipment (BC: Ship). Posts outbound stock & expected COGS (goods shipped) without recognizing revenue/AR yet.
     public static GlDoc ShipSales(GlBook gl, string no, OrderPostReq r)
     {
         var m = gl.M;
@@ -645,8 +645,8 @@ public static class OrderOps
         });
     }
 
-    /// 撤销销售发货 (BC: Undo Shipment): reverses whole shipment OR specific uninvoiced line quantities,
-    /// restores stock & reverses expected COGS (发出商品/暂估), and restores order QtyDelivered / OrderShipment.
+    /// Undo Shipment (BC: Undo Shipment): reverses whole shipment OR specific uninvoiced line quantities,
+    /// restores stock & reverses expected COGS (goods shipped / provisional), and restores order QtyDelivered / OrderShipment.
     public static GlDoc UndoShipment(GlBook gl, string no, UndoLinesReq? r = null)
     {
         var shp = gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
@@ -775,7 +775,7 @@ public static class OrderOps
         });
     }
 
-    /// The order line a document line was posted for ("{order} 第 n 行", as Receive / ShipAndInvoice / the prepayment bills write it).
+    /// The order line a document line was posted for ("{order} line n", as Receive / ShipAndInvoice / the prepayment bills write it).
     static OrderLine? LineOf(TradeOrder o, string memo, string format = "{0} line {1}")
     {
         var m = L.FormatRegex(format, System.Text.RegularExpressions.Regex.Escape(o.No), @"(\d+)").Match(memo);
@@ -785,17 +785,17 @@ public static class OrderOps
     /// The amount of a bill line in the bill's currency (prepayment bills post gross, tax included, on each line).
     static decimal BillLineAmount(GlDoc b, GlLine l) => b.Currency == "" ? Math.Abs(l.Debit - l.Credit) : Math.Abs(l.AmountFcy ?? 0);
 
-    /// The prepayment deductions (扣预付款 credit bills) an order invoice made.
+    /// The prepayment deductions (prepayment deduction credit bills) an order invoice made.
     public static List<GlDoc> DeductionsOf(GlBook gl, TradeOrder o, GlDoc inv) =>
         o.PostedDocs.Select(n => gl.Doc(n)).OfType<GlDoc>()
             .Where(b => GlBook.IsBill(b) && L.EndsWithFormat(b.Origin, "(prepayment deducted {0})", o.No) && b.Lines.Any(l => L.EqualsFormat(l.Memo, "Deduct prepayment {0} → {1}", o.No, inv.No)))
             .ToList();
 
-    /// 撤销开票 (BC: Cancel of an invoice posted from an order, or from posted receipt / shipment lines): the credit memo
+    /// Undo invoicing (BC: Cancel of an invoice posted from an order, or from posted receipt / shipment lines): the credit memo
     /// (GlBook.UninvoiceMemo) applied to the invoice. Lines invoiced from receipts / shipments go back to received / shipped and
-    /// not invoiced; lines shipped and invoiced in one go (发货并开票) come back into stock at their exact cost. The order gets its
-    /// invoiced quantities back (and, for 发货并开票, its shipped ones) and opens again. The prepayment the invoice deducted is
-    /// reversed first (UndoPrepaymentDeduction, a step of the same 冲销).
+    /// not invoiced; lines shipped and invoiced in one go (ship and invoice) come back into stock at their exact cost. The order gets its
+    /// invoiced quantities back (and, for ship and invoice, its shipped ones) and opens again. The prepayment the invoice deducted is
+    /// reversed first (UndoPrepaymentDeduction, a step of the same reversal).
     public static GlDoc UndoInvoice(GlBook gl, string no, CancelReq? r)
     {
         var inv = gl.Doc(no) ?? throw new ArgumentException(L.T("Document not found: {0}", no));
@@ -860,7 +860,7 @@ public static class OrderOps
         }
     }
 
-    /// 冲销 of a prepayment deduction (扣预付款 credit bill an order invoice posted): its transaction reversed entry for entry
+    /// Reversal of a prepayment deduction (prepayment deduction credit bill an order invoice posted): its transaction reversed entry for entry
     /// (G/L, tax and the vendor / customer entry, on their own dates), and the order lines' deducted prepayment back.
     public static GlRegister UndoPrepaymentDeduction(GlBook gl, string no, string? reasonCode)
     {
@@ -888,7 +888,7 @@ public static class OrderOps
         }
     }
 
-    /// 冲销 of a prepayment invoice (预付款发票): 取消费用单 (CancelBill), and the order lines' prepaid amounts back. Refused while
+    /// Reversal of a prepayment invoice: cancel expense document (CancelBill), and the order lines' prepaid amounts back. Refused while
     /// the order has deducted more prepayment on a line than would be left.
     public static GlDoc CancelPrepayment(GlBook gl, string no, CancelReq? r)
     {
@@ -932,7 +932,7 @@ public static class OrderOps
         return p;
     }
 
-    /// 修改价格行: the same checks as a new line; every field is replaced by the request.
+    /// Change a price line: the same checks as a new line; every field is replaced by the request.
     public static PriceLine SetPrice(BcMaster m, int id, PriceLineReq r)
     {
         var p = m.PriceLines.ById(id) ?? throw new ArgumentException(L.T("Price line #{0} not found", id));

@@ -7,10 +7,10 @@ using NpgsqlTypes;
 
 namespace Ledgerline.Infrastructure.BookStore;
 
-// 文件中心、单据历史的 PostgreSQL 实现：表在账套 schema 里（Sql/0001_book.sql），行为和 InMemoryBlobStorage /
-// InMemoryFileAttachmentStore / InMemoryDocumentHistoryStore 一一对应；每个方法直接查表。
+// The PostgreSQL implementation of the file center and document history: the tables are in the book schema (Sql/0001_book.sql), and the behavior corresponds one to one to InMemoryBlobStorage /
+// InMemoryFileAttachmentStore / InMemoryDocumentHistoryStore; each method queries the table directly.
 
-/// 文件内容存在账套 schema 的 file_blob 表（bytea）。键必须是 book-<账套 id>/…（文件中心就是这样生成的），账套 id 决定放哪个 schema。
+/// File contents are stored in the file_blob table (bytea) of the book schema. The key must be book-<book id>/... (this is how the file center generates it), and the book id decides which schema it goes in.
 public sealed partial class PostgresBlobStorage(PgDatabase db) : IBlobStorage
 {
     readonly PgBooks _books = new(db);

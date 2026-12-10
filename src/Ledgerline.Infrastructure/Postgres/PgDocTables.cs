@@ -3,11 +3,11 @@ using Ledgerline.Domain.Tables;
 
 namespace Ledgerline.Infrastructure.Postgres;
 
-// 单据、草稿、订单类表的数据库实现（直连模式）。基类 PgRowTable 管身份表、子表、脏行、编号；这里只有各表的查询形状。
-// 一行 = 一个单据对象，子行（行、核销、收发货……）随父一批读回、随父改动时重写。
+// The database implementation (direct mode) of document, draft and order tables. The base class PgRowTable handles the identity table, child tables, dirty rows and numbering; here there are only the query shapes of each table.
+// One row = one document object, and child rows (lines, applications, receipts / shipments ...) are read back in a batch with the parent and rewritten when the parent changes.
 
-/// 带单号的单据 / 草稿表的公共查询：按单号、按已过账凭证号、更正单、取号。
-/// open：「未过账」状态的枚举值（status 列）；postedCol：存过账凭证号的文本列，postedArrayCol：存过账凭证号的 text[] 列，都没有 = 这张表没有过账凭证号。
+/// Common queries of document / draft tables with a document number: by number, by posted voucher number, correction documents, taking a number.
+/// open: the enum value of the "unposted" status (status column); postedCol: the text column that stores the posted voucher number, postedArrayCol: the text[] column that stores posted voucher numbers; neither = this table has no posted voucher number.
 public abstract class PgDocTable<T>(PgOpContext ctx, string table, object open, string? postedCol, string? postedArrayCol, string? correctsCol)
     : PgRowTable<T>(ctx, table), IDocTable<T> where T : class
 {
@@ -19,10 +19,10 @@ public abstract class PgDocTable<T>(PgOpContext ctx, string table, object open, 
         ignoreCase ? QueryOne("where lower(no) = lower(@n)", "pos", ("n", no)) : QueryOne("where no = @n", "pos", ("n", no));
     public bool HasNo(string no) => Exists("where no = @n", ("n", no));
     public bool HasNoNotOpen(string no) => Exists("where no = @n and status is distinct from @o", ("n", no), ("o", OpenValue));
-    /// 和内存实现一样：单列的「过账凭证号」永远算有（[x.PostedDocNo].Any()）；列表列要非空。
+    /// Same as the in-memory implementation: a single-column "posted voucher number" always counts as present ([x.PostedDocNo].Any()); a list column must be non-empty.
     public bool HasNoWithPosting(string no)
     {
-        // 这张表没有过账凭证号：内存实现遇到同号的行才会出错（空引用），没有同号的行就是 false。
+        // This table has no posted voucher number: the in-memory implementation only errors (null reference) when it meets a row with the same number, and when there is no row with the same number it is false.
         if (postedCol == null && postedArrayCol == null)
             return Exists("where no = @n", ("n", no)) ? throw new NotSupportedException(L.T("{0} has no posted voucher no.", typeof(T).Name)) : false;
         return postedCol != null ? Exists("where no = @n", ("n", no)) : Exists($"where no = @n and cardinality(\"{postedArrayCol}\") > 0", ("n", no));
@@ -114,9 +114,9 @@ public sealed class PgReturnOrderTable(PgOpContext ctx) : PgDocTable<ReturnOrder
         Query($"where id in (select order_id from {Tb("return_fulfillment_ref")} where lower(doc_no) = lower(@d))", null, ("d", docNo));
 }
 
-// ---- 账簿级、可撤销的行表（Appendable：Count + TrimTo）----
+// ---- Book-level, undoable row tables (Appendable: Count + TrimTo) ----
 
-/// 过账凭证（gl_doc，主键 id）。
+/// Posted documents (gl_doc, primary key id).
 public sealed class PgDocsTable(PgOpContext ctx) : PgRowTable<GlDoc>(ctx, "gl_doc"), IDocsTable
 {
     public GlDoc? ById(int id) => Loaded(id) ?? QueryOne("where id = @i", "pos", ("i", id));
@@ -158,7 +158,7 @@ public sealed class PgDocsTable(PgOpContext ctx) : PgRowTable<GlDoc>(ctx, "gl_do
             + $"union select doc_id from {Tb("gl_line_charge_assign")} where ile_no = any(@i))", null, ("i", ileNos.ToArray()));
     }
 
-    /// 每种凭证最大的序号（单号最后一段的整数）；载入时恢复编号用。
+    /// The largest sequence number of each kind of document (the integer of the last segment of the document number); used to restore numbering on load.
     public Dictionary<GlKind, int> MaxSeqByKind()
     {
         var res = new Dictionary<GlKind, int>();
@@ -198,7 +198,7 @@ public sealed class PgBankRecTable(PgOpContext ctx) : PgRowTable<BankRec>(ctx, "
     public int CountUnposted() => ScalarInt($"select count(*) from {Table} where not posted");
 }
 
-/// 催款单（reminder_doc）/ 财务费用通知单（fin_charge_memo），两张表各一个对象，主键 no。
+/// Reminders (reminder_doc) / finance charge memos (fin_charge_memo), one object for each of the two tables, primary key no.
 public sealed class PgReminderTable(PgOpContext ctx, string table) : PgRowTable<ReminderDoc>(ctx, table), IReminderTable
 {
     public bool AnyUnissuedOf(int contactId) => Exists("where not issued and contact_id = @c", ("c", contactId));
@@ -211,7 +211,7 @@ public sealed class PgReminderTable(PgOpContext ctx, string table) : PgRowTable<
     public IEnumerable<ReminderDoc> IssuedBefore(ReminderDoc doc) => Query("where issued and pos < @p and no <> @n", null, ("p", PosOf(doc)), ("n", doc.No));
 }
 
-/// 增值税申报期间（vat_return_period，主键 no）：按开始日期排。
+/// VAT return periods (vat_return_period, primary key no): ordered by start date.
 public sealed class PgVatPeriodTable(PgOpContext ctx) : PgRowTable<VatReturnPeriod>(ctx, "vat_return_period"), IVatPeriodTable
 {
     protected override string? ScanOrder => "start, pos";
