@@ -1,8 +1,14 @@
 #blazor-error-ui { display: none; }
 
+/* Public Sans (SIL Open Font License, see fonts/PublicSans-OFL.txt): shipped with the app, Latin only; Chinese falls through to the system font. */
+@font-face { font-family: "Public Sans"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/PublicSans-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Public Sans"; font-weight: 500; font-style: normal; font-display: swap; src: url("fonts/PublicSans-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Public Sans"; font-weight: 600; font-style: normal; font-display: swap; src: url("fonts/PublicSans-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "Public Sans"; font-weight: 700; font-style: normal; font-display: swap; src: url("fonts/PublicSans-Bold.woff2") format("woff2"); }
+
 /* ---------- Navigation & Design Tokens ---------- */
 :root {
-    --ll-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    --ll-font-sans: "Public Sans", system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
     --ll-font-mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", "PingFang SC", "Microsoft YaHei UI", monospace;
 
     /* Strict 6-step enterprise ERP type scale */
@@ -1727,6 +1733,9 @@ html[lang="en"] .ll-form-grid.ll-rows { --ll-row-label: 160px; }
 .ll-rows .mud-input-control > .mud-input-control-input-container > .mud-input:focus-within { border-bottom-color: var(--ll-accent); }
 .ll-rows .mud-input.mud-input-outlined > .mud-input-outlined-border { display: none; }
 .ll-rows .mud-input > .mud-input-slot.mud-input-root { height: 26px; line-height: 26px; padding: 0 !important; font-size: var(--ll-fs-sm); }
+/* Typed values a step heavier than the grey labels, so label and value read apart at a glance (placeholders stay regular). */
+.ll-rows .mud-input > .mud-input-slot.mud-input-root, .ll-rows .ll-addr-rows dd { font-weight: 500; }
+.ll-rows .mud-input > .mud-input-slot.mud-input-root::placeholder { font-weight: 400; }
 .ll-rows > .ll-addr { padding: 6px 0 0; }
 .ll-rows .ll-addr-rows { grid-template-columns: var(--ll-row-label) minmax(0, 1fr); }
 .ll-rows .ll-addr-rows { grid-auto-rows: 28px; align-items: center; }
