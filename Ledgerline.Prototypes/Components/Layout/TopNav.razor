@@ -112,7 +112,7 @@
                             }
                             continue;
                         }
-                        <a href="@p.Path" class="ll-mega-link @(p == Current ? "active" : "") @(PageMap.IsTodo(p) ? "todo" : "")" title="@(PageMap.IsTodo(p) ? L.T("Not built: {0}", p.What) : p.What)">
+                        <a href="@p.Path" class="ll-mega-link @(p == Current ? "active" : "") @(PageMap.IsTodo(p) ? "todo" : "")" title="@(PageMap.IsTodo(p) ? L.T("Not built: {0}", p.What) : p.What)" data-todo="@L.T("Not built")">
                             <MudIcon Icon="@p.Icon" Class="ll-mega-icon" />@p.Name
                         </a>
                     }

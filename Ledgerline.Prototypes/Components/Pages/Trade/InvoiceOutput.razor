@@ -18,16 +18,16 @@
     <PageTitle>@title @d.No</PageTitle>
     <div class="ll-rep-bar ll-inv-bar">
         <div class="ll-rep-bar-left">
-            <MudLink Href="@($"/trade/invoices/{SideSeg}/{d.No}")">← 返回 @d.No</MudLink>
+            <MudLink Href="@($"/trade/invoices/{SideSeg}/{d.No}")">@L.T("← Back to {0}", d.No)</MudLink>
         </div>
         @* 选格式再输出：PDF = 打印这一页（在打印窗口里打印或存成 PDF）；Excel = 同样内容的 .xlsx，直接下载。 *@
         <div class="ll-rep-bar-right">
-            <MudSelect T="string" @bind-Value="_format" Label="格式" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Style="width:120px">
+            <MudSelect T="string" @bind-Value="_format" Label="@L.T("Format")" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Style="width:120px">
                 <MudSelectItem T="string" Value="@("pdf")">PDF</MudSelectItem>
                 <MudSelectItem T="string" Value="@("excel")">Excel</MudSelectItem>
             </MudSelect>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small"
-                       StartIcon="@(_format == "excel" ? Icons.Material.Outlined.TableView : Icons.Material.Outlined.Print)" OnClick="@(() => Export(d, t))">输出</MudButton>
+                       StartIcon="@(_format == "excel" ? Icons.Material.Outlined.TableView : Icons.Material.Outlined.Print)" OnClick="@(() => Export(d, t))">@L.T("Print output")</MudButton>
         </div>
     </div>
 
@@ -43,7 +43,7 @@
         <div class="ll-inv-top">
             <div class="ll-inv-parties">
                 <div>
-                    <div class="ll-inv-label">@(sales ? "客户" : "供应商")</div>
+                    <div class="ll-inv-label">@(sales ? L.T("Customer") : L.T("Vendor"))</div>
                     @* 地址第一行通常就是往来方名称：那样就不再单写一遍名称。 *@
                     @if (d.BillTo == null || d.BillTo.Name != d.Contact) { <div class="ll-inv-party">@d.Contact</div> }
                     @if (d.BillTo != null) { <div class="ll-inv-addr">@d.BillTo</div> }
@@ -51,7 +51,7 @@
                 @if (d.ShipTo != null)
                 {
                     <div>
-                        <div class="ll-inv-label">收货地址</div>
+                        <div class="ll-inv-label">@L.T("Ship-to address")</div>
                         <div class="ll-inv-addr">@d.ShipTo</div>
                     </div>
                 }
@@ -64,10 +64,10 @@
         <table class="ll-inv-lines">
             <thead>
                 <tr>
-                    <th class="n">行</th><th>商品 / 科目</th><th>说明</th>
-                    <th class="r">数量</th><th class="r">单价</th>
-                    @if (anyDisc) { <th class="r">折扣 %</th> }
-                    <th>税</th><th class="r">金额</th>
+                    <th class="n">@L.T("Lines")</th><th>@L.T("Item / account")</th><th>@L.T("Description")</th>
+                    <th class="r">@L.T("Quantity")</th><th class="r">@L.T("Unit price")</th>
+                    @if (anyDisc) { <th class="r">@L.T("Discount %")</th> }
+                    <th>@L.T("Taxes")</th><th class="r">@L.T("Amount")</th>
                 </tr>
             </thead>
             <tbody>
@@ -81,7 +81,7 @@
                         <td class="r">@(account ? "" : l.Qty.ToString("0.###"))</td>
                         <td class="r">@(account ? "" : l.UnitPrice.ToString("#,0.00####"))</td>
                         @if (anyDisc) { <td class="r">@(l.LineDiscountPct == 0 ? "" : l.LineDiscountPct.ToString("0.##"))</td> }
-                        <td>@string.Join("、", l.Taxes)</td>
+                        <td>@string.Join(L.T(" / "), l.Taxes)</td>
                         <td class="r">@l.Amount.ToString("N2")</td>
                     </tr>
                 }
@@ -92,12 +92,12 @@
             <div class="ll-inv-notes">
                 @if (d.Comment != null)
                 {
-                    <div class="ll-inv-label">备注</div>
+                    <div class="ll-inv-label">@L.T("Notes")</div>
                     <div class="ll-inv-addr">@d.Comment</div>
                 }
                 @if (t?.Error is { } err)
                 {
-                    <div class="ll-inv-warn">这张草稿现在还过不了账，税额和含税合计算不出：@err</div>
+                    <div class="ll-inv-warn">@L.T("This draft cannot be posted yet, and the tax and total including tax cannot be calculated: {0}", err)</div>
                 }
             </div>
             <dl class="ll-inv-totals">
@@ -109,14 +109,14 @@
         </div>
 
         <footer class="ll-inv-foot">
-            <span>共 @d.Lines.Count 行</span>
-            <span>输出时间 @DateTime.Now.ToString("yyyy-MM-dd HH:mm")</span>
+            <span>@L.T("{0} rows in total", d.Lines.Count)</span>
+            <span>@L.T("Output time {0}", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))</span>
         </footer>
     </section>
 }
 else
 {
-    <MudAlert Severity="Severity.Warning">找不到发票 @No</MudAlert>
+    <MudAlert Severity="Severity.Warning">@L.T("Invoice {0} not found", No)</MudAlert>
 }
 
 @code {
@@ -147,10 +147,10 @@ else
             using var stream = new MemoryStream(InvoiceOutputParts.Excel(Book.Company().Name, d, t));
             using var streamRef = new DotNetStreamReference(stream);
             await JS.InvokeVoidAsync("llDownloadFile", file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", streamRef, false);
-            Output.Exported(Book.Me, $"发票 {No}", file);
+            Output.Exported(Book.Me, L.T("Invoice {0}", No), file);
             return;
         }
-        Output.Printed(Book.Me, $"发票 {No}");
+        Output.Printed(Book.Me, L.T("Invoice {0}", No));
         await JS.InvokeVoidAsync("window.print");
     }
 }

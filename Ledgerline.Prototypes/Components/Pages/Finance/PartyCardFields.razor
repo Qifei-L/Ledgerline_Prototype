@@ -74,7 +74,7 @@
     <Field Label="@(cust ? L.T("Customer posting group") : L.T("Vendor posting group"))" Importance="Importance.Promoted" Summary="@groupCode">
         <MudLink Href="@(cust ? "/setup/customer-groups" : "/setup/vendor-groups")" Typo="Typo.inherit">@groupCode</MudLink>
     </Field>
-    <Field Label="@(cust ? "应收账款科目" : L.T("Payables account"))" Value="@k.GroupAccount" />
+    <Field Label="@(cust ? L.T("Receivables account") : L.T("Payables account"))" Value="@k.GroupAccount" />
     @if (cust)
     {
         <Field Label="@L.T("Customer price group")" Value="@k.PriceGroup" />
@@ -95,11 +95,11 @@
     <Field Label="@L.T("Application method")" Value="@(c.ApplyToOldest ? L.T("Apply to oldest") : L.T("By hand"))" />
     <Field Label="@L.T("Partner type")" Value="@s.PartnerType.Text()" Importance="Importance.Additional" />
     <Field Label="@L.T("Payment terms")" Importance="Importance.Promoted" Summary="@c.PaymentTerms"
-           Value="@(terms == null ? "（无）" : terms.Code)" ValueTip="@TermsTip(terms)" />
+           Value="@(terms == null ? L.T("(none)") : terms.Code)" ValueTip="@TermsTip(terms)" />
     <Field Label="@L.T("Payment method")" Value="@s.PaymentMethod" ValueTip="@MethodTip(method)" Tip="@NotUsed" />
     @if (cust)
     {
-        <Field Label="@L.T("Reminder terms")" Value="@(c.ReminderTerms == "" ? "（无）" : c.ReminderTerms)" ValueTip="@ReminderTip(reminder)" />
+        <Field Label="@L.T("Reminder terms")" Value="@(c.ReminderTerms == "" ? L.T("(none)") : c.ReminderTerms)" ValueTip="@ReminderTip(reminder)" />
         <Field Label="@L.T("Finance charge terms")" Value="@(c.FinChargeTerms == "" ? L.T("(none)") : c.FinChargeTerms)" ValueTip="@FinChargeTip(finCharge)" />
         <Field Label="@L.T("Cash flow payment terms")" Value="@s.CashFlowPaymentTerms" Importance="Importance.Additional" />
         <Field Label="@L.T("Print statements")" Value="@YesNo(s.PrintStatements)" Importance="Importance.Additional" />

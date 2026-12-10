@@ -9,16 +9,16 @@ public static class InvoiceOutputParts
     /// 合计的一行：金额为 null 的是小标题（「折本位币」）；Kind = "" / "grand"（含税合计，加粗）/ "sub"（小标题）。
     public sealed record TotalRow(string Label, decimal? Amount, string Currency = "", string Kind = "");
 
-    public static string Title(InvoiceDraftView d) => d.Side == "sales" ? "销售发票" : "采购发票";
+    public static string Title(InvoiceDraftView d) => d.Side == "sales" ? L.T("Sales invoice") : L.T("Purchase invoice");
 
     /// 右上的一列：有值的才列。
     public static List<(string Label, string Value)> Fields(InvoiceDraftView d)
     {
         var list = new List<(string, string?)>
         {
-            ("日期", d.DocumentDate ?? d.Date), ("到期日", d.DueDate), ("付款条件", d.PaymentTerms), ("币种", d.Currency),
-            ("外部单据号", d.ExternalDocumentNo), ("付款方式", d.PaymentMethod), ("运输方式", d.ShipmentMethod),
-            ("承运商", d.ShippingAgent), ("运单号", d.PackageTrackingNo),
+            (L.T("Date"), d.DocumentDate ?? d.Date), (L.T("Due date"), d.DueDate), (L.T("Payment terms"), d.PaymentTerms), (L.T("Currency"), d.Currency),
+            (L.T("External document no."), d.ExternalDocumentNo), (L.T("Payment method"), d.PaymentMethod), (L.T("Shipment method"), d.ShipmentMethod),
+            (L.T("Carrier"), d.ShippingAgent), (L.T("Tracking no."), d.PackageTrackingNo),
         };
         return list.Where(x => !string.IsNullOrWhiteSpace(x.Item2)).Select(x => (x.Item1, x.Item2!)).ToList();
     }
@@ -30,13 +30,13 @@ public static class InvoiceOutputParts
     public static List<TotalRow> Totals(InvoiceDraftView d, DocTotalsView? t)
     {
         var cur = d.Currency ?? "";
-        var lineLabel = d.PricesIncludeTax ? "行金额合计（含税）" : "行金额合计";
+        var lineLabel = d.PricesIncludeTax ? L.T("Line amount total (incl. tax)") : L.T("Line amount total");
         var rows = new List<TotalRow>();
-        void Discount(string c) { if (d.InvoiceDiscountPct != 0) rows.Add(new($"整单折扣 {d.InvoiceDiscountPct:0.##}%", -d.InvoiceDiscountAmount, c)); }
+        void Discount(string c) { if (d.InvoiceDiscountPct != 0) rows.Add(new(L.T("Whole-document discount {0:0.##}%", d.InvoiceDiscountPct), -d.InvoiceDiscountAmount, c)); }
         void Taxes()
         {
             if (t!.TaxByCategory is { Count: > 0 } parts) rows.AddRange(parts.Select(p => new TotalRow(p.Category, p.AmountLcy)));
-            else rows.Add(new("税额", t.TaxLcy));
+            else rows.Add(new(L.T("Tax amount"), t.TaxLcy));
         }
         if (t is not { Error: null })
         {
@@ -46,19 +46,19 @@ public static class InvoiceOutputParts
         else if (t.Currency == null)
         {
             Discount("");
-            rows.Add(new("不含税金额", t.NetLcy));
+            rows.Add(new(L.T("Amount excl. tax"), t.NetLcy));
             Taxes();
-            rows.Add(new("含税合计", t.GrossLcy, "", "grand"));
+            rows.Add(new(L.T("Total including tax"), t.GrossLcy, "", "grand"));
         }
         else
         {
             rows.Add(new(lineLabel, t.LineNet, cur));
             Discount(cur);
-            rows.Add(new("含税合计", t.Gross, cur, "grand"));
-            rows.Add(new("折本位币", null, "", "sub"));
-            rows.Add(new("不含税金额", t.NetLcy));
+            rows.Add(new(L.T("Total including tax"), t.Gross, cur, "grand"));
+            rows.Add(new(L.T("In local currency"), null, "", "sub"));
+            rows.Add(new(L.T("Amount excl. tax"), t.NetLcy));
             Taxes();
-            rows.Add(new("含税合计", t.GrossLcy));
+            rows.Add(new(L.T("Total including tax"), t.GrossLcy));
         }
         return rows;
     }
@@ -75,9 +75,9 @@ public static class InvoiceOutputParts
         var ws = wb.Worksheets.Add(d.PostedDocument ?? d.No);
         var anyDisc = d.Lines.Any(l => l.LineDiscountPct != 0);
         // 列：行、商品 / 科目、说明、数量、单价、[折扣 %]、税、金额。
-        var heads = new List<string> { "行", "商品 / 科目", "说明", "数量", "单价" };
-        if (anyDisc) heads.Add("折扣 %");
-        heads.AddRange(["税", "金额"]);
+        var heads = new List<string> { L.T("Lines"), L.T("Item / account"), L.T("Description"), L.T("Quantity"), L.T("Unit price") };
+        if (anyDisc) heads.Add(L.T("Discount %"));
+        heads.AddRange([L.T("Taxes"), L.T("Amount")]);
         var last = heads.Count;
         var numCols = new HashSet<int> { 4, 5, last };
         if (anyDisc) numCols.Add(6);
@@ -124,14 +124,14 @@ public static class InvoiceOutputParts
 
         // 往来方一栏从第一列起，收货地址一栏从「说明」列起，并排（字伸到右边空格子里）；日期等在右两列，名称灰、值靠右。
         // 都用同一套行，一行 24 像素。地址第一行加粗；地址第一行就是往来方名称时不再单写名称（同打印页）。
-        var bill = new List<(string Text, double Size, bool Bold, XLColor Color)> { (d.Side == "sales" ? "客户" : "供应商", sm, false, gray) };
+        var bill = new List<(string Text, double Size, bool Bold, XLColor Color)> { (d.Side == "sales" ? L.T("Customer") : L.T("Vendor"), sm, false, gray) };
         // 名称只加粗、和别的行同一字号（同打印页：字号不同会高低错开）。
         if (d.BillTo == null || d.BillTo.Name != d.Contact) bill.Add((d.Contact ?? "", sm, true, ink));
         if (d.BillTo != null) bill.AddRange(d.BillTo.Lines().Select((s, i) => (s, sm, i == 0, ink)));
         var ship = new List<(string Text, double Size, bool Bold, XLColor Color)>();
         if (d.ShipTo != null)
         {
-            ship.Add(("收货地址", sm, false, gray));
+            ship.Add((L.T("Ship-to address"), sm, false, gray));
             ship.AddRange(d.ShipTo.Lines().Select((s, i) => (s, sm, i == 0, ink)));
         }
         var kv = Fields(d);
@@ -173,12 +173,12 @@ public static class InvoiceOutputParts
                 if (l.LineDiscountPct != 0) Put(row, c, l.LineDiscountPct, sm, ink, right: true).Style.NumberFormat.Format = NumFormat(l.LineDiscountPct, 0);
                 c++;
             }
-            var taxes = Put(row, c++, string.Join("、", l.Taxes), sm, ink);
+            var taxes = Put(row, c++, string.Join(L.T(" / "), l.Taxes), sm, ink);
             taxes.Style.Alignment.Indent = 1;
             taxes.Style.Alignment.WrapText = true;
             Put(row, c, l.Amount, sm, ink, right: true).Style.NumberFormat.Format = "#,##0.00";
             // 商品、说明、税太长就换行，行高按估的行数加高；一行字 19 像素，上下各留 9 像素。
-            var lines = new[] { Lines(LineName(l), 13, px[1]), Lines(l.Description, 13, px[2]), Lines(string.Join("、", l.Taxes), 13, px[last - 2] - 9) }.Max();
+            var lines = new[] { Lines(LineName(l), 13, px[1]), Lines(l.Description, 13, px[2]), Lines(string.Join(L.T(" / "), l.Taxes), 13, px[last - 2] - 9) }.Max();
             ws.Row(row).Height = Math.Max(36, lines * 19 + 18) * 0.75;
             ws.Range(row, 1, row, last).Style.Border.BottomBorder = XLBorderStyleValues.Thin;
             ws.Range(row, 1, row, last).Style.Border.BottomBorderColor = rule;
@@ -206,10 +206,10 @@ public static class InvoiceOutputParts
         }
         if (!string.IsNullOrWhiteSpace(d.Comment))
         {
-            Put(left++, 1, "备注", xs, gray).Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+            Put(left++, 1, L.T("Notes"), xs, gray).Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
             Block(d.Comment, ink);
         }
-        if (t?.Error is { } err) Block($"这张草稿现在还过不了账，税额和含税合计算不出：{err}", gray);
+        if (t?.Error is { } err) Block(L.T("This draft cannot be posted yet, and the tax and total including tax cannot be calculated: {0}", err), gray);
         for (var i = 0; i < totals.Count; i++)
         {
             var r = totals[i];
@@ -254,8 +254,8 @@ public static class InvoiceOutputParts
             ws.Row(row++).Height = Math.Min(gap, 400);
             gap -= 400;
         }
-        Put(row, 1, $"共 {d.Lines.Count} 行", xs, gray);
-        Put(row, last, $"输出时间 {DateTime.Now:yyyy-MM-dd HH:mm}", xs, gray, right: true);
+        Put(row, 1, L.T("{0} rows in total", d.Lines.Count), xs, gray);
+        Put(row, last, L.T("Output time {0:yyyy-MM-dd HH:mm}", DateTime.Now), xs, gray, right: true);
         ws.Range(row, 1, row, last).Style.Alignment.Vertical = XLAlignmentVerticalValues.Bottom;
         ws.Range(row, 1, row, last).Style.Border.TopBorder = XLBorderStyleValues.Thin;
         ws.Range(row, 1, row, last).Style.Border.TopBorderColor = rule;

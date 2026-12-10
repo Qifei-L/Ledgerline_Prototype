@@ -2,6 +2,7 @@
 (() => {
     let toastEl = null;
     let toastTimer = null;
+    const zhUi = () => (document.documentElement.lang || "").toLowerCase().startsWith("zh");
 
     function showToast(text) {
         if (!toastEl) {
@@ -26,7 +27,7 @@
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        showToast('已导出 ' + filename);
+        showToast((zhUi() ? '\u5DF2\u5BFC\u51FA ' : 'Exported ') + filename);
     };
 
     // 1b. Attachment download / open: bytes come from the server as a stream reference (DocAttachments).
@@ -64,7 +65,7 @@
         const text = (cell.textContent || '').trim();
         if (!text || text === '—' || text === '-') return;
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(() => showToast('已复制：' + (text.length > 24 ? text.slice(0, 24) + '…' : text))).catch(() => {});
+            navigator.clipboard.writeText(text).then(() => showToast((zhUi() ? '\u5DF2\u590D\u5236\uFF1A' : 'Copied: ') + (text.length > 24 ? text.slice(0, 24) + '…' : text))).catch(() => {});
         }
     });
 

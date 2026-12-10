@@ -35,7 +35,7 @@ public static class AppliedUi
             Ui.DocHref(refs, p.Other.DocNo, p.Other.DocId) ?? Ui.EntryLink(p.Other.Side, p.Other.No),
             NoOf(p),
             Ui.Amt(decimals, e.Currency, p.Amount))).ToList();
-        var unapplied = IsPaying(e) && e.Remaining != 0 ? $"未核销 {Ui.Amt(decimals, e.Currency, Math.Abs(e.Remaining))}" : null;
+        var unapplied = IsPaying(e) && e.Remaining != 0 ? L.T("Unapplied of {0}", Ui.Amt(decimals, e.Currency, Math.Abs(e.Remaining))) : null;
         var items = parts.Select(p => $"{p.No} {p.Amount}").ToList();
         if (unapplied != null) items.Add(unapplied);
         return new Applied(parts, unapplied, string.Join("; ", items));
@@ -52,7 +52,7 @@ public static class AppliedUi
     {
         for (var i = 0; i < all.Count; i++)
         {
-            if (i > 0) b.AddContent(0, "；");
+            if (i > 0) b.AddContent(0, L.T("; "));
             Write(b, all[i]);
         }
     };
@@ -72,7 +72,7 @@ public static class AppliedUi
             b.AddContent(5, " " + p.Amount);
         }
         // 2. The rest as a count; the tooltip has them all.
-        if (a.Parts.Count > Shown) b.AddContent(6, $" 等 {a.Parts.Count} 笔");
+        if (a.Parts.Count > Shown) b.AddContent(6, L.T(" and {0} more items", a.Parts.Count));
         // 3. What a payment still has to apply.
         if (a.Unapplied != null)
         {

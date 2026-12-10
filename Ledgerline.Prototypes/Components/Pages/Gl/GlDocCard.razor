@@ -145,7 +145,7 @@ else
         var contact = card.Contact;
 
         List<JRow> journal = d.Kind == GlKind.Journal
-            ? card.EnteredLines.Select(l => new JRow(l, l.AppliesTo == "" || l.AppliesTo.Contains('、') ? null : Ui.DocHref(refs, l.AppliesTo))).ToList()
+            ? card.EnteredLines.Select(l => new JRow(l, l.AppliesTo == "" || l.AppliesTo.Contains(L.T(" / ")) ? null : Ui.DocHref(refs, l.AppliesTo))).ToList()
             : [];
 
         List<ItemRow> items = d.Kind == GlKind.Journal ? [] : d.Lines.Select(l => new ItemRow(l,

@@ -87,7 +87,7 @@
 
     RenderFragment EditCell(RoleDefinition r) => __builder =>
     {
-        <MudIconButton Icon="@(_canManage ? Icons.Material.Outlined.Edit : Icons.Material.Outlined.Visibility)" Size="Size.Small" title="@(_canManage ? "编辑" : L.T("Open it"))" OnClick="@(() => Open(r))" />
+        <MudIconButton Icon="@(_canManage ? Icons.Material.Outlined.Edit : Icons.Material.Outlined.Visibility)" Size="Size.Small" title="@(_canManage ? L.T("Edit") : L.T("Open it"))" OnClick="@(() => Open(r))" />
     };
 
     bool _dlg, _locked;

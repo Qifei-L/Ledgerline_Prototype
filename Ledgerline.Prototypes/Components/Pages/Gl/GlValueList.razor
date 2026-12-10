@@ -21,7 +21,7 @@
         @if (vs.Any(v => v.IsAdjustment)) { <span> @L.T("+ adjustment {0}", vs.Where(v => v.IsAdjustment).Sum(v => v.Amount).ToString("N2"))</span> }
         @L.T("= actual cost") <b>@vs.Sum(v => v.ActualAmount).ToString("N2")</b>@(vs.Sum(v => v.ExpectedAmount) != 0 ? L.T("; expected cost of {0:N2} as well", vs.Sum(v => v.ExpectedAmount)) : "")
         @if (e.Qty != 0) { <span>@L.T("; unit cost {0}", (vs.Sum(v => v.Amount) / e.Qty).ToString("N4"))</span> }
-        　<MudLink Href="/gl/values" Typo="Typo.inherit">@L.T("Show all")</MudLink>
+        &#12288;<MudLink Href="/gl/values" Typo="Typo.inherit">@L.T("Show all")</MudLink>
     </MudText>
 }
 <DrillBar Drill="_drill" OnChange="StateHasChanged" />

@@ -1560,7 +1560,7 @@ h1:focus { outline: none; }
 /* 还没做的页面：灰字 + 虚线下划线 */
 .ll-mega-link.todo { color: var(--ll-gray-600); }
 .ll-mega-link.todo .ll-mega-icon { opacity: .5; }
-.ll-mega-link.todo::after { content: "未做"; margin-left: auto; font-size: var(--ll-fs-xs); color: var(--ll-gray-600); border: 1px dashed currentColor; border-radius: 4px; padding: 0 4px; line-height: 16px; }
+.ll-mega-link.todo::after { content: attr(data-todo); margin-left: auto; font-size: var(--ll-fs-xs); color: var(--ll-gray-600); border: 1px dashed currentColor; border-radius: 4px; padding: 0 4px; line-height: 16px; }
 .ll-todo { max-width: 520px; margin: 64px auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .ll-todo-icon { font-size: 40px !important; color: var(--ll-gray-600); margin-bottom: 6px; }
 .ll-todo-name { font-size: var(--ll-fs-lg); font-weight: 600; color: var(--ll-ink); }
