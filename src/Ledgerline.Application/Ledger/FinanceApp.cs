@@ -388,6 +388,13 @@ public sealed class FinanceApp(BookCommandExecutor exec)
         return exec.Read(c, ReadPerm(side), gl => gl.DryRun(title, () => gl.PostApplication(ApplicationDocOps.PostReq(gl, no))));
     }
 
+    /// The same preview in the shape of the posting confirmation (PostPreviewDialog): the entries of each ledger table, as Find entries shows them.
+    public PostPreviewView ApplicationDocPostPreview(Caller c, string no, string title)
+    {
+        var side = AppDocSide(c, no);
+        return exec.Read(c, ReadPerm(side), gl => PostPreviewView.Of(gl, gl.DryRun(title, () => gl.PostApplication(ApplicationDocOps.PostReq(gl, no)))));
+    }
+
     /// Preview before "Unapply" on an application document: work out the entries undoing would write, nothing is saved.
     public PostingPreview ApplicationDocUnapplyPreview(Caller c, string no, DateTime? date, string title)
     {
