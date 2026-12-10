@@ -30,7 +30,7 @@
     var diffClose  = sumCloseDr - sumCloseCr;
     var balanced   = diffOpen == 0 && diffPeriod == 0 && diffClose == 0;
 }
-<PageTitle>试算平衡表 · @co.Name</PageTitle>
+<PageTitle>@L.T("Trial balance · {0}", co.Name)</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
@@ -40,8 +40,8 @@
         @if (_parallel.Count > 0)
         {
             <div class="ll-search" style="width:136px">
-                <MudSelect T="string" @bind-Value="_cur" Label="币种" Variant="Variant.Outlined" Margin="Margin.Dense">
-                    <MudSelectItem T="string" Value="@("")">本位币 @co.Currency</MudSelectItem>
+                <MudSelect T="string" @bind-Value="_cur" Label="@L.T("Currency")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem T="string" Value="@("")">@L.T("Local currency {0}", co.Currency)</MudSelectItem>
                     @foreach (var p in _parallel)
                     {
                         <MudSelectItem T="string" Value="p.Currency">@p.Currency</MudSelectItem>
@@ -50,18 +50,18 @@
             </div>
         }
 
-        <MudCheckBox T="bool" @bind-Value="_groupByClass" Label="按会计要素分组" Color="Color.Primary" Dense="true" Class="ma-0" />
+        <MudCheckBox T="bool" @bind-Value="_groupByClass" Label="@L.T("Group by accounting element")" Color="Color.Primary" Dense="true" Class="ma-0" />
         @* 平行币种的试算平衡总含结转分录、只列有数的科目：这两个开关此时不能改。 *@
-        <MudCheckBox T="bool" Value="@(par || _withClosing)" ValueChanged="@((bool v) => _withClosing = v)" Disabled="par" Label="含结转分录(C日期)" Color="Color.Primary" Dense="true" Class="ma-0" />
-        <MudCheckBox T="bool" Value="@(!par && _showZero)" ValueChanged="@((bool v) => _showZero = v)" Disabled="par" Label="含零余额" Color="Color.Primary" Dense="true" Class="ma-0" />
+        <MudCheckBox T="bool" Value="@(par || _withClosing)" ValueChanged="@((bool v) => _withClosing = v)" Disabled="par" Label="@L.T("Including closing entries (C date)")" Color="Color.Primary" Dense="true" Class="ma-0" />
+        <MudCheckBox T="bool" Value="@(!par && _showZero)" ValueChanged="@((bool v) => _showZero = v)" Disabled="par" Label="@L.T("Including zero balances")" Color="Color.Primary" Dense="true" Class="ma-0" />
     </div>
 
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, from, to))">
-            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> @L.T("Export CSV")
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="@PrintReport">
-            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> @L.T("Print / PDF")
         </button>
     </div>
 </div>
@@ -69,22 +69,22 @@
 @* ---------- Formal Financial Statement Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <h1 class="ll-rep-title">科目余额及试算平衡表</h1>
+        <h1 class="ll-rep-title">@L.T("Account balances and trial balance")</h1>
         <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
-        <span>统计期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b>（@(par || _withClosing ? "含结转分录 C" : "不含结转分录")）</span>
-        <span>金额单位：<b>@unit</b>@(par ? "（平行币种）" : "")</span>
+        <span>@L.T("Statistics period:")<b>@L.T("{0} ~ {1}", from.ToString(L.T("Written date format yyyy-MM-dd")), to.ToString(L.T("Written date format yyyy-MM-dd")))</b>@L.T("({0})", par || _withClosing ? L.T("Including closing entries C") : L.T("Excluding closing entries"))</span>
+        <span>@L.T("Amount unit: ")<b>@unit</b>@(par ? "（平行币种）" : "")</span>
         <span>
-            三栏校验：
+            @L.T("Three-column check:")
             @if (balanced)
             {
-                <span class="ll-rep-check-ok">期初 / 本期 / 期末借贷平衡（差额 @(0m.ToString(_nf))）</span>
+                <span class="ll-rep-check-ok">@L.T("Opening / period / closing debits equal credits (difference {0})", 0m.ToString(_nf))</span>
             }
             else
             {
-                <span class="ll-rep-check-err">试算不平（期初差 @diffOpen.ToString(_nf) · 本期差 @diffPeriod.ToString(_nf) · 期末差 @diffClose.ToString(_nf)）</span>
+                <span class="ll-rep-check-err">@L.T("Trial balance is out of balance (opening difference {0} · period difference {1} · closing difference {2})", diffOpen.ToString(_nf), diffPeriod.ToString(_nf), diffClose.ToString(_nf))</span>
             }
         </span>
     </div>
@@ -92,20 +92,20 @@
     <table class="ll-rep-table">
         <thead>
             <tr class="tier1">
-                <th class="l" colspan="2">会计科目</th>
-                <th class="c gl-sep" colspan="2">期初余额</th>
-                <th class="c gl-sep" colspan="2">本期发生额</th>
-                <th class="c gl-sep" colspan="2">期末余额</th>
+                <th class="l" colspan="2">@L.T("Accounting account")</th>
+                <th class="c gl-sep" colspan="2">@L.T("Beginning balance")</th>
+                <th class="c gl-sep" colspan="2">@L.T("Turnover of the period")</th>
+                <th class="c gl-sep" colspan="2">@L.T("Closing balance")</th>
             </tr>
             <tr>
-                <th class="l" style="width:96px">科目代码</th>
-                <th class="l">科目名称</th>
-                <th class="r gl-sep" style="width:128px">借方</th>
-                <th class="r" style="width:128px">贷方</th>
-                <th class="r gl-sep" style="width:128px">借方</th>
-                <th class="r" style="width:128px">贷方</th>
-                <th class="r gl-sep" style="width:128px">借方</th>
-                <th class="r" style="width:128px">贷方</th>
+                <th class="l" style="width:96px">@L.T("Account code")</th>
+                <th class="l">@L.T("Account name")</th>
+                <th class="r gl-sep" style="width:128px">@L.T("Debit")</th>
+                <th class="r" style="width:128px">@L.T("Credit")</th>
+                <th class="r gl-sep" style="width:128px">@L.T("Debit")</th>
+                <th class="r" style="width:128px">@L.T("Credit")</th>
+                <th class="r gl-sep" style="width:128px">@L.T("Debit")</th>
+                <th class="r" style="width:128px">@L.T("Credit")</th>
             </tr>
         </thead>
 
@@ -114,7 +114,7 @@
             {
                 <tr>
                     <td colspan="8" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
-                        @from.ToString("yyyy-MM-dd") ~ @to.ToString("yyyy-MM-dd") 期间暂无科目余额及发生额数据
+                        @L.T("No account balance or turnover data for the period {0} ~ {1}", from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"))
                     </td>
                 </tr>
             }
@@ -134,18 +134,18 @@
                         <tr class="data-row">
                             <td class="ll-rep-code">@r.Code</td>
                             <td class="ll-rep-name">@r.Name</td>
-                            <td class="ll-rep-num muted gl-sep">@FmtDrill(r.OpeningDebit, openHref, $"查看期初余额分录（截至 {openAsOf:yyyy-MM-dd}）")</td>
-                            <td class="ll-rep-num muted">@FmtDrill(r.OpeningCredit, openHref, $"查看期初余额分录（截至 {openAsOf:yyyy-MM-dd}）")</td>
-                            <td class="ll-rep-num gl-sep">@FmtDrill(r.PeriodDebit, periodHref, $"查看本期发生分录（{from:yyyy-MM-dd} ~ {to:yyyy-MM-dd}）")</td>
-                            <td class="ll-rep-num">@FmtDrill(r.PeriodCredit, periodHref, $"查看本期发生分录（{from:yyyy-MM-dd} ~ {to:yyyy-MM-dd}）")</td>
-                            <td class="ll-rep-num gl-sep">@FmtDrill(r.ClosingDebit, closeHref, $"查看期末余额分录（截至 {to:yyyy-MM-dd}）")</td>
-                            <td class="ll-rep-num">@FmtDrill(r.ClosingCredit, closeHref, $"查看期末余额分录（截至 {to:yyyy-MM-dd}）")</td>
+                            <td class="ll-rep-num muted gl-sep">@FmtDrill(r.OpeningDebit, openHref, L.T("View opening balance entries (as of {0:yyyy-MM-dd})", openAsOf))</td>
+                            <td class="ll-rep-num muted">@FmtDrill(r.OpeningCredit, openHref, L.T("View opening balance entries (as of {0:yyyy-MM-dd})", openAsOf))</td>
+                            <td class="ll-rep-num gl-sep">@FmtDrill(r.PeriodDebit, periodHref, L.T("View entries of the period ({0:yyyy-MM-dd} ~ {1:yyyy-MM-dd})", from, to))</td>
+                            <td class="ll-rep-num">@FmtDrill(r.PeriodCredit, periodHref, L.T("View entries of the period ({0:yyyy-MM-dd} ~ {1:yyyy-MM-dd})", from, to))</td>
+                            <td class="ll-rep-num gl-sep">@FmtDrill(r.ClosingDebit, closeHref, L.T("View closing balance entries (as of {0:yyyy-MM-dd})", to))</td>
+                            <td class="ll-rep-num">@FmtDrill(r.ClosingCredit, closeHref, L.T("View closing balance entries (as of {0:yyyy-MM-dd})", to))</td>
                         </tr>
                     }
 
                     <tr class="sec-sub">
                         <td></td>
-                        <td>@g.Key.SecTitle[2..]小计（@g.Count() 个科目）</td>
+                        <td>@L.T("Subtotal of {0} ({1} accounts)", g.Key.SecTitle[2..], g.Count())</td>
                         <td class="ll-rep-num gl-sep">@FmtSub(g.Sum(x => x.OpeningDebit))</td>
                         <td class="ll-rep-num">@FmtSub(g.Sum(x => x.OpeningCredit))</td>
                         <td class="ll-rep-num gl-sep">@FmtSub(g.Sum(x => x.PeriodDebit))</td>
@@ -165,12 +165,12 @@
                     <tr class="data-row">
                         <td class="ll-rep-code">@r.Code</td>
                         <td>@r.Name</td>
-                        <td class="ll-rep-num muted gl-sep">@FmtDrill(r.OpeningDebit, openHref, $"查看期初余额分录（截至 {openAsOf:yyyy-MM-dd}）")</td>
-                        <td class="ll-rep-num muted">@FmtDrill(r.OpeningCredit, openHref, $"查看期初余额分录（截至 {openAsOf:yyyy-MM-dd}）")</td>
-                        <td class="ll-rep-num gl-sep">@FmtDrill(r.PeriodDebit, periodHref, $"查看本期发生分录（{from:yyyy-MM-dd} ~ {to:yyyy-MM-dd}）")</td>
-                        <td class="ll-rep-num">@FmtDrill(r.PeriodCredit, periodHref, $"查看本期发生分录（{from:yyyy-MM-dd} ~ {to:yyyy-MM-dd}）")</td>
-                        <td class="ll-rep-num gl-sep">@FmtDrill(r.ClosingDebit, closeHref, $"查看期末余额分录（截至 {to:yyyy-MM-dd}）")</td>
-                        <td class="ll-rep-num">@FmtDrill(r.ClosingCredit, closeHref, $"查看期末余额分录（截至 {to:yyyy-MM-dd}）")</td>
+                        <td class="ll-rep-num muted gl-sep">@FmtDrill(r.OpeningDebit, openHref, L.T("View opening balance entries (as of {0:yyyy-MM-dd})", openAsOf))</td>
+                        <td class="ll-rep-num muted">@FmtDrill(r.OpeningCredit, openHref, L.T("View opening balance entries (as of {0:yyyy-MM-dd})", openAsOf))</td>
+                        <td class="ll-rep-num gl-sep">@FmtDrill(r.PeriodDebit, periodHref, L.T("View entries of the period ({0:yyyy-MM-dd} ~ {1:yyyy-MM-dd})", from, to))</td>
+                        <td class="ll-rep-num">@FmtDrill(r.PeriodCredit, periodHref, L.T("View entries of the period ({0:yyyy-MM-dd} ~ {1:yyyy-MM-dd})", from, to))</td>
+                        <td class="ll-rep-num gl-sep">@FmtDrill(r.ClosingDebit, closeHref, L.T("View closing balance entries (as of {0:yyyy-MM-dd})", to))</td>
+                        <td class="ll-rep-num">@FmtDrill(r.ClosingCredit, closeHref, L.T("View closing balance entries (as of {0:yyyy-MM-dd})", to))</td>
                     </tr>
                 }
             }
@@ -180,7 +180,7 @@
         {
             <tfoot>
                 <tr class="grand">
-                    <td colspan="2">合 计（共 @rows.Count 个科目）</td>
+                    <td colspan="2">@L.T("Total ({0} accounts)", rows.Count)</td>
                     <td class="ll-rep-num gl-sep">@sumOpenDr.ToString(_nf)</td>
                     <td class="ll-rep-num">@sumOpenCr.ToString(_nf)</td>
                     <td class="ll-rep-num gl-sep">@sumPerDr.ToString(_nf)</td>
@@ -193,8 +193,8 @@
     </table>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 账簿期间：@allowFrom.ToString("yyyy-MM-dd") ~ @allowTo.ToString("yyyy-MM-dd")</span>
-        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+        <span>@L.T("Reporting entity: {0} ({1} · {2}) · Book period: {3} ~ {4}", co.Name, co.Country, co.Currency, allowFrom.ToString("yyyy-MM-dd"), allowTo.ToString("yyyy-MM-dd"))</span>
+        <span>@L.T("Prepared at: {0} · Ledgerline ERP", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))</span>
     </footer>
 </section>
 
@@ -258,12 +258,12 @@
                 var close = open + perDr - perCr;
                 var (secOrder, secTitle) = a.Code.Length > 0 ? a.Code[0] switch
                 {
-                    '1' => (1, "一、资产类"),
-                    '2' => (2, "二、负债类"),
-                    '4' => (3, "三、所有者权益类"),
-                    '6' => (4, "四、损益类"),
-                    _   => (5, "五、其他科目")
-                } : (5, "五、其他科目");
+                    '1' => (1, L.T("I. Assets")),
+                    '2' => (2, L.T("II. Liabilities")),
+                    '4' => (3, L.T("III. Owners' equity")),
+                    '6' => (4, L.T("IV. Profit and loss")),
+                    _   => (5, L.T("V. Other accounts"))
+                } : (5, L.T("V. Other accounts"));
                 return new TbRow(
                     a.Code, a.Name, secOrder, secTitle,
                     open  > 0 ? open  : 0m, open  < 0 ? -open  : 0m,
@@ -326,7 +326,7 @@
 
     async Task PrintReport()
     {
-        Output.Printed(Book.Me, "试算平衡表");
+        Output.Printed(Book.Me, L.T("Trial balance"));
         await JS.InvokeVoidAsync("window.print");
     }
 
@@ -337,15 +337,15 @@
         var f = _nf.Replace("N", "F");
         string A(decimal v) => v.ToString(f, System.Globalization.CultureInfo.InvariantCulture);
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"科目代码,科目名称,会计要素,期初借方余额（{unit}）,期初贷方余额（{unit}）,本期借方发生（{unit}）,本期贷方发生（{unit}）,期末借方余额（{unit}）,期末贷方余额（{unit}）");
+        sb.AppendLine(L.T("Account code,Account name,Accounting element,Opening debit balance ({0}),Opening credit balance ({1}),Debit movement of the period ({2}),Credit movement of the period ({3}),Closing debit balance ({4}),Closing credit balance ({5})", unit, unit, unit, unit, unit, unit));
         foreach (var r in rows)
             sb.AppendLine($"\"{r.Code}\",\"{r.Name.Replace("\"", "\"\"")}\",\"{r.SecTitle}\",{A(r.OpeningDebit)},{A(r.OpeningCredit)},{A(r.PeriodDebit)},{A(r.PeriodCredit)},{A(r.ClosingDebit)},{A(r.ClosingCredit)}");
-        sb.AppendLine($"\"合计\",\"共 {rows.Count} 个科目\",\"\",{A(rows.Sum(r => r.OpeningDebit))},{A(rows.Sum(r => r.OpeningCredit))},{A(rows.Sum(r => r.PeriodDebit))},{A(rows.Sum(r => r.PeriodCredit))},{A(rows.Sum(r => r.ClosingDebit))},{A(rows.Sum(r => r.ClosingCredit))}");
+        sb.AppendLine(L.T("\"Total\",\"{0} accounts in total\",\"\",{1},{2},{3},{4},{5},{6}", rows.Count, A(rows.Sum(r => r.OpeningDebit)), A(rows.Sum(r => r.OpeningCredit)), A(rows.Sum(r => r.PeriodDebit)), A(rows.Sum(r => r.PeriodCredit)), A(rows.Sum(r => r.ClosingDebit)), A(rows.Sum(r => r.ClosingCredit))));
 
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
         var fileName = $"TrialBalance_{_companyCode}{(_cur != "" ? "_" + _cur : "")}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
-        Output.Exported(Book.Me, "试算平衡表", fileName);
+        Output.Exported(Book.Me, L.T("Trial balance"), fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

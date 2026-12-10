@@ -3,13 +3,13 @@
 @inject Ledgerline.Application.Ledger.FinReportApp FinReports
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
-<PageTitle>钻取 · @Name</PageTitle>
+<PageTitle>@L.T("Drill-down · {0}", Name)</PageTitle>
 @{
     var (cell, d, err) = Load();
 }
 <div class="ll-cardhead">
-    <span class="ll-cardtitle">@Name · 钻取</span>
-    <MudLink Href="@ReportHref" Typo="Typo.body2" Class="ml-3">← 回到报表</MudLink>
+    <span class="ll-cardtitle">@L.T("{0} · drill-down", Name)</span>
+    <MudLink Href="@ReportHref" Typo="Typo.body2" Class="ml-3">@L.T("← Back to the report")</MudLink>
 </div>
 @if (err != null) { <MudAlert Severity="Severity.Error" Dense="true">@err</MudAlert> }
 @if (cell != null && d != null)
@@ -19,36 +19,36 @@
     <div class="ll-chips">
         @foreach (var (label, value) in d.Filters)
         {
-            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary">@label：@value</MudChip>
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary">@L.T("{0}: {1}", label, value)</MudChip>
         }
     </div>
     @if (d.Cell.Error != null)
     {
-        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">公式计算错误：#错误: @d.Cell.Error</MudAlert>
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@L.T("Formula error: #ERROR: {0}", d.Cell.Error)</MudAlert>
     }
     <MudText Typo="Typo.body2" Class="mb-2">
-        这一格：
+        @L.T("This cell:")
         @if (d.Cell.Error != null)
         {
-            <span class="ll-fr-err" title="@d.Cell.Error">#错误: @d.Cell.Error</span>
+            <span class="ll-fr-err" title="@d.Cell.Error">@L.T("#ERROR: {0}", d.Cell.Error)</span>
         }
         else
         {
-            <b class="ll-num">@(d.Cell.Value is decimal v ? FrCalc.Format(v, rf, dec) : "（标题行，没有金额）")</b>
+            <b class="ll-num">@(d.Cell.Value is decimal v ? FrCalc.Format(v, rf, dec) : L.T("(heading row, no amounts)"))</b>
         }
         @if (d.Kind is "entries" or "budget")
         {
             var total = d.Lines.Sum(l => l.Amount);
-            <span>　·　下面 @d.Lines.Count 条合计 <b class="ll-num">@total.ToString("N" + dec)</b>
-                @(d.Cell.Value is decimal cv && cv == total ? "＝ 这一格" : "")</span>
-            @if (rf != FrRounding.None) { <span>（这一列按舍入因子 @rf.Text() 显示）</span> }
+            <span>@L.T("  ·  total of {0} entries below", d.Lines.Count) <b class="ll-num">@total.ToString("N" + dec)</b>
+                @(d.Cell.Value is decimal cv && cv == total ? L.T("= this cell") : "")</span>
+            @if (rf != FrRounding.None) { <span>@L.T("(this column is shown with rounding factor {0})", rf.Text())</span> }
         }
     </MudText>
     @if (d.Kind == "formula")
     {
         <MudText Typo="Typo.body2" Class="mb-2">@d.Formula</MudText>
         <MudSimpleTable Dense="true" Style="max-width:640px">
-            <thead><tr><th>格</th><th style="text-align:right">金额</th></tr></thead>
+            <thead><tr><th>@L.T("Cell")</th><th style="text-align:right">@L.T("Amount")</th></tr></thead>
             <tbody>
                 @foreach (var x in d.Refs)
                 {
@@ -57,7 +57,7 @@
                         <td style="text-align:right">
                             @if (x.Error != null)
                             {
-                                <a class="ll-fr-err" href="@Href(x.Row, x.Col)" title="@x.Error">#错误: @x.Error</a>
+                                <a class="ll-fr-err" href="@Href(x.Row, x.Col)" title="@x.Error">@L.T("#ERROR: {0}", x.Error)</a>
                             }
                             else if (x.Value is decimal xv)
                             {
@@ -122,25 +122,25 @@
 
     List<DataCol<FrDrillLine>> EntryCols => _entryCols ??=
     [
-        DataCol<FrDrillLine>.Date("date", "过账日期", l => l.Entry!.Date, Cell: l => Text((l.Entry!.Closing ? "C" : "") + l.Entry.Date.ToString("yyyy-MM-dd"))),
-        DataCol<FrDrillLine>.Text("doc", "单据号", l => l.Entry!.DocNo, Href: l => l.Entry!.DocId != 0 ? $"/gl/doc/{l.Entry.DocId}" : null),
-        DataCol<FrDrillLine>.Text("account", "科目", l => _acc[l.Entry!.AccountId], MinWidth: 170),
-        DataCol<FrDrillLine>.Text("memo", "说明", l => l.Entry!.Memo, MinWidth: 180),
-        DataCol<FrDrillLine>.Text("dept", "部门", l => l.Entry!.Dept ?? ""),
-        DataCol<FrDrillLine>.Text("project", "项目", l => l.Entry!.Project ?? ""),
-        DataCol<FrDrillLine>.Money("amount", "金额", l => l.Amount, Sum: true),
-        DataCol<FrDrillLine>.Int("no", "分录号", l => l.Entry!.No, Default: false, Id: true),
-        DataCol<FrDrillLine>.Text("source", "来源代码", l => l.Entry!.SourceCode, Default: false),
+        DataCol<FrDrillLine>.Date("date", L.T("Posting date"), l => l.Entry!.Date, Cell: l => Text((l.Entry!.Closing ? "C" : "") + l.Entry.Date.ToString("yyyy-MM-dd"))),
+        DataCol<FrDrillLine>.Text("doc", L.T("Document no."), l => l.Entry!.DocNo, Href: l => l.Entry!.DocId != 0 ? $"/gl/doc/{l.Entry.DocId}" : null),
+        DataCol<FrDrillLine>.Text("account", L.T("Account"), l => _acc[l.Entry!.AccountId], MinWidth: 170),
+        DataCol<FrDrillLine>.Text("memo", L.T("Description"), l => l.Entry!.Memo, MinWidth: 180),
+        DataCol<FrDrillLine>.Text("dept", L.T("Department"), l => l.Entry!.Dept ?? ""),
+        DataCol<FrDrillLine>.Text("project", L.T("Project"), l => l.Entry!.Project ?? ""),
+        DataCol<FrDrillLine>.Money("amount", L.T("Amount"), l => l.Amount, Sum: true),
+        DataCol<FrDrillLine>.Int("no", L.T("Entry no."), l => l.Entry!.No, Default: false, Id: true),
+        DataCol<FrDrillLine>.Text("source", L.T("Source code"), l => l.Entry!.SourceCode, Default: false),
     ];
     List<DataCol<FrDrillLine>>? _entryCols;
 
     List<DataCol<FrDrillLine>> BudgetCols => _budgetCols ??=
     [
-        DataCol<FrDrillLine>.Text("month", "月份", l => l.Budget!.Month.ToString("yyyy-MM")),
-        DataCol<FrDrillLine>.Text("account", "科目", l => _acc[l.Budget!.AccountId], MinWidth: 170),
-        DataCol<FrDrillLine>.Text("dept", "部门", l => l.Budget!.Dept ?? ""),
-        DataCol<FrDrillLine>.Money("budget", "预算（原值）", l => l.Budget!.Amount, Sum: false),
-        DataCol<FrDrillLine>.Money("amount", "金额", l => l.Amount, Sum: true),
+        DataCol<FrDrillLine>.Text("month", L.T("Month"), l => l.Budget!.Month.ToString("yyyy-MM")),
+        DataCol<FrDrillLine>.Text("account", L.T("Account"), l => _acc[l.Budget!.AccountId], MinWidth: 170),
+        DataCol<FrDrillLine>.Text("dept", L.T("Department"), l => l.Budget!.Dept ?? ""),
+        DataCol<FrDrillLine>.Money("budget", L.T("Budget (original)"), l => l.Budget!.Amount, Sum: false),
+        DataCol<FrDrillLine>.Money("amount", L.T("Amount"), l => l.Amount, Sum: true),
     ];
     List<DataCol<FrDrillLine>>? _budgetCols;
 }

@@ -16,58 +16,58 @@
     var sumCost = rows.Sum(r => r.Cost);
     var sumMargin = sumRev - sumCost;
 }
-<PageTitle>商品销售毛利表 · @co.Name</PageTitle>
+<PageTitle>@L.T("Item sales margin report · {0}", co.Name)</PageTitle>
 
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">期间</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">@L.T("Period")</span>
         <DateRangeFilter From="from" FromChanged="@(d => _from = d)" To="to" ToChanged="@(d => _to = d)" Required="true" Label="" />
     </div>
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, from, to))">
-            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> @L.T("Export CSV")
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
-            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> @L.T("Print / PDF")
         </button>
     </div>
 </div>
 
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <h1 class="ll-rep-title">商品销售毛利表</h1>
+        <h1 class="ll-rep-title">@L.T("Item sales margin report")</h1>
         <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
-        <span>期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b>（@rows.Count 种商品）</span>
-        <span>金额单位：<b>@co.Currency</b>（收入不含税）</span>
-        <span>毛利率：<b>@(sumRev == 0m ? "—" : (sumMargin / sumRev).ToString("0.0%"))</b></span>
+        <span>@L.T("Period:")<b>@L.T("{0} ~ {1}", from.ToString(L.T("Written date format yyyy-MM-dd")), to.ToString(L.T("Written date format yyyy-MM-dd")))</b>@L.T("({0} item types)", rows.Count)</span>
+        <span>@L.T("Amount unit: ")<b>@co.Currency</b>@L.T("(revenue excludes tax)")</span>
+        <span>@L.T("Gross margin:")<b>@(sumRev == 0m ? "—" : (sumMargin / sumRev).ToString("0.0%"))</b></span>
     </div>
 
     <table class="ll-rep-table">
         <thead>
             <tr>
-                <th class="l" style="width:88px">商品编号</th>
-                <th class="l">商品名称</th>
-                <th class="l" style="width:52px">单位</th>
-                <th class="r gl-sep" style="width:90px">销售数量</th>
-                <th class="r" style="width:96px">平均售价</th>
-                <th class="r gl-sep" style="width:126px">销售收入</th>
-                <th class="r" style="width:126px">销售成本</th>
-                <th class="r" style="width:126px">毛利</th>
-                <th class="r" style="width:84px">毛利率</th>
+                <th class="l" style="width:88px">@L.T("Item no.")</th>
+                <th class="l">@L.T("Item name")</th>
+                <th class="l" style="width:52px">@L.T("Unit")</th>
+                <th class="r gl-sep" style="width:90px">@L.T("Sales quantity")</th>
+                <th class="r" style="width:96px">@L.T("Average selling price")</th>
+                <th class="r gl-sep" style="width:126px">@L.T("Sales revenue")</th>
+                <th class="r" style="width:126px">@L.T("Cost of sales")</th>
+                <th class="r" style="width:126px">@L.T("Gross profit")</th>
+                <th class="r" style="width:84px">@L.T("Gross margin")</th>
             </tr>
         </thead>
         <tbody>
             @if (rows.Count == 0)
             {
-                <tr><td colspan="9" style="text-align:center;padding:36px;color:var(--ll-muted-2)">这个期间没有过账的销售</td></tr>
+                <tr><td colspan="9" style="text-align:center;padding:36px;color:var(--ll-muted-2)">@L.T("No sales were posted in this period")</td></tr>
             }
             @foreach (var r in rows)
             {
                 <tr class="data-row">
-                    <td class="ll-rep-code"><a href="@($"/gl/items/{r.Item.Id}")" class="ll-rep-drill" title="查看商品卡片">@r.Item.No</a></td>
+                    <td class="ll-rep-code"><a href="@($"/gl/items/{r.Item.Id}")" class="ll-rep-drill" title="@L.T("View item card")">@r.Item.No</a></td>
                     <td>@r.Item.Name</td>
                     <td style="color:var(--ll-muted)">@r.Item.Unit</td>
                     <td class="ll-rep-num gl-sep">@Qty(r.Qty)</td>
@@ -83,7 +83,7 @@
         {
             <tfoot>
                 <tr class="grand">
-                    <td colspan="3">合 计（共 @rows.Count 种商品）</td>
+                    <td colspan="3">@L.T("Total ({0} items)", rows.Count)</td>
                     <td class="ll-rep-num gl-sep"></td>
                     <td></td>
                     <td class="ll-rep-num gl-sep">@sumRev.ToString("N2")</td>
@@ -96,8 +96,8 @@
     </table>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 收入 = 销售发票 + 销售借项 − 销售贷项（不含税）；成本 = 销售出库的实际成本，含调整成本补进的差额；发货未开票的预期成本不算</span>
-        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+        <span>@L.T("Reporting entity: {0} ({1} · {2}) · Revenue = sales invoices + sales debit memos − sales credit memos (excluding tax); cost = actual cost of sales issues, including the differences added by cost adjustment; the expected cost of shipped-not-invoiced is not counted", co.Name, co.Country, co.Currency)</span>
+        <span>@L.T("Prepared at: {0} · Ledgerline ERP", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))</span>
     </footer>
 </section>
 
@@ -107,22 +107,22 @@
 
     async Task PrintReport()
     {
-        Output.Printed(Book.Me, "商品销售毛利表");
+        Output.Printed(Book.Me, L.T("Item sales margin report"));
         await JS.InvokeVoidAsync("window.print");
     }
 
     async Task ExportCsv(List<SalesMarginRow> rows, DateTime from, DateTime to)
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine("商品编号,商品名称,单位,销售数量,销售收入,销售成本,毛利,毛利率");
+        sb.AppendLine(L.T("Item no.,Item name,Unit,Sales quantity,Sales revenue,Cost of sales,Gross profit,Gross margin"));
         foreach (var r in rows)
             sb.AppendLine($"{Csv(r.Item.No)},{Csv(r.Item.Name)},{Csv(r.Item.Unit)},{r.Qty:0.###},{r.Revenue:0.00},{r.Cost:0.00},{r.Margin:0.00},{(r.MarginPct is decimal p ? p.ToString("0.0%") : "")}");
-        sb.AppendLine($"\"合计\",\"\",\"\",,{rows.Sum(r => r.Revenue):0.00},{rows.Sum(r => r.Cost):0.00},{rows.Sum(r => r.Margin):0.00},");
+        sb.AppendLine(L.T("\"Total\",\"\",\"\",,{0:0.00},{1:0.00},{2:0.00},", rows.Sum(r => r.Revenue), rows.Sum(r => r.Cost), rows.Sum(r => r.Margin)));
 
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bytes);
         var fileName = $"SalesMargin_{_co.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
-        Output.Exported(Book.Me, "商品销售毛利表", fileName);
+        Output.Exported(Book.Me, L.T("Item sales margin report"), fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

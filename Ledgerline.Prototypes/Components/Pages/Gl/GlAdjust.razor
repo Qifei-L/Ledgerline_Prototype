@@ -4,22 +4,22 @@
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
 @{ var (all, itemName) = Load(); }
-<PageTitle>调整成本</PageTitle>
-<ActionBar Title="总账" Links="ActionBar.Gl">
+<PageTitle>@L.T("Adjust cost")</PageTitle>
+<ActionBar Title="@L.T("General ledger")" Links="ActionBar.Gl">
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.PlayArrow" OnClick="Run"
-               Disabled="@(!all.Any(r => r.Status == "待调整"))">@(Item == null ? "运行调整成本" : "调整这个商品的成本")</MudButton>
+               Disabled="@(!all.Any(r => L.Norm(r.Status) == "To adjust"))">@(Item == null ? L.T("Run adjust cost") : L.T("Adjust the cost of this item"))</MudButton>
 </ActionBar>
 @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@_err</MudAlert> }
-@if (Item != null) { <MudText Typo="Typo.body2" Class="mb-2">只看：@itemName　<MudLink Href="/gl/adjust">看全部</MudLink></MudText> }
+@if (Item != null) { <MudText Typo="Typo.body2" Class="mb-2">@L.T("Only: {0} ", itemName)<MudLink Href="/gl/adjust">@L.T("Show all")</MudLink></MudText> }
 
 @{
     var shown = all.Where(r => _status == "" || r.Status == _status).ToList();
 }
 <div class="ll-count-head">
-    <StatusSwitch @bind-Value="_status" Options="@(["待调整", "已过账"])" Statuses="@all.Select(r => r.Status)" />
+    <StatusSwitch @bind-Value="_status" Options="@([L.T("To adjust"), L.T("Posted")])" Statuses="@all.Select(r => r.Status)" />
 </div>
 <DataTable T="AdjRow" Items="shown" Columns="Cols" PageKey="adjust"
-           Empty="@(_status == "待调整" ? "没有待调整的成本差额，各商品的成本都已经是最新的。" : "还没有成本调整")" />
+           Empty="@(L.Norm(_status) == "To adjust" ? L.T("No cost differences to adjust; the cost of every item is already up to date.") : L.T("No cost adjustments yet"))" />
 
 @code {
     [SupplyParameterFromQuery(Name = "item")] public int? Item { get; set; }
@@ -36,7 +36,7 @@
         var d = Inventory.AdjustList(Book.Me, Item);
         var n = d.Names;
         var rows = d.Rows.Select(r => new AdjRow(r.Status, r.Date, r.Doc, r.DocHref, r.ItemId, n.Item(r.ItemId) ?? "", r.Reason, n.Acc(r.InvAcc),
-            r.OffsetAcc == 0 ? "（单据上）" : n.Acc(r.OffsetAcc), r.Amount, r.IleNo)).ToList();
+            r.OffsetAcc == 0 ? L.T("(on document)") : n.Acc(r.OffsetAcc), r.Amount, r.IleNo)).ToList();
         return (rows, d.ItemName);
     }
 
@@ -53,25 +53,25 @@
                 : Inventory.AdjustCost(Book.Me, new AdjustCostReq(no != null ? [no] : null)).ValueEntriesAppended;
         }
         catch (Exception ex) { _err = ex.Message; return; }
-        Snackbar.Add(n == 0 ? "没有要调整的成本差额" : $"已调整 {n} 笔成本差额", Severity.Success);
+        Snackbar.Add(n == 0 ? L.T("No cost differences to adjust") : L.T("{0} cost differences adjusted", n), Severity.Success);
     }
 
     static RenderFragment StatusTag(AdjRow r) => __builder =>
     {
-        <span class="ll-count-tag @(r.Status == "待调整" ? "open" : "")">@r.Status</span>
+        <span class="ll-count-tag @(L.Norm(r.Status) == "To adjust" ? "open" : "")">@r.Status</span>
     };
 
     List<DataCol<AdjRow>> Cols => _cols ??=
     [
-        DataCol<AdjRow>.Text("doc", "单据", r => r.Doc, MinWidth: 120, Href: r => r.DocHref),
-        DataCol<AdjRow>.Date("date", "过账日期", r => r.Date),
-        DataCol<AdjRow>.Text("status", "状态", r => r.Status, Cell: StatusTag, MinWidth: 70),
-        DataCol<AdjRow>.Text("item", "商品", r => r.ItemName, MinWidth: 140, Href: r => $"/gl/items/{r.ItemId}"),
-        DataCol<AdjRow>.Text("inv", "存货科目", r => r.InvAcc, MinWidth: 130),
-        DataCol<AdjRow>.Text("offset", "对方科目", r => r.OffsetAcc, MinWidth: 130),
-        DataCol<AdjRow>.Money("amount", "调整金额", r => r.Amount),
-        DataCol<AdjRow>.Text("reason", "原因", r => r.Reason, MinWidth: 200, MaxWidth: 420),
-        DataCol<AdjRow>.Int("ile", "商品分类账分录", r => r.IleNo, Href: r => $"/gl/values?ile={r.IleNo}", Default: false, Id: true),
+        DataCol<AdjRow>.Text("doc", L.T("Document"), r => r.Doc, MinWidth: 120, Href: r => r.DocHref),
+        DataCol<AdjRow>.Date("date", L.T("Posting date"), r => r.Date),
+        DataCol<AdjRow>.Text("status", L.T("Status"), r => r.Status, Cell: StatusTag, MinWidth: 70),
+        DataCol<AdjRow>.Text("item", L.T("Item"), r => r.ItemName, MinWidth: 140, Href: r => $"/gl/items/{r.ItemId}"),
+        DataCol<AdjRow>.Text("inv", L.T("Inventory account"), r => r.InvAcc, MinWidth: 130),
+        DataCol<AdjRow>.Text("offset", L.T("Offset account"), r => r.OffsetAcc, MinWidth: 130),
+        DataCol<AdjRow>.Money("amount", L.T("Adjustment amount"), r => r.Amount),
+        DataCol<AdjRow>.Text("reason", L.T("Reason"), r => r.Reason, MinWidth: 200, MaxWidth: 420),
+        DataCol<AdjRow>.Int("ile", L.T("Item ledger entry"), r => r.IleNo, Href: r => $"/gl/values?ile={r.IleNo}", Default: false, Id: true),
     ];
     List<DataCol<AdjRow>>? _cols;
 }

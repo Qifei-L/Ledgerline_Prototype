@@ -16,24 +16,24 @@
     var yearBudget = rows.Sum(r => r.YearBudget);
     var yearDiff   = yearActual - yearBudget;
 }
-<PageTitle>预算执行矩阵 · @co.Name</PageTitle>
+<PageTitle>@L.T("Budget execution matrix · {0}", co.Name)</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar" style="max-width:1480px">
     <div class="ll-rep-bar-left">
         <div class="ll-company-sel" style="width:116px">
             <MudSelect T="int" @bind-Value="_year" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       ToStringFunc="@(y => $"{y} 年")" aria-label="年度">
+                       ToStringFunc="@(y => L.T("{0}", y))" aria-label="@L.T("Fiscal year")">
                 @foreach (var y in years)
                 {
-                    <MudSelectItem T="int" Value="y">@y 年</MudSelectItem>
+                    <MudSelectItem T="int" Value="y">@L.T("{0}", y)</MudSelectItem>
                 }
             </MudSelect>
         </div>
 
         <div class="ll-company-sel" style="width:144px">
-            <MudSelect T="string" @bind-Value="_dept" Placeholder="全部部门" Clearable="true"
-                       Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="部门">
+            <MudSelect T="string" @bind-Value="_dept" Placeholder="@L.T("All departments")" Clearable="true"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="@L.T("Department")">
                 @foreach (var v in depts)
                 {
                     <MudSelectItem T="string" Value="v">@v</MudSelectItem>
@@ -41,15 +41,15 @@
             </MudSelect>
         </div>
 
-        <MudCheckBox T="bool" @bind-Value="_pct" Label="显示达成率(%)" Color="Color.Primary" Dense="true" Class="ma-0" />
+        <MudCheckBox T="bool" @bind-Value="_pct" Label="@L.T("Show achievement rate (%)")" Color="Color.Primary" Dense="true" Class="ma-0" />
     </div>
 
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, months, totAct, totBud, yearActual, yearBudget))">
-            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> @L.T("Export CSV")
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="@PrintReport">
-            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> @L.T("Print / PDF")
         </button>
     </div>
 </div>
@@ -57,41 +57,41 @@
 @* ---------- Formal Financial Statement Paper ---------- *@
 <section class="ll-rep-sheet" style="max-width:1480px">
     <header class="ll-rep-header">
-        <h1 class="ll-rep-title">@(_year)年度实际与预算对比矩阵</h1>
+        <h1 class="ll-rep-title">@L.T("Actual vs budget matrix for the year {0}", _year)</h1>
         <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
-        <span>预算年度：<b>@(_year)年（1月 ～ 12月）</b>（不含结转分录）</span>
-        <span>部门口径：<b>@(_dept ?? "全公司汇总")</b></span>
-        <span>金额单位：<b>@co.Currency</b> · 全年实际 <b>@yearActual.ToString("N0")</b> / 预算 <b>@yearBudget.ToString("N0")</b> / 差额 <b>@yearDiff.ToString("N0")</b></span>
+        <span>@L.T("Budget year:")<b>@L.T("Year {0} (Jan ~ Dec)", _year)</b>@L.T("(excluding closing entries)")</span>
+        <span>@L.T("Department basis:")<b>@(_dept ?? L.T("Whole company total"))</b></span>
+        <span>@L.T("Amount unit: ")<b>@co.Currency</b> @L.T("· Full-year actual") <b>@yearActual.ToString("N0")</b> @L.T("/ Budget") <b>@yearBudget.ToString("N0")</b> @L.T("/ Difference") <b>@yearDiff.ToString("N0")</b></span>
     </div>
 
     <div style="overflow-x:auto;overflow-y:visible">
         <table class="ll-rep-table" style="font-size:var(--ll-fs-sm)">
             <thead>
                 <tr class="tier1">
-                    <th rowspan="2" class="l" style="position:sticky;left:0;z-index:2;background:var(--ll-surface-subtle);border-right:1px solid var(--ll-border-strong);min-width:190px">会计科目</th>
+                    <th rowspan="2" class="l" style="position:sticky;left:0;z-index:2;background:var(--ll-surface-subtle);border-right:1px solid var(--ll-border-strong);min-width:190px">@L.T("Accounting account")</th>
                     @foreach (var m in months)
                     {
-                        <th colspan="@(_pct ? 4 : 3)" class="c gl-sep">@(m.Month)月</th>
+                        <th colspan="@(_pct ? 4 : 3)" class="c gl-sep">@L.T("Month {0}", m.Month)</th>
                     }
-                    <th colspan="@(_pct ? 4 : 3)" class="c gl-sep" style="background:var(--ll-border-subtle)">全年汇总</th>
+                    <th colspan="@(_pct ? 4 : 3)" class="c gl-sep" style="background:var(--ll-border-subtle)">@L.T("Full-year summary")</th>
                 </tr>
                 <tr>
                     @foreach (var _ in months)
                     {
-                        <th class="r gl-sep" style="min-width:74px">实际</th>
-                        <th class="r" style="min-width:74px">预算</th>
-                        <th class="r" style="min-width:74px">差额</th>
+                        <th class="r gl-sep" style="min-width:74px">@L.T("Actual")</th>
+                        <th class="r" style="min-width:74px">@L.T("Budget")</th>
+                        <th class="r" style="min-width:74px">@L.T("Difference")</th>
                         @if (_pct)
                         {
                             <th class="r" style="min-width:54px">%</th>
                         }
                     }
-                    <th class="r gl-sep" style="min-width:86px;background:var(--ll-border-subtle)">实际</th>
-                    <th class="r" style="min-width:86px;background:var(--ll-border-subtle)">预算</th>
-                    <th class="r" style="min-width:86px;background:var(--ll-border-subtle)">差额</th>
+                    <th class="r gl-sep" style="min-width:86px;background:var(--ll-border-subtle)">@L.T("Actual")</th>
+                    <th class="r" style="min-width:86px;background:var(--ll-border-subtle)">@L.T("Budget")</th>
+                    <th class="r" style="min-width:86px;background:var(--ll-border-subtle)">@L.T("Difference")</th>
                     @if (_pct)
                     {
                         <th class="r" style="min-width:58px;background:var(--ll-border-subtle)">%</th>
@@ -104,7 +104,7 @@
                 {
                     <tr>
                         <td colspan="@(1 + 13 * (_pct ? 4 : 3))" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
-                            @(_year)年度暂无损益或预算科目数据
+                            @L.T("No income statement or budget account data for year {0}", _year)
                         </td>
                     </tr>
                 }
@@ -127,7 +127,7 @@
                                 <td class="ll-rep-num gl-sep">
                                     @if (act != 0)
                                     {
-                                        <a href="@Drill(r.Code, m)" class="ll-rep-drill" title="查看 @m.ToString("yyyy-MM") 发生分录">@act.ToString("N0")</a>
+                                        <a href="@Drill(r.Code, m)" class="ll-rep-drill" title="@L.T("View entries of {0}", m.ToString("yyyy-MM"))">@act.ToString("N0")</a>
                                     }
                                     else
                                     {
@@ -137,7 +137,7 @@
                                 <td class="ll-rep-num muted">
                                     @if (r.NoDimBudget)
                                     {
-                                        <span style="color:var(--ll-muted-2);font-size:var(--ll-fs-xs)">未分维度</span>
+                                        <span style="color:var(--ll-muted-2);font-size:var(--ll-fs-xs)">@L.T("No dimension")</span>
                                     }
                                     else if (bud == 0)
                                     {
@@ -176,7 +176,7 @@
                             <td class="ll-rep-num gl-sep" style="font-weight:600;background:var(--ll-surface-subtle)">
                                 @if (r.YearActual != 0)
                                 {
-                                    <a href="@DrillYear(r.Code)" class="ll-rep-drill" title="查看 @(_year) 全年发生分录">@r.YearActual.ToString("N0")</a>
+                                    <a href="@DrillYear(r.Code)" class="ll-rep-drill" title="@L.T("View full-year entries of {0}", _year)">@r.YearActual.ToString("N0")</a>
                                 }
                                 else
                                 {
@@ -186,7 +186,7 @@
                             <td class="ll-rep-num muted" style="font-weight:600;background:var(--ll-surface-subtle)">
                                 @if (r.NoDimBudget)
                                 {
-                                    <span style="color:var(--ll-muted-2);font-size:var(--ll-fs-xs);font-weight:500">预算未分维度</span>
+                                    <span style="color:var(--ll-muted-2);font-size:var(--ll-fs-xs);font-weight:500">@L.T("Budget with no dimension")</span>
                                 }
                                 else if (r.YearBudget == 0)
                                 {
@@ -230,7 +230,7 @@
                 <tfoot>
                     <tr class="grand">
                         <td style="position:sticky;left:0;z-index:2;background:var(--ll-surface-subtle);border-right:1px solid var(--ll-border-strong);white-space:nowrap">
-                            合 计（共 @rows.Count 个科目）
+                            @L.T("Total ({0} accounts)", rows.Count)
                         </td>
                         @for (var i = 0; i < 12; i++)
                         {
@@ -258,8 +258,8 @@
     </div>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 账簿期间：@allowFrom.ToString("yyyy-MM-dd") ~ @allowTo.ToString("yyyy-MM-dd")</span>
-        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+        <span>@L.T("Reporting entity: {0} ({1} · {2}) · Book period: {3} ~ {4}", co.Name, co.Country, co.Currency, allowFrom.ToString("yyyy-MM-dd"), allowTo.ToString("yyyy-MM-dd"))</span>
+        <span>@L.T("Prepared at: {0} · Ledgerline ERP", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))</span>
     </footer>
 </section>
 
@@ -320,7 +320,7 @@
 
     async Task PrintReport()
     {
-        Output.Printed(Book.Me, "预算执行矩阵");
+        Output.Printed(Book.Me, L.T("Budget execution matrix"));
         await JS.InvokeVoidAsync("window.print");
     }
 
@@ -328,18 +328,18 @@
     {
         static string Esc(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
         var sb = new System.Text.StringBuilder();
-        var header = new List<string> { Esc("科目代码"), Esc("科目名称") };
+        var header = new List<string> { Esc(L.T("Account code")), Esc(L.T("Account name")) };
         foreach (var m in months)
         {
-            header.Add(Esc($"{m.Month}月实际"));
-            header.Add(Esc($"{m.Month}月预算"));
-            header.Add(Esc($"{m.Month}月差额"));
-            if (_pct) header.Add(Esc($"{m.Month}月%"));
+            header.Add(Esc(L.T("Actual of month {0}", m.Month)));
+            header.Add(Esc(L.T("Budget of month {0}", m.Month)));
+            header.Add(Esc(L.T("Difference of month {0}", m.Month)));
+            if (_pct) header.Add(Esc(L.T("% of month {0}", m.Month)));
         }
-        header.Add(Esc("全年实际"));
-        header.Add(Esc("全年预算"));
-        header.Add(Esc("全年差额"));
-        if (_pct) header.Add(Esc("全年%"));
+        header.Add(Esc(L.T("Full-year actual")));
+        header.Add(Esc(L.T("Full-year budget")));
+        header.Add(Esc(L.T("Full-year difference")));
+        if (_pct) header.Add(Esc(L.T("Full-year %")));
         sb.AppendLine(string.Join(",", header));
 
         foreach (var r in rows)
@@ -350,18 +350,18 @@
                 var a = r.Actual[i];
                 var b = r.Budget[i];
                 fields.Add(a.ToString("0.00"));
-                fields.Add(r.NoDimBudget ? Esc("未分维度") : b.ToString("0.00"));
+                fields.Add(r.NoDimBudget ? Esc(L.T("No dimension")) : b.ToString("0.00"));
                 fields.Add((a - b).ToString("0.00"));
                 if (_pct) fields.Add(b == 0 ? "" : Esc((a / b).ToString("P0")));
             }
             fields.Add(r.YearActual.ToString("0.00"));
-            fields.Add(r.NoDimBudget ? Esc("预算未分维度") : r.YearBudget.ToString("0.00"));
+            fields.Add(r.NoDimBudget ? Esc(L.T("Budget with no dimension")) : r.YearBudget.ToString("0.00"));
             fields.Add((r.YearActual - r.YearBudget).ToString("0.00"));
             if (_pct) fields.Add(r.YearBudget == 0 ? "" : Esc((r.YearActual / r.YearBudget).ToString("P0")));
             sb.AppendLine(string.Join(",", fields));
         }
 
-        var foot = new List<string> { Esc("合计"), Esc($"共 {rows.Count} 个科目") };
+        var foot = new List<string> { Esc(L.T("Total")), Esc(L.T("{0} accounts in total", rows.Count)) };
         for (var i = 0; i < 12; i++)
         {
             var a = totAct[i];
@@ -383,7 +383,7 @@
             ? "All"
             : string.Concat(_dept.Select(ch => char.IsLetterOrDigit(ch) || ch == '_' || ch == '-' ? ch : '_'));
         var fileName = $"BudgetMatrix_{_year}_{deptTag}_{_companyCode}.csv";
-        Output.Exported(Book.Me, "预算执行矩阵", fileName);
+        Output.Exported(Book.Me, L.T("Budget execution matrix"), fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

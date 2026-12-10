@@ -11,7 +11,7 @@
 
 @if (view.Rep is not { } rep)
 {
-    <MudAlert Severity="Severity.Warning" Dense="true">没有财务报表：@Name</MudAlert>
+    <MudAlert Severity="Severity.Warning" Dense="true">@L.T("Financial report not found: {0}", Name)</MudAlert>
     return;
 }
 
@@ -32,7 +32,7 @@
         {
             <div class="ll-company-sel" style="width:168px">
                 <MudSelect T="string" Value="@rep.Name" ValueChanged="@(v => Nav.NavigateTo($"/gl/financial-reports/{Uri.EscapeDataString(v)}"))"
-                           Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="切换报表">
+                           Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="@L.T("Switch report")">
                     @foreach (var r in view.Reports)
                     {
                         <MudSelectItem T="string" Value="@r">@r</MudSelectItem>
@@ -43,8 +43,8 @@
         <DateRangeFilter From="_from" FromChanged="OnFromChanged" To="_to" ToChanged="OnToChanged" Required="true" Label="" />
 
         <div class="ll-company-sel" style="width:130px">
-            <MudSelect T="string" Value="_dept" ValueChanged="@(v => Set(() => _dept = v))" Placeholder="全部部门"
-                       Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="部门">
+            <MudSelect T="string" Value="_dept" ValueChanged="@(v => Set(() => _dept = v))" Placeholder="@L.T("All departments")"
+                       Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="@L.T("Department")">
                 @foreach (var v in view.Depts)
                 {
                     <MudSelectItem T="string" Value="v">@v</MudSelectItem>
@@ -53,8 +53,8 @@
         </div>
 
         <div class="ll-company-sel" style="width:130px">
-            <MudSelect T="string" Value="_project" ValueChanged="@(v => Set(() => _project = v))" Placeholder="全部项目"
-                       Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="项目">
+            <MudSelect T="string" Value="_project" ValueChanged="@(v => Set(() => _project = v))" Placeholder="@L.T("All projects")"
+                       Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="@L.T("Project")">
                 @foreach (var v in view.Projects)
                 {
                     <MudSelectItem T="string" Value="v">@v</MudSelectItem>
@@ -67,7 +67,7 @@
             @* 币种：本位币或账套的平行币种（平行币种按分录上的平行币种金额出） *@
             <div class="ll-company-sel" style="width:110px">
                 <MudSelect T="string" Value="@(_cur ?? view.Co.Currency)" ValueChanged="@(v => Set(() => _cur = v == view.Co.Currency ? null : v))"
-                           Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="币种">
+                           Variant="Variant.Outlined" Margin="Margin.Dense" aria-label="@L.T("Currency")">
                     @foreach (var cu in view.Currencies)
                     {
                         <MudSelectItem T="string" Value="cu">@cu</MudSelectItem>
@@ -77,7 +77,7 @@
         }
 
         <MudCheckBox T="bool" Value="_toC" ValueChanged="@(v => Set(() => _toC = v))"
-                     Label="@($"含结转分录(C{toDate:MM-dd})")" Color="Color.Primary" Dense="true" Class="ma-0" />
+                     Label="@(L.T("Including closing entries (C{0:MM-dd})", toDate))" Color="Color.Primary" Dense="true" Class="ma-0" />
     </div>
 
     <div class="ll-rep-bar-right">
@@ -85,11 +85,11 @@
         {
             var activeSheet = sheet;
             <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rep.Name, activeSheet, fromDate, toDate))">
-                <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+                <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> @L.T("Export CSV")
             </button>
         }
         <button type="button" class="ll-rep-btn primary" @onclick="@PrintReport">
-            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> @L.T("Print / PDF")
         </button>
     </div>
 </div>
@@ -102,9 +102,9 @@
     </header>
 
     <div class="ll-rep-meta">
-        <span>统计期间：<b>@fromDate.ToString("yyyy年MM月dd日") ～ @toDate.ToString("yyyy年MM月dd日")</b>（@(_toC ? $"含结转分录 C{toDate:yyyy-MM-dd}" : "不含结转分录")）</span>
-        <span>筛选维度：<b>@(_dept ?? "全部部门")</b> / <b>@(_project ?? "全部项目")</b></span>
-        <span>金额单位：<b>@(_cur ?? view.Co.Currency)</b>@(_cur != null ? "（平行币种）" : "")</span>
+        <span>@L.T("Statistics period:")<b>@L.T("{0} ~ {1}", fromDate.ToString(L.T("Written date format yyyy-MM-dd")), toDate.ToString(L.T("Written date format yyyy-MM-dd")))</b>@L.T("({0})", _toC ? L.T("Including closing entries C{0:yyyy-MM-dd}", toDate) : L.T("Excluding closing entries"))</span>
+        <span>@L.T("Filter dimensions:")<b>@(_dept ?? L.T("All departments"))</b> / <b>@(_project ?? L.T("All projects"))</b></span>
+        <span>@L.T("Amount unit: ")<b>@(_cur ?? view.Co.Currency)</b>@(_cur != null ? L.T("(parallel currency)") : "")</span>
     </div>
 
     @if (err != null)
@@ -118,8 +118,8 @@
             <table class="ll-rep-table">
                 <thead>
                     <tr class="tier1">
-                        <th class="l" style="width:76px">行号</th>
-                        <th class="l" style="min-width:240px">报表项目</th>
+                        <th class="l" style="width:76px">@L.T("Line no.")</th>
+                        <th class="l" style="min-width:240px">@L.T("Report items")</th>
                         @foreach (var h in cols)
                         {
                             var cl = h.Line;
@@ -134,7 +134,7 @@
                             var cl = h.Line;
                             var subText = cl.ColumnType == FrColumnType.Formula
                                 ? cl.Formula
-                                : (cl.LedgerEntryType == FrLedgerType.BudgetEntries ? "预算 " : "") + h.RangeText;
+                                : (cl.LedgerEntryType == FrLedgerType.BudgetEntries ? L.T("Budget ") : "") + h.RangeText;
                             <th class="r gl-sep" style="font-weight:400;font-size:var(--ll-fs-xs);color:var(--ll-muted)">@subText</th>
                         }
                     </tr>
@@ -195,14 +195,14 @@
                                 <td class="ll-rep-num gl-sep" style="@numCellStyle">
                                     @if (cell.Error != null)
                                     {
-                                        <a class="ll-fr-err" href="@DrillHref(ri, c)" title="@cell.Error">#错误: @cell.Error</a>
+                                        <a class="ll-fr-err" href="@DrillHref(ri, c)" title="@cell.Error">@L.T("#ERROR: {0}", cell.Error)</a>
                                     }
                                     else if (cell.Value is decimal v && !cell.Hidden)
                                     {
                                         var linkStyle = (formula ? "border-bottom:1px dotted var(--ll-muted-2);" : "") + (v == 0 ? "color:var(--ll-muted-2);" : "");
                                         <a class="ll-rep-drill" style="@(string.IsNullOrEmpty(linkStyle) ? null : linkStyle)"
                                            href="@DrillHref(ri, c)"
-                                           title="@(formula ? "公式：点开看它由哪些格算出" : "点开看组成这个金额的分录")">
+                                           title="@(formula ? L.T("Formula: open to see which cells it is calculated from") : L.T("Open to see the entries that make up this amount"))">
                                             @FrCalc.Format(v, col.RoundingFactor, sheet.Decimals)
                                         </a>
                                     }
@@ -214,7 +214,7 @@
                     {
                         <tr>
                             <td colspan="@(2 + cols.Count)" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
-                                当前筛选条件下无可展示的报表行
+                                @L.T("No report rows to show under the current filter")
                             </td>
                         </tr>
                     }
@@ -224,8 +224,8 @@
     }
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@view.Co.Name（@view.Co.Country · @view.Co.Currency） · 账簿期间：@view.AllowFrom.ToString("yyyy-MM-dd") ~ @view.AllowTo.ToString("yyyy-MM-dd")</span>
-        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+        <span>@L.T("Reporting entity: {0} ({1} · {2}) · Book period: {3} ~ {4}", view.Co.Name, view.Co.Country, view.Co.Currency, view.AllowFrom.ToString("yyyy-MM-dd"), view.AllowTo.ToString("yyyy-MM-dd"))</span>
+        <span>@L.T("Prepared at: {0} · Ledgerline ERP", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))</span>
     </footer>
 </section>
 
@@ -330,7 +330,7 @@
     {
         static string Esc(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
         var sb = new System.Text.StringBuilder();
-        var headers = new List<string> { Esc("行号"), Esc("报表项目") };
+        var headers = new List<string> { Esc(L.T("Line no.")), Esc(L.T("Report items")) };
         headers.AddRange(sheet.Cols.Select(h => Esc(h.Line.Header)));
         sb.AppendLine(string.Join(",", headers));
 
@@ -346,7 +346,7 @@
             {
                 var cell = sr.Cells[k];
                 var col = sheet.Cols[k].Line;
-                if (cell.Error != null) fields.Add(Esc($"#错误: {cell.Error}"));
+                if (cell.Error != null) fields.Add(Esc(L.T("#ERROR: {0}", cell.Error)));
                 else if (cell.Value is decimal v && !cell.Hidden) fields.Add(Esc(FrCalc.Format(v, col.RoundingFactor, sheet.Decimals)));
                 else fields.Add("");
             }

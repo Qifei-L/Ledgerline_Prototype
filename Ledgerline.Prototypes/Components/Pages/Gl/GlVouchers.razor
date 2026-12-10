@@ -17,22 +17,22 @@
 }
 @if (No == null)
 {
-    <PageTitle>凭证单</PageTitle>
+    <PageTitle>@L.T("Voucher document")</PageTitle>
     <ActionBar>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/gl/vouchers/new">新建凭证单</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/gl/vouchers/new">@L.T("New voucher")</MudButton>
     </ActionBar>
     <ListViews Page="gl-vouchers" Presets="ListPresets" Current="ListDict()" OnUse="UseListView" />
     <DataTable T="VoucherView" Items="@ListRows()" Columns="ListCols" PageKey="gl-vouchers"
-               RowHref="@(d => $"/gl/vouchers/{d.No}")" Empty="还没有凭证单" Toolbar="ListBar" />
+               RowHref="@(d => $"/gl/vouchers/{d.No}")" Empty="@L.T("No vouchers yet")" Toolbar="ListBar" />
 }
 else if (Find() is var doc && doc == null && No != "new")
 {
-    <MudAlert Severity="Severity.Warning">找不到凭证单 @No</MudAlert>
+    <MudAlert Severity="Severity.Warning">@L.T("Voucher {0} not found", No)</MudAlert>
 }
 else
 {
     var open = doc == null || doc.Status == VoucherStatus.Open.StatusText();
-    var title = doc == null ? "新建凭证单" : $"凭证单 {doc.No}";
+    var title = doc == null ? L.T("New voucher") : L.T("Voucher document {0}", doc.No);
     var (dr, cr) = open ? (Lines().Sum(l => l.Debit ?? 0), Lines().Sum(l => l.Credit ?? 0)) : (doc!.Lines.Sum(l => l.Debit), doc.Lines.Sum(l => l.Credit));
     @* 底部合计条按页面上已填的金额算（含还没选科目的行）。 *@
     var (sumDr, sumCr) = open ? (_lines.Sum(l => l.Debit ?? 0), _lines.Sum(l => l.Credit ?? 0)) : (dr, cr);
@@ -45,10 +45,10 @@ else
                 <AutoSave @ref="_auto" Save="SaveDraft" AfterSave="StateHasChanged" />
                 @if (doc != null)
                 {
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">删除草稿</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" OnClick="Delete">@L.T("Delete draft")</MudButton>
                 }
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="AskPost"
-                           Disabled="@(!Lines().Any())">过账</MudButton>
+                           Disabled="@(!Lines().Any())">@L.T("Posting")</MudButton>
             }
         </Actions>
         <ChildContent>
@@ -59,24 +59,24 @@ else
                 <div class="ll-vch-head">
                     <div class="ll-vch-head-row">
                         <div style="width:180px;flex:none">
-                            <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="过账日期" Required="true" Width="100%" />
+                            <DateField Value="_date" ValueChanged="@(d => { _date = d; _auto?.EditedNow(); })" Label="@L.T("Posting date")" Required="true" Width="100%" />
                         </div>
-                        <MudTextField T="string" Value="_memo" ValueChanged="@(v => { _memo = v; _auto?.EditedNow(); })" Label="摘要" Variant="Variant.Outlined" Margin="Margin.Dense"
+                        <MudTextField T="string" Value="_memo" ValueChanged="@(v => { _memo = v; _auto?.EditedNow(); })" Label="@L.T("Summary")" Variant="Variant.Outlined" Margin="Margin.Dense"
                                       Style="flex:1" />
                         <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => _more = !_more)" Style="white-space:nowrap"
                                    EndIcon="@(MoreShown() ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)">
-                            更多@(MoreCount() is > 0 and var mc ? $"（{mc}）" : "")
+                            @L.T("More {0}", MoreCount() is > 0 and var mc ? L.T("({0})", mc) : "")
                         </MudButton>
                     </div>
                     <MudCollapse Expanded="MoreShown()">
                         <div class="ll-form-grid mt-3">
-                            <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="原因代码" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            <MudSelect T="string" Value="_reason" ValueChanged="@(v => { _reason = v; _auto?.EditedNow(); })" Label="@L.T("Reason code")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                                 @foreach (var r in ctx.Reasons) { <MudSelectItem T="string" Value="r.Code">@r.Code @r.Text</MudSelectItem> }
                             </MudSelect>
-                            <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="单据日期" Width="100%" />
-                            <DateField Value="_vatDate" ValueChanged="@(d => { _vatDate = d; _auto?.EditedNow(); })" Label="增值税日期" Width="100%" />
-                            <DimPicker Dimension="DEPT" Label="部门" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
-                            <DimPicker Dimension="PROJECT" Label="项目" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
+                            <DateField Value="_docDate" ValueChanged="@(d => { _docDate = d; _auto?.EditedNow(); })" Label="@L.T("Document date")" Width="100%" />
+                            <DateField Value="_vatDate" ValueChanged="@(d => { _vatDate = d; _auto?.EditedNow(); })" Label="@L.T("VAT date")" Width="100%" />
+                            <DimPicker Dimension="DEPT" Label="@L.T("Department")" Value="@_dept" ValueChanged="@(v => { _dept = v; _auto?.EditedNow(); })" />
+                            <DimPicker Dimension="PROJECT" Label="@L.T("Project")" Value="@_project" ValueChanged="@(v => { _project = v; _auto?.EditedNow(); })" />
                         </div>
                     </MudCollapse>
                 </div>
@@ -84,47 +84,47 @@ else
             else
             {
                 <div class="ll-vch-head ll-vch-facts">
-                    <div><span>过账日期</span><b>@doc!.Date</b></div>
-                    <div><span>摘要</span><b>@doc.Memo</b></div>
-                    <div><span>状态</span><b>@doc.Status</b></div>
+                    <div><span>@L.T("Posting date")</span><b>@doc!.Date</b></div>
+                    <div><span>@L.T("Summary")</span><b>@doc.Memo</b></div>
+                    <div><span>@L.T("Status")</span><b>@doc.Status</b></div>
                     @if (doc.PostedDocument != null)
                     {
-                        <div><span>过账单据</span><MudLink Href="@($"/gl/doc/{doc.PostedDocument}")" Typo="Typo.inherit">@doc.PostedDocument</MudLink></div>
+                        <div><span>@L.T("Posting documents")</span><MudLink Href="@($"/gl/doc/{doc.PostedDocument}")" Typo="Typo.inherit">@doc.PostedDocument</MudLink></div>
                     }
-                    @if (doc.ReasonCode != null) { <div><span>原因代码</span><b>@doc.ReasonCode</b></div> }
-                    @if (doc.DocumentDate != null) { <div><span>单据日期</span><b>@doc.DocumentDate</b></div> }
-                    @if (doc.VatDate != null) { <div><span>增值税日期</span><b>@doc.VatDate</b></div> }
-                    @if (doc.Dept != null) { <div><span>部门</span><b>@doc.Dept</b></div> }
-                    @if (doc.Project != null) { <div><span>项目</span><b>@doc.Project</b></div> }
+                    @if (doc.ReasonCode != null) { <div><span>@L.T("Reason code")</span><b>@doc.ReasonCode</b></div> }
+                    @if (doc.DocumentDate != null) { <div><span>@L.T("Document date")</span><b>@doc.DocumentDate</b></div> }
+                    @if (doc.VatDate != null) { <div><span>@L.T("VAT date")</span><b>@doc.VatDate</b></div> }
+                    @if (doc.Dept != null) { <div><span>@L.T("Department")</span><b>@doc.Dept</b></div> }
+                    @if (doc.Project != null) { <div><span>@L.T("Project")</span><b>@doc.Project</b></div> }
                 </div>
             }
         </ChildContent>
     </CardPage>
 
     <div class="ll-vch-lines" @onfocusout="@(() => _auto?.Flush())">
-        <div class="ll-vch-lines-title">分录行 <span>@(open ? _lines.Count : doc!.Lines.Count)</span></div>
+        <div class="ll-vch-lines-title">@L.T("Entry lines") <span>@(open ? _lines.Count : doc!.Lines.Count)</span></div>
         @* 分录行：MudDataGrid 格子编辑（EditMode=Cell）；过账后同样的表格只读。 *@
         @if (open)
         {
             <MudDataGrid T="LineEdit" Items="@_lines" ReadOnly="false" EditMode="DataGridEditMode.Cell" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="LineEdit" Title="行" Editable="false" HeaderStyle="width:40px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Lines")" Editable="false" HeaderStyle="width:40px">
                         <CellTemplate Context="c">@(_lines.IndexOf(c.Item) + 1)</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="科目 / 银行账户" HeaderStyle="width:34%">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Account / bank account")" HeaderStyle="width:34%">
                         <EditTemplate Context="c">
                             @{ var line = c.Item; }
                             <div class="d-flex align-center gap-1">
                                 <MudToggleIconButton Toggled="line.IsBank" ToggledChanged="@(v => SetBank(line, v))" Size="Size.Small"
                                                      Icon="@Icons.Material.Outlined.AccountTree" ToggledIcon="@Icons.Material.Outlined.AccountBalance" ToggledColor="Color.Primary"
-                                                     title="@(line.IsBank ? "银行账户行，点一下换成科目" : "科目行，点一下换成银行账户")" />
+                                                     title="@(line.IsBank ? L.T("Bank account line; click to change it to an account") : L.T("Account line; click to change it to a bank account"))" />
                                 <div style="flex:1;min-width:0">
                                     @if (line.IsBank)
                                     {
-                                        <MudSelect T="string" Value="line.Bank" ValueChanged="@(v => PickBank(line, v))" Placeholder="银行账户" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                        <MudSelect T="string" Value="line.Bank" ValueChanged="@(v => PickBank(line, v))" Placeholder="@L.T("Bank account")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                                                    RelativeWidth="DropdownWidth.Adaptive">
-                                            @foreach (var b in ctx.Banks) { <MudSelectItem T="string" Value="b.Code">@b.Code @(b.Name != b.Code ? b.Name : "") @(b.Currency != "" ? $"（{b.Currency}）" : "")</MudSelectItem> }
+                                            @foreach (var b in ctx.Banks) { <MudSelectItem T="string" Value="b.Code">@b.Code @(b.Name != b.Code ? b.Name : "") @(b.Currency != "" ? L.T("({0})", b.Currency) : "")</MudSelectItem> }
                                         </MudSelect>
                                     }
                                     else
@@ -136,25 +136,25 @@ else
                             @if (DetailText(line) is { } detail) { <MudText Typo="Typo.caption">@detail</MudText> }
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="说明">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Description")">
                         <EditTemplate Context="c">
                             <MudTextField T="string" Value="c.Item.Description" ValueChanged="@(v => { c.Item.Description = v; _auto?.EditedNow(); })"
                                           Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@(_memo ?? "")" />
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="部门" HeaderStyle="width:120px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Department")" HeaderStyle="width:120px">
                         <EditTemplate Context="c"><DimPicker Dimension="DEPT" Value="@c.Item.Dept" ValueChanged="@(v => { c.Item.Dept = v; _auto?.EditedNow(); })" Placeholder="@(_dept ?? "")" /></EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="项目" HeaderStyle="width:120px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Project")" HeaderStyle="width:120px">
                         <EditTemplate Context="c"><DimPicker Dimension="PROJECT" Value="@c.Item.Project" ValueChanged="@(v => { c.Item.Project = v; _auto?.EditedNow(); })" Placeholder="@(_project ?? "")" /></EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="借方" HeaderStyle="width:130px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Debit")" HeaderStyle="width:130px">
                         <EditTemplate Context="c">
                             <MudNumericField T="decimal?" Value="c.Item.Debit" ValueChanged="@(v => SetDebit(c.Item, v))" Min="0" HideSpinButtons="true" Immediate="true"
                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
                         </EditTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="LineEdit" Title="贷方" HeaderStyle="width:130px">
+                    <TemplateColumn T="LineEdit" Title="@L.T("Credit")" HeaderStyle="width:130px">
                         <EditTemplate Context="c">
                             <MudNumericField T="decimal?" Value="c.Item.Credit" ValueChanged="@(v => SetCredit(c.Item, v))" Min="0" HideSpinButtons="true" Immediate="true"
                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -164,9 +164,9 @@ else
                         <CellTemplate Context="c">
                             @if (!c.Item.IsBank)
                             {
-                                <MudIconButton Icon="@Icons.Material.Outlined.Tune" Size="Size.Small" title="税 / 分摊" OnClick="@(() => OpenDetail(c.Item))" />
+                                <MudIconButton Icon="@Icons.Material.Outlined.Tune" Size="Size.Small" title="@L.T("Tax / allocation")" OnClick="@(() => OpenDetail(c.Item))" />
                             }
-                            <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="去掉这行" OnClick="@(() => RemoveLine(c.Item))" />
+                            <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" title="@L.T("Remove this line")" OnClick="@(() => RemoveLine(c.Item))" />
                         </CellTemplate>
                     </TemplateColumn>
                 </Columns>
@@ -177,24 +177,24 @@ else
             <MudDataGrid T="VoucherLineView" Items="@doc!.Lines" Dense="true" Elevation="0" Outlined="true" Hover="true"
                          SortMode="SortMode.None" Filterable="false" ShowColumnOptions="false" HorizontalScrollbar="true">
                 <Columns>
-                    <TemplateColumn T="VoucherLineView" Title="行" HeaderStyle="width:40px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="VoucherLineView" Title="科目 / 银行账户" HeaderStyle="width:34%">
+                    <TemplateColumn T="VoucherLineView" Title="@L.T("Lines")" HeaderStyle="width:40px"><CellTemplate Context="c">@c.Item.LineNo</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="VoucherLineView" Title="@L.T("Account / bank account")" HeaderStyle="width:34%">
                         <CellTemplate Context="c">
                             <div class="d-flex align-center gap-2">
                                 <MudIcon Icon="@(c.Item.Bank != null ? Icons.Material.Outlined.AccountBalance : Icons.Material.Outlined.AccountTree)" Size="Size.Small"
-                                         Style="color:var(--ll-gray-600)" title="@(c.Item.Bank != null ? "银行账户" : "科目")" />
+                                         Style="color:var(--ll-gray-600)" title="@(c.Item.Bank != null ? L.T("Bank account") : L.T("Account"))" />
                                 <span>@c.Item.AccountLabel</span>
                             </div>
                             @if (PostedDetail(c.Item) is { } pd) { <MudText Typo="Typo.caption">@pd</MudText> }
                         </CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="VoucherLineView" Title="说明"><CellTemplate Context="c">@(c.Item.Description == "" ? doc.Memo : c.Item.Description)</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="VoucherLineView" Title="部门" HeaderStyle="width:120px"><CellTemplate Context="c">@c.Item.Dept</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="VoucherLineView" Title="项目" HeaderStyle="width:120px"><CellTemplate Context="c">@c.Item.Project</CellTemplate></TemplateColumn>
-                    <TemplateColumn T="VoucherLineView" Title="借方" HeaderStyle="width:130px">
+                    <TemplateColumn T="VoucherLineView" Title="@L.T("Description")"><CellTemplate Context="c">@(c.Item.Description == "" ? doc.Memo : c.Item.Description)</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="VoucherLineView" Title="@L.T("Department")" HeaderStyle="width:120px"><CellTemplate Context="c">@c.Item.Dept</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="VoucherLineView" Title="@L.T("Project")" HeaderStyle="width:120px"><CellTemplate Context="c">@c.Item.Project</CellTemplate></TemplateColumn>
+                    <TemplateColumn T="VoucherLineView" Title="@L.T("Debit")" HeaderStyle="width:130px">
                         <CellTemplate Context="c">@(c.Item.Debit == 0 ? "" : c.Item.Debit.ToString("N2"))</CellTemplate>
                     </TemplateColumn>
-                    <TemplateColumn T="VoucherLineView" Title="贷方" HeaderStyle="width:130px">
+                    <TemplateColumn T="VoucherLineView" Title="@L.T("Credit")" HeaderStyle="width:130px">
                         <CellTemplate Context="c">@(c.Item.Credit == 0 ? "" : c.Item.Credit.ToString("N2"))</CellTemplate>
                     </TemplateColumn>
                 </Columns>
@@ -203,80 +203,80 @@ else
         <div class="ll-vch-foot">
             @if (open)
             {
-                <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine">加一行</MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.Add" OnClick="AddLine">@L.T("Add a line")</MudButton>
             }
             <MudSpacer />
-            <div class="ll-vch-sum"><span>借方合计</span><b>@sumDr.ToString("N2")</b></div>
-            <div class="ll-vch-sum"><span>贷方合计</span><b>@sumCr.ToString("N2")</b></div>
+            <div class="ll-vch-sum"><span>@L.T("Total debit")</span><b>@sumDr.ToString("N2")</b></div>
+            <div class="ll-vch-sum"><span>@L.T("Total credit")</span><b>@sumCr.ToString("N2")</b></div>
             @if (sumDr == sumCr)
             {
-                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Icon="@Icons.Material.Outlined.CheckCircle">借贷平衡</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Icon="@Icons.Material.Outlined.CheckCircle">@L.T("Debits equal credits")</MudChip>
             }
             else
             {
-                <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Icon="@Icons.Material.Outlined.ErrorOutline">差额 @((sumDr - sumCr).ToString("N2"))</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Icon="@Icons.Material.Outlined.ErrorOutline">@L.T("Gap {0}", (sumDr - sumCr).ToString("N2"))</MudChip>
             }
         </div>
     </div>
 
     <MudDialog @bind-Visible="_confirm" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">过账凭证单</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Post voucher")</MudText></TitleContent>
         <DialogContent>
-            <MudText Class="mb-2">按 @_date?.ToString("yyyy-MM-dd") 过账：</MudText>
-            <MudText>@Lines().Count() 行，借方合计 <b>@dr.ToString("N2")</b>，贷方合计 <b>@cr.ToString("N2")</b></MudText>
+            <MudText Class="mb-2">@L.T("Post by {0}:", _date?.ToString("yyyy-MM-dd"))</MudText>
+            <MudText>@L.T("{0} lines, total debit", Lines().Count()) <b>@dr.ToString("N2")</b>@L.T(", total credit") <b>@cr.ToString("N2")</b></MudText>
             <CorrectionBanner DraftNo="@_no" Chain="true" />
         </DialogContent>
         <DialogActions>
-            <MudButton OnClick="@(() => _confirm = false)">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">过账</MudButton>
+            <MudButton OnClick="@(() => _confirm = false)">@L.T("Cancel")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Post">@L.T("Posting")</MudButton>
         </DialogActions>
     </MudDialog>
 
     @* 一行的税和分摊：带税（进项 / 销项、税种、全额税的税基）或分摊到几个科目，二选一。 *@
     <MudDialog @bind-Visible="_detailOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">第 @(_detail == null ? 0 : _lines.IndexOf(_detail) + 1) 行：税和分摊</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Line {0}: tax and spreading", _detail == null ? 0 : _lines.IndexOf(_detail) + 1)</MudText></TitleContent>
         <DialogContent>
             @if (_detail is { } dl)
             {
-                <div class="ll-form-sec">带税</div>
+                <div class="ll-form-sec">@L.T("With tax")</div>
                 <div class="ll-form-grid">
                     <MudSelect T="string" Value="dl.TaxType" ValueChanged="@(v => { dl.TaxType = v; if (v == null) { dl.Taxes = []; dl.VatBase = null; } _auto?.EditedNow(); })"
-                               Label="进项 / 销项" Placeholder="不带税" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                        <MudSelectItem T="string" Value="@("purchase")">进项（采购）</MudSelectItem>
-                        <MudSelectItem T="string" Value="@("sale")">销项（销售）</MudSelectItem>
+                               Label="@L.T("Input / output")" Placeholder="@L.T("No tax")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="string" Value="@("purchase")">@L.T("Input (purchases)")</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("sale")">@L.T("Output (sales)")</MudSelectItem>
                     </MudSelect>
                     <MudSelect T="string" SelectedValues="dl.Taxes" SelectedValuesChanged="@(v => { dl.Taxes = v.ToList(); _auto?.EditedNow(); })" MultiSelection="true"
-                               Label="税种" Disabled="@(dl.TaxType == null)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                               Label="@L.T("Tax type")" Disabled="@(dl.TaxType == null)" Variant="Variant.Outlined" Margin="Margin.Dense">
                         @foreach (var t in ctx.Taxes) { <MudSelectItem T="string" Value="t.Code">@t.Code @t.Name</MudSelectItem> }
                     </MudSelect>
-                    <MudNumericField T="decimal?" Value="dl.VatBase" ValueChanged="@(v => { dl.VatBase = v; _auto?.Edited(); })" Label="税基（全额税行）" Disabled="@(dl.TaxType == null)"
+                    <MudNumericField T="decimal?" Value="dl.VatBase" ValueChanged="@(v => { dl.VatBase = v; _auto?.Edited(); })" Label="@L.T("Tax base (full-tax line)")" Disabled="@(dl.TaxType == null)"
                                      HideSpinButtons="true" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
                 </div>
-                <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">带税行的金额按税种拆出税额记到税的科目；全额税行（整笔都是税）要填它对应的税基。</MudText>
+                <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)">@L.T("The amount of a tax line is split by tax type and the tax goes to the tax account; a full-tax line (the whole amount is tax) needs its tax base filled in.")</MudText>
                 @if (ctx.AllocationOn)
                 {
-                    <div class="ll-form-sec mt-3">分摊</div>
+                    <div class="ll-form-sec mt-3">@L.T("Allocation")</div>
                     @foreach (var a in dl.Allocs)
                     {
                         <div class="ll-form-grid">
-                            <AccountPicker Value="@a.Account" ValueChanged="@(v => { a.Account = v; _auto?.EditedNow(); })" Label="分摊科目" />
+                            <AccountPicker Value="@a.Account" ValueChanged="@(v => { a.Account = v; _auto?.EditedNow(); })" Label="@L.T("Allocation account list")" />
                             <MudNumericField T="decimal" Value="a.Percent" ValueChanged="@(v => { a.Percent = v; _auto?.Edited(); })" Label="%" HideSpinButtons="true" Immediate="true"
                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            <DimPicker Dimension="DEPT" Label="部门" Value="@a.Dept" ValueChanged="@(v => { a.Dept = v; _auto?.EditedNow(); })" />
-                            <DimPicker Dimension="PROJECT" Label="项目" Value="@a.Project" ValueChanged="@(v => { a.Project = v; _auto?.EditedNow(); })" />
+                            <DimPicker Dimension="DEPT" Label="@L.T("Department")" Value="@a.Dept" ValueChanged="@(v => { a.Dept = v; _auto?.EditedNow(); })" />
+                            <DimPicker Dimension="PROJECT" Label="@L.T("Project")" Value="@a.Project" ValueChanged="@(v => { a.Project = v; _auto?.EditedNow(); })" />
                         </div>
-                        <MudButton Size="Size.Small" OnClick="@(() => { dl.Allocs.Remove(a); _auto?.EditedNow(); })">去掉这份</MudButton>
+                        <MudButton Size="Size.Small" OnClick="@(() => { dl.Allocs.Remove(a); _auto?.EditedNow(); })">@L.T("Remove this part")</MudButton>
                     }
                     <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.Add" Disabled="@(dl.TaxType != null)"
-                               OnClick="@(() => { dl.Allocs.Add(new()); StateHasChanged(); })">加一份分摊</MudButton>
+                               OnClick="@(() => { dl.Allocs.Add(new()); StateHasChanged(); })">@L.T("Add an allocation part")</MudButton>
                     <MudText Typo="Typo.caption" Style="color:var(--ll-gray-600)" Class="d-block">
-                        分摊后这一行按各份的科目、百分比、部门、项目拆成几行过账（合计 @dl.Allocs.Sum(x => x.Percent).ToString("0.##")%）；带税行不能分摊。
+                        @L.T("After allocation this line is posted as several lines by each part's account, percentage, department and project (total {0}%); a tax line cannot be allocated.", dl.Allocs.Sum(x => x.Percent).ToString("0.##"))
                     </MudText>
                 }
             }
         </DialogContent>
         <DialogActions>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => { _detailOpen = false; _auto?.Flush(); })">完成</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => { _detailOpen = false; _auto?.Flush(); })">@L.T("Done")</MudButton>
         </DialogActions>
     </MudDialog>
 }
@@ -383,13 +383,13 @@ else
     string _filter = "all";
     DateTime? _fFrom, _fTo;
 
-    static readonly (string Key, string Label)[] Filters = [("all", "全部"), ("open", "未过账"), ("posted", "已过账")];
+    static readonly (string Key, string Label)[] Filters = [("all", L.T("All")), ("open", L.T("Not posted")), ("posted", L.T("Posted"))];
 
     static readonly (string, Dictionary<string, string>)[] ListPresets =
     [
-        ("全部", new()),
-        ("未过账", new() { ["status"] = "open" }),
-        ("已过账", new() { ["status"] = "posted" }),
+        (L.T("All"), new()),
+        (L.T("Not posted"), new() { ["status"] = "open" }),
+        (L.T("Posted"), new() { ["status"] = "posted" }),
     ];
 
     /// 草稿号 → 它更正的已过账单据（列表上的「更正自」）。
@@ -421,34 +421,34 @@ else
     List<(string, Action)> ListActive()
     {
         var l = new List<(string, Action)>();
-        if (_filter != "all") l.Add(($"状态 {Filters.First(f => f.Key == _filter).Label}", () => _filter = "all"));
-        if (_fFrom != null || _fTo != null) l.Add(($"过账日期 {ViewDict.RangeText(_fFrom, _fTo)}", () => { _fFrom = null; _fTo = null; }));
+        if (_filter != "all") l.Add((L.T("Status {0}", Filters.First(f => f.Key == _filter).Label), () => _filter = "all"));
+        if (_fFrom != null || _fTo != null) l.Add((L.T("Posting date {0}", ViewDict.RangeText(_fFrom, _fTo)), () => { _fFrom = null; _fTo = null; }));
         return l;
     }
 
     RenderFragment ListBar => __builder =>
     {
         <FilterButton Active="ListActive()" OnChange="StateHasChanged">
-            <MudSelect T="string" @bind-Value="_filter" Label="状态" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="string" @bind-Value="_filter" Label="@L.T("Status")" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(k => Filters.FirstOrDefault(f => f.Key == k).Label ?? "")">
                 @foreach (var (key, label) in Filters) { <MudSelectItem T="string" Value="key">@label</MudSelectItem> }
             </MudSelect>
-            <DateRangeFilter Label="过账日期" @bind-From="_fFrom" @bind-To="_fTo" />
+            <DateRangeFilter Label="@L.T("Posting date")" @bind-From="_fFrom" @bind-To="_fTo" />
         </FilterButton>
     };
 
     List<DataCol<VoucherView>> ListCols => _listCols ??=
     [
-        DataCol<VoucherView>.Text("no", "编号", d => d.No, MinWidth: 90, Href: d => $"/gl/vouchers/{d.No}"),
-        DataCol<VoucherView>.Text("date", "过账日期", d => d.Date, MinWidth: 96),
-        DataCol<VoucherView>.Text("status", "状态", d => d.Status, MinWidth: 70, Cell: StatusCell),
-        DataCol<VoucherView>.Text("memo", "摘要", d => d.Memo, MaxWidth: 240),
-        DataCol<VoucherView>.Text("reason", "原因代码", d => d.ReasonCode ?? ""),
-        DataCol<VoucherView>.Int("lines", "行数", d => d.Lines.Count),
-        DataCol<VoucherView>.Number("debit", "借方合计", d => d.Lines.Sum(l => l.Debit), Format: "N2"),
-        DataCol<VoucherView>.Number("credit", "贷方合计", d => d.Lines.Sum(l => l.Credit), Format: "N2"),
-        DataCol<VoucherView>.Text("doc", "过账单据", d => d.PostedDocument ?? "", Href: d => d.PostedDocument == null ? null : $"/gl/doc/{d.PostedDocument}"),
-        DataCol<VoucherView>.Text("corrects", "更正自", d => _links.GetValueOrDefault(d.No) ?? "", MinWidth: 90,
+        DataCol<VoucherView>.Text("no", L.T("No."), d => d.No, MinWidth: 90, Href: d => $"/gl/vouchers/{d.No}"),
+        DataCol<VoucherView>.Text("date", L.T("Posting date"), d => d.Date, MinWidth: 96),
+        DataCol<VoucherView>.Text("status", L.T("Status"), d => d.Status, MinWidth: 70, Cell: StatusCell),
+        DataCol<VoucherView>.Text("memo", L.T("Summary"), d => d.Memo, MaxWidth: 240),
+        DataCol<VoucherView>.Text("reason", L.T("Reason code"), d => d.ReasonCode ?? ""),
+        DataCol<VoucherView>.Int("lines", L.T("Line count"), d => d.Lines.Count),
+        DataCol<VoucherView>.Number("debit", L.T("Total debit"), d => d.Lines.Sum(l => l.Debit), Format: "N2"),
+        DataCol<VoucherView>.Number("credit", L.T("Total credit"), d => d.Lines.Sum(l => l.Credit), Format: "N2"),
+        DataCol<VoucherView>.Text("doc", L.T("Posting documents"), d => d.PostedDocument ?? "", Href: d => d.PostedDocument == null ? null : $"/gl/doc/{d.PostedDocument}"),
+        DataCol<VoucherView>.Text("corrects", L.T("Correction of"), d => _links.GetValueOrDefault(d.No) ?? "", MinWidth: 90,
             Href: d => _links.TryGetValue(d.No, out var o) ? PostedDocActions.PostedHref(o) : null),
     ];
     List<DataCol<VoucherView>>? _listCols;
@@ -499,13 +499,13 @@ else
 
     /// 行下方的一句：带了什么税、分摊成几份。
     static string? DetailText(LineEdit l) =>
-        l.TaxType != null ? $"{(l.TaxType == "sale" ? "销项" : "进项")} {string.Join("、", l.Taxes)}{(l.VatBase is decimal b ? $" · 税基 {b:N2}" : "")}"
-        : l.Allocs.Count > 0 ? $"分摊 {l.Allocs.Count} 份（{l.Allocs.Sum(a => a.Percent):0.##}%）"
+        l.TaxType != null ? $"{(l.TaxType == "sale" ? L.T("Output") : L.T("Input"))} {string.Join(L.T(" / "), l.Taxes)}{(l.VatBase is decimal b ? L.T(" · tax base {0:N2}", b) : "")}"
+        : l.Allocs.Count > 0 ? L.T("Spread over {0} parts ({1:0.##}%)", l.Allocs.Count, l.Allocs.Sum(a => a.Percent))
         : null;
 
     static string? PostedDetail(VoucherLineView l) =>
-        l.TaxType != null ? $"{(l.TaxType == "sale" ? "销项" : "进项")} {string.Join("、", l.Taxes ?? [])}{(l.VatBaseAmount is decimal b ? $" · 税基 {b:N2}" : "")}"
-        : l.Allocations is { Count: > 0 } al ? "分摊：" + string.Join("；", al.Select(a => $"{a.Account} {a.Percent:0.##}%{(a.Dept == null ? "" : " " + a.Dept)}{(a.Project == null ? "" : " " + a.Project)}"))
+        l.TaxType != null ? $"{(l.TaxType == "sale" ? L.T("Output") : L.T("Input"))} {string.Join(L.T(" / "), l.Taxes ?? [])}{(l.VatBaseAmount is decimal b ? L.T(" · tax base {0:N2}", b) : "")}"
+        : l.Allocations is { Count: > 0 } al ? L.T("Spread: {0}", string.Join(L.T("; "), al.Select(a => $"{a.Account} {a.Percent:0.##}%{(a.Dept == null ? "" : " " + a.Dept)}{(a.Project == null ? "" : " " + a.Project)}")))
         : null;
 
     /// 一行只记一边：填了借方就清掉贷方，反之亦然。
@@ -547,7 +547,7 @@ else
     /// Returns null when saved, else the reason.
     string? SaveDraft()
     {
-        if (_date == null) return "要填过账日期";
+        if (_date == null) return L.T("Posting date is required");
         VoucherView d;
         try { d = Ledger.SaveVoucher(Book.Me, _no, Req()); }
         catch (Exception ex) { return ex.Message; }
@@ -576,19 +576,19 @@ else
         try { var d = Ledger.PostVoucher(Book.Me, no); _posted = d.PostedDocument; }
         catch (Exception ex) { _err = ex.Message; return; }
         _auto?.Reset();
-        Snackbar.Add($"{no} 已过账，凭证 {_posted}", Severity.Success);
+        Snackbar.Add(L.T("{0} posted, voucher {1}", no, _posted), Severity.Success);
     }
 
     async Task Delete()
     {
         if (_no is not { } no) return;
-        var ok = await Dialogs.ShowMessageBoxAsync("删除凭证单草稿", $"删除 {no}？", yesText: "删除", cancelText: "取消");
+        var ok = await Dialogs.ShowMessageBoxAsync(L.T("Delete voucher draft"), L.T("Delete {0}?", no), yesText: L.T("Deleted"), cancelText: L.T("Cancel"));
         if (ok != true) return;
         _err = null;
         try { Ledger.DeleteVoucher(Book.Me, no); }
         catch (Exception ex) { _err = ex.Message; return; }
         _auto?.Reset();
-        Snackbar.Add($"已删除 {no}", Severity.Success);
+        Snackbar.Add(L.T("Deleted {0}", no), Severity.Success);
         Nav.NavigateTo("/gl/vouchers");
     }
 }

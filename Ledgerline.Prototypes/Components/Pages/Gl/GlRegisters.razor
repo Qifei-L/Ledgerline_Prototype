@@ -2,7 +2,7 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
-<PageTitle>过账记录</PageTitle>
+<PageTitle>@L.T("Posting record")</PageTitle>
 <ActionBar />
 @{ var regs = Load(); }
 <DataTable T="GlRegister" Items="regs" Columns="Cols" PageKey="registers" RowHref="@(r => $"/gl/entries?register={r.No}")" />
@@ -23,16 +23,16 @@
 
     List<DataCol<GlRegister>> Cols => _cols ??=
     [
-        DataCol<GlRegister>.Int("no", "记录", r => r.No, Format: "'#'0", Href: r => $"/gl/entries?register={r.No}", Id: true),
-        DataCol<GlRegister>.Text("source", "来源代码", r => r.SourceCode, MinWidth: 80),
-        DataCol<GlRegister>.Text("what", "内容", r => r.What, MinWidth: 200, MaxWidth: 360),
-        DataCol<GlRegister>.Int("count", "条数", r => Math.Max(0, r.To - r.From + 1), Sum: true),
-        DataCol<GlRegister>.Money("debit", "借方合计", r => _x[r].Debit, MinWidth: 110),
-        DataCol<GlRegister>.Text("reversal", "冲销", r => _x[r].Reversal, MinWidth: 90),
-        DataCol<GlRegister>.Text("postedby", "过账人", r => r.PostedBy == "" ? "—" : r.PostedBy, MinWidth: 80),
-        DataCol<GlRegister>.Text("postedat", "过账时间", r => _x[r].PostedAt, MinWidth: 128),
-        DataCol<GlRegister>.Int("from", "分录起", r => r.From, Default: false, Id: true),
-        DataCol<GlRegister>.Int("to", "分录止", r => r.To, Default: false, Id: true),
+        DataCol<GlRegister>.Int("no", L.T("Record"), r => r.No, Format: "'#'0", Href: r => $"/gl/entries?register={r.No}", Id: true),
+        DataCol<GlRegister>.Text("source", L.T("Source code"), r => r.SourceCode, MinWidth: 80),
+        DataCol<GlRegister>.Text("what", L.T("Content"), r => r.What, MinWidth: 200, MaxWidth: 360),
+        DataCol<GlRegister>.Int("count", L.T("Records"), r => Math.Max(0, r.To - r.From + 1), Sum: true),
+        DataCol<GlRegister>.Money("debit", L.T("Total debit"), r => _x[r].Debit, MinWidth: 110),
+        DataCol<GlRegister>.Text("reversal", L.T("Reversal"), r => _x[r].Reversal, MinWidth: 90),
+        DataCol<GlRegister>.Text("postedby", L.T("Posted by"), r => r.PostedBy == "" ? "—" : r.PostedBy, MinWidth: 80),
+        DataCol<GlRegister>.Text("postedat", L.T("Posted at"), r => _x[r].PostedAt, MinWidth: 128),
+        DataCol<GlRegister>.Int("from", L.T("Entries from"), r => r.From, Default: false, Id: true),
+        DataCol<GlRegister>.Int("to", L.T("Entries to"), r => r.To, Default: false, Id: true),
     ];
     List<DataCol<GlRegister>>? _cols;
 }

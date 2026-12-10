@@ -22,21 +22,21 @@
     var rniDiff = sumExpOpen + glReceiptAccrual; // accrual is credit (negative), so sumExpOpen + (-sumExpOpen) == 0
     var reconciled = expectedToGl && rniDiff == 0m;
 }
-<PageTitle>收货未开票明细表 · @co.Name</PageTitle>
+<PageTitle>@L.T("Received not invoiced details · {0}", co.Name)</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">截至日期</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">@L.T("As-of date")</span>
         <DateField Value="_asOf" ValueChanged="OnAsOfChanged" Required="true" Width="142px" />
     </div>
 
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, asOf, interim, accruals, co.Code))">
-            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> @L.T("Export CSV")
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
-            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> @L.T("Print / PDF")
         </button>
     </div>
 </div>
@@ -44,53 +44,53 @@
 @* ---------- Formal Financial Report Paper ---------- *@
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <h1 class="ll-rep-title">收货未开票明细表</h1>
+        <h1 class="ll-rep-title">@L.T("Received not invoiced details")</h1>
         <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
-        <span>截至日期：<b>@asOf.ToString("yyyy年MM月dd日")</b>（未开票收货行：<b>@rows.Count</b> 笔）</span>
-        <span>金额单位：<b>@co.Currency</b></span>
+        <span>@L.T("As-of date: ")<b>@asOf.ToString(L.T("Written date format yyyy-MM-dd"))</b>@L.T("(receipt lines not invoiced:")<b>@rows.Count</b> @L.T("entries)")</span>
+        <span>@L.T("Amount unit: ")<b>@co.Currency</b></span>
         <span>
-            暂估科目核对：
+            @L.T("Accrual account check:")
             @if (!expectedToGl)
             {
-                <span style="color:var(--ll-muted);font-weight:500">未开启「预期成本过账到总账」</span>
+                <span style="color:var(--ll-muted);font-weight:500">@L.T("\"Post expected cost to G/L\" is not turned on")</span>
             }
             else if (reconciled)
             {
-                <span class="ll-rep-check-ok">与暂估应计科目一致（差额 0.00）</span>
+                <span class="ll-rep-check-ok">@L.T("Agrees with the accrual accounts (difference 0.00)")</span>
             }
             else
             {
-                <span class="ll-rep-check-err">与暂估应计科目存在差异（差额 @rniDiff.ToString("N2")）</span>
+                <span class="ll-rep-check-err">@L.T("Differs from the accrual accounts (difference {0})", rniDiff.ToString("N2"))</span>
             }
         </span>
     </div>
 
     @if (rows.Count == 0)
     {
-        <div class="ll-adj-none">截至 @asOf.ToString("yyyy-MM-dd")，所有已收货的商品都已收到采购发票，没有暂估入库。</div>
+        <div class="ll-adj-none">@L.T("As of {0}, all received items have a purchase invoice; there is no accrued receipt.", asOf.ToString("yyyy-MM-dd"))</div>
     }
     else
     {
     <table class="ll-rep-table">
         <thead>
             <tr class="tier1">
-                <th class="l" colspan="5">收货单据与商品明细</th>
-                <th class="c gl-sep" colspan="3">开票进度（数量）</th>
-                <th class="c gl-sep">暂估金额</th>
+                <th class="l" colspan="5">@L.T("Receipts and item details")</th>
+                <th class="c gl-sep" colspan="3">@L.T("Invoicing progress (quantity)")</th>
+                <th class="c gl-sep">@L.T("Accrued amount")</th>
             </tr>
             <tr>
-                <th class="l" style="width:118px">收货单号</th>
-                <th class="l" style="width:98px">过账日期</th>
-                <th class="l">供应商</th>
-                <th class="l">商品</th>
-                <th class="r" style="width:74px">分录号</th>
-                <th class="r gl-sep" style="width:90px">收货数量</th>
-                <th class="r" style="width:90px">已开票</th>
-                <th class="r" style="width:90px">未开票</th>
-                <th class="r gl-sep" style="width:136px">预期成本（未开票）</th>
+                <th class="l" style="width:118px">@L.T("Receipt no.")</th>
+                <th class="l" style="width:98px">@L.T("Posting date")</th>
+                <th class="l">@L.T("Vendor")</th>
+                <th class="l">@L.T("Item")</th>
+                <th class="r" style="width:74px">@L.T("Entry no.")</th>
+                <th class="r gl-sep" style="width:90px">@L.T("Receipt quantity")</th>
+                <th class="r" style="width:90px">@L.T("Invoiced")</th>
+                <th class="r" style="width:90px">@L.T("Not invoiced")</th>
+                <th class="r gl-sep" style="width:136px">@L.T("Expected cost (not invoiced)")</th>
             </tr>
         </thead>
         <tbody>
@@ -100,15 +100,15 @@
                 var itemLabel = x.ItemNo == null ? "" : $"{x.ItemNo} {x.ItemName}";
                 <tr class="data-row">
                     <td class="ll-rep-code">
-                        <a href="@($"/gl/doc/{r.Doc.Id}")" class="ll-rep-drill" title="查看收货单">@r.Doc.No</a>
+                        <a href="@($"/gl/doc/{r.Doc.Id}")" class="ll-rep-drill" title="@L.T("View receipt")">@r.Doc.No</a>
                     </td>
                     <td class="ll-rep-code">@r.Ile.Date.ToString("yyyy-MM-dd")</td>
                     <td>@x.Vendor</td>
                     <td>
-                        <a href="@($"/gl/items/{r.Ile.ItemId}")" class="ll-rep-drill" title="查看商品卡片">@itemLabel</a>
+                        <a href="@($"/gl/items/{r.Ile.ItemId}")" class="ll-rep-drill" title="@L.T("View item card")">@itemLabel</a>
                     </td>
                     <td class="ll-rep-num muted">
-                        <a href="@($"/gl/values?ile={r.Ile.No}")" class="ll-rep-drill" title="查看该商品分类账分录的价值分录">#@r.Ile.No</a>
+                        <a href="@($"/gl/values?ile={r.Ile.No}")" class="ll-rep-drill" title="@L.T("View the value entries of this item ledger entry")">#@r.Ile.No</a>
                     </td>
                     <td class="ll-rep-num gl-sep">@r.Qty.ToString("#,0.###")</td>
                     <td class="ll-rep-num muted">@FmtQty(r.Invoiced)</td>
@@ -119,7 +119,7 @@
         </tbody>
         <tfoot>
             <tr class="grand">
-                <td colspan="5">合 计（共 @rows.Count 笔未开票收货）</td>
+                <td colspan="5">@L.T("Total ({0} receipt lines not invoiced)", rows.Count)</td>
                 <td class="ll-rep-num gl-sep">@sumQty.ToString("#,0.###")</td>
                 <td class="ll-rep-num">@sumInvoiced.ToString("#,0.###")</td>
                 <td class="ll-rep-num">@sumOpen.ToString("#,0.###")</td>
@@ -132,19 +132,19 @@
     @* ---------- Interim G/L (1409 / 220202) Reconciliation Strip ---------- *@
     <div style="margin-top:22px;padding:12px 16px;background:var(--ll-surface-subtle);border:1px solid var(--ll-border);border-radius:5px;font-size:var(--ll-fs-sm);color:var(--ll-text-2)">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 18px;padding-bottom:8px;border-bottom:1px solid var(--ll-border);margin-bottom:8px">
-            <span style="font-weight:700;color:var(--ll-text)">暂估总账科目勾稽（截至 @asOf.ToString("yyyy-MM-dd")）</span>
+            <span style="font-weight:700;color:var(--ll-text)">@L.T("Accrual G/L account tie-out (as of {0})", asOf.ToString("yyyy-MM-dd"))</span>
             <span>
-                明细表未开票预期成本合计：<b class="ll-num" style="color:var(--ll-text)">@sumExpOpen.ToString("N2")</b>
+                @L.T("Total not invoiced expected cost in the details:")<b class="ll-num" style="color:var(--ll-text)">@sumExpOpen.ToString("N2")</b>
             </span>
         </div>
 
         <table class="ll-rep-table" style="font-size:var(--ll-fs-sm)">
             <thead>
                 <tr>
-                    <th class="l" style="width:110px">科目代码</th>
-                    <th class="l">总账暂估科目</th>
-                    <th class="l" style="width:160px">科目性质</th>
-                    <th class="r gl-sep" style="width:150px">截至该日余额</th>
+                    <th class="l" style="width:110px">@L.T("Account code")</th>
+                    <th class="l">@L.T("G/L accrual account")</th>
+                    <th class="l" style="width:160px">@L.T("Account nature")</th>
+                    <th class="r gl-sep" style="width:150px">@L.T("Balance as of that date")</th>
                 </tr>
             </thead>
             <tbody>
@@ -153,9 +153,9 @@
                     <tr class="data-row">
                         <td class="ll-rep-code">@a.Code</td>
                         <td>@a.Name</td>
-                        <td style="color:var(--ll-muted)">存货科目（暂估）</td>
+                        <td style="color:var(--ll-muted)">@L.T("Inventory account (provisional)")</td>
                         <td class="ll-rep-num gl-sep">
-                            <a href="@a.Href" class="ll-rep-drill" title="查看暂估存货科目分录">@a.Balance.ToString("N2")</a>
+                            <a href="@a.Href" class="ll-rep-drill" title="@L.T("View the inventory accrual account entries")">@a.Balance.ToString("N2")</a>
                         </td>
                     </tr>
                 }
@@ -164,16 +164,16 @@
                     <tr class="data-row">
                         <td class="ll-rep-code">@a.Code</td>
                         <td>@a.Name</td>
-                        <td style="color:var(--ll-muted)">存货应计科目（暂估）</td>
+                        <td style="color:var(--ll-muted)">@L.T("Inventory accrual account (provisional)")</td>
                         <td class="ll-rep-num gl-sep">
-                            <a href="@a.Href" class="ll-rep-drill" title="查看应计暂估科目分录">@a.Balance.ToString("N2")</a>
+                            <a href="@a.Href" class="ll-rep-drill" title="@L.T("View the accrued accrual account entries")">@a.Balance.ToString("N2")</a>
                         </td>
                     </tr>
                 }
                 @if (interim.Count == 0 && accruals.Count == 0)
                 {
                     <tr>
-                        <td colspan="4" style="text-align:center;color:var(--ll-muted-2);padding:12px">尚未配置存货暂估及应计科目</td>
+                        <td colspan="4" style="text-align:center;color:var(--ll-muted-2);padding:12px">@L.T("Inventory accrual and accrued accounts are not set up yet")</td>
                     </tr>
                 }
             </tbody>
@@ -181,8 +181,8 @@
     </div>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 账簿期间：@view.AllowFrom.ToString("yyyy-MM-dd") ~ @view.AllowTo.ToString("yyyy-MM-dd")</span>
-        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+        <span>@L.T("Reporting entity: {0} ({1} · {2}) · Book period: {3} ~ {4}", co.Name, co.Country, co.Currency, view.AllowFrom.ToString("yyyy-MM-dd"), view.AllowTo.ToString("yyyy-MM-dd"))</span>
+        <span>@L.T("Prepared at: {0} · Ledgerline ERP", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))</span>
     </footer>
 </section>
 
@@ -222,31 +222,31 @@
 
     async Task PrintReport()
     {
-        Output.Printed(Book.Me, "收货未开票明细表");
+        Output.Printed(Book.Me, L.T("Received not invoiced details"));
         await JS.InvokeVoidAsync("window.print");
     }
 
     async Task ExportCsv(List<Row> rows, DateTime asOf, List<AccRow> interim, List<AccRow> accruals, string companyCode)
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine("收货单号,过账日期,供应商,商品编号,商品名称,商品分类账分录号,收货数量,已开票数量,未开票数量,预期成本(未开票)");
+        sb.AppendLine(L.T("Receipt no.,Posting date,Vendor,Item no.,Item name,Item ledger entry no.,Received quantity,Invoiced quantity,Not invoiced quantity,Expected cost (not invoiced)"));
         foreach (var x in rows)
         {
             var r = x.R;
             sb.AppendLine($"{Csv(r.Doc.No)},{r.Ile.Date:yyyy-MM-dd},{Csv(x.Vendor)},{Csv(x.ItemNo)},{Csv(x.ItemName)},{r.Ile.No},{r.Qty:0.###},{r.Invoiced:0.###},{r.Open:0.###},{r.ExpectedOpen:0.00}");
         }
-        sb.AppendLine($"\"合计\",\"\",\"共 {rows.Count} 笔\",\"\",\"\",\"\",{rows.Sum(x => x.R.Qty):0.###},{rows.Sum(x => x.R.Invoiced):0.###},{rows.Sum(x => x.R.Open):0.###},{rows.Sum(x => x.R.ExpectedOpen):0.00}");
+        sb.AppendLine(L.T("\"Total\",\"\",\"{0} entries\",\"\",\"\",\"\",{1:0.###},{2:0.###},{3:0.###},{4:0.00}", rows.Count, rows.Sum(x => x.R.Qty), rows.Sum(x => x.R.Invoiced), rows.Sum(x => x.R.Open), rows.Sum(x => x.R.ExpectedOpen)));
         sb.AppendLine();
-        sb.AppendLine("暂估科目核对,科目性质,截至该日余额");
+        sb.AppendLine(L.T("Accrual account check,Account nature,Balance as of that date"));
         foreach (var a in interim)
-            sb.AppendLine($"{Csv(a.Label)},\"存货科目(暂估)\",{a.Balance:0.00}");
+            sb.AppendLine(L.T("{0},\"Inventory account (accrual)\",{1:0.00}", Csv(a.Label), a.Balance));
         foreach (var a in accruals)
-            sb.AppendLine($"{Csv(a.Label)},\"存货应计科目(暂估)\",{a.Balance:0.00}");
+            sb.AppendLine(L.T("{0},\"Inventory accrued account (accrual)\",{1:0.00}", Csv(a.Label), a.Balance));
 
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
         var fileName = $"ReceivedNotInvoiced_{companyCode}_{asOf:yyyyMMdd}.csv";
-        Output.Exported(Book.Me, "收货未开票明细表", fileName);
+        Output.Exported(Book.Me, L.T("Received not invoiced details"), fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

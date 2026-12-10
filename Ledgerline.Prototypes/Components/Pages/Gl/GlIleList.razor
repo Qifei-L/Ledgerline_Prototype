@@ -2,8 +2,8 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Inventory.InventoryApp Inventory
 
-<PageTitle>商品分类账</PageTitle>
-<ActionBar><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
+<PageTitle>@L.T("Item ledger")</PageTitle>
+<ActionBar><MudSwitch T="bool" @bind-Value="_analysis" Label="@L.T("Analysis mode")" Color="Color.Primary" /></ActionBar>
 <ListViews Page="ile" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
     var (set, rows) = Load();
@@ -57,15 +57,15 @@
         return (set, rows);
     }
     decimal Rem(Ile e) => e.Qty > 0 ? _rem.GetValueOrDefault(e.No) : 0;
-    string Open(Ile e) => e.Qty > 0 && _rem.GetValueOrDefault(e.No) > 0 ? "是" : "";
+    string Open(Ile e) => e.Qty > 0 && _rem.GetValueOrDefault(e.No) > 0 ? L.T("Yes") : "";
     Dictionary<int, decimal> _cost = new(), _exp = new(), _inv = new();
     decimal Inv(Ile e) => e.FromReceipt ? _inv.GetValueOrDefault(e.No) : e.Qty;
 
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
-        ("全部", new()),
-        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
-        ("本年", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
+        (L.T("All"), new()),
+        (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        (L.T("This year"), new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
     ];
 
     Dictionary<string, string> ToDict()
@@ -90,34 +90,34 @@
     List<(string, Action)> Active()
     {
         var l = new List<(string, Action)>();
-        if (From != null || To != null) l.Add(($"期间 {ViewDict.RangeText(From, To)}", () => { From = null; To = null; }));
-        if (Item is { } i) l.Add(($"商品 {ItemName(i)}", () => Item = null));
-        if (Location is { } loc) l.Add(($"仓库 {LocName(loc)}", () => Location = null));
-        if (Doc != null) l.Add(($"单据 {Doc}", () => Doc = null));
+        if (From != null || To != null) l.Add((L.T("Period {0}", ViewDict.RangeText(From, To)), () => { From = null; To = null; }));
+        if (Item is { } i) l.Add((L.T("Item {0}", ItemName(i)), () => Item = null));
+        if (Location is { } loc) l.Add((L.T("Warehouse {0}", LocName(loc)), () => Location = null));
+        if (Doc != null) l.Add((L.T("Document {0}", Doc), () => Doc = null));
         return l;
     }
 
     RenderFragment Bar(List<Ile> rows) => __builder =>
     {
         <FilterButton Active="Active()" OnChange="StateHasChanged">
-            <MudSelect T="int?" @bind-Value="Item" Label="商品" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="int?" @bind-Value="Item" Label="@L.T("Item")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(id => id is { } x ? ItemName(x) : "")">
                 @foreach (var it in _items) { <MudSelectItem T="int?" Value="it.Id">@it.No @it.Name</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="int?" @bind-Value="Location" Label="仓库" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+            <MudSelect T="int?" @bind-Value="Location" Label="@L.T("Warehouse")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                        ToStringFunc="@(id => id is { } x ? LocName(x) : "")">
                 @foreach (var l in _locs) { <MudSelectItem T="int?" Value="l.Id">@l.Name</MudSelectItem> }
             </MudSelect>
             <DateRangeFilter @bind-From="From" @bind-To="To" />
-            <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <MudTextField @bind-Value="Doc" Label="@L.T("Document no.")" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
         </FilterButton>
         @Totals(rows)
     };
 
     static RenderFragment Totals(List<Ile> rows) => __builder =>
     {
-        <span>入库 <b class="ll-num">@rows.Where(e => e.Qty > 0).Sum(e => e.Qty).ToString("#,0.###")</b></span>
-        <span>出库 <b class="ll-num">@rows.Where(e => e.Qty < 0).Sum(e => -e.Qty).ToString("#,0.###")</b></span>
+        <span>@L.T("Inbound") <b class="ll-num">@rows.Where(e => e.Qty > 0).Sum(e => e.Qty).ToString("#,0.###")</b></span>
+        <span>@L.T("Outbound") <b class="ll-num">@rows.Where(e => e.Qty < 0).Sum(e => -e.Qty).ToString("#,0.###")</b></span>
     };
 
     string ItemName(int id) => _itemNames.GetValueOrDefault(id) ?? "";
@@ -125,32 +125,32 @@
 
     List<DataCol<Ile>> Cols => _cols ??=
     [
-        DataCol<Ile>.Int("no", "序号", e => e.No, Id: true),
-        DataCol<Ile>.Date("date", "过账日期", e => e.Date),
-        DataCol<Ile>.Text("doc", "单据", e => e.DocNo, MinWidth: 90, Href: e => $"/gl/doc/{e.DocId}"),
-        DataCol<Ile>.Text("item", "商品", e => ItemName(e.ItemId), MinWidth: 160, MaxWidth: 300, Href: e => $"/gl/items/{e.ItemId}"),
-        DataCol<Ile>.Text("location", "仓库", e => LocName((int)e.LocationId)),
-        DataCol<Ile>.Number("qty", "数量", e => e.Qty, Format: "#,0.###"),
-        DataCol<Ile>.Number("remaining", "剩余数量", e => Rem(e), Format: "#,0.###", BlankZero: true),
-        DataCol<Ile>.Text("open", "未结清", e => Open(e)),
-        DataCol<Ile>.Number("invoiced", "已开票数量", e => Inv(e), Format: "#,0.###", Default: false),
-        DataCol<Ile>.Text("complete", "完全开票", e => Inv(e) == e.Qty ? "是" : "否", Default: false),
-        DataCol<Ile>.Money("costExp", "成本金额（预期）", e => _exp.GetValueOrDefault(e.No), Href: e => $"/gl/values?ile={e.No}", Default: false),
-        DataCol<Ile>.Money("costAct", "成本金额（实际）", e => _cost.GetValueOrDefault(e.No) - _exp.GetValueOrDefault(e.No), Href: e => $"/gl/values?ile={e.No}"),
-        DataCol<Ile>.Money("cost", "成本金额（合计）", e => _cost.GetValueOrDefault(e.No), Default: false),
-        DataCol<Ile>.Text("values", "价值分录", e => "查看", Href: e => $"/gl/values?ile={e.No}"),
-        DataCol<Ile>.Text("lot", "批号", e => e.LotNo ?? "", Default: false),
-        DataCol<Ile>.Text("serial", "序列号", e => e.SerialNo ?? "", Default: false),
-        DataCol<Ile>.Date("expiry", "到期日", e => e.Expiry, Default: false),
-        DataCol<Ile>.Text("inv", "存货科目", e => _accLabels.GetValueOrDefault((int)e.InvAccountId) ?? "", Default: false, MinWidth: 140),
-        DataCol<Ile>.Text("sourceCode", "来源代码", e => e.SourceCode, Default: false),
+        DataCol<Ile>.Int("no", L.T("Seq. no."), e => e.No, Id: true),
+        DataCol<Ile>.Date("date", L.T("Posting date"), e => e.Date),
+        DataCol<Ile>.Text("doc", L.T("Document"), e => e.DocNo, MinWidth: 90, Href: e => $"/gl/doc/{e.DocId}"),
+        DataCol<Ile>.Text("item", L.T("Item"), e => ItemName(e.ItemId), MinWidth: 160, MaxWidth: 300, Href: e => $"/gl/items/{e.ItemId}"),
+        DataCol<Ile>.Text("location", L.T("Warehouse"), e => LocName((int)e.LocationId)),
+        DataCol<Ile>.Number("qty", L.T("Quantity"), e => e.Qty, Format: "#,0.###"),
+        DataCol<Ile>.Number("remaining", L.T("Remaining quantity"), e => Rem(e), Format: "#,0.###", BlankZero: true),
+        DataCol<Ile>.Text("open", L.T("Not settled"), e => Open(e)),
+        DataCol<Ile>.Number("invoiced", L.T("Invoiced quantity"), e => Inv(e), Format: "#,0.###", Default: false),
+        DataCol<Ile>.Text("complete", L.T("Fully invoiced"), e => Inv(e) == e.Qty ? L.T("Yes") : L.T("No"), Default: false),
+        DataCol<Ile>.Money("costExp", L.T("Cost amount (expected)"), e => _exp.GetValueOrDefault(e.No), Href: e => $"/gl/values?ile={e.No}", Default: false),
+        DataCol<Ile>.Money("costAct", L.T("Cost amount (actual)"), e => _cost.GetValueOrDefault(e.No) - _exp.GetValueOrDefault(e.No), Href: e => $"/gl/values?ile={e.No}"),
+        DataCol<Ile>.Money("cost", L.T("Cost amount (total)"), e => _cost.GetValueOrDefault(e.No), Default: false),
+        DataCol<Ile>.Text("values", L.T("Value entries"), e => L.T("Open it"), Href: e => $"/gl/values?ile={e.No}"),
+        DataCol<Ile>.Text("lot", L.T("Lot no."), e => e.LotNo ?? "", Default: false),
+        DataCol<Ile>.Text("serial", L.T("Serial no."), e => e.SerialNo ?? "", Default: false),
+        DataCol<Ile>.Date("expiry", L.T("Due date"), e => e.Expiry, Default: false),
+        DataCol<Ile>.Text("inv", L.T("Inventory account"), e => _accLabels.GetValueOrDefault((int)e.InvAccountId) ?? "", Default: false, MinWidth: 140),
+        DataCol<Ile>.Text("sourceCode", L.T("Source code"), e => e.SourceCode, Default: false),
     ];
     List<DataCol<Ile>>? _cols;
 
     Dictionary<string, List<string>> _drill = new();
     static readonly AnaLayout DefaultLayout = new()
     {
-        Rows = ["一级类别", "商品类别"], Columns = ["入库/出库"],
-        Values = [new() { Field = "数量", Agg = "sum" }, new() { Field = "成本金额", Agg = "sum" }]
+        Rows = [L.T("Category level 1"), L.T("Item categories")], Columns = [L.T("Inbound/outbound")],
+        Values = [new() { Field = L.T("Quantity"), Agg = "sum" }, new() { Field = L.T("Cost amount"), Agg = "sum" }]
     };
 }

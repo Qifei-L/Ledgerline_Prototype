@@ -15,71 +15,71 @@
     var to = _to ?? To ?? work;
     var (items, cards) = Inventory.StockCards(Book.Me, from, to, _sel);
 }
-<PageTitle>存货明细账 · @co.Name</PageTitle>
+<PageTitle>@L.T("Stock ledger · {0}", co.Name)</PageTitle>
 
 <div class="ll-rep-bar">
     <div class="ll-rep-bar-left">
         <div class="ll-search" style="width:300px">
             <MudSelect T="int" SelectedValues="_sel" SelectedValuesChanged="@(v => _sel = v.ToList())" MultiSelection="true"
-                       Placeholder="全部商品" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Clearable="true" aria-label="商品"
-                       MultiSelectionTextFunc="@(l => l.Count == 0 ? "全部商品" : l.Count == 1 ? items.FirstOrDefault(i => i.Id == int.Parse(l[0]!))?.Name ?? "" : $"已选 {l.Count} 个商品")">
+                       Placeholder="@L.T("All items")" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Clearable="true" aria-label="@L.T("Item")"
+                       MultiSelectionTextFunc="@(l => l.Count == 0 ? L.T("All items") : l.Count == 1 ? items.FirstOrDefault(i => i.Id == int.Parse(l[0]!))?.Name ?? "" : L.T("Selected {0} products", l.Count))">
                 @foreach (var i in items)
                 {
                     <MudSelectItem T="int" Value="i.Id">@i.No @i.Name</MudSelectItem>
                 }
             </MudSelect>
         </div>
-        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">期间</span>
+        <span style="color:var(--ll-muted);font-size:var(--ll-fs-sm);font-weight:500">@L.T("Period")</span>
         <DateRangeFilter From="from" FromChanged="@(d => _from = d)" To="to" ToChanged="@(d => _to = d)" Required="true" Label="" />
     </div>
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(cards, from, to))">
-            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> @L.T("Export CSV")
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="PrintReport">
-            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> @L.T("Print / PDF")
         </button>
     </div>
 </div>
 
 <section class="ll-rep-sheet">
     <header class="ll-rep-header">
-        <h1 class="ll-rep-title">存货明细账</h1>
+        <h1 class="ll-rep-title">@L.T("Stock ledger")</h1>
         <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
-        <span>商品：<b>@(_sel.Count == 0 ? "全部" : $"已选 {_sel.Count} 个")</b>（@cards.Count 个有数据）</span>
-        <span>期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b></span>
-        <span>金额单位：<b>@co.Currency</b></span>
+        <span>@L.T("Item:")<b>@(_sel.Count == 0 ? L.T("All") : L.T("{0} selected", _sel.Count))</b>@L.T("({0} with data)", cards.Count)</span>
+        <span>@L.T("Period:")<b>@L.T("{0} ~ {1}", from.ToString(L.T("Written date format yyyy-MM-dd")), to.ToString(L.T("Written date format yyyy-MM-dd")))</b></span>
+        <span>@L.T("Amount unit: ")<b>@co.Currency</b></span>
     </div>
 
     <table class="ll-rep-table">
         <thead>
             <tr class="tier1">
-                <th class="l" colspan="4">凭证</th>
-                <th class="c gl-sep" colspan="2">收入</th>
-                <th class="c gl-sep" colspan="2">发出</th>
-                <th class="c gl-sep" colspan="3">结存</th>
+                <th class="l" colspan="4">@L.T("Voucher")</th>
+                <th class="c gl-sep" colspan="2">@L.T("Income")</th>
+                <th class="c gl-sep" colspan="2">@L.T("Issue")</th>
+                <th class="c gl-sep" colspan="3">@L.T("Stock balance")</th>
             </tr>
             <tr>
-                <th class="l" style="width:94px">日期</th>
-                <th class="l" style="width:150px">单据</th>
-                <th class="l">摘要</th>
-                <th class="l" style="width:110px">原入/出库单</th>
-                <th class="r gl-sep" style="width:80px">数量</th>
-                <th class="r" style="width:112px">金额</th>
-                <th class="r gl-sep" style="width:80px">数量</th>
-                <th class="r" style="width:112px">金额</th>
-                <th class="r gl-sep" style="width:80px">数量</th>
-                <th class="r" style="width:118px">金额</th>
-                <th class="r" style="width:92px">单位成本</th>
+                <th class="l" style="width:94px">@L.T("Date")</th>
+                <th class="l" style="width:150px">@L.T("Document")</th>
+                <th class="l">@L.T("Summary")</th>
+                <th class="l" style="width:110px">@L.T("Original receipt / issue document")</th>
+                <th class="r gl-sep" style="width:80px">@L.T("Quantity")</th>
+                <th class="r" style="width:112px">@L.T("Amount")</th>
+                <th class="r gl-sep" style="width:80px">@L.T("Quantity")</th>
+                <th class="r" style="width:112px">@L.T("Amount")</th>
+                <th class="r gl-sep" style="width:80px">@L.T("Quantity")</th>
+                <th class="r" style="width:118px">@L.T("Amount")</th>
+                <th class="r" style="width:92px">@L.T("Unit cost")</th>
             </tr>
         </thead>
         <tbody>
             @if (cards.Count == 0)
             {
-                <tr><td colspan="11" style="text-align:center;padding:24px;color:var(--ll-muted-2)">这个期间没有结存，也没有收发</td></tr>
+                <tr><td colspan="11" style="text-align:center;padding:24px;color:var(--ll-muted-2)">@L.T("No balance and no movements in this period")</td></tr>
             }
             @foreach (var (item, (openQty, openValue, lines)) in cards)
             {
@@ -87,12 +87,12 @@
                 var endValue = lines.Count > 0 ? lines[^1].BalValue : openValue;
                 <tr class="sec-title">
                     <td colspan="11">
-                        <a href="@($"/gl/items/{item.Id}")" class="ll-rep-drill" title="查看商品卡片">@item.No</a> @item.Name（单位：@item.Unit）
+                        <a href="@($"/gl/items/{item.Id}")" class="ll-rep-drill" title="@L.T("View item card")">@item.No</a> @L.T("{0} (unit: {1})", item.Name, item.Unit)
                     </td>
                 </tr>
                 <tr class="sec-sub">
                     <td class="ll-rep-code">@from.ToString("yyyy-MM-dd")</td>
-                    <td colspan="7">期初结存</td>
+                    <td colspan="7">@L.T("Opening stock")</td>
                     <td class="ll-rep-num gl-sep">@Qty(openQty)</td>
                     <td class="ll-rep-num">@Amt(openValue)</td>
                     <td class="ll-rep-num muted">@(openQty == 0m ? Amt(0m) : Amt(openValue / openQty))</td>
@@ -104,7 +104,7 @@
                         <td class="ll-rep-code">
                             @if (l.DocId != 0)
                             {
-                                <a href="@($"/gl/doc/{l.DocId}")" class="ll-rep-drill" title="查看单据">@l.DocNo</a>
+                                <a href="@($"/gl/doc/{l.DocId}")" class="ll-rep-drill" title="@L.T("View document")">@l.DocNo</a>
                             }
                             else
                             {
@@ -123,7 +123,7 @@
                     </tr>
                 }
                 <tr class="sec-sub">
-                    <td colspan="4">本期合计</td>
+                    <td colspan="4">@L.T("Period total")</td>
                     <td class="ll-rep-num gl-sep">@Qty(lines.Sum(l => l.InQty))</td>
                     <td class="ll-rep-num">@Amt(lines.Sum(l => l.InValue))</td>
                     <td class="ll-rep-num gl-sep">@Qty(lines.Sum(l => l.OutQty))</td>
@@ -132,7 +132,7 @@
                 </tr>
                 <tr class="sec-sub">
                     <td class="ll-rep-code">@to.ToString("yyyy-MM-dd")</td>
-                    <td colspan="7" style="font-weight:700">期末结存</td>
+                    <td colspan="7" style="font-weight:700">@L.T("Closing stock")</td>
                     <td class="ll-rep-num gl-sep" style="font-weight:700">@Qty(endQty)</td>
                     <td class="ll-rep-num" style="font-weight:700">@Amt(endValue)</td>
                     <td class="ll-rep-num">@(endQty == 0m ? Amt(0m) : Amt(endValue / endQty))</td>
@@ -142,8 +142,8 @@
     </table>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 没有数量的行是后来补进的成本（附加费、发票确认成本、调整成本、重估），记在它所属的入库或出库上</span>
-        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+        <span>@L.T("Reporting entity: {0} ({1} · {2}) · Rows without quantity are costs added later (item charges, invoice-recognized cost, cost adjustments, revaluations); they are recorded on the receipt or issue they belong to", co.Name, co.Country, co.Currency)</span>
+        <span>@L.T("Prepared at: {0} · Ledgerline ERP", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))</span>
     </footer>
 </section>
 
@@ -164,18 +164,18 @@
 
     async Task PrintReport()
     {
-        Output.Printed(Book.Me, "存货明细账");
+        Output.Printed(Book.Me, L.T("Stock ledger"));
         await JS.InvokeVoidAsync("window.print");
     }
 
     async Task ExportCsv(List<(Item Item, (decimal OpenQty, decimal OpenValue, List<StockCardLine> Lines) Card)> cards, DateTime from, DateTime to)
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine("商品编号,商品名称,单位,日期,单据,摘要,原入/出库单,收入数量,收入金额,发出数量,发出金额,结存数量,结存金额");
+        sb.AppendLine(L.T("Item no.,Item name,Unit,Date,Document,Description,Original receipt / issue document,Receipt quantity,Receipt amount,Issue quantity,Issue amount,Balance quantity,Balance amount"));
         foreach (var (item, (openQty, openValue, lines)) in cards)
         {
             var head = $"{Csv(item.No)},{Csv(item.Name)},{Csv(item.Unit)}";
-            sb.AppendLine($"{head},{from:yyyy-MM-dd},,\"期初结存\",,,,,,{openQty:0.###},{openValue:0.00}");
+            sb.AppendLine(L.T("{0},{1:yyyy-MM-dd},,\"Opening balance\",,,,,,{2:0.###},{3:0.00}", head, from, openQty, openValue));
             foreach (var l in lines)
                 sb.AppendLine($"{head},{l.Date:yyyy-MM-dd},{Csv(l.DocNo)},{Csv(l.What)},{Csv(l.Ref)},{l.InQty:0.###},{l.InValue:0.00},{l.OutQty:0.###},{l.OutValue:0.00},{l.BalQty:0.###},{l.BalValue:0.00}");
         }
@@ -183,7 +183,7 @@
         var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bytes);
         var fileName = $"StockCard_{_co.Code}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
-        Output.Exported(Book.Me, "存货明细账", fileName);
+        Output.Exported(Book.Me, L.T("Stock ledger"), fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }

@@ -2,8 +2,8 @@
 @inject UiBook Book
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 
-<PageTitle>总账分录</PageTitle>
-<ActionBar Title="总账分录" En="General Ledger Entries"><MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" /></ActionBar>
+<PageTitle>@L.T("G/L entries")</PageTitle>
+<ActionBar Title="@L.T("G/L entries")" En="General Ledger Entries"><MudSwitch T="bool" @bind-Value="_analysis" Label="@L.T("Analysis mode")" Color="Color.Primary" /></ActionBar>
 <ListViews Page="gl-entries" Presets="Presets" Current="ToDict()" OnUse="UseView" />
 @{
     var (set, rows) = Load();
@@ -45,14 +45,14 @@ else
     }
     static readonly AnaLayout DefaultLayout = new()
     {
-        Rows = ["一级科目", "科目"], Columns = ["年"], Values = [new() { Field = "净额", Agg = "sum" }]
+        Rows = [L.T("Top-level account"), L.T("Account")], Columns = [L.T("Year")], Values = [new() { Field = L.T("Net amount"), Agg = "sum" }]
     };
 
     static readonly (string, Dictionary<string, string>)[] Presets =
     [
-        ("全部", new()),
-        ("本月", new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
-        ("本年", new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
+        (L.T("All"), new()),
+        (L.T("This month"), new() { ["period"] = nameof(DateInput.Period.ThisMonth) }),
+        (L.T("This year"), new() { ["period"] = nameof(DateInput.Period.ThisYear) }),
     ];
 
     Dictionary<string, string> ToDict()
@@ -88,41 +88,41 @@ else
     RenderFragment Bar(List<GlEntry> rows) => __builder =>
     {
         <FilterButton Active="Active()" OnChange="StateHasChanged">
-            <MudTextField @bind-Value="Account" Label="科目" Placeholder="1122 / 6000..6999 / 1122|2202" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
-            <MudTextField @bind-Value="Doc" Label="单据号" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <MudTextField @bind-Value="Account" Label="@L.T("Account")" Placeholder="1122 / 6000..6999 / 1122|2202" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <MudTextField @bind-Value="Doc" Label="@L.T("Document no.")" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
             <DateRangeFilter @bind-From="From" @bind-To="To" />
-            <MudTextField @bind-Value="Dept" Label="部门" Placeholder="（空）= 没有部门" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
-            <MudTextField @bind-Value="Project" Label="项目" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
-            <MudSelect T="string" @bind-Value="SourceCode" Label="来源代码" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudTextField @bind-Value="Dept" Label="@L.T("Department")" Placeholder="@L.T("(empty) = no department")" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <MudTextField @bind-Value="Project" Label="@L.T("Project")" Immediate="true" DebounceInterval="250" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            <MudSelect T="string" @bind-Value="SourceCode" Label="@L.T("Source code")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var c in _sourceCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
             </MudSelect>
-            <MudSelect T="string" @bind-Value="ReasonCode" Label="原因代码" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelect T="string" @bind-Value="ReasonCode" Label="@L.T("Reason code")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                 @foreach (var c in _reasonCodes) { <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem> }
             </MudSelect>
-            <MudCheckBox T="bool" Value="@(Closing == false)" ValueChanged="@(v => Closing = v ? false : null)" Label="不含结转分录" Dense="true" Color="Color.Primary" />
+            <MudCheckBox T="bool" Value="@(Closing == false)" ValueChanged="@(v => Closing = v ? false : null)" Label="@L.T("Excluding closing entries")" Dense="true" Color="Color.Primary" />
         </FilterButton>
         @Totals(rows)
     };
 
     static RenderFragment Totals(List<GlEntry> rows) => __builder =>
     {
-        <span>借方 <b class="ll-num">@rows.Sum(e => e.Debit).ToString("N2")</b></span>
-        <span>贷方 <b class="ll-num">@rows.Sum(e => e.Credit).ToString("N2")</b></span>
-        <span>净额 <b class="ll-num">@rows.Sum(e => e.Debit - e.Credit).ToString("N2")</b></span>
+        <span>@L.T("Debit") <b class="ll-num">@rows.Sum(e => e.Debit).ToString("N2")</b></span>
+        <span>@L.T("Credit") <b class="ll-num">@rows.Sum(e => e.Credit).ToString("N2")</b></span>
+        <span>@L.T("Net amount") <b class="ll-num">@rows.Sum(e => e.Debit - e.Credit).ToString("N2")</b></span>
     };
 
     List<(string Label, Action Clear)> Active()
     {
         var l = new List<(string, Action)>();
-        if (!string.IsNullOrWhiteSpace(Account)) l.Add(($"科目 {Account}", () => Account = null));
-        if (From != null || To != null) l.Add(($"期间 {ViewDict.RangeText(From, To)}", () => { From = null; To = null; }));
-        if (!string.IsNullOrWhiteSpace(Doc)) l.Add(($"单据 {Doc}", () => Doc = null));
-        if (!string.IsNullOrWhiteSpace(Dept)) l.Add(($"部门 {Dept}", () => Dept = null));
-        if (!string.IsNullOrWhiteSpace(Project)) l.Add(($"项目 {Project}", () => Project = null));
-        if (SourceCode != null) l.Add(($"来源代码 {SourceCode}", () => SourceCode = null));
-        if (ReasonCode != null) l.Add(($"原因代码 {ReasonCode}", () => ReasonCode = null));
-        if (Register != null) l.Add(($"过账记录 #{Register}", () => Register = null));
-        if (Closing == false) l.Add(("不含结转分录", () => Closing = null));
+        if (!string.IsNullOrWhiteSpace(Account)) l.Add((L.T("Account {0}", Account), () => Account = null));
+        if (From != null || To != null) l.Add((L.T("Period {0}", ViewDict.RangeText(From, To)), () => { From = null; To = null; }));
+        if (!string.IsNullOrWhiteSpace(Doc)) l.Add((L.T("Document {0}", Doc), () => Doc = null));
+        if (!string.IsNullOrWhiteSpace(Dept)) l.Add((L.T("Department {0}", Dept), () => Dept = null));
+        if (!string.IsNullOrWhiteSpace(Project)) l.Add((L.T("Project {0}", Project), () => Project = null));
+        if (SourceCode != null) l.Add((L.T("Source code {0}", SourceCode), () => SourceCode = null));
+        if (ReasonCode != null) l.Add((L.T("Reason code {0}", ReasonCode), () => ReasonCode = null));
+        if (Register != null) l.Add((L.T("Posting record #{0}", Register), () => Register = null));
+        if (Closing == false) l.Add((L.T("Excluding closing entries"), () => Closing = null));
         return l;
     }
 }

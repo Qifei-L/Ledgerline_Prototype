@@ -16,39 +16,39 @@
     <PageTitle>@item.Name</PageTitle>
     <CardPage Title="@($"{item.No} · {item.Name}")" En="Item Card">
         <Actions>
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Edit" Href="@($"/gl/items/{Id}/edit")">编辑</MudButton>
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" OnClick="@(() => { _err = null; _delete = true; })">删除</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Edit" Href="@($"/gl/items/{Id}/edit")">@L.T("Edit")</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" OnClick="@(() => { _err = null; _delete = true; })">@L.T("Deleted")</MudButton>
         </Actions>
         <ChildContent>
-            <FastTab Title="常规">
-                <Field Label="类型" Value="@item.Type.Text()" Importance="Importance.Promoted" />
-                <Field Label="基本计量单位" Value="@item.Unit" Importance="Importance.Promoted" />
-                <Field Label="商品类别" Summary="@item.Category"><MudLink Href="/items/categories" Typo="Typo.inherit">@item.Category</MudLink></Field>
-                <Field Label="追踪代码">
+            <FastTab Title="@L.T("Common")">
+                <Field Label="@L.T("Type")" Value="@item.Type.Text()" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Base unit of measure")" Value="@item.Unit" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Item categories")" Summary="@item.Category"><MudLink Href="/items/categories" Typo="Typo.inherit">@item.Category</MudLink></Field>
+                <Field Label="@L.T("Tracking code")">
                     @item.Tracking.Text()
-                    @if (item.Tracking != TrackingCode.None) { <MudLink Href="@($"/gl/tracking/{Id}")" Typo="Typo.inherit" Class="ml-2">批号/序列号</MudLink> }
+                    @if (item.Tracking != TrackingCode.None) { <MudLink Href="@($"/gl/tracking/{Id}")" Typo="Typo.inherit" Class="ml-2">@L.T("Lot / serial numbers")</MudLink> }
                 </Field>
-                <Field Label="条码" Value="@(item.Barcode == "" ? "—" : item.Barcode)" />
+                <Field Label="@L.T("Barcode")" Value="@(item.Barcode == "" ? "—" : item.Barcode)" />
                 @* One field for the three flags, so a sales- or purchase-only block shows without "显示更多". *@
-                <Field Label="冻结" Summary="@BlockText(item)">
-                    @if (BlockText(item) is "否") { <span>否</span> } else { <span class="ll-neg">@BlockText(item)</span> }
+                <Field Label="@L.T("Blocked")" Summary="@BlockText(item)">
+                    @if (BlockText(item) == L.T("No")) { <span>@L.T("No")</span> } else { <span class="ll-neg">@BlockText(item)</span> }
                 </Field>
             </FastTab>
 
-            <FastTab Title="库存">
+            <FastTab Title="@L.T("Inventory item")">
                 @if (stock)
                 {
-                    <Field Label="库存数量" Numeric="true" Importance="Importance.Promoted" Summary="@($"{qty:0.###} {item.Unit}")">
+                    <Field Label="@L.T("Stock quantity")" Numeric="true" Importance="Importance.Promoted" Summary="@($"{qty:0.###} {item.Unit}")">
                         <MudLink Href="@($"/gl/ile?item={Id}")" Typo="Typo.inherit">@qty.ToString("0.###") @item.Unit</MudLink>
                     </Field>
                     @foreach (var (name, q) in v.LocQtys)
                     {
                         <Field Label="@name" Value="@q.ToString("0.###")" Numeric="true" Indent="true" />
                     }
-                    <Field Label="毛重（kg）" Value="@item.GrossWeight.ToString("#,0.#####")" Numeric="true" Importance="Importance.Additional" />
-                    <Field Label="净重（kg）" Value="@item.NetWeight.ToString("#,0.#####")" Numeric="true" Importance="Importance.Additional" />
-                    <Field Label="单位体积（m³）" Value="@item.UnitVolume.ToString("#,0.#####")" Numeric="true" Importance="Importance.Additional" />
-                    <Field Label="库存价值" Numeric="true" Importance="Importance.Promoted" Summary="@value.ToString("N2")">
+                    <Field Label="@L.T("Gross weight (kg)")" Value="@item.GrossWeight.ToString("#,0.#####")" Numeric="true" Importance="Importance.Additional" />
+                    <Field Label="@L.T("Net weight (kg)")" Value="@item.NetWeight.ToString("#,0.#####")" Numeric="true" Importance="Importance.Additional" />
+                    <Field Label="@L.T("Unit volume (m³)")" Value="@item.UnitVolume.ToString("#,0.#####")" Numeric="true" Importance="Importance.Additional" />
+                    <Field Label="@L.T("Stock value")" Numeric="true" Importance="Importance.Promoted" Summary="@value.ToString("N2")">
                         <MudLink Href="@($"/gl/values?item={Id}")" Typo="Typo.inherit">@value.ToString("N2")</MudLink>
                     </Field>
                     @foreach (var (label, amt) in v.ValueByAccount)
@@ -58,54 +58,54 @@
                 }
                 else
                 {
-                    <Field Label="库存" Value="不管库存" Importance="Importance.Promoted" />
+                    <Field Label="@L.T("Inventory item")" Value="@L.T("Ignore stock")" Importance="Importance.Promoted" />
                 }
             </FastTab>
 
-            <FastTab Title="成本与过账">
-                <Field Label="计价方法" Value="@item.Costing.Text()" Importance="Importance.Promoted" />
-                <Field Label="单位成本" Value="@unitCost.ToString("N4")" Numeric="true" Importance="Importance.Promoted" />
-                <Field Label="最近直接成本" Value="@v.LastDirectCost.ToString("N4")" Numeric="true" />
-                <Field Label="标准成本" Value="@item.StandardCost.ToString("N4")" Numeric="true" Importance="Importance.Additional" />
-                <Field Label="间接成本 %" Value="@item.IndirectCostPercent.ToString("0.##")" Numeric="true" Importance="Importance.Additional" />
-                <Field Label="成本已调整">
-                    @if (!stock) { <span>（不适用）</span> }
-                    else if (adjusted) { <span>是</span> }
-                    else { <MudLink Href="@($"/gl/adjust?item={Id}")" Typo="Typo.inherit">否：有待调整的成本差额</MudLink> }
+            <FastTab Title="@L.T("Cost and posting")">
+                <Field Label="@L.T("Costing method")" Value="@item.Costing.Text()" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Unit cost")" Value="@unitCost.ToString("N4")" Numeric="true" Importance="Importance.Promoted" />
+                <Field Label="@L.T("Last direct cost")" Value="@v.LastDirectCost.ToString("N4")" Numeric="true" />
+                <Field Label="@L.T("Standard unit cost")" Value="@item.StandardCost.ToString("N4")" Numeric="true" Importance="Importance.Additional" />
+                <Field Label="@L.T("Indirect cost %")" Value="@item.IndirectCostPercent.ToString("0.##")" Numeric="true" Importance="Importance.Additional" />
+                <Field Label="@L.T("Cost adjusted")">
+                    @if (!stock) { <span>@L.T("(not applicable)")</span> }
+                    else if (adjusted) { <span>@L.T("Yes")</span> }
+                    else { <MudLink Href="@($"/gl/adjust?item={Id}")" Typo="Typo.inherit">@L.T("No: there are cost differences to adjust")</MudLink> }
                 </Field>
-                <Field Label="一般产品过账组"><MudLink Href="/setup/general" Typo="Typo.inherit">@item.GenProd</MudLink></Field>
-                <Field Label="存货过账组">
-                    @if (stock) { <MudLink Href="/setup/inventory" Typo="Typo.inherit">@item.InvGroup</MudLink> } else { <span>（不用）</span> }
+                <Field Label="@L.T("Gen. product posting group")"><MudLink Href="/setup/general" Typo="Typo.inherit">@item.GenProd</MudLink></Field>
+                <Field Label="@L.T("Inventory posting group")">
+                    @if (stock) { <MudLink Href="/setup/inventory" Typo="Typo.inherit">@item.InvGroup</MudLink> } else { <span>@L.T("(not used)")</span> }
                 </Field>
-                <Field Label="默认销售税种" Summary="@v.SalesTax"><MudLink Href="/setup/vat" Typo="Typo.inherit">@v.SalesTax</MudLink></Field>
-                <Field Label="默认采购税种" Summary="@v.PurchaseTax"><MudLink Href="/setup/vat" Typo="Typo.inherit">@v.PurchaseTax</MudLink></Field>
+                <Field Label="@L.T("Default sales tax type")" Summary="@v.SalesTax"><MudLink Href="/setup/vat" Typo="Typo.inherit">@v.SalesTax</MudLink></Field>
+                <Field Label="@L.T("Default purchase tax type")" Summary="@v.PurchaseTax"><MudLink Href="/setup/vat" Typo="Typo.inherit">@v.PurchaseTax</MudLink></Field>
             </FastTab>
 
-            <FastTab Title="价格与销售">
-                <Field Label="单价" Value="@item.UnitPrice.ToString("N2")" Numeric="true" Importance="Importance.Promoted" />
+            <FastTab Title="@L.T("Prices and sales")">
+                <Field Label="@L.T("Unit price")" Value="@item.UnitPrice.ToString("N2")" Numeric="true" Importance="Importance.Promoted" />
                 @* 不计算: the stored % feeds nothing, so no number is shown. *@
-                <Field Label="利润率 %" Value="@(item.PriceCalc == PriceProfitCalc.None ? "—" : v.ShownProfitPercent.ToString("0.##"))" Numeric="true" />
-                <Field Label="价格/利润计算" Value="@item.PriceCalc.Text()" />
-                <Field Label="销售时带出的单价" Value="@v.EffectivePrice.ToString("N2")" Numeric="true" />
+                <Field Label="@L.T("Profit %")" Value="@(item.PriceCalc == PriceProfitCalc.None ? "—" : v.ShownProfitPercent.ToString("0.##"))" Numeric="true" />
+                <Field Label="@L.T("Price/profit calculation")" Value="@item.PriceCalc.Text()" />
+                <Field Label="@L.T("Unit price filled in when selling")" Value="@v.EffectivePrice.ToString("N2")" Numeric="true" />
             </FastTab>
 
-            <FastTab Title="@($"价格表（{v.Prices.Count}）")" Wide="true">
+            <FastTab Title="@(L.T("Price list ({0})", v.Prices.Count))" Wide="true">
                 @{ var prices = v.Prices; }
                 @if (prices.Count == 0)
                 {
-                    <div class="ll-card-note">还没有价格行：下单时用上面的单价。</div>
+                    <div class="ll-card-note">@L.T("No price lines yet: the unit price above is used when ordering.")</div>
                 }
                 else
                 {
                     <table class="ll-mini-table">
-                        <thead><tr><th>方向</th><th>客户/供应商</th><th>币种</th><th class="num">最小数量</th><th class="num">单价</th><th>有效期</th></tr></thead>
+                        <thead><tr><th>@L.T("Direction")</th><th>@L.T("Customer or vendor")</th><th>@L.T("Currency")</th><th class="num">@L.T("Minimum quantity")</th><th class="num">@L.T("Unit price")</th><th>@L.T("Validity")</th></tr></thead>
                         <tbody>
                             @foreach (var (p, contact) in prices)
                             {
                                 <tr>
-                                    <td>@(p.Side == OrderSide.Sales ? "销售价" : "采购价")</td>
-                                    <td>@(p.ContactId == 0 ? "全部" : contact)</td>
-                                    <td>@(p.Currency == "" ? "本币" : p.Currency)</td>
+                                    <td>@(p.Side == OrderSide.Sales ? L.T("Sales price") : L.T("Purchase price"))</td>
+                                    <td>@(p.ContactId == 0 ? L.T("All") : contact)</td>
+                                    <td>@(p.Currency == "" ? L.T("Local curr.") : p.Currency)</td>
                                     <td class="num">@(p.MinQty == 0 ? "" : p.MinQty.ToString("0.###"))</td>
                                     <td class="num">@p.UnitPrice.ToString("N2")</td>
                                     <td>@Period(p.StartDate, p.EndDate)</td>
@@ -115,41 +115,41 @@
                     </table>
                 }
                 <div class="ll-card-actions">
-                    <MudLink Href="@($"/items/prices?item={Id}&new=true")" Typo="Typo.inherit">新建价格</MudLink>
-                    @if (prices.Count > 0) { <MudLink Href="@($"/items/prices?item={Id}")" Typo="Typo.inherit">在价格表中打开</MudLink> }
+                    <MudLink Href="@($"/items/prices?item={Id}&new=true")" Typo="Typo.inherit">@L.T("New price")</MudLink>
+                    @if (prices.Count > 0) { <MudLink Href="@($"/items/prices?item={Id}")" Typo="Typo.inherit">@L.T("Open in the price list")</MudLink> }
                 </div>
             </FastTab>
 
             @if (stock)
             {
                 var plan = v.Plan;
-                <FastTab Title="物料清单与补货">
-                    <Field Label="物料清单">
-                        @if (v.BomText == null) { <MudLink Href="/items/assembly" Typo="Typo.inherit">没有，去新建</MudLink> }
+                <FastTab Title="@L.T("Bill of materials and replenishment")">
+                    <Field Label="@L.T("Bills of materials")">
+                        @if (v.BomText == null) { <MudLink Href="/items/assembly" Typo="Typo.inherit">@L.T("None; go and create one")</MudLink> }
                         else
                         {
                             <span>@v.BomText</span>
-                            <MudLink Href="/items/assembly" Typo="Typo.inherit" Class="ml-2">打开</MudLink>
+                            <MudLink Href="/items/assembly" Typo="Typo.inherit" Class="ml-2">@L.T("Opened")</MudLink>
                         }
                     </Field>
                     @foreach (var used in v.UsedIn)
                     {
-                        <Field Label="用作组件" Value="@used" />
+                        <Field Label="@L.T("Used as component")" Value="@used" />
                     }
                     @* 补货 parameters as fields (edited on this item's 编辑 page, or on 补货计划). *@
                     @if (plan == null)
                     {
-                        <Field Label="再订货策略" Value="不补货" />
+                        <Field Label="@L.T("Reordering policy")" Value="@L.T("Do not replenish")" />
                     }
                     else
                     {
-                        <Field Label="再订货策略" Value="@(plan.Policy == ReorderPolicy.MaximumQty ? "补到最大库存" : "固定再订货数量")" />
-                        <Field Label="再订货点" Value="@plan.ReorderPoint.ToString("0.###")" Numeric="true" />
-                        @if (plan.Policy == ReorderPolicy.MaximumQty) { <Field Label="最大库存" Value="@plan.MaxInventory.ToString("0.###")" Numeric="true" /> }
-                        else { <Field Label="再订货数量" Value="@plan.ReorderQty.ToString("0.###")" Numeric="true" /> }
-                        <Field Label="供应商" Value="@v.PlanVendor" />
-                        <Field Label="提前期（天）" Value="@plan.LeadTimeDays.ToString()" Numeric="true" Importance="Importance.Additional" />
-                        <Field Label="安全库存" Value="@plan.SafetyStock.ToString("0.###")" Numeric="true" Importance="Importance.Additional" />
+                        <Field Label="@L.T("Reordering policy")" Value="@(plan.Policy == ReorderPolicy.MaximumQty ? L.T("Replenish to maximum inventory") : L.T("Fixed reorder quantity"))" />
+                        <Field Label="@L.T("Reorder point")" Value="@plan.ReorderPoint.ToString("0.###")" Numeric="true" />
+                        @if (plan.Policy == ReorderPolicy.MaximumQty) { <Field Label="@L.T("Maximum inventory")" Value="@plan.MaxInventory.ToString("0.###")" Numeric="true" /> }
+                        else { <Field Label="@L.T("Reorder quantity")" Value="@plan.ReorderQty.ToString("0.###")" Numeric="true" /> }
+                        <Field Label="@L.T("Vendor")" Value="@v.PlanVendor" />
+                        <Field Label="@L.T("Lead time (days)")" Value="@plan.LeadTimeDays.ToString()" Numeric="true" Importance="Importance.Additional" />
+                        <Field Label="@L.T("Safety stock")" Value="@plan.SafetyStock.ToString("0.###")" Numeric="true" Importance="Importance.Additional" />
                     }
                 </FastTab>
             }
@@ -166,21 +166,21 @@
                 var onSo = v.OnSo;
                 var avail = qty + onPo - onSo;
                 var plan = v.Plan;
-                <CardFactBox Title="可用量">
+                <CardFactBox Title="@L.T("Available quantity")">
                     @foreach (var (name, q) in v.LocQtys)
                     {
-                        <FactRow Label="@($"{name} 库存")" Value="@q.ToString("0.###")" />
+                        <FactRow Label="@(L.T("{0} stock", name))" Value="@q.ToString("0.###")" />
                     }
-                    <FactRow Label="采购在途" Value="@onPo.ToString("0.###")" />
-                    <FactRow Label="销售待发" Value="@onSo.ToString("0.###")" />
-                    <FactRow Label="可用" Value="@($"{avail:0.###} {item.Unit}")" Strong="true" />
+                    <FactRow Label="@L.T("Purchases in transit")" Value="@onPo.ToString("0.###")" />
+                    <FactRow Label="@L.T("Sales awaiting shipment")" Value="@onSo.ToString("0.###")" />
+                    <FactRow Label="@L.T("Available")" Value="@($"{avail:0.###} {item.Unit}")" Strong="true" />
                     @if (plan != null)
                     {
-                        <FactRow Label="再订货点" Value="@plan.ReorderPoint.ToString("0.###")" />
-                        @if (avail <= plan.ReorderPoint) { <div class="ll-fb-note ll-neg">已不高于再订货点，<MudLink Href="/items/planning" Typo="Typo.inherit">看补货建议</MudLink></div> }
+                        <FactRow Label="@L.T("Reorder point")" Value="@plan.ReorderPoint.ToString("0.###")" />
+                        @if (avail <= plan.ReorderPoint) { <div class="ll-fb-note ll-neg">@L.T("Already at or below the reorder point, ")<MudLink Href="/items/planning" Typo="Typo.inherit">@L.T("view replenishment suggestions")</MudLink></div> }
                     }
                 </CardFactBox>
-                <CardFactBox Title="库存动向">
+                <CardFactBox Title="@L.T("Stock movements")">
                     @foreach (var e in v.Moves)
                     {
                         <FactRow Label="@e.Label">
@@ -188,37 +188,37 @@
                             <span class="@(e.Qty < 0 ? "ll-neg" : "ll-pos")" style="margin-left:8px">@(e.Qty > 0 ? "+" : "")@e.Qty.ToString("0.###")</span>
                         </FactRow>
                     }
-                    @if (v.Moves.Count == 0) { <div class="ll-fb-note">还没有进出</div> }
-                    <div class="ll-fb-links"><MudLink Href="@($"/gl/ile?item={Id}")" Typo="Typo.inherit">全部进出</MudLink></div>
+                    @if (v.Moves.Count == 0) { <div class="ll-fb-note">@L.T("No movements yet")</div> }
+                    <div class="ll-fb-links"><MudLink Href="@($"/gl/ile?item={Id}")" Typo="Typo.inherit">@L.T("All movements")</MudLink></div>
                 </CardFactBox>
             }
-            <CardFactBox Title="统计">
-                <FactRow Label="" Value="@($"{year} 年")" Value2="全部" Head="true" />
-                <FactRow Label="销售额" Value="@thisYear.Sales.ToString("N2")" Value2="@all.Sales.ToString("N2")" />
-                <FactRow Label="销售成本" Value="@thisYear.Cogs.ToString("N2")" Value2="@all.Cogs.ToString("N2")" />
-                <FactRow Label="毛利" Value="@thisYear.Profit.ToString("N2")" Value2="@all.Profit.ToString("N2")" Strong="true" />
-                <FactRow Label="毛利率" Value="@(thisYear.Margin?.ToString("P1") ?? "")" Value2="@(all.Margin?.ToString("P1") ?? "")" />
-                <FactRow Label="销售数量" Value="@thisYear.QtySold.ToString("0.###")" Value2="@all.QtySold.ToString("0.###")" />
-                <FactRow Label="采购数量" Value="@thisYear.QtyBought.ToString("0.###")" Value2="@all.QtyBought.ToString("0.###")" />
+            <CardFactBox Title="@L.T("Statistics")">
+                <FactRow Label="" Value="@(L.T("{0}", year))" Value2="@L.T("All")" Head="true" />
+                <FactRow Label="@L.T("Sales amount")" Value="@thisYear.Sales.ToString("N2")" Value2="@all.Sales.ToString("N2")" />
+                <FactRow Label="@L.T("Cost of sales")" Value="@thisYear.Cogs.ToString("N2")" Value2="@all.Cogs.ToString("N2")" />
+                <FactRow Label="@L.T("Gross profit")" Value="@thisYear.Profit.ToString("N2")" Value2="@all.Profit.ToString("N2")" Strong="true" />
+                <FactRow Label="@L.T("Gross margin")" Value="@(thisYear.Margin?.ToString("P1") ?? "")" Value2="@(all.Margin?.ToString("P1") ?? "")" />
+                <FactRow Label="@L.T("Sales quantity")" Value="@thisYear.QtySold.ToString("0.###")" Value2="@all.QtySold.ToString("0.###")" />
+                <FactRow Label="@L.T("Purchase quantity")" Value="@thisYear.QtyBought.ToString("0.###")" Value2="@all.QtyBought.ToString("0.###")" />
                 <div class="ll-fb-links">
                     @if (stock)
                     {
-                        <MudLink Href="@($"/gl/ile?item={Id}")" Typo="Typo.inherit">商品分类账</MudLink>
-                        <MudLink Href="@($"/gl/values?item={Id}")" Typo="Typo.inherit">价值分录</MudLink>
+                        <MudLink Href="@($"/gl/ile?item={Id}")" Typo="Typo.inherit">@L.T("Item ledger")</MudLink>
+                        <MudLink Href="@($"/gl/values?item={Id}")" Typo="Typo.inherit">@L.T("Value entries")</MudLink>
                     }
-                    <MudLink Href="@($"/gl?item={Id}")" Typo="Typo.inherit">已过账单据</MudLink>
+                    <MudLink Href="@($"/gl?item={Id}")" Typo="Typo.inherit">@L.T("Posted documents")</MudLink>
                 </div>
             </CardFactBox>
             @* 追踪代码 itself is on 常规; this box only lists the lots / serials in stock. *@
             @if (item.Tracking != TrackingCode.None)
             {
-            <CardFactBox Title="追踪摘要">
+            <CardFactBox Title="@L.T("Tracking summary")">
                     @foreach (var (label, q) in v.Tracks.Take(8))
                     {
                         <FactRow Label="@label" Value="@q.ToString("0.###")" />
                     }
-                    @if (v.Tracks.Count == 0) { <div class="ll-fb-note">没有在库的批号/序列号</div> }
-                    <div class="ll-fb-links"><MudLink Href="@($"/gl/tracking/{Id}")" Typo="Typo.inherit">全部批号/序列号</MudLink></div>
+                    @if (v.Tracks.Count == 0) { <div class="ll-fb-note">@L.T("No lots / serial numbers in stock")</div> }
+                    <div class="ll-fb-links"><MudLink Href="@($"/gl/tracking/{Id}")" Typo="Typo.inherit">@L.T("All lots / serial numbers")</MudLink></div>
             </CardFactBox>
             }
         </FactBoxes>
@@ -226,14 +226,14 @@
 
 
     <MudDialog @bind-Visible="_delete" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
-        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">删除商品</MudText></TitleContent>
+        <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Delete item")</MudText></TitleContent>
         <DialogContent>
-            <MudText>删除 @item.No @item.Name？只有没用过的商品能删；用过的可以改成冻结。</MudText>
+            <MudText>@L.T("Delete {0} {1}? Only items never used can be deleted; used ones can be blocked instead.", item.No, item.Name)</MudText>
             @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@_err</MudAlert> }
         </DialogContent>
         <DialogActions>
-            <MudButton OnClick="@(() => _delete = false)">取消</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Error" DropShadow="false" OnClick="Delete">删除</MudButton>
+            <MudButton OnClick="@(() => _delete = false)">@L.T("Cancel")</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Error" DropShadow="false" OnClick="Delete">@L.T("Deleted")</MudButton>
         </DialogActions>
     </MudDialog>
 }
@@ -284,17 +284,17 @@
         try { deleted = Inventory.DeleteItem(Book.Me, Id).Deleted; }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Ledgerline.Domain.Platform.DomainException) { _err = ex.Message; return; }
         _delete = false;
-        Snackbar.Add($"已删除商品 {deleted}", Severity.Success);
+        Snackbar.Add(L.T("Item {0} deleted", deleted), Severity.Success);
         Nav.NavigateTo("/gl/items");
     }
 
     static string BlockText(Item i) =>
-        i.Blocked ? "全部冻结" : i.SalesBlocked && i.PurchaseBlocked ? "销售、采购冻结" : i.SalesBlocked ? "销售冻结" : i.PurchaseBlocked ? "采购冻结" : "否";
+        i.Blocked ? L.T("All blocked") : i.SalesBlocked && i.PurchaseBlocked ? L.T("Sales and purchases blocked") : i.SalesBlocked ? L.T("Sales blocked") : i.PurchaseBlocked ? L.T("Purchases blocked") : L.T("No");
 
     static string Period(DateTime? from, DateTime? to) =>
-        from == null && to == null ? "一直有效" : $"{from?.ToString("yyyy-MM-dd") ?? "…"} ～ {to?.ToString("yyyy-MM-dd") ?? "…"}";
+        from == null && to == null ? L.T("Always valid") : L.T("{0} ~ {1}", from?.ToString("yyyy-MM-dd") ?? "…", to?.ToString("yyyy-MM-dd") ?? "…");
 
 
     static string TrackLabel(string? no, string loc, DateTime? expiry) =>
-        $"{no} · {loc}" + (expiry is { } e ? $" · 到期 {e:yyyy-MM-dd}" : "");
+        $"{no} · {loc}" + (expiry is { } e ? L.T(" · due {0:yyyy-MM-dd}", e) : "");
 }

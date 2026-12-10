@@ -4,25 +4,24 @@
 @inject Ledgerline.Application.Ledger.LedgerApp Ledger
 @inject ISnackbar Snackbar
 
-<PageTitle>平行币种</PageTitle>
+<PageTitle>@L.T("Parallel currency")</PageTitle>
 <ActionBar>
     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" OnClick="Open"
-               Disabled="@(_rows.Count >= GlBook.MaxParallel)">新增平行币种</MudButton>
+               Disabled="@(_rows.Count >= GlBook.MaxParallel)">@L.T("Add parallel currency")</MudButton>
 </ActionBar>
 @{ _rows = Load(); }
 <div class="ll-desc">
-    账本除本位币外，每笔分录还同时按这里的币种再记一份（例如集团报告币种），可以在试算平衡表里切换币种查看。
-    新增时，以前已过账的分录也会全部折算一遍。平行币种加上后不能修改，也不能删除；最多 @GlBook.MaxParallel 个。
+    @L.T("Besides the local currency, every entry is also recorded in the currencies here (for example a group reporting currency); you can switch the currency in the trial balance. On adding, all previously posted entries are converted too. A parallel currency cannot be changed or deleted once added; at most {0}.", GlBook.MaxParallel)
 </div>
 <DataTable T="Row" Items="_rows" Columns="Cols" PageKey="parallel-currencies" Search="false" Paging="false" Totals="false"
-           Empty="还没有平行币种。点右上角「新增平行币种」添加。" />
+           Empty="@L.T("No parallel currencies yet. Click \"Add parallel currency\" at the top right to add one.")" />
 
 <MudDialog @bind-Visible="_dlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">新增平行币种</MudText></TitleContent>
+    <TitleContent><MudText Typo="Typo.h6" Style="font-weight:600">@L.T("Add parallel currency")</MudText></TitleContent>
     <DialogContent>
         <MudGrid Spacing="2">
             <MudItem xs="6">
-                <MudSelect T="string" Value="_currency" ValueChanged="CurrencyChanged" Label="币种" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelect T="string" Value="_currency" ValueChanged="CurrencyChanged" Label="@L.T("Currency")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense">
                     @foreach (var c in _choices)
                     {
                         <MudSelectItem T="string" Value="c.Code">@c.Code @c.Description</MudSelectItem>
@@ -30,30 +29,28 @@
                 </MudSelect>
             </MudItem>
             <MudItem xs="6">
-                <MudNumericField T="int?" @bind-Value="_decimals" Label="小数位" Min="0" Max="6" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                 HelperText="不填就用该币种自己的小数位" />
+                <MudNumericField T="int?" @bind-Value="_decimals" Label="@L.T("Decimals")" Min="0" Max="6" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                 HelperText="@L.T("Leave blank to use the currency's own decimals")" />
             </MudItem>
             <MudItem xs="6">
-                <MudSelect T="string" @bind-Value="_date" Label="用哪天的汇率" Variant="Variant.Outlined" Margin="Margin.Dense"
-                           HelperText="以前已过账的分录一律用过账日期的汇率">
-                    <MudSelectItem T="string" Value="@("posting")">过账日期</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("document")">单据日期</MudSelectItem>
+                <MudSelect T="string" @bind-Value="_date" Label="@L.T("Which day's rate")" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           HelperText="@L.T("Previously posted entries always use the rate of the posting date")">
+                    <MudSelectItem T="string" Value="@("posting")">@L.T("Posting date")</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("document")">@L.T("Document date")</MudSelectItem>
                 </MudSelect>
             </MudItem>
-            <MudItem xs="6"><AccountPicker @bind-Value="_gain" Label="尾差收益科目" /></MudItem>
-            <MudItem xs="6"><AccountPicker @bind-Value="_loss" Label="尾差损失科目" /></MudItem>
+            <MudItem xs="6"><AccountPicker @bind-Value="_gain" Label="@L.T("Rounding gain account")" /></MudItem>
+            <MudItem xs="6"><AccountPicker @bind-Value="_loss" Label="@L.T("Rounding loss account")" /></MudItem>
         </MudGrid>
         <div class="ll-desc" style="margin:10px 0 0">
-            每笔分录按单据自己的币种金额折算成这个币种，折算尾差记入尾差收益 / 损失科目。
-            保存时，以前所有已过账的分录都会重新折算一遍；保存后不能修改，也不能删除。
-            缺哪天的汇率会在保存时提示，请先到「币种」页补上汇率。
+            @L.T("Each entry is converted to this currency from the amount in the document's own currency; the rounding remainder goes to the rounding gain / loss account. On saving, all previously posted entries are converted again; once saved it cannot be changed or deleted. If a day's rate is missing you are told on saving; please add the rate on the Currencies page first.")
         </div>
         @if (_err != null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_err</MudAlert> }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => _dlg = false)">取消</MudButton>
+        <MudButton OnClick="@(() => _dlg = false)">@L.T("Cancel")</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="Save"
-                   Disabled="@(string.IsNullOrWhiteSpace(_currency) || _gain == null || _loss == null)">保存</MudButton>
+                   Disabled="@(string.IsNullOrWhiteSpace(_currency) || _gain == null || _loss == null)">@L.T("Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -82,7 +79,7 @@
     }
 
     /// The backend's source wording (交易币种金额 / 本位币金额) in accountant words.
-    static string SourceText(string s) => s == "本位币金额" ? "按本位币金额折算" : "按单据自己的币种金额折算";
+    static string SourceText(string s) => L.Norm(s) == "Amount in local currency" ? L.T("Convert by local currency amount") : L.T("Convert by the document's own currency amount");
 
     void Open()
     {
@@ -111,17 +108,17 @@
         try { Finance.AddParallelCurrency(Book.Me, r); }
         catch (Exception ex) { _err = ex.Message; return; }
         _dlg = false;
-        Snackbar.Add($"已新增平行币种 {r.Currency}", Severity.Success);
+        Snackbar.Add(L.T("Parallel currency {0} added", r.Currency), Severity.Success);
     }
 
     List<DataCol<Row>>? _cols;
     List<DataCol<Row>> Cols => _cols ??=
     [
-        DataCol<Row>.Text("currency", "币种", r => r.Currency, Href: r => $"/gl/tb?currency={Uri.EscapeDataString(r.Currency)}", MinWidth: 80),
-        DataCol<Row>.Int("decimals", "小数位", r => r.Decimals),
-        DataCol<Row>.Text("source", "怎么折算", r => r.Source, MinWidth: 140),
-        DataCol<Row>.Text("date", "用哪天的汇率", r => r.Date, MinWidth: 100),
-        DataCol<Row>.Text("gain", "尾差收益科目", r => r.Gain, MinWidth: 160, MaxWidth: 280),
-        DataCol<Row>.Text("loss", "尾差损失科目", r => r.Loss, MinWidth: 160, MaxWidth: 280),
+        DataCol<Row>.Text("currency", L.T("Currency"), r => r.Currency, Href: r => $"/gl/tb?currency={Uri.EscapeDataString(r.Currency)}", MinWidth: 80),
+        DataCol<Row>.Int("decimals", L.T("Decimals"), r => r.Decimals),
+        DataCol<Row>.Text("source", L.T("How to convert"), r => r.Source, MinWidth: 140),
+        DataCol<Row>.Text("date", L.T("Which day's rate"), r => r.Date, MinWidth: 100),
+        DataCol<Row>.Text("gain", L.T("Rounding gain account"), r => r.Gain, MinWidth: 160, MaxWidth: 280),
+        DataCol<Row>.Text("loss", L.T("Rounding loss account"), r => r.Loss, MinWidth: 160, MaxWidth: 280),
     ];
 }

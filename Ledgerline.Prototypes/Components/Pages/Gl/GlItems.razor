@@ -5,12 +5,12 @@
 @using Ledgerline.Prototypes.Components.Pages.Items
 @inject NavigationManager Nav
 
-<PageTitle>商品</PageTitle>
+<PageTitle>@L.T("Item")</PageTitle>
 <ActionBar>
-    <MudTooltip Text="按类别分组，汇总商品个数、库存数量和库存价值；行、列可以拖动调整" Placement="Placement.Bottom">
-        <MudSwitch T="bool" @bind-Value="_analysis" Label="分析模式" Color="Color.Primary" />
+    <MudTooltip Text="@L.T("Grouped by category, totaling item count, stock quantity and stock value; rows and columns can be dragged to rearrange")" Placement="Placement.Bottom">
+        <MudSwitch T="bool" @bind-Value="_analysis" Label="@L.T("Analysis mode")" Color="Color.Primary" />
     </MudTooltip>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/gl/items/new">新建商品</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Outlined.Add" Href="/gl/items/new">@L.T("New item")</MudButton>
 </ActionBar>
 
 @{
@@ -19,7 +19,7 @@
 
 @* Views: built-in and saved *@
 <div class="ll-views">
-    <span class="ll-views-label">视图</span>
+    <span class="ll-views-label">@L.T("View")</span>
     @foreach (var (name, filters) in ItemFilter.Predefined)
     {
         var fl = filters; var n = name;
@@ -33,14 +33,14 @@
     }
     @if (_saving)
     {
-        <MudTextField @bind-Value="_viewName" Placeholder="视图名称" Margin="Margin.Dense" Variant="Variant.Outlined" AutoFocus="true" Immediate="true"
+        <MudTextField @bind-Value="_viewName" Placeholder="@L.T("View name")" Margin="Margin.Dense" Variant="Variant.Outlined" AutoFocus="true" Immediate="true"
                       OnKeyDown="@(e => { if (e.Key == "Enter") SaveView(); else if (e.Key == "Escape") _saving = false; })" Class="ll-views-name" />
-        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveView" Disabled="@string.IsNullOrWhiteSpace(_viewName)">保存</MudButton>
-        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => { _saving = false; _viewName = null; })">取消</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveView" Disabled="@string.IsNullOrWhiteSpace(_viewName)">@L.T("Save")</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => { _saving = false; _viewName = null; })">@L.T("Cancel")</MudButton>
     }
     else
     {
-        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => _saving = true)">存为视图</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => _saving = true)">@L.T("Save as view")</MudButton>
     }
 </div>
 @if (_msg != null) { <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@_msg</MudAlert> }
@@ -62,8 +62,8 @@ else
     ItemFilter _f = new();
     Dictionary<string, List<string>> _drill = new();
     bool _analysis, _saving, _filtersOpen;
-    string? _view = "全部", _viewName, _msg;
-    const string GenProdTitle = "产品科目组", InvGroupTitle = "存货科目组";
+    string? _view = L.T("All"), _viewName, _msg;
+    static string GenProdTitle => L.T("Product account group"); static string InvGroupTitle => L.T("Inventory account group");
     DataTable<Item>? _table;
     List<Item> _rows = [];
     Dictionary<int, decimal> _values = new();
@@ -116,12 +116,12 @@ else
 
     static readonly AnaLayout DefaultLayout = new()
     {
-        Rows = ["一级类别", "二级类别"],
-        Values = [new() { Field = "编号", Agg = "count" }, new() { Field = "库存数量", Agg = "sum" }, new() { Field = "库存价值", Agg = "sum" }]
+        Rows = [L.T("Category level 1"), L.T("Category level 2")],
+        Values = [new() { Field = L.T("No."), Agg = "count" }, new() { Field = L.T("Stock quantity"), Agg = "sum" }, new() { Field = L.T("Stock value"), Agg = "sum" }]
     };
 
-    static string BlockedText(string v) => v switch { "any" => "任一冻结", "none" => "未冻结", "blocked" => "冻结", "sales" => "销售冻结", _ => "采购冻结" };
-    static string HasStockText(string v) => v == "true" ? "有" : "没有";
+    static string BlockedText(string v) => v switch { "any" => L.T("Any blocked"), "none" => L.T("Not blocked"), "blocked" => L.T("Blocked"), "sales" => L.T("Sales blocked"), _ => L.T("Purchases blocked") };
+    static string HasStockText(string v) => v == "true" ? L.T("Has") : L.T("Nothing");
 
     RenderFragment Pick(string label, string? value, Action<string?> set, string[] options, Func<string, string>? text = null) => __builder =>
     {
@@ -135,15 +135,15 @@ else
     List<(string Text, Action Clear)> ActiveFilters()
     {
         var a = new List<(string, Action)>();
-        if (_f.Category != null) a.Add(($"类别：{(_f.Category == ItemFilter.NoCategory ? "没有类别" : _f.Category)}", () => _f.Category = null));
-        if (_f.Search != null) a.Add(($"搜索：{_f.Search}", () => _f.Search = null));
-        if (_f.Type != null) a.Add(($"类型：{_f.Type}", () => _f.Type = null));
-        if (_f.Blocked != null) a.Add(($"冻结：{BlockedText(_f.Blocked)}", () => _f.Blocked = null));
-        if (_f.HasStock != null) a.Add(($"有库存：{(_f.HasStock == true ? "有" : "没有")}", () => _f.HasStock = null));
-        if (_f.Costing != null) a.Add(($"计价方法：{_f.Costing}", () => _f.Costing = null));
-        if (_f.GenProd != null) a.Add(($"{GenProdTitle}：{_f.GenProd}", () => _f.GenProd = null));
-        if (_f.InvGroup != null) a.Add(($"{InvGroupTitle}：{_f.InvGroup}", () => _f.InvGroup = null));
-        if (_f.Tax != null) a.Add(($"税种：{_f.Tax}", () => _f.Tax = null));
+        if (_f.Category != null) a.Add((L.T("Category: {0}", (_f.Category == ItemFilter.NoCategory ? L.T("No category") : _f.Category)), () => _f.Category = null));
+        if (_f.Search != null) a.Add((L.T("Search: {0}", _f.Search), () => _f.Search = null));
+        if (_f.Type != null) a.Add((L.T("Type: {0}", _f.Type), () => _f.Type = null));
+        if (_f.Blocked != null) a.Add((L.T("Blocked: {0}", BlockedText(_f.Blocked)), () => _f.Blocked = null));
+        if (_f.HasStock != null) a.Add((L.T("In stock: {0}", (_f.HasStock == true ? L.T("Has") : L.T("Nothing"))), () => _f.HasStock = null));
+        if (_f.Costing != null) a.Add((L.T("Costing method: {0}", _f.Costing), () => _f.Costing = null));
+        if (_f.GenProd != null) a.Add((L.T("{0}: {1}", GenProdTitle, _f.GenProd), () => _f.GenProd = null));
+        if (_f.InvGroup != null) a.Add((L.T("{0}: {1}", InvGroupTitle, _f.InvGroup), () => _f.InvGroup = null));
+        if (_f.Tax != null) a.Add((L.T("Tax type: {0}", _f.Tax), () => _f.Tax = null));
         return a;
     }
 
@@ -151,7 +151,7 @@ else
     RenderFragment CategoryPick() => __builder =>
     {
         var counts = _catCounts;
-        <MudSelect T="string" Value="_f.Category" ValueChanged="@(v => { _f.Category = v; Changed(); })" Label="商品类别" Clearable="true" Dense="true"
+        <MudSelect T="string" Value="_f.Category" ValueChanged="@(v => { _f.Category = v; Changed(); })" Label="@L.T("Item categories")" Clearable="true" Dense="true"
                    Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3">
             @foreach (var (cat, depth) in _catTree)
             {
@@ -161,7 +161,7 @@ else
             }
             @if (_noCategory > 0)
             {
-                <MudSelectItem T="string" Value="ItemFilter.NoCategory">没有类别<span class="ll-select-count">@_noCategory</span></MudSelectItem>
+                <MudSelectItem T="string" Value="ItemFilter.NoCategory">@L.T("No category")<span class="ll-select-count">@_noCategory</span></MudSelectItem>
             }
         </MudSelect>
     };
@@ -179,25 +179,25 @@ else
         var active = ActiveFilters();
         <div class="ll-filter-anchor">
             <MudButton Size="Size.Small" Variant="@(active.Count > 0 ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" DropShadow="false"
-                       StartIcon="@Icons.Material.Outlined.FilterList" OnClick="@(() => _filtersOpen = !_filtersOpen)">筛选@(active.Count > 0 ? $" {active.Count}" : "")</MudButton>
+                       StartIcon="@Icons.Material.Outlined.FilterList" OnClick="@(() => _filtersOpen = !_filtersOpen)">@L.T("Filter {0}", active.Count > 0 ? $" {active.Count}" : "")</MudButton>
             <MudPopover Open="_filtersOpen" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Elevation="3" Class="ll-filter-pop">
                 <div class="ll-filter-box" tabindex="-1" @onkeydown="@(e => { if (e.Key == "Escape") _filtersOpen = false; })">
                     <div class="ll-filter-grid">
                         <div>
                             @CategoryPick()
-                            @Pick("类型", _f.Type, v => _f.Type = v, ["库存", "服务", "非库存"])
-                            @Pick("冻结", _f.Blocked, v => _f.Blocked = v, ["any", "none", "blocked", "sales", "purchase"], BlockedText)
-                            @Pick("有库存", _f.HasStock?.ToString().ToLowerInvariant(), v => _f.HasStock = v == null ? null : v == "true", ["true", "false"], HasStockText)
+                            @Pick(L.T("Type"), _f.Type, v => _f.Type = v, [L.T("Inventory item"), L.T("Service"), L.T("Non-inventory item")])
+                            @Pick(L.T("Blocked"), _f.Blocked, v => _f.Blocked = v, ["any", "none", "blocked", "sales", "purchase"], BlockedText)
+                            @Pick(L.T("In stock"), _f.HasStock?.ToString().ToLowerInvariant(), v => _f.HasStock = v == null ? null : v == "true", ["true", "false"], HasStockText)
                         </div>
                         <div>
-                            @Pick("计价方法", _f.Costing, v => _f.Costing = v, Enum.GetValues<CostingMethod>().Select(c => c.Text()).ToArray())
+                            @Pick(L.T("Costing method"), _f.Costing, v => _f.Costing = v, Enum.GetValues<CostingMethod>().Select(c => c.Text()).ToArray())
                             @Pick(GenProdTitle, _f.GenProd, v => _f.GenProd = v, _genProds)
                             @Pick(InvGroupTitle, _f.InvGroup, v => _f.InvGroup = v, _invGroups)
-                            @Pick("税种", _f.Tax, v => _f.Tax = v, _taxCodes)
+                            @Pick(L.T("Tax type"), _f.Tax, v => _f.Tax = v, _taxCodes)
                         </div>
                     </div>
                     <div class="ll-filter-foot">
-                        <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(active.Count == 0)" OnClick="ClearPanelFilters">清除</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(active.Count == 0)" OnClick="ClearPanelFilters">@L.T("Clear")</MudButton>
                     </div>
                 </div>
             </MudPopover>
@@ -233,33 +233,33 @@ else
         if (_view == name) _view = null;
     }
 
-    static string Blocked(Item i) => ItemFilter.BlockText(i) == "否" ? "" : ItemFilter.BlockText(i);
+    static string Blocked(Item i) => ItemFilter.BlockText(i) == L.T("No") ? "" : ItemFilter.BlockText(i);
     static string Tracking(Item i) => i.Tracking == TrackingCode.None ? "" : i.Tracking.Text();
 
     ItemX X(Item i) => _x.TryGetValue(i.Id, out var x) ? x : new ItemX("", "", 0, 0, null);
 
     List<DataCol<Item>> Cols => _cols ??=
     [
-        DataCol<Item>.Text("no", "编号", i => i.No),
-        DataCol<Item>.Text("name", "名称", i => i.Name, MinWidth: 160, Href: i => $"/gl/items/{i.Id}", Cell: NameCell),
-        DataCol<Item>.Text("barcode", "条码", i => i.Barcode, Default: false),
-        DataCol<Item>.Text("type", "类型", i => i.Type.Text()),
-        DataCol<Item>.Text("category", "商品类别", i => i.Category ?? ""),
-        DataCol<Item>.Text("unit", "基本计量单位", i => i.Unit),
-        DataCol<Item>.Text("costing", "计价方法", i => i.Costing.Text(), Default: false),
+        DataCol<Item>.Text("no", L.T("No."), i => i.No),
+        DataCol<Item>.Text("name", L.T("Name"), i => i.Name, MinWidth: 160, Href: i => $"/gl/items/{i.Id}", Cell: NameCell),
+        DataCol<Item>.Text("barcode", L.T("Barcode"), i => i.Barcode, Default: false),
+        DataCol<Item>.Text("type", L.T("Type"), i => i.Type.Text()),
+        DataCol<Item>.Text("category", L.T("Item categories"), i => i.Category ?? ""),
+        DataCol<Item>.Text("unit", L.T("Base unit of measure"), i => i.Unit),
+        DataCol<Item>.Text("costing", L.T("Costing method"), i => i.Costing.Text(), Default: false),
         DataCol<Item>.Text("genProd", GenProdTitle, i => i.GenProd, Default: false),
         DataCol<Item>.Text("invGroup", InvGroupTitle, i => i.InvGroup, Default: false),
-        DataCol<Item>.Text("salesTax", "销售税种", i => X(i).SalesTax, Default: false),
-        DataCol<Item>.Text("purchTax", "采购税种", i => X(i).PurchTax, Default: false),
-        DataCol<Item>.Text("tracking", "追踪代码", i => Tracking(i), Default: false),
-        DataCol<Item>.Money("price", "单价", i => i.UnitPrice, Sum: false, BlankZero: true),
-        DataCol<Item>.Money("cost", "单位成本", i => X(i).UnitCost, Sum: false, Default: false),
-        DataCol<Item>.Number("qty", "库存数量", i => X(i).Qty, Format: "#,0.###", BlankZero: true),
-        DataCol<Item>.Number("onPo", "采购在途", i => _onPo.GetValueOrDefault(i.Id), Format: "#,0.###", BlankZero: true, Default: false),
-        DataCol<Item>.Number("onSo", "销售待发", i => _onSo.GetValueOrDefault(i.Id), Format: "#,0.###", BlankZero: true, Default: false),
-        DataCol<Item>.Number("avail", "可用量", i => Available(i), Format: "#,0.###", BlankZero: true, Cell: AvailCell),
-        DataCol<Item>.Money("value", "库存价值", i => _values.GetValueOrDefault(i.Id), Sum: false, BlankZero: true),
-        DataCol<Item>.Text("blocked", "冻结", i => Blocked(i), Default: false),
+        DataCol<Item>.Text("salesTax", L.T("Sales tax"), i => X(i).SalesTax, Default: false),
+        DataCol<Item>.Text("purchTax", L.T("Purchase tax"), i => X(i).PurchTax, Default: false),
+        DataCol<Item>.Text("tracking", L.T("Tracking code"), i => Tracking(i), Default: false),
+        DataCol<Item>.Money("price", L.T("Unit price"), i => i.UnitPrice, Sum: false, BlankZero: true),
+        DataCol<Item>.Money("cost", L.T("Unit cost"), i => X(i).UnitCost, Sum: false, Default: false),
+        DataCol<Item>.Number("qty", L.T("Stock quantity"), i => X(i).Qty, Format: "#,0.###", BlankZero: true),
+        DataCol<Item>.Number("onPo", L.T("Purchases in transit"), i => _onPo.GetValueOrDefault(i.Id), Format: "#,0.###", BlankZero: true, Default: false),
+        DataCol<Item>.Number("onSo", L.T("Sales awaiting shipment"), i => _onSo.GetValueOrDefault(i.Id), Format: "#,0.###", BlankZero: true, Default: false),
+        DataCol<Item>.Number("avail", L.T("Available quantity"), i => Available(i), Format: "#,0.###", BlankZero: true, Cell: AvailCell),
+        DataCol<Item>.Money("value", L.T("Stock value"), i => _values.GetValueOrDefault(i.Id), Sum: false, BlankZero: true),
+        DataCol<Item>.Text("blocked", L.T("Blocked"), i => Blocked(i), Default: false),
         .. LocationCols(),
     ];
 
@@ -277,14 +277,14 @@ else
         var a = Available(i);
         var rp = X(i).ReorderPoint;
         var low = rp != null && a <= rp;
-        <span class="@(low ? "ll-neg" : null)" title="@(low ? $"不高于再订货点 {rp:0.###}" : null)">@(a == 0 ? "" : a.ToString("#,0.###"))</span>
+        <span class="@(low ? "ll-neg" : null)" title="@(low ? L.T("At or below the reorder point {0:0.###}", rp) : null)">@(a == 0 ? "" : a.ToString("#,0.###"))</span>
     };
 
     decimal LocQty(int item, int loc) => _locQty.GetValueOrDefault((item, loc));
 
     /// One stock column per location; shown by default when there are only a few locations.
     List<DataCol<Item>> LocationCols() => _locs
-        .Select(l => DataCol<Item>.Number($"loc{l.Id}", $"库存·{l.Name}", i => LocQty(i.Id, l.Id), Format: "#,0.###", BlankZero: true,
+        .Select(l => DataCol<Item>.Number($"loc{l.Id}", L.T("Stock·{0}", l.Name), i => LocQty(i.Id, l.Id), Format: "#,0.###", BlankZero: true,
             Default: _locs.Count <= 3))
         .ToList();
     List<DataCol<Item>>? _cols;

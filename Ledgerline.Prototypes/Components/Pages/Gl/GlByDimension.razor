@@ -15,23 +15,23 @@
 
     var postingRows = rows.Where(r => r.IsPosting).ToList();
     var grandCols   = Enumerable.Range(0, cols.Count).Select(i => postingRows.Sum(r => r.Values[i])).ToArray();
-    var isPeriodBal = _dim == "期间" && _balance;
+    var isPeriodBal = _dim == L.T("Period") && _balance;
     var grandTotal  = isPeriodBal ? (grandCols.Length > 0 ? grandCols[^1] : 0m) : grandCols.Sum();
 }
-<PageTitle>按维度科目分析表 · @co.Name</PageTitle>
+<PageTitle>@L.T("Account analysis by dimension · {0}", co.Name)</PageTitle>
 
 @* ---------- Slim Report Control & Export Bar (hidden on print) ---------- *@
 <div class="ll-rep-bar" style="max-width:1440px">
     <div class="ll-rep-bar-left">
         <MudToggleGroup T="string" @bind-Value="_dim" Color="Color.Primary" Size="Size.Small" Outlined="true">
-            <MudToggleItem Value="@("部门")" Text="按部门" />
-            <MudToggleItem Value="@("项目")" Text="按项目" />
-            <MudToggleItem Value="@("期间")" Text="按期间（月）" />
+            <MudToggleItem Value="@(L.T("Department"))" Text="@L.T("By department")" />
+            <MudToggleItem Value="@(L.T("Project"))" Text="@L.T("By project")" />
+            <MudToggleItem Value="@(L.T("Period"))" Text="@L.T("By period (month)")" />
         </MudToggleGroup>
 
         <MudToggleGroup T="bool" @bind-Value="_balance" Color="Color.Primary" Size="Size.Small" Outlined="true">
-            <MudToggleItem Value="false" Text="发生额" />
-            <MudToggleItem Value="true" Text="余额" />
+            <MudToggleItem Value="false" Text="@L.T("Amount incurred")" />
+            <MudToggleItem Value="true" Text="@L.T("Balance")" />
         </MudToggleGroup>
 
         <DateRangeFilter From="_from" FromChanged="OnFromChanged" To="_to" ToChanged="OnToChanged" Required="true" Label="" />
@@ -39,10 +39,10 @@
 
     <div class="ll-rep-bar-right">
         <button type="button" class="ll-rep-btn" @onclick="@(() => ExportCsv(rows, cols, grandCols, grandTotal, isPeriodBal, from, to))">
-            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> 导出 CSV
+            <MudIcon Icon="@Icons.Material.Outlined.TableView" Size="Size.Small" /> @L.T("Export CSV")
         </button>
         <button type="button" class="ll-rep-btn primary" @onclick="@PrintReport">
-            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> 打印 / PDF
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" /> @L.T("Print / PDF")
         </button>
     </div>
 </div>
@@ -50,27 +50,27 @@
 @* ---------- Formal Financial Statement Paper ---------- *@
 <section class="ll-rep-sheet" style="max-width:1440px">
     <header class="ll-rep-header">
-        <h1 class="ll-rep-title">按维度科目交叉分析表</h1>
+        <h1 class="ll-rep-title">@L.T("Account cross-analysis by dimension")</h1>
         <div class="ll-rep-company">@co.Name</div>
     </header>
 
     <div class="ll-rep-meta">
-        <span>分析维度：<b>@(_dim == "期间" ? "会计期间（按月）" : _dim)</b> · 口径：<b>@(_balance ? "截至期末余额" : "本期净发生额（不含结转分录）")</b></span>
-        <span>统计期间：<b>@from.ToString("yyyy年MM月dd日") ～ @to.ToString("yyyy年MM月dd日")</b></span>
-        <span>金额单位：<b>@co.Currency</b> · 明细科目：<b>@postingRows.Count</b> · 列数：<b>@cols.Count</b></span>
+        <span>@L.T("Analysis dimension:")<b>@(_dim == L.T("Period") ? L.T("Accounting period (by month)") : _dim)</b> @L.T("· Basis:")<b>@(_balance ? L.T("Balance as of period end") : L.T("Net movement of the period (excluding closing entries)"))</b></span>
+        <span>@L.T("Statistics period:")<b>@L.T("{0} ~ {1}", from.ToString(L.T("Written date format yyyy-MM-dd")), to.ToString(L.T("Written date format yyyy-MM-dd")))</b></span>
+        <span>@L.T("Amount unit: ")<b>@co.Currency</b> @L.T("· Detail accounts:")<b>@postingRows.Count</b> @L.T("· Columns:")<b>@cols.Count</b></span>
     </div>
 
     <div style="overflow-x:auto;overflow-y:visible">
         <table class="ll-rep-table">
             <thead>
                 <tr>
-                    <th class="l" style="width:92px">科目代码</th>
-                    <th class="l" style="min-width:200px">科目名称</th>
+                    <th class="l" style="width:92px">@L.T("Account code")</th>
+                    <th class="l" style="min-width:200px">@L.T("Account name")</th>
                     @foreach (var c in cols)
                     {
                         <th class="r gl-sep" style="min-width:112px">@c.Label</th>
                     }
-                    <th class="r gl-sep" style="min-width:120px;background:var(--ll-border-subtle)">@(isPeriodBal ? "期末" : "合计")</th>
+                    <th class="r gl-sep" style="min-width:120px;background:var(--ll-border-subtle)">@(isPeriodBal ? L.T("Period end") : L.T("Total"))</th>
                 </tr>
             </thead>
 
@@ -79,7 +79,7 @@
                 {
                     <tr>
                         <td colspan="@(3 + cols.Count)" style="text-align:center;padding:36px;color:var(--ll-muted-2)">
-                            @from.ToString("yyyy-MM-dd") ~ @to.ToString("yyyy-MM-dd") 期间暂无发生额或余额数据
+                            @L.T("No turnover or balance data for the period {0} ~ {1}", from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"))
                         </td>
                     </tr>
                 }
@@ -111,7 +111,7 @@
                                         }
                                         else if (!string.IsNullOrEmpty(r.Filter))
                                         {
-                                            <a href="@Drill(r.Filter, col, from, to)" class="ll-rep-drill" title="查看 @r.Name · @col.Label 分录">@v.ToString("N2")</a>
+                                            <a href="@Drill(r.Filter, col, from, to)" class="ll-rep-drill" title="@L.T("View entries of {0} · {1}", r.Name, col.Label)">@v.ToString("N2")</a>
                                         }
                                         else
                                         {
@@ -126,7 +126,7 @@
                                     }
                                     else if (!string.IsNullOrEmpty(r.Filter))
                                     {
-                                        <a href="@DrillRow(r.Filter, from, to)" class="ll-rep-drill" title="查看 @r.Name 汇总分录">@rowTotal.ToString("N2")</a>
+                                        <a href="@DrillRow(r.Filter, from, to)" class="ll-rep-drill" title="@L.T("View summary entries of {0}", r.Name)">@rowTotal.ToString("N2")</a>
                                     }
                                     else
                                     {
@@ -152,7 +152,7 @@
                                         }
                                         else
                                         {
-                                            <a href="@Drill(r.Filter, col, from, to)" class="ll-rep-drill" title="查看 @r.Code @r.Name · @col.Label 分录">@v.ToString("N2")</a>
+                                            <a href="@Drill(r.Filter, col, from, to)" class="ll-rep-drill" title="@L.T("View entries of {0} {1} · {2}", r.Code, r.Name, col.Label)">@v.ToString("N2")</a>
                                         }
                                     </td>
                                 }
@@ -163,7 +163,7 @@
                                     }
                                     else
                                     {
-                                        <a href="@DrillRow(r.Filter, from, to)" class="ll-rep-drill" title="查看 @r.Code @r.Name 全部维度分录">@rowTotal.ToString("N2")</a>
+                                        <a href="@DrillRow(r.Filter, from, to)" class="ll-rep-drill" title="@L.T("View entries of {0} {1} across all dimensions", r.Code, r.Name)">@rowTotal.ToString("N2")</a>
                                     }
                                 </td>
                             </tr>
@@ -176,7 +176,7 @@
             {
                 <tfoot>
                     <tr class="grand">
-                        <td colspan="2">合 计（共 @postingRows.Count 个过账科目）</td>
+                        <td colspan="2">@L.T("Total ({0} posting accounts)", postingRows.Count)</td>
                         @for (var i = 0; i < cols.Count; i++)
                         {
                             <td class="ll-rep-num gl-sep">@grandCols[i].ToString("N2")</td>
@@ -189,13 +189,13 @@
     </div>
 
     <footer class="ll-rep-footer">
-        <span>编报主体：@co.Name（@co.Country · @co.Currency） · 账簿期间：@allowFrom.ToString("yyyy-MM-dd") ~ @allowTo.ToString("yyyy-MM-dd")</span>
-        <span>制表时间：@DateTime.Now.ToString("yyyy-MM-dd HH:mm") · Ledgerline ERP</span>
+        <span>@L.T("Reporting entity: {0} ({1} · {2}) · Book period: {3} ~ {4}", co.Name, co.Country, co.Currency, allowFrom.ToString("yyyy-MM-dd"), allowTo.ToString("yyyy-MM-dd"))</span>
+        <span>@L.T("Prepared at: {0} · Ledgerline ERP", DateTime.Now.ToString("yyyy-MM-dd HH:mm"))</span>
     </footer>
 </section>
 
 @code {
-    string _dim = "部门";
+    string _dim = L.T("Department");
     bool _balance;
     string _preset = "thisYear";
     DateTime? _from;
@@ -216,10 +216,10 @@
     /// 在账套锁里算好列、每行各列的金额和公司抬头。
     (List<Col> Cols, List<DimRow> Rows, UiBook.CompanyHead Co, DateTime AllowFrom, DateTime AllowTo) Load(DateTime from, DateTime to)
     {
-        var months = _dim == "期间" ? Months(from, to) : [];
+        var months = _dim == L.T("Period") ? Months(from, to) : [];
         var d = FrApp.DimensionAnalysis(Book.Me, _dim, _balance, from, to, months.Select(c => c.Key).ToList());
-        var cols  = _dim == "期间" ? months
-            : d.Values.Select(v => new Col(v, v, v, 0)).Append(new Col("（空）", "（空）", "（空）", 0)).ToList();
+        var cols  = _dim == L.T("Period") ? months
+            : d.Values.Select(v => new Col(v, v, v, 0)).Append(new Col(L.T("(empty)"), L.T("(empty)"), L.T("(empty)"), 0)).ToList();
         var cells = d.Cells;
 
         var rows = new List<DimRow>();
@@ -290,7 +290,7 @@
     string Drill(string account, Col c, DateTime from, DateTime to)
     {
         var q = $"/gl/entries?account={Uri.EscapeDataString(account)}";
-        if (_dim == "期间")
+        if (_dim == L.T("Period"))
         {
             var m = DateTime.ParseExact(c.Key, "yyyy-MM", null);
             return q + (_balance
@@ -298,7 +298,7 @@
                 : $"&from={m:yyyy-MM-dd}&to={m.AddMonths(1).AddDays(-1):yyyy-MM-dd}&closing=false");
         }
         q += _balance ? $"&to={to:yyyy-MM-dd}" : $"&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&closing=false";
-        return q + $"&{(_dim == "部门" ? "dept" : "project")}={Uri.EscapeDataString(c.Value!)}";
+        return q + $"&{(_dim == L.T("Department") ? "dept" : "project")}={Uri.EscapeDataString(c.Value!)}";
     }
 
     string DrillRow(string account, DateTime from, DateTime to) =>
@@ -307,7 +307,7 @@
 
     async Task PrintReport()
     {
-        Output.Printed(Book.Me, "按维度科目分析表");
+        Output.Printed(Book.Me, L.T("Account analysis by dimension"));
         await JS.InvokeVoidAsync("window.print");
     }
 
@@ -315,9 +315,9 @@
     {
         static string Esc(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
         var sb = new System.Text.StringBuilder();
-        var header = new List<string> { Esc("科目代码"), Esc("科目名称") };
+        var header = new List<string> { Esc(L.T("Account code")), Esc(L.T("Account name")) };
         header.AddRange(cols.Select(c => Esc(c.Label)));
-        header.Add(Esc(isPeriodBal ? "期末" : "合计"));
+        header.Add(Esc(isPeriodBal ? L.T("Period end") : L.T("Total")));
         sb.AppendLine(string.Join(",", header));
 
         foreach (var r in rows)
@@ -336,16 +336,16 @@
             sb.AppendLine(string.Join(",", fields));
         }
 
-        var foot = new List<string> { Esc("合计"), Esc($"共 {rows.Count(r => r.IsPosting)} 个过账科目") };
+        var foot = new List<string> { Esc(L.T("Total")), Esc(L.T("{0} posting accounts in total", rows.Count(r => r.IsPosting))) };
         foot.AddRange(grandCols.Select(v => v.ToString("0.00")));
         foot.Add(grandTotal.ToString("0.00"));
         sb.AppendLine(string.Join(",", foot));
 
         var bomBytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var b64 = Convert.ToBase64String(bomBytes);
-        var dimTag = _dim == "部门" ? "Dept" : _dim == "项目" ? "Project" : "Period";
+        var dimTag = _dim == L.T("Department") ? "Dept" : _dim == L.T("Project") ? "Project" : "Period";
         var fileName = $"GlByDimension_{dimTag}_{_companyCode}_{from:yyyyMMdd}_{to:yyyyMMdd}.csv";
-        Output.Exported(Book.Me, "按维度科目分析表", fileName);
+        Output.Exported(Book.Me, L.T("Account analysis by dimension"), fileName);
         await JS.InvokeVoidAsync("eval",
             $"const a=document.createElement('a');a.href='data:text/csv;charset=utf-8;base64,{b64}';a.download='{fileName}';a.click();");
     }
