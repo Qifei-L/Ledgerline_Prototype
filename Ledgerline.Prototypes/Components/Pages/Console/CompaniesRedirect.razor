@@ -1,7 +1,0 @@
-@page "/settings/companies"
-@inject NavigationManager Nav
-
-@* The settings menu's "Company management" entry: the companies are managed on the Companies tab of the console. *@
-@code {
-    protected override void OnInitialized() => Nav.NavigateTo("/console?tab=books", replace: true);
-}

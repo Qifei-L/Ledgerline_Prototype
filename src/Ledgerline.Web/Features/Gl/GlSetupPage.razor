@@ -1,0 +1,304 @@
+@page "/gl/setup"
+@inject SessionState Session
+@inject FoundationService Foundation
+@inject GlSetupService GlSetupSvc
+@inject GlAccountService AccountSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("General Ledger & Company Setup")</PageTitle>
+<ActionBar Title="@L.T("General Ledger & Company Setup")">
+    <a href="/gl/currencies" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.CurrencyExchange" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Currencies & Rates")</span>
+    </a>
+    <a href="/gl/dimensions" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.Category" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Dimensions")</span>
+    </a>
+    <a href="/gl/changelog" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.History" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Change Log")</span>
+    </a>
+</ActionBar>
+
+<MudTabs Elevation="0" Rounded="true" TabPanelsClass="pa-4" Style="background:#FFFFFF;border:1px solid #E7E5E4;border-radius:10px">
+    <MudTabPanel Text="@L.T("Company Information")">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="_coName" Label="@L.T("Legal Name (English)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="_coLocalName" Label="@L.T("Statutory Local Name (Khmer / Local)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="_coAddress" Label="@L.T("Address")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="_coLocalAddress" Label="@L.T("Statutory Local Address")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_coCity" Label="@L.T("City")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_coCountry" Label="@L.T("Country Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_coTin" Label="@L.T("VAT TIN")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_coPhone" Label="@L.T("Phone")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_coEmail" Label="@L.T("Email")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4" Style="display:flex;align-items:center">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveCompany">@L.T("Save Company Info")</MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("G/L Setup")">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="3"><MudTextField @bind-Value="_lcy" Label="@L.T("Base Currency (LCY)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_lcyStep" Label="@L.T("Rounding Step")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="3"><MudTextField @bind-Value="_acy" Label="@L.T("Parallel Currency (Optional)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="3"><MudTextField @bind-Value="_defaultSeries" Label="@L.T("Default Voucher No. Series")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="3"><DateField Value="_allowFrom" ValueChanged="@(d => _allowFrom = d)" Label="@L.T("Allow Posting From")" Width="100%" /></MudItem>
+            <MudItem xs="12" md="3"><DateField Value="_allowTo" ValueChanged="@(d => _allowTo = d)" Label="@L.T("Allow Posting To")" Width="100%" /></MudItem>
+            <MudItem xs="12" md="3"><DateField Value="_lockDate" ValueChanged="@(d => _lockDate = d)" Label="@L.T("Lock Date (<= Blocked)")" Width="100%" /></MudItem>
+            <MudItem xs="12" md="3">
+                <MudSelect T="int?" @bind-Value="_retainedId" Label="@L.T("Retained Earnings Account")" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                    @foreach (var a in _bsAccounts)
+                    {
+                        <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveGlSetup">@L.T("Save G/L Setup")</MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("Accounting Periods")">
+        <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
+            <MudNumericField T="int" @bind-Value="_newYear" Label="@L.T("Fiscal Year")" Style="max-width:140px" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="CreateFiscalYear">@L.T("Create 12 Periods")</MudButton>
+        </div>
+        <DataTable T="AccountingPeriod" Items="_periods" Columns="PeriodCols" PageKey="gl-periods" Paging="false" Totals="false" />
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("No. Series")">
+        <MudGrid Spacing="2" Class="mb-3">
+            <MudItem xs="12" md="2"><MudTextField @bind-Value="_nsCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="3"><MudTextField @bind-Value="_nsDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="2"><MudTextField @bind-Value="_nsPrefix" Label="@L.T("Prefix")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="2"><MudNumericField T="int" @bind-Value="_nsPad" Label="@L.T("Digits")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="3" Style="display:flex;align-items:center">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveNoSeries">@L.T("Save No. Series")</MudButton>
+            </MudItem>
+        </MudGrid>
+        <DataTable T="NoSeries" Items="_series" Columns="SeriesCols" PageKey="gl-noseries" Paging="false" Totals="false" />
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("Source & Reason Codes")">
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="6">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">@L.T("Source Codes")</MudText>
+                <div style="display:flex;gap:8px;margin-bottom:10px">
+                    <MudTextField @bind-Value="_scCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:130px" />
+                    <MudTextField @bind-Value="_scDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveSourceCode">@L.T("Save")</MudButton>
+                </div>
+                <DataTable T="SourceCode" Items="_sourceCodes" Columns="SourceCols" ShowToolbar="false" Paging="false" Totals="false" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">@L.T("Reason Codes")</MudText>
+                <div style="display:flex;gap:8px;margin-bottom:10px">
+                    <MudTextField @bind-Value="_rcCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:130px" />
+                    <MudTextField @bind-Value="_rcDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveReasonCode">@L.T("Save")</MudButton>
+                </div>
+                <DataTable T="ReasonCode" Items="_reasonCodes" Columns="ReasonCols" ShowToolbar="false" Paging="false" Totals="false" />
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    int _coVersion, _glVersion;
+    string _coName = "", _coLocalName = "", _coAddress = "", _coLocalAddress = "", _coCity = "", _coCountry = "KH", _coTin = "", _coPhone = "", _coEmail = "", _coLang = "en";
+    string _lcy = "USD"; decimal _lcyStep = 0.01m; string? _acy, _defaultSeries; int? _retainedId;
+    DateTime? _allowFrom, _allowTo, _lockDate;
+
+    List<GlAccount> _bsAccounts = [];
+    List<AccountingPeriod> _periods = [];
+    List<NoSeries> _series = [];
+    List<SourceCode> _sourceCodes = [];
+    List<ReasonCode> _reasonCodes = [];
+
+    int _newYear = DateTime.UtcNow.Year + 1;
+    string _nsCode = "", _nsDesc = "", _nsPrefix = ""; int _nsPad = 5;
+    string _scCode = "", _scDesc = "", _rcCode = "", _rcDesc = "";
+
+    List<DataCol<AccountingPeriod>> PeriodCols => _periodCols ??=
+    [
+        DataCol<AccountingPeriod>.Text("name", L.T("Period"), p => p.Name, MinWidth: 110, CellClass: _ => "b"),
+        DataCol<AccountingPeriod>.Date("start", L.T("Start"), p => p.StartingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 96),
+        DataCol<AccountingPeriod>.Date("end", L.T("End"), p => p.EndDate.ToDateTime(TimeOnly.MinValue), MinWidth: 96),
+        DataCol<AccountingPeriod>.Text("fy", L.T("New FY"), p => p.NewFiscalYear ? "FY Start" : "", MinWidth: 80),
+        DataCol<AccountingPeriod>.Text("status", L.T("Status"), p => p.Closed ? L.T("Closed") : L.T("Open"), MinWidth: 80, Cell: PeriodStatusCell),
+        DataCol<AccountingPeriod>.Text("act", "", p => "", MinWidth: 80, Sortable: false, Filterable: false, Cell: PeriodActionCell),
+    ];
+    List<DataCol<AccountingPeriod>>? _periodCols;
+
+    List<DataCol<NoSeries>> SeriesCols => _seriesCols ??=
+    [
+        DataCol<NoSeries>.Text("code", L.T("Code"), s => s.Code, MinWidth: 100),
+        DataCol<NoSeries>.Text("prefix", L.T("Prefix"), s => s.Prefix, MinWidth: 100),
+        DataCol<NoSeries>.Int("pad", L.T("Digits"), s => s.PadLength, MinWidth: 70),
+        DataCol<NoSeries>.Text("desc", L.T("Description"), s => s.Description, MinWidth: 180),
+    ];
+    List<DataCol<NoSeries>>? _seriesCols;
+
+    List<DataCol<SourceCode>> SourceCols => _sourceCols ??=
+    [
+        DataCol<SourceCode>.Text("code", L.T("Code"), s => s.Code, MinWidth: 90),
+        DataCol<SourceCode>.Text("desc", L.T("Description"), s => s.Description, MinWidth: 160),
+        DataCol<SourceCode>.Text("act", "", s => "", MinWidth: 70, Sortable: false, Filterable: false, Cell: SourceDelCell),
+    ];
+    List<DataCol<SourceCode>>? _sourceCols;
+
+    List<DataCol<ReasonCode>> ReasonCols => _reasonCols ??=
+    [
+        DataCol<ReasonCode>.Text("code", L.T("Code"), r => r.Code, MinWidth: 90),
+        DataCol<ReasonCode>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 160),
+        DataCol<ReasonCode>.Text("act", "", r => "", MinWidth: 70, Sortable: false, Filterable: false, Cell: ReasonDelCell),
+    ];
+    List<DataCol<ReasonCode>>? _reasonCols;
+
+    RenderFragment PeriodStatusCell(AccountingPeriod p) => __builder =>
+    {
+        <span class="ll-count-tag @(p.Closed ? "open" : "")">@(p.Closed ? L.T("Closed") : L.T("Open"))</span>
+    };
+
+    RenderFragment PeriodActionCell(AccountingPeriod p) => __builder =>
+    {
+        <MudButton Size="Size.Small" Variant="Variant.Text" Style="min-width:0;padding:0 6px;font-size:11.5px" OnClick="@(() => TogglePeriod(p))">
+            @(p.Closed ? L.T("Reopen") : L.T("Close"))
+        </MudButton>
+    };
+
+    RenderFragment SourceDelCell(SourceCode s) => __builder =>
+    {
+        @if (!s.SystemCode)
+        {
+            <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Style="min-width:0;padding:0 6px;font-size:11.5px" OnClick="@(() => DeleteSourceCode(s.Code))">@L.T("Delete")</MudButton>
+        }
+    };
+
+    RenderFragment ReasonDelCell(ReasonCode r) => __builder =>
+    {
+        <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Style="min-width:0;padding:0 6px;font-size:11.5px" OnClick="@(() => DeleteReasonCode(r.Code))">@L.T("Delete")</MudButton>
+    };
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        var c = Session.Caller;
+        var co = await Foundation.GetCompanyInfoAsync(c);
+        _coVersion = co.Version; _coName = co.Name; _coLocalName = co.LocalName; _coAddress = co.Address;
+        _coLocalAddress = co.LocalAddress; _coCity = co.City; _coCountry = co.CountryCode;
+        _coTin = co.VatTin; _coPhone = co.Phone; _coEmail = co.Email; _coLang = co.Language;
+
+        var gl = await GlSetupSvc.GetSetupAsync(c);
+        _glVersion = gl.Version; _lcy = gl.LcyCode; _lcyStep = gl.AmountRoundingPrecision;
+        _acy = gl.AdditionalReportingCurrency; _defaultSeries = gl.DefaultVoucherNoSeries; _retainedId = gl.RetainedEarningsAccountId;
+        _allowFrom = gl.AllowPostingFrom?.ToDateTime(TimeOnly.MinValue);
+        _allowTo = gl.AllowPostingTo?.ToDateTime(TimeOnly.MinValue);
+        _lockDate = gl.LockDate?.ToDateTime(TimeOnly.MinValue);
+
+        _bsAccounts = (await AccountSvc.ListAccountsAsync(c, postingOnly: true)).Where(a => a.IncomeBalance == IncomeBalance.BalanceSheet).ToList();
+        _periods = await GlSetupSvc.ListPeriodsAsync(c);
+        _series = await Foundation.ListNoSeriesAsync(c);
+        _sourceCodes = await Foundation.ListSourceCodesAsync(c);
+        _reasonCodes = await Foundation.ListReasonCodesAsync(c);
+    }
+
+    async Task SaveCompany()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await Foundation.UpdateCompanyInfoAsync(Session.Caller, new UpdateCompanyInfoRequest(_coName, _coLocalName, _coAddress, "", _coCity, _coCountry, _coLocalAddress, _coTin, _coPhone, _coEmail, _coLang, _coVersion));
+            await LoadAsync();
+            Snackbar.Add("Company information saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveGlSetup()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await GlSetupSvc.UpdateSetupAsync(Session.Caller, new UpdateGlSetupRequest(
+                _lcy, _lcyStep, _acy, null, null,
+                _allowFrom.HasValue ? DateOnly.FromDateTime(_allowFrom.Value) : null,
+                _allowTo.HasValue ? DateOnly.FromDateTime(_allowTo.Value) : null,
+                _lockDate.HasValue ? DateOnly.FromDateTime(_lockDate.Value) : null,
+                _defaultSeries, _retainedId, _glVersion));
+            await LoadAsync();
+            Snackbar.Add("G/L Setup saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task CreateFiscalYear()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            var created = await GlSetupSvc.CreateFiscalYearAsync(Session.Caller, _newYear);
+            await LoadAsync();
+            Snackbar.Add($"Created {created.Count} period(s) for {_newYear}.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task TogglePeriod(AccountingPeriod p)
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await GlSetupSvc.SetPeriodClosedAsync(Session.Caller, p.Id, !p.Closed);
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveNoSeries()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await Foundation.UpsertNoSeriesAsync(Session.Caller, new SaveNoSeriesRequest(_nsCode, _nsDesc, _nsPrefix, _nsPad, 1, true, true, true));
+            _nsCode = ""; _nsDesc = ""; _nsPrefix = "";
+            await LoadAsync();
+            Snackbar.Add("No. series saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveSourceCode()
+    {
+        if (Session.Caller == null) return;
+        try { await Foundation.UpsertSourceCodeAsync(Session.Caller, _scCode, _scDesc); _scCode = ""; _scDesc = ""; await LoadAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task DeleteSourceCode(string code)
+    {
+        if (Session.Caller == null) return;
+        try { await Foundation.DeleteSourceCodeAsync(Session.Caller, code); await LoadAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveReasonCode()
+    {
+        if (Session.Caller == null) return;
+        try { await Foundation.UpsertReasonCodeAsync(Session.Caller, _rcCode, _rcDesc); _rcCode = ""; _rcDesc = ""; await LoadAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task DeleteReasonCode(string code)
+    {
+        if (Session.Caller == null) return;
+        try { await Foundation.DeleteReasonCodeAsync(Session.Caller, code); await LoadAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

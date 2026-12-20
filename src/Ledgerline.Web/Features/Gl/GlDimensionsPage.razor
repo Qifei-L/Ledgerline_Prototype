@@ -1,0 +1,147 @@
+@page "/gl/dimensions"
+@inject SessionState Session
+@inject DimensionService DimSvc
+@inject GlAccountService AccountSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Dimensions & Account Rules")</PageTitle>
+<ActionBar Title="@L.T("Dimensions & Account Rules")" />
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="6">
+        <MudPaper Elevation="0" Outlined="true" Class="pa-3 mb-3">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">@L.T("Dimensions")</MudText>
+            <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center">
+                <MudTextField @bind-Value="_dimCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:110px" />
+                <MudTextField @bind-Value="_dimName" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="flex:1" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveDim">@L.T("Save")</MudButton>
+            </div>
+            @foreach (var d in _dims)
+            {
+                <div style="border:1px solid #E7E5E4;border-radius:6px;padding:8px 10px;margin-bottom:6px">
+                    <div style="font-weight:600;font-size:13px;margin-bottom:4px"><code>@d.Code</code> · @d.Name</div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap">
+                        @foreach (var v in d.Values)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@v.Code · @v.Name</MudChip>
+                        }
+                    </div>
+                </div>
+            }
+        </MudPaper>
+
+        <MudPaper Elevation="0" Outlined="true" Class="pa-3">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">@L.T("Add Dimension Value")</MudText>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <MudSelect T="string" @bind-Value="_valDimCode" Label="@L.T("Dimension")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px">
+                    @foreach (var d in _dims) { <MudSelectItem Value="@d.Code">@d.Code</MudSelectItem> }
+                </MudSelect>
+                <MudTextField @bind-Value="_valCode" Label="@L.T("Value Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:110px" />
+                <MudTextField @bind-Value="_valName" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="flex:1;min-width:120px" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveDimVal">@L.T("Add")</MudButton>
+            </div>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="6">
+        <MudPaper Elevation="0" Outlined="true" Class="pa-3 mb-3">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">@L.T("Account Default Dimension Rules")</MudText>
+            <MudGrid Spacing="2">
+                <MudItem xs="12" md="5">
+                    <MudSelect T="int" @bind-Value="_ruleAcctId" Label="@L.T("Account")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var a in _accounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="string" @bind-Value="_ruleDimCode" Label="@L.T("Dimension")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var d in _dims) { <MudSelectItem Value="@d.Code">@d.Code</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="DefaultDimensionPosting" @bind-Value="_rulePosting" Label="@L.T("Rule")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var r in Enum.GetValues<DefaultDimensionPosting>()) { <MudSelectItem Value="@r">@r</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="7">
+                    <MudTextField @bind-Value="_ruleValCode" Label="@L.T("Value Code (for SameCode)")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12" md="5" Style="display:flex;align-items:center">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveRule">@L.T("Save Rule")</MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+
+        <DataTable T="AccountDefaultDimension" Items="_rules" Columns="RuleCols" PageKey="gl-dim-rules" Paging="false" Totals="false" Empty="@L.T("No account dimension rules yet")" />
+    </MudItem>
+</MudGrid>
+
+@code {
+    List<Dimension> _dims = [];
+    List<GlAccount> _accounts = [];
+    Dictionary<int, GlAccount> _acctMap = [];
+    List<AccountDefaultDimension> _rules = [];
+
+    string _dimCode = "DEPT", _dimName = "Department";
+    string _valDimCode = "", _valCode = "", _valName = "";
+    int _ruleAcctId; string _ruleDimCode = ""; string? _ruleValCode;
+    DefaultDimensionPosting _rulePosting = DefaultDimensionPosting.CodeMandatory;
+
+    string AcctLabel(int id) => _acctMap.TryGetValue(id, out var a) ? $"{a.Code} {a.Name}" : $"#{id}";
+
+    List<DataCol<AccountDefaultDimension>> RuleCols => _ruleCols ??=
+    [
+        DataCol<AccountDefaultDimension>.Text("acct", L.T("Account"), r => AcctLabel(r.AccountId), MinWidth: 160),
+        DataCol<AccountDefaultDimension>.Text("dim", L.T("Dim"), r => r.DimensionCode, MinWidth: 74),
+        DataCol<AccountDefaultDimension>.Text("rule", L.T("Rule"), r => r.ValuePosting.ToString(), MinWidth: 110),
+        DataCol<AccountDefaultDimension>.Text("val", L.T("Value"), r => r.DimensionValueCode ?? "", MinWidth: 80),
+        DataCol<AccountDefaultDimension>.Text("act", "", r => "", MinWidth: 68, Sortable: false, Filterable: false, Cell: DelCell),
+    ];
+    List<DataCol<AccountDefaultDimension>>? _ruleCols;
+
+    RenderFragment DelCell(AccountDefaultDimension r) => __builder =>
+    {
+        <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Style="min-width:0;padding:0 6px;font-size:11.5px" OnClick="@(() => DeleteRule(r.Id))">@L.T("Delete")</MudButton>
+    };
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _dims = await DimSvc.ListDimensionsAsync(Session.Caller);
+        _accounts = await AccountSvc.ListAccountsAsync(Session.Caller, postingOnly: true);
+        _acctMap = _accounts.ToDictionary(a => a.Id);
+        _rules = await DimSvc.ListAccountDefaultDimensionsAsync(Session.Caller);
+        if (string.IsNullOrEmpty(_valDimCode) && _dims.Count > 0) _valDimCode = _dims[0].Code;
+        if (string.IsNullOrEmpty(_ruleDimCode) && _dims.Count > 0) _ruleDimCode = _dims[0].Code;
+        if (_ruleAcctId == 0 && _accounts.Count > 0) _ruleAcctId = _accounts[0].Id;
+    }
+
+    async Task SaveDim()
+    {
+        if (Session.Caller == null) return;
+        try { await DimSvc.UpsertDimensionAsync(Session.Caller, _dimCode, _dimName, false); _dimCode = ""; _dimName = ""; await LoadAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveDimVal()
+    {
+        if (Session.Caller == null) return;
+        try { await DimSvc.UpsertDimensionValueAsync(Session.Caller, _valDimCode, _valCode, _valName, false); _valCode = ""; _valName = ""; await LoadAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveRule()
+    {
+        if (Session.Caller == null) return;
+        try { await DimSvc.UpsertAccountDefaultDimensionAsync(Session.Caller, new SaveAccountDefaultDimensionRequest(_ruleAcctId, _ruleDimCode, _ruleValCode, _rulePosting)); _ruleValCode = null; await LoadAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task DeleteRule(int id)
+    {
+        if (Session.Caller == null) return;
+        try { await DimSvc.DeleteAccountDefaultDimensionAsync(Session.Caller, id); await LoadAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

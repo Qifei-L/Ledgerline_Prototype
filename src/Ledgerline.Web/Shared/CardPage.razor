@@ -1,0 +1,49 @@
+@* BC-like card page: back/title + left-aligned BC command bar, FastTabs on the left, FactBox pane on the right. *@
+<div class="ll-cmdbar">
+    @if (!string.IsNullOrEmpty(BackHref))
+    {
+        <a href="@BackHref" class="ll-cmd-back" title="@L.T("Back")" aria-label="@L.T("Back")">
+            <MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" />
+        </a>
+    }
+    <span class="ll-cmd-title">@Title</span>
+    @if (Actions != null)
+    {
+        <span class="ll-cmd-divider" aria-hidden="true"></span>
+        <div class="ll-cmd-actions">@Actions</div>
+    }
+    @if (ContextMeta is { } meta && (meta.ReadOnly || meta.LockDate.HasValue))
+    {
+        <div class="ll-cmd-right">
+            @if (meta.ReadOnly)
+            {
+                <span class="ll-w1-pill warn">@L.T("Read-only")</span>
+            }
+            @if (meta.LockDate.HasValue)
+            {
+                <span class="ll-w1-pill">@L.T("Locked") ≤ @meta.LockDate.Value.ToString("yyyy-MM-dd")</span>
+            }
+        </div>
+    }
+</div>
+<div class="@(FactBoxes == null ? "ll-cardpage nofb" : "ll-cardpage")">
+    @* FastTabs are MudExpansionPanels; one MudExpansionPanels holds them all. *@
+    <div class="ll-cardmain">
+        <MudExpansionPanels MultiExpansion="true" Elevation="0" Outlined="true" Class="ll-ft-panels">@ChildContent</MudExpansionPanels>
+    </div>
+    @if (FactBoxes != null)
+    {
+        <aside class="ll-fbpane">@FactBoxes</aside>
+    }
+</div>
+
+@code {
+    [CascadingParameter] public PageContextMeta? ContextMeta { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? En { get; set; }
+    [Parameter] public string? BackHref { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? FactBoxes { get; set; }
+    /// BC-style command bar buttons right next to the title.
+    [Parameter] public RenderFragment? Actions { get; set; }
+}

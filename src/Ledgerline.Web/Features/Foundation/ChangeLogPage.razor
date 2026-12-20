@@ -1,0 +1,31 @@
+@page "/gl/changelog"
+@inject SessionState Session
+@inject FoundationService Foundation
+
+<PageTitle>@L.T("Change Log")</PageTitle>
+<ActionBar Title="@L.T("Change Log")" />
+
+<DataTable T="ChangeLogEntry" Items="_logs" Columns="Cols" PageKey="gl-changelog" Groupable="true" Totals="false" Empty="@L.T("No changes recorded yet")" />
+
+@code {
+    List<ChangeLogEntry> _logs = [];
+
+    List<DataCol<ChangeLogEntry>> Cols => _cols ??=
+    [
+        DataCol<ChangeLogEntry>.Text("time", L.T("Time (UTC)"), e => e.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"), MinWidth: 145),
+        DataCol<ChangeLogEntry>.Text("table", L.T("Table"), e => e.TableName, MinWidth: 110),
+        DataCol<ChangeLogEntry>.Text("key", L.T("Key"), e => e.RecordKey, MinWidth: 80),
+        DataCol<ChangeLogEntry>.Text("type", L.T("Type"), e => e.ChangeType.ToString(), MinWidth: 80),
+        DataCol<ChangeLogEntry>.Text("field", L.T("Field"), e => e.FieldName, MinWidth: 110),
+        DataCol<ChangeLogEntry>.Text("old", L.T("Old"), e => e.OldValue, MinWidth: 100, MaxWidth: 200),
+        DataCol<ChangeLogEntry>.Text("new", L.T("New"), e => e.NewValue, MinWidth: 100, MaxWidth: 200),
+        DataCol<ChangeLogEntry>.Text("actor", L.T("Actor"), e => e.Actor, MinWidth: 120),
+    ];
+    List<DataCol<ChangeLogEntry>>? _cols;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Caller == null) return;
+        _logs = await Foundation.ListChangeLogsAsync(Session.Caller, limit: 300);
+    }
+}

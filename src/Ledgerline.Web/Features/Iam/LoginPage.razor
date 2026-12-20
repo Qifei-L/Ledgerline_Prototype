@@ -1,0 +1,61 @@
+@page "/login"
+@layout BareLayout
+@inject IamService Iam
+@inject NavigationManager Nav
+
+<div class="ll-login">
+    <div class="ll-login-card" style="max-width:440px;width:100%">
+        <div class="ll-login-brand">
+            <span class="ll-brand-mark">L</span>
+            <span class="ll-brand-text">Ledgerline</span>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@Error</MudAlert>
+        }
+
+        @if (_loading)
+        {
+            <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+        }
+        else if (!_bootstrapped)
+        {
+            <MudText Typo="Typo.h6" Class="mb-1">@L.T("Initialize Ledgerline")</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+                @L.T("Create the first administrator account and initial PostgreSQL accounting book.")
+            </MudText>
+            <form method="post" action="/ui/bootstrap" style="display:flex;flex-direction:column;gap:12px">
+                <label class="ll-field-label">@L.T("Admin Email")<input name="email" type="email" required value="admin@ledgerline.local" class="ll-input" /></label>
+                <label class="ll-field-label">@L.T("Display Name")<input name="displayName" type="text" required value="Chief Accountant" class="ll-input" /></label>
+                <label class="ll-field-label">@L.T("Password")<input name="password" type="password" required minlength="6" value="admin123" class="ll-input" /></label>
+                <label class="ll-field-label">@L.T("First Book Slug")<input name="bookSlug" type="text" required value="main_kh" class="ll-input" /></label>
+                <label class="ll-field-label">@L.T("Company / Book Name")<input name="bookName" type="text" required value="Angkor Heritage Trading Co., Ltd." class="ll-input" /></label>
+                <label class="ll-field-label">@L.T("Base Currency (LCY)")<input name="baseCurrency" type="text" required value="USD" class="ll-input" /></label>
+                <button type="submit" class="ll-btn-primary" style="margin-top:6px">@L.T("Initialize & Sign In")</button>
+            </form>
+        }
+        else
+        {
+            <MudText Typo="Typo.h6" Class="mb-1">@L.T("Sign in")</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">@L.T("General Ledger · Wave 1 (EF Core + PostgreSQL)")</MudText>
+            <form method="post" action="/ui/login" style="display:flex;flex-direction:column;gap:12px">
+                <label class="ll-field-label">@L.T("Email")<input name="email" type="email" required autocomplete="username" class="ll-input" /></label>
+                <label class="ll-field-label">@L.T("Password")<input name="password" type="password" required autocomplete="current-password" class="ll-input" /></label>
+                <button type="submit" class="ll-btn-primary" style="margin-top:6px">@L.T("Sign in")</button>
+            </form>
+        }
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    bool _loading = true;
+    bool _bootstrapped;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _bootstrapped = await Iam.IsBootstrappedAsync();
+        _loading = false;
+    }
+}

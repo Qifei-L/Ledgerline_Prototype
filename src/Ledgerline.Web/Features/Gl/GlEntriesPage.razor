@@ -1,0 +1,180 @@
+@page "/gl/entries"
+@page "/gl/registers"
+@inject SessionState Session
+@inject GlReportService ReportSvc
+@inject GlAccountService AccountSvc
+@inject GlReversalService ReversalSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@(IsRegisters ? L.T("G/L Registers") : L.T("G/L Entries"))</PageTitle>
+<ActionBar Title="@(IsRegisters ? L.T("G/L Registers") : L.T("G/L Entries"))">
+    <a href="/gl/entries" class="ll-cmd-btn @(!IsRegisters ? "ll-cmd-active" : "")">
+        <MudIcon Icon="@Icons.Material.Outlined.ListAlt" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Entries")</span>
+    </a>
+    <a href="/gl/registers" class="ll-cmd-btn @(IsRegisters ? "ll-cmd-active" : "")">
+        <MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Registers")</span>
+    </a>
+    <span class="ll-cmd-sep" aria-hidden="true"></span>
+    <a href="/gl/vouchers/new" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("New Voucher")</span>
+    </a>
+</ActionBar>
+
+@if (IsRegisters)
+{
+    <DataTable T="GlRegister" Items="_registers" Columns="RegisterCols" PageKey="gl-registers"
+               Empty="@L.T("No registers yet")" />
+}
+else
+{
+    <DataTable T="GlEntry" Items="_entries" Columns="EntryCols" PageKey="gl-entries" Groupable="true"
+               RowClass="@(e => e.Reversed ? "strike" : e.IsClosingEntry ? "muted" : null)"
+               Empty="@L.T("No entries match the filter")" Toolbar="EntryBar" />
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "accountId")] public int? QueryAccountId { get; set; }
+    [SupplyParameterFromQuery(Name = "txNo")] public int? QueryTxNo { get; set; }
+    [SupplyParameterFromQuery(Name = "docNo")] public string? QueryDocNo { get; set; }
+    [SupplyParameterFromQuery(Name = "doc")] public string? QueryDoc { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? QueryFrom { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? QueryTo { get; set; }
+
+    bool IsRegisters => Nav.Uri.Contains("/gl/registers", StringComparison.OrdinalIgnoreCase);
+
+    List<GlAccount> _accounts = [];
+    Dictionary<int, GlAccount> _acctMap = [];
+    List<GlEntry> _entries = [];
+    List<GlRegister> _registers = [];
+
+    int? _accountId, _txNo;
+    DateTime? _from, _to;
+    string _docNo = "";
+    bool _hideReversed;
+
+    List<DataCol<GlRegister>> RegisterCols => _regCols ??=
+    [
+        DataCol<GlRegister>.Int("reg", L.T("Reg #"), r => r.RegisterNo, Format: "'#'0", Id: true, MinWidth: 68, Href: r => $"/gl/entries?txNo={r.TransactionNo}"),
+        DataCol<GlRegister>.Int("tx", L.T("Tx #"), r => r.TransactionNo, Id: true, MinWidth: 68, Href: r => $"/gl/entries?txNo={r.TransactionNo}"),
+        DataCol<GlRegister>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 96),
+        DataCol<GlRegister>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 105),
+        DataCol<GlRegister>.Text("src", L.T("Source"), r => r.SourceCode, MinWidth: 80),
+        DataCol<GlRegister>.Int("cnt", L.T("Entries"), r => Math.Max(0, r.ToEntryNo - r.FromEntryNo + 1), Sum: true, MinWidth: 68),
+        DataCol<GlRegister>.Int("from", L.T("From #"), r => r.FromEntryNo, Id: true, Default: false),
+        DataCol<GlRegister>.Int("to", L.T("To #"), r => r.ToEntryNo, Id: true, Default: false),
+        DataCol<GlRegister>.Text("user", L.T("User"), r => r.UserId, MinWidth: 120),
+    ];
+    List<DataCol<GlRegister>>? _regCols;
+
+    List<DataCol<GlEntry>> EntryCols => _entryCols ??=
+    [
+        DataCol<GlEntry>.Int("entry", L.T("Entry #"), e => e.EntryNo, Id: true, MinWidth: 66),
+        DataCol<GlEntry>.Int("tx", L.T("Tx #"), e => e.TransactionNo, Id: true, MinWidth: 60, Href: e => $"/gl/entries?txNo={e.TransactionNo}"),
+        DataCol<GlEntry>.Date("date", L.T("Date"), e => e.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 94),
+        DataCol<GlEntry>.Text("doc", L.T("Document No."), e => e.DocumentNo, MinWidth: 100, Href: e => $"/gl/entries?docNo={Uri.EscapeDataString(e.DocumentNo)}"),
+        DataCol<GlEntry>.Text("acct", L.T("Account"), e => e.AccountCode, MinWidth: 85, Href: e => $"/gl/reports/detail-ledger?accountId={e.AccountId}"),
+        DataCol<GlEntry>.Text("desc", L.T("Description"), e => e.Description, MinWidth: 160, MaxWidth: 260),
+        DataCol<GlEntry>.Money("dr", L.T("Debit"), e => e.DebitAmount, BlankZero: true, MinWidth: 105),
+        DataCol<GlEntry>.Money("cr", L.T("Credit"), e => e.CreditAmount, BlankZero: true, MinWidth: 105),
+        DataCol<GlEntry>.Text("src", L.T("Source"), e => e.SourceCode, MinWidth: 74, Default: false),
+        DataCol<GlEntry>.Text("status", L.T("Status"), e => e.Reversed ? "Reversed" : e.ReversedEntryNo.HasValue ? "Reversal" : e.IsClosingEntry ? "Closing" : "Posted", MinWidth: 80, Cell: StatusCell),
+        DataCol<GlEntry>.Text("act", "", e => "", MinWidth: 70, Sortable: false, Filterable: false, Cell: ReverseCell),
+    ];
+    List<DataCol<GlEntry>>? _entryCols;
+
+    RenderFragment StatusCell(GlEntry e) => __builder =>
+    {
+        if (e.Reversed) { <span class="ll-count-tag open">@L.T("Reversed")</span> }
+        else if (e.ReversedEntryNo.HasValue) { <span class="ll-count-tag open">@L.T("Reversal")</span> }
+        else if (e.IsClosingEntry) { <span class="ll-count-tag">@L.T("Closing")</span> }
+        else { <span style="color:var(--ll-muted)">@L.T("Posted")</span> }
+    };
+
+    RenderFragment ReverseCell(GlEntry e) => __builder =>
+    {
+        @if (!e.Reversed && !e.ReversedEntryNo.HasValue)
+        {
+            <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Style="min-width:0;padding:0 6px;font-size:11.5px"
+                       OnClick="@(() => ReverseTx(e.TransactionNo))">@L.T("Reverse")</MudButton>
+        }
+    };
+
+    List<(string, Action)> ActiveFilters()
+    {
+        var l = new List<(string, Action)>();
+        if (_accountId.HasValue)
+        {
+            var label = _acctMap.TryGetValue(_accountId.Value, out var a) ? $"{a.Code} {a.Name}" : $"#{_accountId}";
+            l.Add(($"{L.T("Account")}: {label}", () => _accountId = null));
+        }
+        if (_txNo.HasValue) l.Add(($"Tx #{_txNo}", () => _txNo = null));
+        if (!string.IsNullOrWhiteSpace(_docNo)) l.Add(($"{L.T("Doc")}: {_docNo}", () => _docNo = ""));
+        if (_from.HasValue || _to.HasValue) l.Add(($"{_from?.ToString("yyyy-MM-dd") ?? ".."} – {_to?.ToString("yyyy-MM-dd") ?? ".."}", () => { _from = null; _to = null; }));
+        if (_hideReversed) l.Add((L.T("Hide reversed"), () => _hideReversed = false));
+        return l;
+    }
+
+    RenderFragment EntryBar => __builder =>
+    {
+        <FilterButton Active="ActiveFilters()" OnChange="LoadAsync">
+            <MudSelect T="int?" Value="_accountId" ValueChanged="@(async v => { _accountId = v; await LoadAsync(); })" Label="@L.T("Account")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var a in _accounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudTextField T="string" Value="_docNo" ValueChanged="@(async v => { _docNo = v ?? ""; await LoadAsync(); })" Label="@L.T("Document No.")" Immediate="true" DebounceInterval="250" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <DateField Value="_from" ValueChanged="@(async d => { _from = d; await LoadAsync(); })" Label="@L.T("From")" Width="100%" />
+            <DateField Value="_to" ValueChanged="@(async d => { _to = d; await LoadAsync(); })" Label="@L.T("To")" Width="100%" />
+            <MudCheckBox T="bool" Value="_hideReversed" ValueChanged="@(async v => { _hideReversed = v; await LoadAsync(); })" Label="@L.T("Hide reversed")" Dense="true" Color="Color.Primary" />
+        </FilterButton>
+        <span>@L.T("Debit") <b class="ll-num">@_entries.Sum(e => e.DebitAmount).ToString("N2")</b></span>
+        <span>@L.T("Credit") <b class="ll-num">@_entries.Sum(e => e.CreditAmount).ToString("N2")</b></span>
+        <span>@L.T("Net") <b class="ll-num">@_entries.Sum(e => e.DebitAmount - e.CreditAmount).ToString("N2")</b></span>
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _accountId = QueryAccountId;
+        _txNo = QueryTxNo;
+        _docNo = QueryDocNo ?? QueryDoc ?? "";
+        _from = DateOnly.TryParse(QueryFrom, out var f) ? f.ToDateTime(TimeOnly.MinValue) : null;
+        _to = DateOnly.TryParse(QueryTo, out var t) ? t.ToDateTime(TimeOnly.MinValue) : null;
+        _accounts = await AccountSvc.ListAccountsAsync(Session.Caller, postingOnly: true);
+        _acctMap = _accounts.ToDictionary(a => a.Id);
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        if (IsRegisters)
+        {
+            _registers = await ReportSvc.ListRegistersAsync(Session.Caller);
+        }
+        else
+        {
+            _entries = await ReportSvc.ListEntriesAsync(Session.Caller, new GlEntryFilter(
+                _accountId,
+                _from.HasValue ? DateOnly.FromDateTime(_from.Value) : null,
+                _to.HasValue ? DateOnly.FromDateTime(_to.Value) : null,
+                _docNo,
+                _txNo,
+                _hideReversed));
+        }
+    }
+
+    async Task ReverseTx(int txNo)
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            var res = await ReversalSvc.ReverseTransactionAsync(Session.Caller, txNo);
+            await LoadAsync();
+            Snackbar.Add($"Reversed Tx #{txNo} -> new Tx #{res.TransactionNo}.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

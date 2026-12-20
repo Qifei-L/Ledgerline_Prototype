@@ -1,0 +1,86 @@
+@page "/gl/close"
+@inject SessionState Session
+@inject GlClosingService ClosingSvc
+@inject GlAccountService AccountSvc
+@inject GlSetupService SetupSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Close Income Statement")</PageTitle>
+<ActionBar Title="@L.T("Close Income Statement")" />
+
+<div class="ll-w1-filterbar">
+    <DateField Value="_fyEnd" ValueChanged="@(d => _fyEnd = d)" Label="@L.T("Fiscal Year End")" Width="150px" />
+    <DateField Value="_postDate" ValueChanged="@(d => _postDate = d)" Label="@L.T("Posting Date")" Width="150px" />
+    <MudTextField @bind-Value="_docNo" Label="@L.T("Document No.")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:150px;background:#FFFFFF" />
+    <MudSelect T="int" @bind-Value="_retainedId" Label="@L.T("Retained Earnings Account")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:240px;max-width:320px;background:#FFFFFF">
+        @foreach (var a in _bsAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+    </MudSelect>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="PreviewClose">@L.T("Preview Closing")</MudButton>
+</div>
+
+@if (_preview != null)
+{
+    <DataTable T="GlEntry" Items="_preview.Entries" Columns="PreviewCols" ShowToolbar="true" Paging="false" Totals="true" Toolbar="PreviewBar" />
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px">
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => _preview = null)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="PostClose">@L.T("Post Closing Entries")</MudButton>
+    </div>
+}
+
+@code {
+    DateTime? _fyEnd = new DateTime(DateTime.Today.Year, 12, 31);
+    DateTime? _postDate = new DateTime(DateTime.Today.Year, 12, 31);
+    string _docNo = $"CLS-{DateTime.Today.Year}";
+    int _retainedId;
+    List<GlAccount> _bsAccounts = [];
+    PostedBatchResult? _preview;
+
+    List<DataCol<GlEntry>> PreviewCols => _cols ??=
+    [
+        DataCol<GlEntry>.Text("acct", L.T("Account"), e => e.AccountCode, MinWidth: 95),
+        DataCol<GlEntry>.Text("desc", L.T("Description"), e => e.Description, MinWidth: 200, MaxWidth: 360),
+        DataCol<GlEntry>.Money("dr", L.T("Debit"), e => e.DebitAmount, BlankZero: true, MinWidth: 110),
+        DataCol<GlEntry>.Money("cr", L.T("Credit"), e => e.CreditAmount, BlankZero: true, MinWidth: 110),
+    ];
+    List<DataCol<GlEntry>>? _cols;
+
+    RenderFragment PreviewBar => __builder =>
+    {
+        <span><b>@L.T("Closing Entries Preview (PG SAVEPOINT)")</b></span>
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Caller == null) return;
+        _bsAccounts = (await AccountSvc.ListAccountsAsync(Session.Caller, postingOnly: true))
+            .Where(a => a.IncomeBalance == IncomeBalance.BalanceSheet)
+            .ToList();
+        var setup = await SetupSvc.GetSetupAsync(Session.Caller);
+        _retainedId = setup.RetainedEarningsAccountId ?? _bsAccounts.FirstOrDefault()?.Id ?? 0;
+    }
+
+    CloseIncomeStatementRequest BuildReq() => new(
+        DateOnly.FromDateTime(_fyEnd ?? DateTime.Today),
+        DateOnly.FromDateTime(_postDate ?? DateTime.Today),
+        _docNo,
+        _retainedId);
+
+    async Task PreviewClose()
+    {
+        if (Session.Caller == null) return;
+        try { _preview = await ClosingSvc.PreviewCloseIncomeStatementAsync(Session.Caller, BuildReq()); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task PostClose()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            var res = await ClosingSvc.CloseIncomeStatementAsync(Session.Caller, BuildReq());
+            _preview = null;
+            Snackbar.Add($"Posted year-end closing Tx #{res.TransactionNo}.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

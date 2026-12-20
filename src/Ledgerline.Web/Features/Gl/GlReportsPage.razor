@@ -1,0 +1,261 @@
+@page "/gl/reports/trial-balance"
+@page "/gl/reports/detail-ledger"
+@page "/gl/reports/by-dimension"
+@page "/gl/reports/statements"
+@inject SessionState Session
+@inject GlReportService ReportSvc
+@inject GlAccountService AccountSvc
+@inject DimensionService DimSvc
+@inject NavigationManager Nav
+
+<PageTitle>@PageHeading</PageTitle>
+<ActionBar Title="@PageHeading">
+    <a href="/gl/reports/trial-balance" class="ll-cmd-btn @(Mode == "tb" ? "ll-cmd-active" : "")">@L.T("Trial Balance")</a>
+    <a href="/gl/reports/statements" class="ll-cmd-btn @(Mode == "statements" ? "ll-cmd-active" : "")">@L.T("Income & Balance Sheet")</a>
+    <a href="/gl/reports/detail-ledger" class="ll-cmd-btn @(Mode == "detail" ? "ll-cmd-active" : "")">@L.T("Detail Ledger")</a>
+    <a href="/gl/reports/by-dimension" class="ll-cmd-btn @(Mode == "dim" ? "ll-cmd-active" : "")">@L.T("By Dimension")</a>
+</ActionBar>
+
+<div class="ll-w1-filterbar">
+    <DateField Value="_from" ValueChanged="@(d => _from = d)" Label="@L.T("From Date")" Width="150px" />
+    <DateField Value="_to" ValueChanged="@(d => _to = d)" Label="@L.T("To / As-Of Date")" Width="150px" />
+    @if (Mode == "detail")
+    {
+        <MudSelect T="int" @bind-Value="_accountId" Label="@L.T("Account")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:240px;max-width:320px;background:#FFFFFF">
+            @foreach (var a in _accounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+        </MudSelect>
+    }
+    @if (Mode == "dim")
+    {
+        <MudSelect T="string" @bind-Value="_dimCode" Label="@L.T("Dimension")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:180px;max-width:240px;background:#FFFFFF">
+            @foreach (var d in _dims) { <MudSelectItem Value="@d.Code">@d.Code · @d.Name</MudSelectItem> }
+        </MudSelect>
+    }
+    @if (Mode is "tb" or "statements")
+    {
+        <MudCheckBox @bind-Value="_showZero" Label="@L.T("Show Zero")" Dense="true" Color="Color.Primary" />
+        <MudCheckBox @bind-Value="_excludeClosing" Label="@L.T("Excl. Closing")" Dense="true" Color="Color.Primary" />
+    }
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="RunReport">@L.T("Run Report")</MudButton>
+</div>
+
+@if (Mode == "tb" && _tb != null)
+{
+    <DataTable T="TrialBalanceRow" Items="_tb.Rows" Columns="TbCols" PageKey="gl-tb" Paging="false" Totals="true"
+               Empty="@L.T("No activity in period")" Toolbar="TbBar" />
+}
+else if (Mode == "statements")
+{
+    <MudGrid>
+        @if (_is != null)
+        {
+            <MudItem xs="12" lg="6">
+                <MudPaper Elevation="0" Outlined="true" Class="pa-4" Style="overflow-x:auto">
+                    <MudText Typo="Typo.h6" Class="mb-1">@_is.Title (@_is.Currency)</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-3">@_is.FromDate.ToString("yyyy-MM-dd") – @_is.ToDate.ToString("yyyy-MM-dd")</MudText>
+                    @foreach (var sec in _is.Sections)
+                    {
+                        var expanded = _expandedSections.Contains($"is:{sec.Key}");
+                        <div style="border-bottom:1px solid #E7E5E4;padding:6px 0">
+                            <div style="display:flex;justify-content:space-between;cursor:pointer;font-weight:600;font-size:13px" @onclick="@(() => ToggleSection($"is:{sec.Key}"))">
+                                <span>@(expanded ? "▾" : "▸") @sec.Title (@sec.Accounts.Count)</span>
+                                <span class="ll-num">@sec.Subtotal.ToString("N2")</span>
+                            </div>
+                            @if (expanded)
+                            {
+                                @foreach (var a in sec.Accounts)
+                                {
+                                    <div style="display:flex;justify-content:space-between;padding:3px 0 3px 18px;font-size:12.5px">
+                                        <a href="@($"/gl/entries?accountId={a.AccountId}&from={_is.FromDate:yyyy-MM-dd}&to={_is.ToDate:yyyy-MM-dd}")" style="color:#44403C">
+                                            <code>@a.AccountCode</code> @a.AccountName
+                                        </a>
+                                        <span class="ll-num">@a.Amount.ToString("N2")</span>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
+                    <div style="display:flex;justify-content:space-between;padding-top:10px;font-size:14px;font-weight:700;border-top:2px solid #1C1917;margin-top:6px">
+                        <span>@_is.SummaryLabel</span>
+                        <span class="ll-num">@_is.SummaryAmount.ToString("N2")</span>
+                    </div>
+                </MudPaper>
+            </MudItem>
+        }
+        @if (_bs != null)
+        {
+            <MudItem xs="12" lg="6">
+                <MudPaper Elevation="0" Outlined="true" Class="pa-4" Style="overflow-x:auto">
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                        <MudText Typo="Typo.h6">@_bs.Title (@_bs.Currency)</MudText>
+                        <MudChip T="string" Size="Size.Small" Color="@(_bs.BalanceCheckDiff == 0m ? Color.Success : Color.Error)">
+                            @(_bs.BalanceCheckDiff == 0m ? "Balanced (Diff = 0.00)" : $"Diff = {_bs.BalanceCheckDiff:N2}")
+                        </MudChip>
+                    </div>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-3">As of @_bs.ToDate.ToString("yyyy-MM-dd")</MudText>
+                    @foreach (var sec in _bs.Sections)
+                    {
+                        var expanded = _expandedSections.Contains($"bs:{sec.Key}");
+                        <div style="border-bottom:1px solid #E7E5E4;padding:6px 0">
+                            <div style="display:flex;justify-content:space-between;cursor:pointer;font-weight:600;font-size:13px" @onclick="@(() => ToggleSection($"bs:{sec.Key}"))">
+                                <span>@(expanded ? "▾" : "▸") @sec.Title (@sec.Accounts.Count)</span>
+                                <span class="ll-num">@sec.Subtotal.ToString("N2")</span>
+                            </div>
+                            @if (expanded)
+                            {
+                                @foreach (var a in sec.Accounts)
+                                {
+                                    <div style="display:flex;justify-content:space-between;padding:3px 0 3px 18px;font-size:12.5px">
+                                        @if (a.AccountId > 0)
+                                        {
+                                            <a href="@($"/gl/entries?accountId={a.AccountId}&to={_bs.ToDate:yyyy-MM-dd}")" style="color:#44403C"><code>@a.AccountCode</code> @a.AccountName</a>
+                                        }
+                                        else
+                                        {
+                                            <span style="color:#44403C"><i>@a.AccountName</i></span>
+                                        }
+                                        <span class="ll-num">@a.Amount.ToString("N2")</span>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
+                    <div style="display:flex;justify-content:space-between;padding-top:10px;font-size:14px;font-weight:700;border-top:2px solid #1C1917;margin-top:6px">
+                        <span>@_bs.SummaryLabel</span>
+                        <span class="ll-num">@_bs.SummaryAmount.ToString("N2")</span>
+                    </div>
+                </MudPaper>
+            </MudItem>
+        }
+    </MudGrid>
+}
+else if (Mode == "detail" && _detail != null)
+{
+    <DataTable T="AccountDetailRow" Items="_detail.Rows" Columns="DetailCols" PageKey="gl-detail-ledger" Paging="false" Totals="true"
+               Empty="@L.T("No entries for this account")" Toolbar="DetailBar" />
+}
+else if (Mode == "dim")
+{
+    <DataTable T="DimensionBalanceRow" Items="_dimRows" Columns="DimCols" PageKey="gl-by-dimension" Paging="false" Totals="true" Groupable="true"
+               Empty="@L.T("No dimension activity in period")" />
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "accountId")] public int? QueryAccountId { get; set; }
+
+    string Mode => Nav.Uri.Contains("/statements") ? "statements"
+        : Nav.Uri.Contains("/detail-ledger") ? "detail"
+        : Nav.Uri.Contains("/by-dimension") ? "dim"
+        : "tb";
+
+    string PageHeading => Mode switch
+    {
+        "statements" => L.T("Income Statement & Balance Sheet"),
+        "detail" => L.T("Account Detail Ledger"),
+        "dim" => L.T("Balance by Dimension"),
+        _ => L.T("Trial Balance"),
+    };
+
+    DateTime? _from = new DateTime(DateTime.Today.Year, 1, 1);
+    DateTime? _to = new DateTime(DateTime.Today.Year, 12, 31);
+    bool _showZero, _excludeClosing = true;
+    int _accountId;
+    string _dimCode = "";
+
+    List<GlAccount> _accounts = [];
+    List<Dimension> _dims = [];
+    TrialBalanceReport? _tb;
+    AccountDetailReport? _detail;
+    FinancialStatementReport? _is, _bs;
+    List<DimensionBalanceRow> _dimRows = [];
+    HashSet<string> _expandedSections = ["is:income", "is:cogs", "is:expense", "bs:assets", "bs:liabilities", "bs:equity"];
+
+    List<DataCol<TrialBalanceRow>> TbCols => _tbCols ??=
+    [
+        DataCol<TrialBalanceRow>.Text("code", L.T("No."), r => r.AccountCode, MinWidth: 90, Href: r => $"/gl/reports/detail-ledger?accountId={r.AccountId}"),
+        DataCol<TrialBalanceRow>.Text("name", L.T("Account Name"), r => r.AccountName, MinWidth: 180, MaxWidth: 300),
+        DataCol<TrialBalanceRow>.Money("open", L.T("Opening"), r => r.OpeningBalance, MinWidth: 105),
+        DataCol<TrialBalanceRow>.Money("dr", L.T("Period Debit"), r => r.PeriodDebit, BlankZero: true, MinWidth: 110),
+        DataCol<TrialBalanceRow>.Money("cr", L.T("Period Credit"), r => r.PeriodCredit, BlankZero: true, MinWidth: 110),
+        DataCol<TrialBalanceRow>.Money("close", L.T("Closing"), r => r.ClosingBalance, MinWidth: 110, CellClass: _ => "b"),
+    ];
+    List<DataCol<TrialBalanceRow>>? _tbCols;
+
+    List<DataCol<AccountDetailRow>> DetailCols => _detailCols ??=
+    [
+        DataCol<AccountDetailRow>.Int("entry", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 68),
+        DataCol<AccountDetailRow>.Date("date", L.T("Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 96),
+        DataCol<AccountDetailRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 105, Href: r => $"/gl/entries?docNo={Uri.EscapeDataString(r.DocumentNo)}"),
+        DataCol<AccountDetailRow>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 180, MaxWidth: 300),
+        DataCol<AccountDetailRow>.Money("dr", L.T("Debit"), r => r.Debit, BlankZero: true, MinWidth: 105),
+        DataCol<AccountDetailRow>.Money("cr", L.T("Credit"), r => r.Credit, BlankZero: true, MinWidth: 105),
+        DataCol<AccountDetailRow>.Money("bal", L.T("Balance"), r => r.RunningBalance, Sum: false, MinWidth: 110, CellClass: _ => "b"),
+    ];
+    List<DataCol<AccountDetailRow>>? _detailCols;
+
+    List<DataCol<DimensionBalanceRow>> DimCols => _dimCols ??=
+    [
+        DataCol<DimensionBalanceRow>.Text("acct", L.T("Account"), r => $"{r.AccountCode} {r.AccountName}", MinWidth: 180, MaxWidth: 280),
+        DataCol<DimensionBalanceRow>.Text("dim", L.T("Dimension"), r => r.DimensionCode, MinWidth: 90),
+        DataCol<DimensionBalanceRow>.Text("val", L.T("Value"), r => r.DimensionValueCode, MinWidth: 100),
+        DataCol<DimensionBalanceRow>.Money("dr", L.T("Debit"), r => r.Debit, BlankZero: true, MinWidth: 105),
+        DataCol<DimensionBalanceRow>.Money("cr", L.T("Credit"), r => r.Credit, BlankZero: true, MinWidth: 105),
+        DataCol<DimensionBalanceRow>.Money("net", L.T("Net"), r => r.NetAmount, MinWidth: 110, CellClass: _ => "b"),
+    ];
+    List<DataCol<DimensionBalanceRow>>? _dimCols;
+
+    RenderFragment TbBar => __builder =>
+    {
+        if (_tb != null)
+        {
+            <span>@L.T("Currency") <b>@_tb.Currency</b></span>
+            <span>@L.T("Closing Dr") <b class="ll-num">@_tb.TotalClosingDebit.ToString("N2")</b></span>
+            <span>@L.T("Closing Cr") <b class="ll-num">@_tb.TotalClosingCredit.ToString("N2")</b></span>
+        }
+    };
+
+    RenderFragment DetailBar => __builder =>
+    {
+        if (_detail != null)
+        {
+            <span><code>@_detail.AccountCode</code> <b>@_detail.AccountName</b></span>
+            <span>@L.T("Opening") <b class="ll-num">@_detail.OpeningBalance.ToString("N2")</b></span>
+            <span>@L.T("Closing") <b class="ll-num">@_detail.ClosingBalance.ToString("N2")</b></span>
+        }
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _accounts = await AccountSvc.ListAccountsAsync(Session.Caller, postingOnly: true);
+        _dims = await DimSvc.ListDimensionsAsync(Session.Caller);
+        if (QueryAccountId.HasValue) _accountId = QueryAccountId.Value;
+        else if (_accountId == 0 && _accounts.Count > 0) _accountId = _accounts[0].Id;
+        if (string.IsNullOrEmpty(_dimCode) && _dims.Count > 0) _dimCode = _dims[0].Code;
+        await RunReport();
+    }
+
+    async Task RunReport()
+    {
+        if (Session.Caller == null) return;
+        var f = DateOnly.FromDateTime(_from ?? new DateTime(DateTime.Today.Year, 1, 1));
+        var t = DateOnly.FromDateTime(_to ?? DateTime.Today);
+
+        if (Mode == "tb")
+            _tb = await ReportSvc.GetTrialBalanceAsync(Session.Caller, f, t, _showZero, _excludeClosing);
+        else if (Mode == "statements")
+        {
+            _is = await ReportSvc.GetIncomeStatementAsync(Session.Caller, f, t, _showZero, _excludeClosing);
+            _bs = await ReportSvc.GetBalanceSheetAsync(Session.Caller, t, _showZero);
+        }
+        else if (Mode == "detail" && _accountId > 0)
+            _detail = await ReportSvc.GetAccountDetailLedgerAsync(Session.Caller, _accountId, f, t);
+        else if (Mode == "dim" && !string.IsNullOrEmpty(_dimCode))
+            _dimRows = await ReportSvc.GetBalanceByDimensionAsync(Session.Caller, _dimCode, f, t);
+    }
+
+    void ToggleSection(string key)
+    {
+        if (!_expandedSections.Add(key)) _expandedSections.Remove(key);
+    }
+}

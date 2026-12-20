@@ -1,0 +1,460 @@
+@* The one list/table of the app: MudDataGrid with our standard settings. Pages declare columns (DataCol) and data;
+   everything else is set here: dense rows, sticky header and footer, horizontal scroll inside the table, sort by header click,
+   per-column filter, quick search, column chooser (remembered per page in the book when PageKey is set), optional grouping,
+   totals for Sum columns, paging (client, or server through ServerData), row click to a card or a detail panel. *@
+@typeparam T
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<MudDataGrid @ref="_grid" T="T" Items="@(ServerData == null ? _items : null)" ServerData="@(ServerData == null ? null : LoadServer)"
+             Dense="true" Hover="true" FixedHeader="@(MaxHeight != "none")" FixedFooter="@(MaxHeight != "none")" HorizontalScrollbar="true" Elevation="0"
+             ColumnResizeMode="ResizeMode.Column"
+             Filterable="@Filterable" FilterMode="DataGridFilterMode.ColumnFilterMenu" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" SortMode="@(Sortable ? SortMode.Single : SortMode.None)"
+             Groupable="@Groupable" GroupExpanded="true" QuickFilter="@(ServerData == null && Search ? QuickFilter : null)"
+             RowsPerPage="@_rowsPerPage" RowClick="RowClicked" RowClassFunc="RowCss" ChildRowContent="@(Detail != null || ShowDetail ? DetailRow : null)"
+             ShowMenuIcon="false" ShowColumnOptions="false" HierarchyVisibilityToggled="HierarchyToggled" Breakpoint="Breakpoint.None" Class="@($"ll-dt {DensityClass} {(Clickable ? "ll-dt-click" : "")} {Class}")" Style="@($"--ll-dt-max:{MaxHeight};{Style}")">
+    <ToolBarContent>
+        @if (ShowToolbar)
+        {
+            <div class="ll-dt-bar">
+                @if (Toolbar != null) { <div class="ll-dt-sum">@Toolbar</div> }
+                else { <MudSpacer /> }
+                <span class="ll-dt-cnt">@L.T("{0} rows in total", Count().ToString("N0"))</span>
+                @if (HasActiveFilters)
+                {
+                    <button type="button" class="ll-dt-clear-btn" @onclick="ClearAllFilters" title="@L.T("Clear the current search, grouping and column filters")">
+                        @L.T("Clear filters")
+                    </button>
+                }
+                @if (Search)
+                {
+                    <MudTextField T="string" Value="_search" ValueChanged="OnSearch" Placeholder="@L.T("Search...")" Immediate="true" DebounceInterval="200" Clearable="true"
+                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Class="ll-dt-search" />
+                }
+                <div class="ll-dt-density" role="group" aria-label="@L.T("Row height")">
+                    <button type="button" class="@(_density == "compact" ? "active" : "")" @onclick="@(() => SetDensity("compact"))" title="@L.T("Row height: compact")" aria-label="@L.T("Row height: compact")"><MudIcon Icon="@Icons.Material.Outlined.DensitySmall" Size="Size.Small" /></button>
+                    <button type="button" class="@(_density == "normal" ? "active" : "")" @onclick="@(() => SetDensity("normal"))" title="@L.T("Row height: standard")" aria-label="@L.T("Row height: standard")"><MudIcon Icon="@Icons.Material.Outlined.DensityMedium" Size="Size.Small" /></button>
+                    <button type="button" class="@(_density == "roomy" ? "active" : "")" @onclick="@(() => SetDensity("roomy"))" title="@L.T("Row height: relaxed")" aria-label="@L.T("Row height: relaxed")"><MudIcon Icon="@Icons.Material.Outlined.DensityLarge" Size="Size.Small" /></button>
+                </div>
+                @if (ServerData == null)
+                {
+                    <MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" OnClick="ExportCsv" aria-label="@L.T("Export CSV")" title="@L.T("Export the current filtered result as CSV (opens in Excel)")" />
+                }
+                @if (Groupable)
+                {
+                    <MudMenu Icon="@Icons.Material.Outlined.AccountTree" Size="Size.Small" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+                             aria-label="@L.T("Grouping")" title="@L.T("Grouping")">
+                        <MudText Typo="Typo.caption" Class="px-4 pt-2 d-block">@L.T("Group by column")</MudText>
+                        <MudMenuItem OnClick="@(() => SetGroup(null))" Icon="@(_groupBy == null ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked)">@L.T("No grouping")</MudMenuItem>
+                        @foreach (var c in Columns.Where(c => c.Kind is ColKind.Text or ColKind.Date))
+                        {
+                            var key = c.Key;
+                            <MudMenuItem OnClick="@(() => SetGroup(key))" Icon="@(_groupBy == key ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked)">@c.Title</MudMenuItem>
+                        }
+                    </MudMenu>
+                }
+                @if (ColumnChooser)
+                {
+                    <MudMenu Icon="@Icons.Material.Outlined.ViewColumn" Size="Size.Small" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+                             aria-label="@L.T("Choose columns")" title="@L.T("Choose columns")">
+                        <MudText Typo="Typo.caption" Class="px-4 pt-2 d-block">@L.T("Choose columns{0}", string.IsNullOrEmpty(PageKey) ? "" : L.T("(remembered on this page)"))</MudText>
+                        @foreach (var c in Columns)
+                        {
+                            var key = c.Key;
+                            <MudMenuItem AutoClose="false" OnClick="@(() => ToggleCol(key))"
+                                         Icon="@(Visible.Contains(key) ? Icons.Material.Filled.CheckBox : Icons.Material.Filled.CheckBoxOutlineBlank)">@c.Title</MudMenuItem>
+                        }
+                        <MudDivider />
+                        <MudMenuItem OnClick="ResetCols">@L.T("Restore default columns")</MudMenuItem>
+                    </MudMenu>
+                }
+            </div>
+        }
+    </ToolBarContent>
+    <Columns>
+        @if (Detail != null || ShowDetail)
+        {
+            <HierarchyColumn T="T" Hideable="false" ClosedIcon="@Icons.Material.Filled.ChevronRight" OpenIcon="@Icons.Material.Filled.ExpandMore" />
+        }
+        @foreach (var c in Columns)
+        {
+            var col = c;
+            var hidden = !Visible.Contains(col.Key);
+            var cellStyle = $"min-width:{col.MinWidth}px";
+            var headClass = col.AlignRight ? "ll-dt-num" : "";
+            var agg = col.Sum && Totals && ServerData == null;
+            switch (col.Kind)
+            {
+                case ColKind.Text:
+                    <PropertyColumn @key="col.Key" T="T" TProperty="string" Property="col.TextExpr!" Title="@col.Title" Hidden="hidden" HiddenChanged="@(h => SetHidden(col.Key, h))"
+                                    Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="@Groupable"
+                                    Grouping="@(_groupBy == col.Key)" GroupingChanged="@(g => OnGrouping(col.Key, g))" GroupTemplate="GroupOf(col)"
+                                    HeaderClass="@headClass" HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))">
+                        <CellTemplate>@Clip(col, context.Item)</CellTemplate>
+                    </PropertyColumn>
+                    break;
+                case ColKind.Date:
+                    <PropertyColumn @key="col.Key" T="T" TProperty="DateTime?" Property="col.DateExpr!" Title="@col.Title" Hidden="hidden" HiddenChanged="@(h => SetHidden(col.Key, h))"
+                                    Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="@Groupable"
+                                    Grouping="@(_groupBy == col.Key)" GroupingChanged="@(g => OnGrouping(col.Key, g))" GroupTemplate="GroupOf(col)"
+                                    HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))">
+                        <CellTemplate>@Clip(col, context.Item)</CellTemplate>
+                    </PropertyColumn>
+                    break;
+                case ColKind.Int:
+                    <PropertyColumn @key="col.Key" T="T" TProperty="int" Property="col.IntExpr!" Title="@col.Title" Hidden="hidden" HiddenChanged="@(h => SetHidden(col.Key, h))"
+                                    Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="false"
+                                    HeaderClass="@headClass" HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))"
+                                    FooterClass="ll-dt-num" FooterTemplate="@(agg ? FooterOf(col) : null)">
+                        <CellTemplate>@Clip(col, context.Item)</CellTemplate>
+                    </PropertyColumn>
+                    break;
+                default:
+                    <PropertyColumn @key="col.Key" T="T" TProperty="decimal" Property="col.NumExpr!" Title="@col.Title" Hidden="hidden" HiddenChanged="@(h => SetHidden(col.Key, h))"
+                                    Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="false"
+                                    HeaderClass="@headClass" HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))"
+                                    FooterClass="ll-dt-num" FooterTemplate="@(agg ? FooterOf(col) : null)">
+                        <CellTemplate>@Clip(col, context.Item)</CellTemplate>
+                    </PropertyColumn>
+                    break;
+            }
+        }
+    </Columns>
+    <NoRecordsContent><span class="ll-dt-empty">@Empty</span></NoRecordsContent>
+    <LoadingContent><span class="ll-dt-empty">@L.T("Loading...")</span></LoadingContent>
+    <PagerContent>
+        @if (Paging)
+        {
+            var total = Count();
+            var pages = Math.Max(1, (total + _rowsPerPage - 1) / _rowsPerPage);
+            if (pages > 1 || total > PageSizes.Min())
+            {
+                var cur = Math.Min(_grid?.CurrentPage ?? 0, pages - 1) + 1;
+                <div class="ll-dt-pager">
+                    <span>@L.T("Per page")</span>
+                    <MudSelect T="int" Value="_rowsPerPage" ValueChanged="SetRowsPerPage" Dense="true" Margin="Margin.Dense" Variant="Variant.Text" Class="ll-dt-size">
+                        @foreach (var n in PageSizes) { <MudSelectItem T="int" Value="n">@n</MudSelectItem> }
+                    </MudSelect>
+                    <span>@L.T("Rows")</span>
+                    <MudSpacer />
+                    <MudIconButton Icon="@Icons.Material.Filled.FirstPage" Size="Size.Small" Disabled="@(cur <= 1)" OnClick="@(() => Go(Page.First))" aria-label="@L.T("First page")" />
+                    <MudIconButton Icon="@Icons.Material.Filled.NavigateBefore" Size="Size.Small" Disabled="@(cur <= 1)" OnClick="@(() => Go(Page.Previous))" aria-label="@L.T("Previous page")" />
+                    <span class="ll-dt-page">@L.T("Page {0}/{1}", cur, pages)</span>
+                    <MudIconButton Icon="@Icons.Material.Filled.NavigateNext" Size="Size.Small" Disabled="@(cur >= pages)" OnClick="@(() => Go(Page.Next))" aria-label="@L.T("Next page")" />
+                    <MudIconButton Icon="@Icons.Material.Filled.LastPage" Size="Size.Small" Disabled="@(cur >= pages)" OnClick="@(() => Go(Page.Last))" aria-label="@L.T("Last page")" />
+                </div>
+            }
+        }
+    </PagerContent>
+</MudDataGrid>
+
+@code {
+    /// Client data: all rows in memory (sort, filter, search and paging happen here).
+    [Parameter] public IEnumerable<T>? Items { get; set; }
+    /// Server data: one page at a time. Gets the grid state (page, size, sort, column filters) and the quick search text.
+    [Parameter] public Func<GridState<T>, string?, Task<GridData<T>>>? ServerData { get; set; }
+    [Parameter, EditorRequired] public List<DataCol<T>> Columns { get; set; } = [];
+    /// Remembers the chosen columns per page in the book; empty = only while the page is open.
+    [Parameter] public string? PageKey { get; set; }
+    /// Row click opens this (a card, Navigate). Ignored when the row has a detail panel.
+    [Parameter] public Func<T, string?>? RowHref { get; set; }
+    [Parameter] public EventCallback<T> OnRowClick { get; set; }
+    /// Row click opens a panel under the row: every column's value (ShowDetail) and/or this fragment.
+    [Parameter] public RenderFragment<T>? Detail { get; set; }
+    [Parameter] public bool ShowDetail { get; set; }
+    [Parameter] public Func<T, string?>? RowClass { get; set; }
+    /// Left part of the toolbar (totals, notes).
+    [Parameter] public RenderFragment? Toolbar { get; set; }
+    [Parameter] public bool Search { get; set; } = true;
+    [Parameter] public bool ColumnChooser { get; set; } = true;
+    /// Hides the whole toolbar (small lists inside cards).
+    [Parameter] public bool ShowToolbar { get; set; } = true;
+    [Parameter] public bool Sortable { get; set; } = true;
+    [Parameter] public bool Filterable { get; set; } = true;
+    [Parameter] public bool Groupable { get; set; }
+    /// Initial grouping (a column key).
+    [Parameter] public string? GroupBy { get; set; }
+    /// Footer row with the totals of Sum columns (client data only).
+    [Parameter] public bool Totals { get; set; } = true;
+    [Parameter] public bool Paging { get; set; } = true;
+    [Parameter] public int PageSize { get; set; } = 50;
+    /// Tallest the table gets before it scrolls inside ("none" = natural page flow, single scrollbar).
+    [Parameter] public string MaxHeight { get; set; } = "none";
+    [Parameter] public string Empty { get; set; } = L.T("No data");
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+
+    MudDataGrid<T>? _grid;
+    T? _openRow;
+
+    /// One detail panel at a time. (MudBlazor's ExpandSingleRow can't close the open row, so it is off
+    /// and this does the job: opening a row, by click or by its arrow, closes the one open before.)
+    async Task HierarchyToggled(MudBlazor.Utilities.DataGridHierarchyVisibilityToggledEventArgs<T> e)
+    {
+        var same = _openRow is { } cur && EqualityComparer<T>.Default.Equals(cur, e.Item);
+        if (!e.Expanded) { if (same) _openRow = default; return; }
+        if (same) return;
+        var prev = _openRow;
+        _openRow = e.Item;
+        if (prev != null && _grid != null) await _grid.ToggleHierarchyVisibilityAsync(prev);
+    }
+    IEnumerable<T>? _items;
+    string? _search;
+    string? _groupBy;
+    bool _groupSet;
+    int _rowsPerPage;
+    string _density = "compact";
+    bool _prefsLoaded;
+    T? _selectedRow;
+    HashSet<string>? _memCols;
+    static readonly int[] PageSizes = [25, 50, 100, 200];
+
+    bool Clickable => Detail != null || ShowDetail;
+    string DensityClass => _density switch { "compact" => "ll-dt-compact", "roomy" => "ll-dt-roomy", _ => "" };
+    bool HasActiveFilters => !string.IsNullOrWhiteSpace(_search) || _groupBy != null || (_grid?.FilterDefinitions.Count > 0);
+
+    protected override void OnParametersSet()
+    {
+        _items = Items;
+        if (_rowsPerPage == 0) _rowsPerPage = !Paging ? 100000 : PageSize;
+        if (!_groupSet) { _groupBy = GroupBy; _groupSet = true; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _prefsLoaded) return;
+        _prefsLoaded = true;
+        var changed = false;
+        try
+        {
+            var d = await JS.InvokeAsync<string?>("localStorage.getItem", "ll-grid-density");
+            if (d is "compact" or "normal" or "roomy" && d != _density)
+            {
+                _density = d;
+                changed = true;
+            }
+            if (!string.IsNullOrEmpty(PageKey))
+            {
+                var raw = await JS.InvokeAsync<string?>("localStorage.getItem", "ll-grid-cols:" + PageKey);
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    var keys = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                                  .Where(k => Columns.Any(c => c.Key == k)).ToHashSet();
+                    if (keys.Count > 0)
+                    {
+                        _memCols = keys;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        catch { /* prerender / JS unavailable */ }
+        if (changed) StateHasChanged();
+    }
+
+    async Task SetDensity(string d)
+    {
+        _density = d;
+        try { await JS.InvokeVoidAsync("localStorage.setItem", "ll-grid-density", d); } catch { }
+    }
+
+    async Task ClearAllFilters()
+    {
+        _search = null;
+        _groupBy = null;
+        if (_grid != null)
+        {
+            await _grid.ClearFiltersAsync();
+            if (ServerData != null) await _grid.ReloadServerData();
+            else _grid.NavigateTo(Page.First);
+        }
+    }
+
+    async Task ExportCsv()
+    {
+        var visibleCols = Columns.Where(c => Visible.Contains(c.Key)).ToList();
+        var rows = (_grid?.FilteredItems ?? _items ?? []).ToList();
+        var sb = new System.Text.StringBuilder();
+        static string Esc(string? s) => $"\"{(s ?? "").Replace("\"", "\"\"")}\"";
+        sb.AppendLine(string.Join(",", visibleCols.Select(c => Esc(c.Title))));
+        foreach (var r in rows)
+            sb.AppendLine(string.Join(",", visibleCols.Select(c => Esc(c.Text(r)))));
+        var name = $"{(string.IsNullOrWhiteSpace(PageKey) ? "export" : PageKey)}_{DateTime.Today:yyyyMMdd}.csv";
+        await JS.InvokeVoidAsync("llDownloadCsv", name, sb.ToString());
+    }
+
+    /// Rows after filters and search.
+    int Count() => _grid == null ? (_items?.Count() ?? 0) : _grid.GetFilteredItemsCount();
+
+    // ---------- columns ----------
+    HashSet<string> Visible =>
+        _memCols ?? Columns.Where(c => c.Default).Select(c => c.Key).ToHashSet();
+
+    void Save(HashSet<string> keys)
+    {
+        if (keys.Count == 0) return;
+        _memCols = keys;
+        if (string.IsNullOrEmpty(PageKey)) return;
+        var ordered = string.Join(",", Columns.Where(c => keys.Contains(c.Key)).Select(c => c.Key));
+        _ = JS.InvokeVoidAsync("localStorage.setItem", "ll-grid-cols:" + PageKey, ordered);
+    }
+
+    void ToggleCol(string key)
+    {
+        var v = new HashSet<string>(Visible);
+        if (!v.Remove(key)) v.Add(key);
+        Save(v);
+    }
+
+    void SetHidden(string key, bool hidden)
+    {
+        var v = new HashSet<string>(Visible);
+        if (hidden ? v.Remove(key) : v.Add(key)) Save(v);
+    }
+
+    void ResetCols()
+    {
+        _memCols = null;
+        if (string.IsNullOrEmpty(PageKey)) return;
+        _ = JS.InvokeVoidAsync("localStorage.removeItem", "ll-grid-cols:" + PageKey);
+    }
+
+    // ---------- grouping ----------
+    void SetGroup(string? key) => _groupBy = key;
+    void OnGrouping(string key, bool on)
+    {
+        if (on) _groupBy = key;
+        else if (_groupBy == key) _groupBy = null;
+    }
+
+    // ---------- detail panel ----------
+    RenderFragment<CellContext<T>> DetailRow => context => __builder =>
+    {
+        var row = context.Item;
+            <div class="ll-dt-detail">
+                @if (ShowDetail)
+                {
+                    <div class="ll-kv">
+                        @foreach (var c in Columns)
+                        {
+                            var t = c.Text(row);
+                            if (string.IsNullOrEmpty(t)) continue;
+                            <div><span class="k">@c.Title</span><span class="v">@CellOf(c, row)</span></div>
+                        }
+                    </div>
+                }
+                @if (Detail != null) { <div class="mt-1">@Detail(row)</div> }
+            </div>
+    };
+
+    // ---------- cells ----------
+    RenderFragment CellOf(DataCol<T> c, T row) => __builder =>
+    {
+        if (c.Cell != null)
+        {
+            <span>@c.Cell(row)</span>
+            return;
+        }
+        var text = c.Text(row);
+        var href = c.Href?.Invoke(row);
+        if (!string.IsNullOrEmpty(href) && text != "")
+        {
+            <a class="ll-dt-link" href="@href" title="@text" @onclick:stopPropagation="true">@text</a>
+        }
+        else
+        {
+            <span title="@(c.Kind == ColKind.Text && text.Length > 8 ? text : null)">@text</span>
+        }
+    };
+
+    /// Text cells are cut at the column's MaxWidth with "…" (a td ignores max-width, so the limit sits on a block inside).
+    RenderFragment Clip(DataCol<T> c, T row) => __builder =>
+    {
+        if (c.Kind == ColKind.Text) { <div class="ll-dt-clip" style="max-width:@(c.MaxWidth)px">@CellOf(c, row)</div> }
+        else { @CellOf(c, row) }
+    };
+
+    string CellCss(DataCol<T> c, T row)
+    {
+        var css = c.AlignRight ? "ll-dt-num" : "";
+        if (c.AlignRight && c.Text(row).StartsWith('-')) css += " ll-dt-neg";
+        if (c.CellClass?.Invoke(row) is { } x) css += " " + x;
+        return css;
+    }
+
+    string RowCss(T row, int _)
+    {
+        var css = RowClass?.Invoke(row) ?? "";
+        if (_selectedRow != null && EqualityComparer<T>.Default.Equals(_selectedRow, row))
+            css = string.IsNullOrEmpty(css) ? "ll-dt-selected" : css + " ll-dt-selected";
+        return css;
+    }
+
+    /// Group header: the value, the row count and the totals of the Sum columns.
+    RenderFragment<GroupDefinition<T>> GroupOf(DataCol<T> c) => g => __builder =>
+    {
+        var rows = g.Grouping.ToList();
+        var key = rows.Count > 0 ? c.Text(rows[0]) : "";
+        <span class="ll-dt-group"><b>@L.T("{0}: {1}", c.Title, key == "" ? L.T("(empty)") : key)</b><span class="n">@L.T("{0} rows", rows.Count)</span>
+            @foreach (var s in Columns.Where(x => x.Sum && Visible.Contains(x.Key)))
+            {
+                <span class="n">@s.Title <span class="ll-num">@s.TotalOf(rows)</span></span>
+            }
+        </span>
+    };
+
+    RenderFragment<FooterContext<T>> FooterOf(DataCol<T> c) => _ => __builder => { @TotalText(c) };
+
+    /// Footer: all rows after filters and search, not just this page.
+    string TotalText(DataCol<T> c) => c.TotalOf(_grid?.FilteredItems ?? _items ?? []);
+
+    AggregateDefinition<T> Total(DataCol<T> c) => new()
+    {
+        Type = AggregateType.Custom,
+        CustomAggregate = rows => c.TotalOf(rows)
+    };
+
+    // ---------- search, paging, rows ----------
+    bool QuickFilter(T row)
+    {
+        if (string.IsNullOrWhiteSpace(_search)) return true;
+        var s = _search.Trim();
+        return Columns.Any(c => c.Text(row).Contains(s, StringComparison.OrdinalIgnoreCase));
+    }
+
+    async Task OnSearch(string? v)
+    {
+        _search = v;
+        if (_grid == null) return;
+        if (ServerData != null) await _grid.ReloadServerData();
+        else _grid.NavigateTo(Page.First);
+    }
+
+    Task<GridData<T>> LoadServer(GridState<T> state, CancellationToken _) => ServerData!(state, _search);
+
+    async Task SetRowsPerPage(int n)
+    {
+        _rowsPerPage = n;
+        if (_grid != null) await _grid.SetRowsPerPageAsync(n);
+    }
+
+    Task Go(Page p)
+    {
+        _grid?.NavigateTo(p);
+        return Task.CompletedTask;
+    }
+
+    async Task RowClicked(DataGridRowClickEventArgs<T> e)
+    {
+        // BC list interaction: clicking a row selects/highlights it; only explicit document/account links open it.
+        _selectedRow = EqualityComparer<T>.Default.Equals(_selectedRow, e.Item) ? default : e.Item;
+        if (Detail != null || ShowDetail)
+        {
+            if (_grid != null) await _grid.ToggleHierarchyVisibilityAsync(e.Item);
+        }
+    }
+
+    /// Reloads server data (after the page's own filters change).
+    public Task ReloadAsync() => _grid?.ReloadServerData() ?? Task.CompletedTask;
+}
