@@ -1,0 +1,36 @@
+{
+  "name": "ledgerline-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@assistant-ui/react": "latest",
+    "@assistant-ui/react-lexical": "latest",
+    "@assistant-ui/react-streamdown": "latest",
+    "@fluentui/react-components": "^9.56.0",
+    "@fluentui/react-datepicker-compat": "^0.4.50",
+    "@fluentui/react-icons": "^2.0.270",
+    "@lexical/react": "^0.54.0",
+    "@streamdown/cjk": "latest",
+    "@tanstack/react-table": "^8.20.5",
+    "@ui5/webcomponents": "^2.5.0",
+    "@ui5/webcomponents-base": "^2.5.0",
+    "@ui5/webcomponents-fiori": "^2.5.0",
+    "@ui5/webcomponents-icons": "^2.5.0",
+    "@ui5/webcomponents-react": "^2.5.0",
+    "lexical": "^0.54.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^6.28.0",
+    "remark-breaks": "^4.0.0",
+    "streamdown": "latest"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11"
+  }
+}
