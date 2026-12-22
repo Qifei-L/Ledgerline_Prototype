@@ -42,11 +42,39 @@
     </MudTabPanel>
 </MudTabs>
 
+<MudDialog @bind-Visible="_deleteBookOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6" Style="font-weight:600;color:#B91C1C">@L.T("Delete Accounting Book")</MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (_deleteTarget != null)
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">
+                @L.T("This will permanently drop PostgreSQL schema") <code>@_deleteTarget.SchemaName</code> @L.T("and all accounting data in") <b>@_deleteTarget.Name</b>.
+            </MudText>
+            <MudTextField @bind-Value="_deleteConfirmSlug"
+                          Label="@L.T("Type book slug '{0}' to confirm", _deleteTarget.Slug)"
+                          Margin="Margin.Dense" Variant="Variant.Outlined" Immediate="true" />
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _deleteBookOpen = false)" Disabled="_busy">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" DropShadow="false"
+                   Disabled="@(_busy || _deleteTarget == null || !string.Equals(_deleteConfirmSlug.Trim(), _deleteTarget.Slug, StringComparison.OrdinalIgnoreCase))"
+                   OnClick="ConfirmDeleteBookAsync">
+            @L.T("Delete Book")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     List<IamBook> _books = [];
     List<IamUser> _users = [];
     List<AuthAuditEntry> _audits = [];
     bool _busy;
+    bool _deleteBookOpen;
+    IamBook? _deleteTarget;
+    string _deleteConfirmSlug = "";
 
     string _bookSlug = "", _bookName = "", _bookLcy = "USD", _bookCountry = "KH";
     string _userEmail = "", _userName = "", _userPass = "";
@@ -60,7 +88,7 @@
         DataCol<IamBook>.Text("name", L.T("Name"), b => b.Name, MinWidth: 180),
         DataCol<IamBook>.Text("ccy", L.T("Currency"), b => b.BaseCurrency, MinWidth: 76),
         DataCol<IamBook>.Text("country", L.T("Country"), b => b.CountryCode, MinWidth: 76),
-        DataCol<IamBook>.Text("act", "", b => "", MinWidth: 80, Sortable: false, Filterable: false, Cell: BookActionCell),
+        DataCol<IamBook>.Text("act", "", b => "", MinWidth: 150, Sortable: false, Filterable: false, Cell: BookActionCell),
     ];
     List<DataCol<IamBook>>? _bookCols;
 
@@ -85,10 +113,19 @@
 
     RenderFragment BookActionCell(IamBook b) => __builder =>
     {
-        <MudButton Size="Size.Small" Variant="@(Session.Caller?.BookId == b.Id ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" DropShadow="false"
-                   Style="min-width:0;padding:1px 8px;font-size:11.5px" OnClick="@(() => Session.SwitchBookAsync(b.Id))">
-            @(Session.Caller?.BookId == b.Id ? L.T("Active") : L.T("Open"))
-        </MudButton>
+        <div style="display:inline-flex;gap:6px;align-items:center">
+            <MudButton Size="Size.Small" Variant="@(Session.Caller?.BookId == b.Id ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" DropShadow="false"
+                       Style="min-width:0;padding:1px 8px;font-size:11.5px" OnClick="@(() => Session.SwitchBookAsync(b.Id))">
+                @(Session.Caller?.BookId == b.Id ? L.T("Active") : L.T("Open"))
+            </MudButton>
+            @if (Session.Caller?.IsOrgAdmin == true && _books.Count > 1)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" DropShadow="false"
+                           Style="min-width:0;padding:1px 8px;font-size:11.5px" OnClick="@(() => OpenDeleteBookDialog(b))">
+                    @L.T("Delete")
+                </MudButton>
+            }
+        </div>
     };
 
     RenderFragment UserGrantCell(IamUser u) => __builder =>
@@ -106,6 +143,37 @@
         if (Session.Caller.IsOrgAdmin)
             _users = (await Iam.ListUsersAsync(Session.Caller)).ToList();
         _audits = (await Iam.ListAuthAuditsAsync(100)).ToList();
+    }
+
+    void OpenDeleteBookDialog(IamBook b)
+    {
+        _deleteTarget = b;
+        _deleteConfirmSlug = "";
+        _deleteBookOpen = true;
+    }
+
+    async Task ConfirmDeleteBookAsync()
+    {
+        if (Session.Caller == null || _deleteTarget == null) return;
+        _busy = true;
+        try
+        {
+            var target = _deleteTarget;
+            var needSwitch = Session.Caller.BookId == target.Id;
+            var fallback = _books.FirstOrDefault(x => x.Id != target.Id);
+            if (needSwitch && fallback != null)
+                await Session.SwitchBookAsync(fallback.Id);
+
+            await Iam.DeleteBookAsync(Session.Caller, target.Id, _deleteConfirmSlug);
+            await Session.RefreshBooksAsync();
+            _deleteBookOpen = false;
+            _deleteTarget = null;
+            _deleteConfirmSlug = "";
+            await LoadAsync();
+            Snackbar.Add($"Deleted book '{target.Name}' ({target.SchemaName}).", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
     }
 
     async Task CreateBook()

@@ -2364,3 +2364,24 @@
     opacity: 1;
     transform: translateX(2px);
 }
+
+/* Client-side zero-latency shell menu & launcher visibility */
+.bc-mod-item > .bc-mod-dropdown {
+    display: none;
+}
+.bc-mod-item.is-open > .bc-mod-dropdown {
+    display: flex;
+}
+.bc-mod-item.is-open > .bc-mod-btn {
+    background: #F3F2F1;
+    color: #1C1917;
+}
+.ll-launcher-wrap > .ll-launcher-pop {
+    display: none;
+}
+.ll-launcher-wrap.is-open > .ll-launcher-pop {
+    display: block;
+}
+.ll-launcher-wrap.is-open > .bc-util-btn {
+    background: rgba(255, 255, 255, 0.22);
+}
