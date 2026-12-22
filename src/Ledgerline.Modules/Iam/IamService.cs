@@ -540,6 +540,42 @@ public sealed class IamService(
         return new SignedInUser(user.Id, user.Email, user.DisplayName, user.IsOrgAdmin, user.PreferredLanguage, user.LastBookId, books, user.UserNo, user.SystemId);
     }
 
+    public async Task DeleteBookAsync(CallerContext caller, int bookId, string confirmSlug, CancellationToken ct = default)
+    {
+        if (!caller.IsOrgAdmin)
+            throw new PermissionDeniedDomainException("Only organization administrators can delete accounting books.");
+
+        await using var db = factory.CreateManagementDb();
+        var totalBooks = await db.Books.CountAsync(ct);
+        if (totalBooks <= 1)
+            throw new ValidationDomainException("Cannot delete the last remaining accounting book. Create a new book first.");
+
+        var book = await db.Books.FirstOrDefaultAsync(b => b.Id == bookId, ct)
+            ?? throw new NotFoundDomainException($"Book #{bookId} was not found.");
+
+        if (!string.Equals(book.Slug, (confirmSlug ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new ValidationDomainException($"Confirmation slug does not match '{book.Slug}'.");
+
+        var safeSchema = PostgresBookContextFactory.ValidateSchemaName(book.SchemaName);
+        var memberships = await db.Memberships.Where(m => m.BookId == bookId).ToListAsync(ct);
+        db.Memberships.RemoveRange(memberships);
+
+        var usersWithLastBook = await db.Users.Where(u => u.LastBookId == bookId).ToListAsync(ct);
+        foreach (var u in usersWithLastBook)
+            u.LastBookId = null;
+
+        db.Books.Remove(book);
+        db.AuthAudits.Add(new AuthAuditEntry
+        {
+            ActorEmail = caller.Email,
+            Action = "delete_book",
+            Detail = $"Deleted book '{book.Name}' (slug={book.Slug}, schema={safeSchema})"
+        });
+        await db.SaveChangesAsync(ct);
+
+        await db.Database.ExecuteSqlRawAsync($"DROP SCHEMA IF EXISTS \"{safeSchema}\" CASCADE;", ct);
+    }
+
     private static async Task<List<UserBookSummary>> ListUserBooksInternalAsync(ManagementDbContext db, IamUser user, CancellationToken ct)
     {
         if (user.IsOrgAdmin)

@@ -34,7 +34,8 @@ public sealed record UpdateGlAccountRequest(
     string? SourceCurrencyCode,
     int Indentation,
     string? Totaling,
-    int ExpectedVersion);
+    int ExpectedVersion,
+    string? NewCode = null);
 
 public sealed record SaveCurrencyRequest(
     string Code,
@@ -132,6 +133,20 @@ public sealed class GlAccountService(IBookContextFactory factory)
             if (acct.AccountType == AccountType.Posting && req.AccountType != AccountType.Posting &&
                 await db.GlEntries.AnyAsync(e => e.AccountId == id, ct))
                 throw new ValidationDomainException($"Account '{acct.Code}' has posted entries and must remain a Posting account.");
+
+            if (!string.IsNullOrWhiteSpace(req.NewCode))
+            {
+                var normalizedNewCode = CodeNormalizer.NormalizeCode(req.NewCode, "account_code");
+                if (!string.Equals(normalizedNewCode, acct.Code, StringComparison.Ordinal))
+                {
+                    if (await db.GlEntries.AnyAsync(e => e.AccountId == id, ct))
+                        throw new ConflictDomainException($"Account '{acct.Code}' has posted G/L entries; its account number cannot be changed.");
+                    if (await db.GlAccounts.AnyAsync(x => x.Code == normalizedNewCode && x.Id != id, ct))
+                        throw new ConflictDomainException($"G/L Account '{normalizedNewCode}' already exists.");
+                    FoundationService.RecordDiff(db, "gl_account", acct.Code, "code", acct.Code, normalizedNewCode, caller.Email);
+                    acct.Code = normalizedNewCode;
+                }
+            }
 
             FoundationService.RecordDiff(db, "gl_account", acct.Code, "name", acct.Name, req.Name.Trim(), caller.Email);
             FoundationService.RecordDiff(db, "gl_account", acct.Code, "direct_posting", acct.DirectPosting.ToString(), req.DirectPosting.ToString(), caller.Email);

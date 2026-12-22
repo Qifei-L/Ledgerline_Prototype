@@ -38,7 +38,7 @@
     </TitleContent>
     <DialogContent>
         <MudGrid Spacing="2">
-            <MudItem xs="4"><MudTextField @bind-Value="_code" Label="@L.T("No.")" Disabled="@(_editId != 0)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+            <MudItem xs="4"><MudTextField @bind-Value="_code" Label="@L.T("No.")" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
             <MudItem xs="8"><MudTextField @bind-Value="_name" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
             <MudItem xs="4">
                 <MudSelect T="AccountType" @bind-Value="_type" Label="@L.T("Account Type")" Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -178,7 +178,7 @@
             if (_editId == 0)
                 await AccountSvc.CreateAccountAsync(Session.Caller, new CreateGlAccountRequest(_code, _name, _type, _ib, _cat, _direct, _blocked, _dc));
             else
-                await AccountSvc.UpdateAccountAsync(Session.Caller, _editId, new UpdateGlAccountRequest(_name, _type, _ib, _cat, _direct, _blocked, _dc, SourceCurrencyPosting.Any, null, 0, null, _editVersion));
+                await AccountSvc.UpdateAccountAsync(Session.Caller, _editId, new UpdateGlAccountRequest(_name, _type, _ib, _cat, _direct, _blocked, _dc, SourceCurrencyPosting.Any, null, 0, null, _editVersion, _code));
             _editing = false;
             await LoadAsync();
             Snackbar.Add("Account saved.", Severity.Success);

@@ -32,46 +32,42 @@ else if (Session.Caller is { } caller && Session.User is { } user)
             <div class="bc-util-left">
                 <div class="ll-launcher-wrap">
                     <button type="button"
-                            class="bc-util-btn @(_launcherOpen ? "active" : "")"
+                            class="bc-util-btn"
                             title="@L.T("Explore All Modules")"
                             aria-label="@L.T("Explore All Modules")"
-                            @onclick="ToggleLauncher">
+                            aria-expanded="false"
+                            data-bc-launcher-toggle="true">
                         <MudIcon Icon="@Icons.Material.Outlined.Apps" Size="Size.Small" />
                     </button>
-                    @if (_launcherOpen)
-                    {
-                        <div class="ll-launcher-backdrop" @onclick="CloseAllMenus"></div>
-                        <div class="ll-launcher-pop bc-explore-pop">
-                            <div class="ll-launcher-head">
-                                <a href="/" class="ll-launcher-home" @onclick="CloseAllMenus">
-                                    <MudIcon Icon="@Icons.Material.Outlined.Home" Size="Size.Small" />
-                                    <span>@L.T("Role Center Home")</span>
-                                </a>
-                                <a href="/gl/vouchers/new" class="ll-launcher-quick" @onclick="CloseAllMenus">
-                                    <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" />
-                                    <span>@L.T("New Voucher")</span>
-                                </a>
-                            </div>
-                            <div class="ll-launcher-grid">
-                                @foreach (var mod in NavReg.Modules)
-                                {
-                                    var pages = NavReg.PagesInModule(mod.Key, user.IsOrgAdmin).ToList();
-                                    <div class="ll-launcher-col">
-                                        <div class="ll-launcher-mod">@L.T(mod.Title)</div>
-                                        @foreach (var item in pages)
-                                        {
-                                            <a href="@item.Path"
-                                               class="ll-launcher-item @(currentPage?.Key == item.Key ? "active" : "")"
-                                               @onclick="CloseAllMenus">
-                                                <MudIcon Icon="@item.Icon" Size="Size.Small" Class="ll-w1-link-ico" />
-                                                <span>@L.T(item.Title)</span>
-                                            </a>
-                                        }
-                                    </div>
-                                }
-                            </div>
+                    <div class="ll-launcher-pop bc-explore-pop">
+                        <div class="ll-launcher-head">
+                            <a href="/" class="ll-launcher-home">
+                                <MudIcon Icon="@Icons.Material.Outlined.Home" Size="Size.Small" />
+                                <span>@L.T("Role Center Home")</span>
+                            </a>
+                            <a href="/gl/vouchers/new" class="ll-launcher-quick">
+                                <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" />
+                                <span>@L.T("New Voucher")</span>
+                            </a>
                         </div>
-                    }
+                        <div class="ll-launcher-grid">
+                            @foreach (var mod in NavReg.Modules)
+                            {
+                                var pages = NavReg.PagesInModule(mod.Key, user.IsOrgAdmin).ToList();
+                                <div class="ll-launcher-col">
+                                    <div class="ll-launcher-mod">@L.T(mod.Title)</div>
+                                    @foreach (var item in pages)
+                                    {
+                                        <a href="@item.Path"
+                                           class="ll-launcher-item @(currentPage?.Key == item.Key ? "active" : "")">
+                                            <MudIcon Icon="@item.Icon" Size="Size.Small" Class="ll-w1-link-ico" />
+                                            <span>@L.T(item.Title)</span>
+                                        </a>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
                 </div>
 
                 <a href="/" class="bc-brand" @onclick="CloseAllMenus">
@@ -205,40 +201,35 @@ else if (Session.Caller is { } caller && Session.User is { } user)
             <div class="bc-mod-strip">
                 @foreach (var mod in NavReg.Modules)
                 {
-                    var isModOpen = _openModKey == mod.Key;
                     var isModActive = activeModKey == mod.Key;
                     var modPages = NavReg.PagesInModule(mod.Key, user.IsOrgAdmin, workspaceOnly: true).ToList();
                     var groups = modPages.GroupBy(p => p.GroupKey).ToList();
 
                     <div class="bc-mod-item">
                         <button type="button"
-                                class="bc-mod-btn @(isModActive ? "active" : "") @(isModOpen ? "open" : "")"
-                                @onclick="@(() => ToggleModuleMenu(mod.Key))">
+                                class="bc-mod-btn @(isModActive ? "active" : "")"
+                                aria-expanded="false"
+                                data-bc-mod-toggle="@mod.Key">
                             <span>@L.T(mod.Title)</span>
                             <MudIcon Icon="@Icons.Material.Outlined.KeyboardArrowDown" Size="Size.Small" Class="bc-caret" />
                         </button>
 
-                        @if (isModOpen)
-                        {
-                            <div class="bc-menu-backdrop" @onclick="CloseAllMenus"></div>
-                            <div class="bc-mod-dropdown @(groups.Count > 1 ? "multi-col" : "")">
-                                @foreach (var grp in groups)
-                                {
-                                    <div class="bc-dd-group">
-                                        <div class="bc-dd-group-title">@L.T(grp.Key)</div>
-                                        @foreach (var item in grp)
-                                        {
-                                            <a href="@item.Path"
-                                               class="bc-dd-link @(currentPage?.Key == item.Key ? "active" : "")"
-                                               @onclick="CloseAllMenus">
-                                                <MudIcon Icon="@item.Icon" Size="Size.Small" Class="bc-dd-ico" />
-                                                <span>@L.T(item.Title)</span>
-                                            </a>
-                                        }
-                                    </div>
-                                }
-                            </div>
-                        }
+                        <div class="bc-mod-dropdown @(groups.Count > 1 ? "multi-col" : "")">
+                            @foreach (var grp in groups)
+                            {
+                                <div class="bc-dd-group">
+                                    <div class="bc-dd-group-title">@L.T(grp.Key)</div>
+                                    @foreach (var item in grp)
+                                    {
+                                        <a href="@item.Path"
+                                           class="bc-dd-link @(currentPage?.Key == item.Key ? "active" : "")">
+                                            <MudIcon Icon="@item.Icon" Size="Size.Small" Class="bc-dd-ico" />
+                                            <span>@L.T(item.Title)</span>
+                                        </a>
+                                    }
+                                </div>
+                            }
+                        </div>
                     </div>
                 }
             </div>
@@ -255,7 +246,7 @@ else if (Session.Caller is { } caller && Session.User is { } user)
         </nav>
         @* ── WORKSPACE BODY ── *@
         <main class="bc-main-shell">
-            <CascadingValue Value="@(new PageContextMeta(caller.BaseCurrency, caller.BookSchema, _lockDate, caller.ReadOnly))">
+            <CascadingValue Value="@GetPageContextMeta(caller)">
                 <div class="ll-w1-workspace">
                     <div class="ll-w1-canvas">
                         <div class="ll-w1-sheet @(IsDocStage(CurrentPath) ? "ll-w1-sheet-doc" : "ll-w1-sheet-list")">
@@ -289,9 +280,20 @@ else if (Session.Caller is { } caller && Session.User is { } user)
 @code {
     bool _checking = true;
     bool _aiOpen;
-    bool _launcherOpen;
-    string? _openModKey;
     DateOnly? _lockDate;
+    PageContextMeta? _cachedMeta;
+
+    PageContextMeta GetPageContextMeta(CallerContext caller)
+    {
+        if (_cachedMeta is { } m
+            && m.BaseCurrency == caller.BaseCurrency
+            && m.BookSchema == caller.BookSchema
+            && m.LockDate == _lockDate
+            && m.ReadOnly == caller.ReadOnly)
+            return m;
+        _cachedMeta = new PageContextMeta(caller.BaseCurrency, caller.BookSchema, _lockDate, caller.ReadOnly);
+        return _cachedMeta;
+    }
     int _loadedSetupBookId;
     readonly List<string> _recentKeys = [];
     List<Ledgerline.Modules.Foundation.UserNotification> _notifs = [];
@@ -373,23 +375,7 @@ else if (Session.Caller is { } caller && Session.User is { } user)
         || path.Equals("/gl/close", StringComparison.OrdinalIgnoreCase)
         || path.Equals("/console", StringComparison.OrdinalIgnoreCase);
 
-    void ToggleLauncher()
-    {
-        _openModKey = null;
-        _launcherOpen = !_launcherOpen;
-    }
-
-    void ToggleModuleMenu(string modKey)
-    {
-        _launcherOpen = false;
-        _openModKey = _openModKey == modKey ? null : modKey;
-    }
-
-    void CloseAllMenus()
-    {
-        _launcherOpen = false;
-        _openModKey = null;
-    }
+    void CloseAllMenus() { }
 
     protected override async Task OnInitializedAsync()
     {
