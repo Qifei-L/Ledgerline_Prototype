@@ -1,0 +1,128 @@
+@page "/"
+@inject SessionState Session
+@inject NavRegistry NavReg
+@inject VoucherService VoucherSvc
+@inject GlAccountService AccountSvc
+@inject GlReportService ReportSvc
+
+<PageTitle>@L.T("Home") · @(Session.Caller?.BookName ?? "Ledgerline")</PageTitle>
+
+<div class="ll-rc-shell ll-rc-shell-catalog">
+    <ActionBar Title="@(Session.Caller?.BookName ?? L.T("Home"))" ShowBack="false">
+        <a href="/gl/vouchers/new" class="ll-cmd-btn ll-cmd-primary">
+            <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("New Voucher")</span>
+        </a>
+        <span class="ll-cmd-sep" aria-hidden="true"></span>
+        <a href="/gl/vouchers" class="ll-cmd-btn">
+            <MudIcon Icon="@Icons.Material.Outlined.Description" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("Journal Vouchers")</span>
+        </a>
+        <a href="/gl/coa" class="ll-cmd-btn">
+            <MudIcon Icon="@Icons.Material.Outlined.AccountTree" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("Chart of Accounts")</span>
+        </a>
+        <a href="/gl/reports/trial-balance" class="ll-cmd-btn">
+            <MudIcon Icon="@Icons.Material.Outlined.Balance" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("Trial Balance")</span>
+        </a>
+        <a href="/gl/reports/statements" class="ll-cmd-btn">
+            <MudIcon Icon="@Icons.Material.Outlined.Summarize" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("Statements")</span>
+        </a>
+    </ActionBar>
+
+    <div class="ll-rc-catalog">
+        @* BC Role Center Activities (Cue Tiles) *@
+        <div class="ll-rc-sec" style="margin-top:0">@L.T("Activities")</div>
+        <div class="ll-rc-cues">
+            <a href="/gl/vouchers" class="ll-rc-cue">
+                <div class="ll-rc-cue-bar" style="background:var(--ll-warn)"></div>
+                <div class="ll-rc-cue-val">@_draftCount</div>
+                <div class="ll-rc-cue-lbl">@L.T("Open Draft Vouchers")</div>
+            </a>
+            <a href="/gl/vouchers" class="ll-rc-cue">
+                <div class="ll-rc-cue-bar" style="background:#00858A"></div>
+                <div class="ll-rc-cue-val">@_postedCount</div>
+                <div class="ll-rc-cue-lbl">@L.T("Posted Vouchers")</div>
+            </a>
+            <a href="/gl/coa" class="ll-rc-cue">
+                <div class="ll-rc-cue-bar" style="background:var(--ll-accent)"></div>
+                <div class="ll-rc-cue-val">@_accountCount</div>
+                <div class="ll-rc-cue-lbl">@L.T("G/L Accounts")</div>
+            </a>
+            <a href="/gl/entries" class="ll-rc-cue">
+                <div class="ll-rc-cue-bar" style="background:#44403C"></div>
+                <div class="ll-rc-cue-val">@_entryCount</div>
+                <div class="ll-rc-cue-lbl">@L.T("G/L Entries")</div>
+            </a>
+        </div>
+
+        @* Grouped Module Directory (scales cleanly to 15+ ERP modules) *@
+        <div class="ll-rc-sec">@L.T("Workspace")</div>
+        <div class="ll-rc-modules">
+            @foreach (var mod in NavReg.Modules)
+            {
+                var pages = NavReg.PagesInModule(mod.Key, Session.User?.IsOrgAdmin == true, workspaceOnly: true).ToList();
+                <section class="ll-rc-mod">
+                    <div class="ll-rc-mod-title">@L.T(mod.Title)</div>
+                    <div class="ll-rc-mod-list">
+                        @foreach (var item in pages)
+                        {
+                            <a href="@item.Path" class="ll-rc-link">
+                                <MudIcon Icon="@item.Icon" Size="Size.Small" Class="ll-rc-link-ico" />
+                                <span>@L.T(item.Title)</span>
+                                <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" Class="ll-rc-link-arr" />
+                            </a>
+                        }
+                    </div>
+                </section>
+            }
+        </div>
+
+        @if (_recentVouchers.Count > 0)
+        {
+            <div class="ll-rc-sec" style="display:flex;align-items:center;justify-content:space-between">
+                <span>@L.T("Recent Vouchers")</span>
+                <a href="/gl/vouchers" style="font-size:12px;color:var(--ll-accent);text-decoration:none;font-weight:500">@L.T("View all") →</a>
+            </div>
+            <DataTable T="JournalVoucher" Items="_recentVouchers" Columns="RecentCols" ShowToolbar="false" Paging="false" Totals="false" Sortable="false" Filterable="false" />
+        }
+    </div>
+</div>
+
+@code {
+    int _draftCount, _postedCount, _accountCount, _entryCount;
+    List<JournalVoucher> _recentVouchers = [];
+
+    List<DataCol<JournalVoucher>> RecentCols => _cols ??=
+    [
+        DataCol<JournalVoucher>.Text("no", L.T("No."), v => v.VoucherNo, MinWidth: 100, Href: v => $"/gl/vouchers/{v.Id}"),
+        DataCol<JournalVoucher>.Date("date", L.T("Posting Date"), v => v.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 96),
+        DataCol<JournalVoucher>.Text("status", L.T("Status"), v => v.Status.ToString(), MinWidth: 80, Cell: StatusCell),
+        DataCol<JournalVoucher>.Text("desc", L.T("Description"), v => v.Description, MinWidth: 200, MaxWidth: 360),
+        DataCol<JournalVoucher>.Money("total", L.T("Total Debit"), v => v.Lines.Where(l => l.Amount > 0).Sum(l => l.Amount), MinWidth: 110, Sum: false),
+    ];
+    List<DataCol<JournalVoucher>>? _cols;
+
+    RenderFragment StatusCell(JournalVoucher v) => __builder =>
+    {
+        <span class="ll-count-tag @(v.Status == DocumentStatus.Draft ? "open" : "")">@v.Status</span>
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Caller == null) return;
+        var c = Session.Caller;
+        var vouchers = await VoucherSvc.ListVouchersAsync(c);
+        _draftCount = vouchers.Count(v => v.Status == DocumentStatus.Draft);
+        _postedCount = vouchers.Count(v => v.Status == DocumentStatus.Posted);
+        _recentVouchers = vouchers.Take(5).ToList();
+
+        var accounts = await AccountSvc.ListAccountsAsync(c);
+        _accountCount = accounts.Count;
+
+        var entries = await ReportSvc.ListEntriesAsync(c, new GlEntryFilter(null, null, null, null, null, false));
+        _entryCount = entries.Count;
+    }
+}

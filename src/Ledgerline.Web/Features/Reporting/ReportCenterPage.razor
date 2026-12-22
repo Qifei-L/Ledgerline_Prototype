@@ -1,0 +1,814 @@
+@page "/reports"
+@page "/reports/center"
+@page "/reports/center/{ReportKey}"
+@using System.Text
+@using Ledgerline.Modules.Gl
+@using Ledgerline.Modules.Reporting
+@inject SessionState Session
+@inject ReportingService ReportSvc
+@inject GlReportService GlReportSvc
+@inject ExtendedSqlReportingService ExtReportSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject IJSRuntime Js
+
+<PageTitle>@(_view == ViewMode.Preview ? L.T(ActiveReport.Title) : _view == ViewMode.Inbox ? L.T("Report Inbox") : L.T("Report Center"))</PageTitle>
+
+<div class="ll-rc-shell @(_view == ViewMode.Preview ? "ll-rc-shell-preview" : "ll-rc-shell-catalog")">
+    @if (_view == ViewMode.Catalog)
+    {
+        <div class="ll-no-print">
+            <ActionBar Title="@L.T("Report Center")" ShowBack="true" BackHref="/">
+                <ChildContent>
+                    <div class="ll-rc-search-wrap">
+                        <MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" Class="ll-rc-search-ico" />
+                        <input type="search"
+                               class="ll-rc-search-input"
+                               placeholder="@L.T("Search reports, codes, or topics...")"
+                               @bind="_search"
+                               @bind:event="oninput" />
+                    </div>
+                    <button type="button"
+                            class="ll-cmd-btn @(_favoritesOnly ? "ll-cmd-active" : "")"
+                            @onclick="@(() => _favoritesOnly = !_favoritesOnly)">
+                        <MudIcon Icon="@(_favoritesOnly ? Icons.Material.Filled.Star : Icons.Material.Outlined.StarBorder)" Size="Size.Small" />
+                        <span>@L.T("Favorites")</span>
+                    </button>
+                    <button type="button"
+                            class="ll-cmd-btn"
+                            @onclick="@(() => _view = ViewMode.Inbox)">
+                        <MudIcon Icon="@Icons.Material.Outlined.Inbox" Size="Size.Small" />
+                        <span>@L.T("Report Inbox") (@_inbox.Count)</span>
+                    </button>
+                </ChildContent>
+                <RightContent>
+                    <div class="ll-rc-quick-links">
+                        <a href="/reporting/custom" class="ll-rc-ext-link">@L.T("Custom Designer")</a>
+                        <a href="/reporting/datasets" class="ll-rc-ext-link">@L.T("SQL Datasets")</a>
+                        <a href="/gl/analysis/reports" class="ll-rc-ext-link">@L.T("G/L Analysis")</a>
+                    </div>
+                </RightContent>
+            </ActionBar>
+        </div>
+
+        <div class="ll-rc-catalog">
+            @{
+                var anyMatch = false;
+            }
+            <div class="ll-rc-panels">
+                @foreach (var cat in Categories)
+                {
+                    var items = FilteredReports(cat.Key).ToList();
+                    if (items.Count == 0) continue;
+                    anyMatch = true;
+
+                    <section class="ll-rc-panel" data-category="@cat.Key">
+                        <header class="ll-rc-panel-head">
+                            <span class="ll-rc-panel-title">@L.T(cat.Title)</span>
+                            <span class="ll-rc-panel-count">@items.Count</span>
+                        </header>
+
+                        <ul class="ll-rc-rows">
+                            @foreach (var r in items)
+                            {
+                                var fav = _favorites.Contains(r.Key);
+                                <li class="ll-rc-row">
+                                    <button type="button"
+                                            class="ll-rc-fav-btn @(fav ? "fav" : "")"
+                                            title="@L.T("Toggle favorite")"
+                                            @onclick="@(() => ToggleFavorite(r.Key))">
+                                        <MudIcon Icon="@(fav ? Icons.Material.Filled.Star : Icons.Material.Outlined.StarBorder)" Size="Size.Small" />
+                                    </button>
+                                    <button type="button"
+                                            class="ll-rc-row-btn"
+                                            title="@L.T(r.Description)"
+                                            @onclick="@(() => OpenReportAsync(r.Key))">
+                                        <span class="ll-rc-row-name">@L.T(r.Title)</span>
+                                        <span class="ll-rc-row-code">@r.StandardCode</span>
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                    </section>
+                }
+            </div>
+
+            @if (!anyMatch)
+            {
+                <div class="ll-rc-empty-inbox">
+                    <MudIcon Icon="@Icons.Material.Outlined.SearchOff" Size="Size.Large" />
+                    <p>@L.T("No reports match your current filter.")</p>
+                </div>
+            }
+        </div>
+    }
+    else if (_view == ViewMode.Preview)
+    {
+        <div class="ll-rc-preview-chrome ll-no-print">
+            <ActionBar Title="@L.T(ActiveReport.Title)" ShowBack="false">
+                <ChildContent>
+                    <button type="button" class="ll-cmd-btn" @onclick="BackToCatalog">
+                        <MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" />
+                        <span>@L.T("All Reports")</span>
+                    </button>
+                    <select class="ll-rc-switcher" value="@_activeKey" @onchange="OnQuickSwitchAsync" aria-label="@L.T("Switch report")">
+                        @foreach (var cat in Categories)
+                        {
+                            <optgroup label="@L.T(cat.Title)">
+                                @foreach (var r in Catalog.Where(x => x.Category == cat.Key))
+                                {
+                                    <option value="@r.Key">@L.T(r.Title) (@r.StandardCode)</option>
+                                }
+                            </optgroup>
+                        }
+                    </select>
+                    <button type="button" class="ll-cmd-btn ll-cmd-primary" disabled="@_busy" @onclick="RunActiveReportAsync">
+                        <MudIcon Icon="@Icons.Material.Outlined.PlayArrow" Size="Size.Small" />
+                        <span>@(_busy ? L.T("Running...") : L.T("Run Report"))</span>
+                    </button>
+                    <button type="button" class="ll-cmd-btn" disabled="@(_paperDoc == null)" @onclick="PrintAsync">
+                        <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" />
+                        <span>@L.T("Print / PDF")</span>
+                    </button>
+                    <button type="button" class="ll-cmd-btn" disabled="@(_paperDoc == null)" @onclick="ExportCsvAsync">
+                        <MudIcon Icon="@Icons.Material.Outlined.Download" Size="Size.Small" />
+                        <span>@L.T("Export CSV")</span>
+                    </button>
+                    @if (!string.IsNullOrEmpty(ActiveReport.LegacyHref))
+                    {
+                        <a href="@ActiveReport.LegacyHref" class="ll-cmd-btn">
+                            <MudIcon Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" />
+                            <span>@L.T("Full View")</span>
+                        </a>
+                    }
+                </ChildContent>
+                <RightContent>
+                    <span class="ll-rc-badge">@ActiveReport.StandardCode</span>
+                    <button type="button"
+                            class="ll-rc-fav-btn @(_favorites.Contains(_activeKey) ? "fav" : "")"
+                            title="@L.T("Toggle favorite")"
+                            @onclick="@(() => ToggleFavorite(_activeKey))">
+                        <MudIcon Icon="@(_favorites.Contains(_activeKey) ? Icons.Material.Filled.Star : Icons.Material.Outlined.StarBorder)" Size="Size.Small" />
+                    </button>
+                </RightContent>
+            </ActionBar>
+
+            @if (ActiveReport.ParamMode != ParamMode.None)
+            {
+                <div class="ll-rc-params">
+                    @if (ActiveReport.ParamMode is ParamMode.AsOf or ParamMode.AsOfBook or ParamMode.AsOfSubledger)
+                    {
+                        <DateField Value="_asOf" ValueChanged="@(d => _asOf = d ?? DateTime.Today)" Label="@L.T("As of Date")" Width="150px" />
+                    }
+                    @if (ActiveReport.ParamMode is ParamMode.DateRange or ParamMode.DateRangeBudgetDim)
+                    {
+                        <DateField Value="_from" ValueChanged="@(d => _from = d)" Label="@L.T("From Date")" Width="150px" />
+                        <DateField Value="_to" ValueChanged="@(d => _to = d)" Label="@L.T("To Date")" Width="150px" />
+                    }
+                    @if (ActiveReport.ParamMode is ParamMode.ProjectedFa)
+                    {
+                        <DateField Value="_asOf" ValueChanged="@(d => _asOf = d ?? DateTime.Today)" Label="@L.T("As of Date")" Width="150px" />
+                        <DateField Value="_projectTo" ValueChanged="@(d => _projectTo = d ?? DateTime.Today.AddYears(1))" Label="@L.T("Project To")" Width="150px" />
+                        <div class="ll-rc-field">
+                            <label class="ll-rc-field-lbl">@L.T("Depreciation Book")</label>
+                            <input type="text" class="ll-rc-input" @bind="_bookCode" />
+                        </div>
+                    }
+                    @if (ActiveReport.ParamMode == ParamMode.AsOfBook)
+                    {
+                        <div class="ll-rc-field">
+                            <label class="ll-rc-field-lbl">@L.T("Depreciation Book")</label>
+                            <input type="text" class="ll-rc-input" @bind="_bookCode" />
+                        </div>
+                    }
+                    @if (ActiveReport.ParamMode == ParamMode.AsOfSubledger)
+                    {
+                        <div class="ll-rc-field">
+                            <label class="ll-rc-field-lbl">@L.T("Subledger")</label>
+                            <select class="ll-rc-input" @bind="_subledger">
+                                <option value="AR">AR (Customers)</option>
+                                <option value="AP">AP (Vendors)</option>
+                                <option value="ALL">ALL (AR + AP)</option>
+                            </select>
+                        </div>
+                    }
+                    @if (ActiveReport.ParamMode == ParamMode.DateRangeBudgetDim)
+                    {
+                        <div class="ll-rc-field">
+                            <label class="ll-rc-field-lbl">@L.T("Budget Name")</label>
+                            <input type="text" class="ll-rc-input" @bind="_budgetName" />
+                        </div>
+                        <div class="ll-rc-field">
+                            <label class="ll-rc-field-lbl">@L.T("Dimension Code")</label>
+                            <input type="text" class="ll-rc-input" @bind="_dimensionCode" />
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="ll-rc-preview">
+            @if (_busy)
+            {
+                <div class="ll-rc-loading">
+                    <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
+                    <span>@L.T("Compiling read-only SQL report...")</span>
+                </div>
+            }
+            else if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="ll-rc-error">@_error</div>
+            }
+            else if (_paperDoc != null)
+            {
+                <PaperReportRenderer Document="_paperDoc" />
+            }
+        </div>
+    }
+    else
+    {
+        <div class="ll-no-print" data-category="inbox">
+            <ActionBar Title="@L.T("Report Inbox")" ShowBack="false">
+                <ChildContent>
+                    <button type="button" class="ll-cmd-btn" @onclick="BackToCatalog">
+                        <MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" />
+                        <span>@L.T("All Reports")</span>
+                    </button>
+                </ChildContent>
+                <RightContent>
+                    <span class="ll-rc-badge">@L.T("Session Archive")</span>
+                </RightContent>
+            </ActionBar>
+        </div>
+
+        <div class="ll-rc-inbox">
+            @if (_inbox.Count == 0)
+            {
+                <div class="ll-rc-empty-inbox">
+                    <MudIcon Icon="@Icons.Material.Outlined.Inbox" Size="Size.Large" />
+                    <p>@L.T("No reports generated in this session yet. Select any report from the catalog to preview.")</p>
+                </div>
+            }
+            else
+            {
+                <table class="ll-rep-table">
+                    <thead>
+                        <tr>
+                            <th class="l">@L.T("Generated At")</th>
+                            <th class="l">@L.T("Report")</th>
+                            <th class="l">@L.T("Period / Parameters")</th>
+                            <th class="r">@L.T("Rows")</th>
+                            <th class="r">@L.T("Actions")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in _inbox)
+                        {
+                            <tr>
+                                <td class="l ll-mono">@item.GeneratedAt.ToString("HH:mm:ss")</td>
+                                <td class="l"><b>@item.Document.Title</b></td>
+                                <td class="l">@item.Document.PeriodLabel</td>
+                                <td class="r ll-mono">@item.Document.Rows.Count</td>
+                                <td class="r">
+                                    <button type="button" class="ll-cmd-btn" @onclick="@(() => OpenInboxItem(item))">@L.T("Preview")</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string? ReportKey { get; set; }
+
+    private enum ViewMode { Catalog, Preview, Inbox }
+    private enum ParamMode { AsOf, DateRange, AsOfBook, AsOfSubledger, ProjectedFa, DateRangeBudgetDim, None }
+
+    private sealed record CategoryDef(string Key, string Title, string Icon);
+    private sealed record ReportDef(
+        string Key,
+        string Category,
+        string Title,
+        string StandardCode,
+        string Description,
+        ParamMode ParamMode,
+        string? LegacyHref = null,
+        string Keywords = "");
+
+    private sealed record InboxEntry(string ReportKey, DateTime GeneratedAt, PaperReportDocument Document);
+
+    private static readonly List<CategoryDef> Categories =
+    [
+        new("statutory", "Statutory & General Ledger", Icons.Material.Outlined.AccountBalance),
+        new("reconciliation", "Five-Way Subledger Reconciliation", Icons.Material.Outlined.CompareArrows),
+        new("subledger", "Subledger & Historical Cutoff", Icons.Material.Outlined.HistoryToggleOff),
+        new("tax", "Tax & Compliance", Icons.Material.Outlined.ReceiptLong),
+        new("cost", "Cost & Management Analysis", Icons.Material.Outlined.Analytics),
+    ];
+
+    private static readonly List<ReportDef> Catalog =
+    [
+        // 1. Statutory & General Ledger
+        new("trial-balance", "statutory", "Trial Balance", "BC-TB / F.08", "Period opening, debit/credit movement, and closing balances by G/L account.", ParamMode.DateRange, "/reports/trial-balance", "tb trial balance 试算表"),
+        new("cash-flow", "statutory", "Cash Flow Statement", "IAS 7", "Indirect-method operating, investing, and financing cash flows.", ParamMode.DateRange, "/reports/cash-flow", "cash flow 现金流量表"),
+        new("document-journal", "statutory", "Compact Document Journal", "SAP S_ALR_87012287", "Chronological audit register of posted G/L documents with debit/credit totals.", ParamMode.DateRange, null, "document journal 凭证序时账"),
+
+        // 2. Five-Way Subledger Reconciliation
+        new("ar-gl-reconciliation", "reconciliation", "AR-to-G/L Reconciliation", "BC-AR-RECON", "Reconciles Customer Ledger balances against Receivable G/L control accounts.", ParamMode.AsOf, null, "ar gl recon 应收总分对账"),
+        new("ap-gl-reconciliation", "reconciliation", "AP-to-G/L Reconciliation", "BC-AP-RECON", "Reconciles Vendor Ledger balances against Payable G/L control accounts.", ParamMode.AsOf, null, "ap gl recon 应付总分对账"),
+        new("fa-gl-reconciliation", "reconciliation", "FA-to-G/L Reconciliation", "BC-FA-RECON", "Reconciles Fixed Asset NBV against Fixed Asset & Accum. Depr. G/L control accounts.", ParamMode.AsOfBook, null, "fa gl recon 固定资产总分对账"),
+        new("bank-position", "reconciliation", "Bank-to-G/L Position", "BC-BANK-POS", "As-of bank ledger balances by currency and local currency equivalent.", ParamMode.AsOf, "/reporting/subledger/bank", "bank position 银行余额"),
+        new("inventory-valuation", "reconciliation", "Inventory Valuation", "BC-INV-VAL", "As-of inventory quantity and FIFO/weighted value by item.", ParamMode.AsOf, "/reporting/subledger/inventory", "inventory valuation 库存估值"),
+
+        // 3. Subledger & Historical Cutoff
+        new("customer-trial-balance", "subledger", "Customer Trial Balance", "BC-CUST-TB", "Opening, period debit/credit, and closing AR balance per customer.", ParamMode.DateRange, null, "customer trial balance 客户试算表"),
+        new("vendor-trial-balance", "subledger", "Vendor Trial Balance", "BC-VEND-TB", "Opening, period debit/credit, and closing AP balance per vendor.", ParamMode.DateRange, null, "vendor trial balance 供应商试算表"),
+        new("ar-aging", "subledger", "AR Aging (Historical As-Of)", "BC-AR-AGING", "Append-only historical aging buckets for open customer receivables.", ParamMode.AsOf, "/reporting/subledger/ar-aging", "ar aging 应收账龄"),
+        new("ap-aging", "subledger", "AP Aging (Historical As-Of)", "BC-AP-AGING", "Append-only historical aging buckets for open vendor payables.", ParamMode.AsOf, "/reporting/subledger/ap-aging", "ap aging 应付账龄"),
+        new("open-items-as-of", "subledger", "Open Items As-Of Date", "SAP FBL5N / FBL1N", "Key-date open customer and vendor line items reconstructed from applications.", ParamMode.AsOfSubledger, null, "open items fbl5n fbl1n 未清项"),
+        new("shipped-not-invoiced", "subledger", "Shipped Not Invoiced", "BC-SNI", "Outbound shipments with remaining uninvoiced accrual quantity and expected value.", ParamMode.AsOf, null, "shipped not invoiced 已发货未开票"),
+        new("received-not-invoiced", "subledger", "Received Not Invoiced", "BC-RNI / GR-IR", "Inbound purchase receipts pending vendor invoice accrual (GR/IR).", ParamMode.AsOf, null, "received not invoiced grir 已收货未开票"),
+        new("stock-rollforward", "subledger", "Stock Rollforward", "SAP MB5B", "Opening, receipts, issues, and closing stock quantity and cost value.", ParamMode.DateRange, null, "stock rollforward mb5b 存货收发存"),
+
+        // 4. Tax & Compliance
+        new("vat-return", "tax", "VAT Return Summary", "BC-VAT-RET", "Output VAT, input VAT, and net payable/refundable tax return summary.", ParamMode.DateRange, "/reporting/subledger/vat", "vat return 增值税申报"),
+        new("vat-statement", "tax", "VAT Statement Detail", "BC-VAT-STMT", "VAT base and tax breakdown by tax type, direction, and posting groups.", ParamMode.DateRange, null, "vat statement 增值税明细"),
+        new("wht-summary", "tax", "WHT Summary", "BC-WHT", "Withholding tax base and withheld amounts by tax type and posting group.", ParamMode.DateRange, "/reporting/subledger/wht", "wht withholding 预提税"),
+        new("fx-revaluation-report", "tax", "FX Revaluation Audit", "SAP FAGL_FCV", "Posted unrealized/realized foreign currency revaluation G/L audit entries.", ParamMode.DateRange, null, "fx revaluation fagl_fcv 汇兑重估"),
+
+        // 5. Cost & Management Analysis
+        new("gross-margin", "cost", "Gross Margin & Profitability", "SAP CO-PA", "Item-level revenue, COGS, gross margin, and gross margin percentage.", ParamMode.DateRange, null, "gross margin profitability copa 毛利分析"),
+        new("production-cost-variance", "cost", "Production Cost Variance", "SAP KKBC_ORD", "Manufacturing order standard vs. actual cost variance and variance percentage.", ParamMode.DateRange, null, "production cost variance kkbc_ord 生产成本差异"),
+        new("dimension-budget-variance", "cost", "Dimension Budget Variance", "SAP S_ALR_87013611", "Cost-center / dimension budget vs. actual variance with variance percentage.", ParamMode.DateRangeBudgetDim, null, "dimension budget variance 维度预算差异"),
+        new("project-profitability", "cost", "Project Profitability", "BC-PRJ-PROF", "Project total cost, revenue, gross margin, and gross margin percentage.", ParamMode.None, null, "project profitability 项目利润"),
+        new("projected-value", "cost", "Fixed Asset Projected Value", "BC-FA-PROJ", "Current NBV and straight-line projected depreciation to a future target date.", ParamMode.ProjectedFa, null, "fixed asset projected value 折旧预测"),
+    ];
+
+    private ViewMode _view = ViewMode.Catalog;
+    private string _activeKey = "ar-gl-reconciliation";
+    private string _search = "";
+    private bool _favoritesOnly;
+    private bool _busy;
+    private string? _error;
+    private PaperReportDocument? _paperDoc;
+
+    private DateTime? _from = new DateTime(DateTime.Today.Year, 1, 1);
+    private DateTime? _to = DateTime.Today;
+    private DateTime? _asOf = DateTime.Today;
+    private DateTime? _projectTo = DateTime.Today.AddYears(1);
+    private string _bookCode = "COMPANY";
+    private string _subledger = "AR";
+    private string _budgetName = "DEFAULT";
+    private string _dimensionCode = "DEPT";
+
+    private readonly HashSet<string> _favorites = ["trial-balance", "ar-gl-reconciliation", "ap-gl-reconciliation", "open-items-as-of"];
+    private readonly List<InboxEntry> _inbox = [];
+
+    private ReportDef ActiveReport => Catalog.FirstOrDefault(r => r.Key == _activeKey) ?? Catalog[0];
+    private string BookName => Session.Caller?.BookName ?? "Ledgerline";
+    private string BookCurrency => Session.Caller?.BaseCurrency ?? "USD";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(ReportKey) && Catalog.Any(c => c.Key == ReportKey))
+        {
+            _activeKey = ReportKey;
+            _view = ViewMode.Preview;
+            if (Session.Caller != null)
+                await RunActiveReportAsync();
+        }
+    }
+
+    private IEnumerable<ReportDef> FilteredReports(string category)
+    {
+        var q = _search.Trim();
+        return Catalog.Where(r =>
+            r.Category == category
+            && (!_favoritesOnly || _favorites.Contains(r.Key))
+            && (string.IsNullOrEmpty(q)
+                || r.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || r.StandardCode.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || r.Description.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || r.Keywords.Contains(q, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private void ToggleFavorite(string key)
+    {
+        if (!_favorites.Add(key)) _favorites.Remove(key);
+    }
+
+    private async Task OpenReportAsync(string key)
+    {
+        _activeKey = key;
+        _view = ViewMode.Preview;
+        await RunActiveReportAsync();
+    }
+
+    private async Task OnQuickSwitchAsync(ChangeEventArgs e)
+    {
+        var key = e.Value?.ToString();
+        if (!string.IsNullOrWhiteSpace(key) && Catalog.Any(c => c.Key == key))
+        {
+            _activeKey = key;
+            await RunActiveReportAsync();
+        }
+    }
+
+    private void BackToCatalog()
+    {
+        _view = ViewMode.Catalog;
+    }
+
+    private void OpenInboxItem(InboxEntry entry)
+    {
+        _activeKey = entry.ReportKey;
+        _paperDoc = entry.Document;
+        _view = ViewMode.Preview;
+    }
+
+    private async Task RunActiveReportAsync()
+    {
+        if (Session.Caller is not { } caller) return;
+        _busy = true;
+        _error = null;
+        StateHasChanged();
+
+        try
+        {
+            var from = DateOnly.FromDateTime(_from ?? new DateTime(DateTime.Today.Year, 1, 1));
+            var to = DateOnly.FromDateTime(_to ?? DateTime.Today);
+            var asOf = DateOnly.FromDateTime(_asOf ?? DateTime.Today);
+            var projTo = DateOnly.FromDateTime(_projectTo ?? DateTime.Today.AddYears(1));
+
+            _paperDoc = _activeKey switch
+            {
+                "trial-balance" => PaperReportBuilder.FromTrialBalance(
+                    await GlReportSvc.GetTrialBalanceAsync(caller, from, to), BookName),
+                "cash-flow" => PaperReportBuilder.FromCashFlow(
+                    await ReportSvc.GetCashFlowStatementAsync(caller, from, to), BookName, BookCurrency),
+                "bank-position" => PaperReportBuilder.FromBankPosition(
+                    await ReportSvc.GetBankPositionAsync(caller, asOf), asOf, BookName, BookCurrency),
+                "inventory-valuation" => PaperReportBuilder.FromInventoryValuation(
+                    await ReportSvc.GetInventoryValuationAsync(caller, asOf), asOf, BookName, BookCurrency),
+                "ar-aging" => PaperReportBuilder.FromAging(
+                    "Accounts Receivable Aging", await ReportSvc.GetArAgingAsync(caller, asOf), asOf, BookName, BookCurrency),
+                "ap-aging" => PaperReportBuilder.FromAging(
+                    "Accounts Payable Aging", await ReportSvc.GetApAgingAsync(caller, asOf), asOf, BookName, BookCurrency),
+                "vat-return" => PaperReportBuilder.FromVatReturn(
+                    await ReportSvc.GetVatReturnReportAsync(caller, from, to), from, to, BookName, BookCurrency),
+                "wht-summary" => PaperReportBuilder.FromWhtSummary(
+                    await ReportSvc.GetWhtSummaryReportAsync(caller, from, to), from, to, BookName, BookCurrency),
+
+                // ── 16 New BC & SAP Audit & Cost Reports ─────────────────────
+                "ar-gl-reconciliation" => BuildReconPaper(await ReportSvc.GetArGlReconciliationAsync(caller, asOf)),
+                "ap-gl-reconciliation" => BuildReconPaper(await ReportSvc.GetApGlReconciliationAsync(caller, asOf)),
+                "fa-gl-reconciliation" => BuildReconPaper(await ReportSvc.GetFaGlReconciliationAsync(caller, asOf, _bookCode)),
+                "shipped-not-invoiced" => BuildCutoffPaper("Shipped Not Invoiced", await ReportSvc.GetShippedNotInvoicedAsync(caller, asOf), asOf),
+                "received-not-invoiced" => BuildCutoffPaper("Received Not Invoiced (GR/IR)", await ReportSvc.GetReceivedNotInvoicedAsync(caller, asOf), asOf),
+                "customer-trial-balance" => BuildSubledgerTbPaper("Customer Trial Balance", "Customer", await ReportSvc.GetCustomerTrialBalanceAsync(caller, from, to), from, to),
+                "vendor-trial-balance" => BuildSubledgerTbPaper("Vendor Trial Balance", "Vendor", await ReportSvc.GetVendorTrialBalanceAsync(caller, from, to), from, to),
+                "vat-statement" => BuildVatStatementPaper(await ReportSvc.GetVatStatementAsync(caller, from, to), from, to),
+                "projected-value" => BuildProjectedFaPaper(await ReportSvc.GetProjectedValueAsync(caller, asOf, projTo, _bookCode), asOf, projTo),
+                "production-cost-variance" => BuildProdVarPaper(await ReportSvc.GetProductionCostVarianceAsync(caller, from, to), from, to),
+                "dimension-budget-variance" => BuildDimBudgetPaper(await ReportSvc.GetDimensionBudgetVarianceAsync(caller, _budgetName, _dimensionCode, from, to), from, to),
+                "gross-margin" => BuildGrossMarginPaper(await ReportSvc.GetGrossMarginAnalysisAsync(caller, from, to), from, to),
+                "open-items-as-of" => BuildOpenItemsPaper(await ReportSvc.GetOpenItemsAsOfAsync(caller, _subledger, asOf), asOf),
+                "document-journal" => BuildDocJournalPaper(await ReportSvc.GetDocumentJournalAsync(caller, from, to), from, to),
+                "stock-rollforward" => BuildStockRollforwardPaper(await ReportSvc.GetStockRollforwardAsync(caller, from, to), from, to),
+                "fx-revaluation-report" => BuildFxRevalPaper(await ReportSvc.GetFxRevaluationReportAsync(caller, from, to), from, to),
+                "project-profitability" => BuildProjectProfPaper(await ExtReportSvc.GetProjectProfitabilityAsync(caller)),
+                _ => null
+            };
+
+            if (_paperDoc != null)
+            {
+                _inbox.Insert(0, new InboxEntry(_activeKey, DateTime.Now, _paperDoc));
+                if (_inbox.Count > 25) _inbox.RemoveAt(_inbox.Count - 1);
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task PrintAsync()
+    {
+        await Js.InvokeVoidAsync("window.print");
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        if (_paperDoc == null) return;
+        var hasSeparateCodeCol = _paperDoc.Columns.Count >= 2
+            && _paperDoc.Columns[0].Align == PaperReportColAlign.Left
+            && _paperDoc.Columns[1].Align == PaperReportColAlign.Left;
+
+        var sb = new StringBuilder();
+        sb.AppendLine(string.Join(",", _paperDoc.Columns.Select(c => CsvEsc(c.Label))));
+        foreach (var r in _paperDoc.Rows)
+        {
+            if (r.Kind == PaperReportRowKind.Blank) continue;
+            var vals = new List<string>();
+            if (r.Kind is PaperReportRowKind.GrandTotal or PaperReportRowKind.Subtotal)
+            {
+                vals.Add(CsvEsc(r.Label));
+                var pad = Math.Max(0, _paperDoc.Columns.Count - r.Cells.Count - 1);
+                for (var i = 0; i < pad; i++) vals.Add("");
+                vals.AddRange(r.Cells.Select(c => CsvEsc(c.Text)));
+            }
+            else if (r.Cells.Count == _paperDoc.Columns.Count - 1)
+            {
+                vals.Add(CsvEsc(hasSeparateCodeCol ? r.Code : r.Label));
+                vals.AddRange(r.Cells.Select(c => CsvEsc(c.Text)));
+            }
+            else if (hasSeparateCodeCol)
+            {
+                vals.Add(CsvEsc(r.Code));
+                vals.Add(CsvEsc(r.Label));
+                vals.AddRange(r.Cells.Select(c => CsvEsc(c.Text)));
+            }
+            else
+            {
+                vals.Add(CsvEsc(r.Label));
+                vals.AddRange(r.Cells.Select(c => CsvEsc(c.Text)));
+            }
+            sb.AppendLine(string.Join(",", vals));
+        }
+
+        var fileName = $"{_activeKey}-{DateTime.Today:yyyyMMdd}.csv";
+        var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(sb.ToString()));
+        await Js.InvokeVoidAsync("eval",
+            $"(() => {{ const a = document.createElement('a'); a.href = 'data:text/csv;charset=utf-8;base64,{b64}'; a.download = '{fileName}'; a.click(); }})()");
+    }
+
+    private static string CsvEsc(string? s)
+    {
+        var v = s ?? "";
+        return v.Contains(',') || v.Contains('"') || v.Contains('\n')
+            ? $"\"{v.Replace("\"", "\"\"")}\""
+            : v;
+    }
+
+    private static PaperReportCell Txt(string? s, bool bold = false) => new(s ?? "", false, false, bold);
+    private static PaperReportCell Num(decimal v, bool bold = false) => new(v.ToString("N2"), true, v < 0m, bold);
+    private static PaperReportCell Pct(decimal v, bool bold = false) => new($"{v:N2}%", true, v < 0m, bold);
+
+    private PaperReportDocument BuildReconPaper(SubledgerGlReconReport r)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("grp", "Posting Group", PaperReportColAlign.Left),
+            new("gl", "G/L Control Account", PaperReportColAlign.Left),
+            new("sub", "Subledger Balance", PaperReportColAlign.Right, "140px", true),
+            new("glb", "G/L Balance", PaperReportColAlign.Right, "140px"),
+            new("var", "Variance", PaperReportColAlign.Right, "130px"),
+        };
+        var rows = r.Rows.Select(x => new PaperReportRow(
+            PaperReportRowKind.Account, $"{x.GroupCode} · {x.GroupName}", $"{x.GlAccountCode} {x.GlAccountName}",
+            [Num(x.SubledgerBalance), Num(x.GlBalance), Num(x.Variance)])).ToList();
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total Reconciliation",
+            [Num(r.TotalSubledger, true), Num(r.TotalGl, true), Num(r.Variance, true)], Bold: true));
+        return new($"{r.Subledger}-to-G/L Reconciliation", BookName, $"As of {r.AsOfDate:yyyy-MM-dd}", BookCurrency,
+            [new("Status", r.IsBalanced ? "Balanced" : "Out of Balance"), new("Currency", BookCurrency)],
+            cols, rows, $"Ledgerline Audit · {r.Subledger} Control Tie-Out", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildCutoffPaper(string title, List<TradeAccrualCutoffRow> list, DateOnly asOf)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("doc", "Document No.", PaperReportColAlign.Left, "130px"),
+            new("date", "Posting Date", PaperReportColAlign.Left, "110px"),
+            new("item", "Item", PaperReportColAlign.Left),
+            new("qty", "Open Qty", PaperReportColAlign.Right, "110px", true),
+            new("cost", "Expected Cost", PaperReportColAlign.Right, "130px"),
+            new("sales", "Expected Sales", PaperReportColAlign.Right, "130px"),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, x.DocumentNo, x.PostingDate.ToString("yyyy-MM-dd"),
+            [Txt($"{x.ItemNo} · {x.ItemDescription}"), Num(x.Quantity), Num(x.ExpectedCostAmount), Num(x.ExpectedSalesAmount)])).ToList();
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total Uninvoiced Accrual",
+            [Num(list.Sum(x => x.Quantity), true), Num(list.Sum(x => x.ExpectedCostAmount), true), Num(list.Sum(x => x.ExpectedSalesAmount), true)], Bold: true));
+        return new(title, BookName, $"As of {asOf:yyyy-MM-dd}", BookCurrency,
+            [new("Entries", list.Count.ToString()), new("Currency", BookCurrency)], cols, rows, "Ledgerline Cutoff Audit", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildSubledgerTbPaper(string title, string partyLabel, List<SubledgerTrialBalanceRow> list, DateOnly from, DateOnly to)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("no", $"{partyLabel} No.", PaperReportColAlign.Left, "120px"),
+            new("name", "Name", PaperReportColAlign.Left),
+            new("open", "Opening", PaperReportColAlign.Right, "130px", true),
+            new("dr", "Period Debit", PaperReportColAlign.Right, "130px"),
+            new("cr", "Period Credit", PaperReportColAlign.Right, "130px"),
+            new("close", "Closing", PaperReportColAlign.Right, "130px"),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, x.PartyNo, x.PartyName,
+            [Num(x.OpeningBalance), Num(x.PeriodDebit), Num(x.PeriodCredit), Num(x.ClosingBalance)])).ToList();
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total",
+            [Num(list.Sum(x => x.OpeningBalance), true), Num(list.Sum(x => x.PeriodDebit), true), Num(list.Sum(x => x.PeriodCredit), true), Num(list.Sum(x => x.ClosingBalance), true)], Bold: true));
+        return new(title, BookName, $"{from:yyyy-MM-dd} to {to:yyyy-MM-dd}", BookCurrency,
+            [new("Accounts", list.Count.ToString()), new("Currency", BookCurrency)], cols, rows, "Ledgerline Subledger Audit", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildVatStatementPaper(List<VatStatementRow> list, DateOnly from, DateOnly to)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("tax", "Tax Type", PaperReportColAlign.Left, "110px"),
+            new("dir", "Direction", PaperReportColAlign.Left, "110px"),
+            new("grp", "Bus / Prod Group", PaperReportColAlign.Left),
+            new("cnt", "Entries", PaperReportColAlign.Right, "90px", true),
+            new("base", "Base Amount", PaperReportColAlign.Right, "140px"),
+            new("vat", "VAT Amount", PaperReportColAlign.Right, "140px"),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, x.TaxTypeCode, x.Direction,
+            [Txt($"{x.BusCode} / {x.ProdCode}"), Txt(x.EntryCount.ToString()), Num(x.BaseAmount), Num(x.VatAmount)])).ToList();
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total VAT Statement",
+            [Txt(list.Sum(x => x.EntryCount).ToString(), true), Num(list.Sum(x => x.BaseAmount), true), Num(list.Sum(x => x.VatAmount), true)], Bold: true));
+        return new("VAT Statement Detail", BookName, $"{from:yyyy-MM-dd} to {to:yyyy-MM-dd}", BookCurrency,
+            [new("Lines", list.Count.ToString()), new("Currency", BookCurrency)], cols, rows, "Ledgerline Tax Compliance", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildProjectedFaPaper(List<FaProjectedValueRow> list, DateOnly asOf, DateOnly projectTo)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("no", "Asset No.", PaperReportColAlign.Left, "110px"),
+            new("desc", "Description", PaperReportColAlign.Left),
+            new("acq", "Acquisition", PaperReportColAlign.Right, "125px", true),
+            new("nbv", "Current NBV", PaperReportColAlign.Right, "125px"),
+            new("pdep", "Projected Depr.", PaperReportColAlign.Right, "130px"),
+            new("pnbv", "Projected NBV", PaperReportColAlign.Right, "130px"),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, x.AssetNo, x.Description,
+            [Num(x.AcquisitionCost), Num(x.CurrentNbv), Num(x.ProjectedDepr), Num(x.ProjectedNbv)])).ToList();
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total Fixed Assets",
+            [Num(list.Sum(x => x.AcquisitionCost), true), Num(list.Sum(x => x.CurrentNbv), true), Num(list.Sum(x => x.ProjectedDepr), true), Num(list.Sum(x => x.ProjectedNbv), true)], Bold: true));
+        return new("Fixed Asset Projected Value", BookName, $"{asOf:yyyy-MM-dd} → {projectTo:yyyy-MM-dd}", BookCurrency,
+            [new("Book", _bookCode), new("Currency", BookCurrency)], cols, rows, "Ledgerline Fixed Assets", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildProdVarPaper(List<ProductionCostVarianceRow> list, DateOnly from, DateOnly to)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("ord", "Order No.", PaperReportColAlign.Left, "120px"),
+            new("item", "Item", PaperReportColAlign.Left),
+            new("std", "Standard Cost", PaperReportColAlign.Right, "130px", true),
+            new("act", "Actual Cost", PaperReportColAlign.Right, "130px"),
+            new("var", "Variance", PaperReportColAlign.Right, "120px"),
+            new("pct", "Variance %", PaperReportColAlign.Right, "100px"),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, x.OrderNo, $"{x.ItemNo} ({x.Status})",
+            [Num(x.StandardCost), Num(x.ActualCost), Num(x.CostVariance), Pct(x.VariancePct)])).ToList();
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total Production Variance",
+            [Num(list.Sum(x => x.StandardCost), true), Num(list.Sum(x => x.ActualCost), true), Num(list.Sum(x => x.CostVariance), true), Txt("")], Bold: true));
+        return new("Production Cost Variance", BookName, $"{from:yyyy-MM-dd} to {to:yyyy-MM-dd}", BookCurrency,
+            [new("Orders", list.Count.ToString()), new("Currency", BookCurrency)], cols, rows, "Ledgerline Cost Accounting", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildDimBudgetPaper(List<DimensionBudgetVarianceRow> list, DateOnly from, DateOnly to)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("dim", "Dimension Value", PaperReportColAlign.Left, "130px"),
+            new("acct", "G/L Account", PaperReportColAlign.Left),
+            new("bgt", "Budget", PaperReportColAlign.Right, "130px", true),
+            new("act", "Actual", PaperReportColAlign.Right, "130px"),
+            new("var", "Variance", PaperReportColAlign.Right, "125px"),
+            new("pct", "Var %", PaperReportColAlign.Right, "95px"),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, x.DimensionValueCode, $"{x.AccountCode} {x.AccountName}",
+            [Num(x.BudgetAmount), Num(x.ActualAmount), Num(x.Variance), Pct(x.VariancePct)])).ToList();
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total Budget Variance",
+            [Num(list.Sum(x => x.BudgetAmount), true), Num(list.Sum(x => x.ActualAmount), true), Num(list.Sum(x => x.Variance), true), Txt("")], Bold: true));
+        return new("Dimension Budget Variance", BookName, $"{from:yyyy-MM-dd} to {to:yyyy-MM-dd}", BookCurrency,
+            [new("Budget", _budgetName), new("Dimension", _dimensionCode)], cols, rows, "Ledgerline Controlling", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildGrossMarginPaper(List<GrossMarginAnalysisRow> list, DateOnly from, DateOnly to)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("key", "Item No.", PaperReportColAlign.Left, "120px"),
+            new("lbl", "Description", PaperReportColAlign.Left),
+            new("rev", "Revenue", PaperReportColAlign.Right, "130px", true),
+            new("cogs", "COGS", PaperReportColAlign.Right, "130px"),
+            new("gm", "Gross Margin", PaperReportColAlign.Right, "130px"),
+            new("pct", "Margin %", PaperReportColAlign.Right, "100px"),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, x.DimensionKey, x.DimensionLabel,
+            [Num(x.Revenue), Num(x.Cogs), Num(x.GrossMargin), Pct(x.GrossMarginPct)])).ToList();
+        var totRev = list.Sum(x => x.Revenue);
+        var totGm = list.Sum(x => x.GrossMargin);
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total Gross Margin",
+            [Num(totRev, true), Num(list.Sum(x => x.Cogs), true), Num(totGm, true), Pct(totRev == 0m ? 0m : Math.Round(totGm / totRev * 100m, 2), true)], Bold: true));
+        return new("Gross Margin & Profitability Analysis", BookName, $"{from:yyyy-MM-dd} to {to:yyyy-MM-dd}", BookCurrency,
+            [new("Items", list.Count.ToString()), new("Currency", BookCurrency)], cols, rows, "Ledgerline CO-PA", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildOpenItemsPaper(List<HistoricalOpenItemRow> list, DateOnly asOf)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("party", "Party", PaperReportColAlign.Left),
+            new("doc", "Document No.", PaperReportColAlign.Left, "130px"),
+            new("date", "Posting Date", PaperReportColAlign.Left, "105px"),
+            new("orig", "Original Amt", PaperReportColAlign.Right, "130px", true),
+            new("open", "Open As-Of", PaperReportColAlign.Right, "130px"),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, $"[{x.Subledger}] {x.PartyNo} {x.PartyName}", x.DocumentNo,
+            [Txt(x.PostingDate.ToString("yyyy-MM-dd")), Num(x.OriginalAmount), Num(x.OpenAmountAsOf)])).ToList();
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total Open Items",
+            [Num(list.Sum(x => x.OriginalAmount), true), Num(list.Sum(x => x.OpenAmountAsOf), true)], Bold: true));
+        return new($"Open Items As-Of ({_subledger})", BookName, $"As of {asOf:yyyy-MM-dd}", BookCurrency,
+            [new("Open Items", list.Count.ToString()), new("Currency", BookCurrency)], cols, rows, "Ledgerline Historical Cutoff", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildDocJournalPaper(List<CompactDocumentJournalRow> list, DateOnly from, DateOnly to)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("tx", "Tx No.", PaperReportColAlign.Left, "80px"),
+            new("date", "Posting Date", PaperReportColAlign.Left, "105px"),
+            new("doc", "Document No.", PaperReportColAlign.Left, "135px"),
+            new("desc", "Description", PaperReportColAlign.Left),
+            new("dr", "Total Debit", PaperReportColAlign.Right, "130px", true),
+            new("cr", "Total Credit", PaperReportColAlign.Right, "130px"),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, x.TransactionNo.ToString(), x.PostingDate.ToString("yyyy-MM-dd"),
+            [Txt(x.DocumentNo), Txt(x.Description), Num(x.TotalDebit), Num(x.TotalCredit)])).ToList();
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total Journal",
+            [Num(list.Sum(x => x.TotalDebit), true), Num(list.Sum(x => x.TotalCredit), true)], Bold: true));
+        return new("Compact Document Journal", BookName, $"{from:yyyy-MM-dd} to {to:yyyy-MM-dd}", BookCurrency,
+            [new("Documents", list.Count.ToString()), new("Currency", BookCurrency)], cols, rows, "Ledgerline Statutory Audit", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildStockRollforwardPaper(List<StockRollforwardRow> list, DateOnly from, DateOnly to)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("item", "Item", PaperReportColAlign.Left),
+            new("oq", "Opening Qty", PaperReportColAlign.Right, "105px", true),
+            new("rq", "Receipts", PaperReportColAlign.Right, "105px"),
+            new("iq", "Issues", PaperReportColAlign.Right, "105px"),
+            new("cq", "Closing Qty", PaperReportColAlign.Right, "105px"),
+            new("cv", "Closing Value", PaperReportColAlign.Right, "130px"),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, x.ItemNo, $"{x.ItemNo} · {x.Description}",
+            [Num(x.OpeningQty), Num(x.ReceiptQty), Num(x.IssueQty), Num(x.ClosingQty), Num(x.ClosingValue)])).ToList();
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total Stock Rollforward",
+            [Num(list.Sum(x => x.OpeningQty), true), Num(list.Sum(x => x.ReceiptQty), true), Num(list.Sum(x => x.IssueQty), true), Num(list.Sum(x => x.ClosingQty), true), Num(list.Sum(x => x.ClosingValue), true)], Bold: true));
+        return new("Stock Rollforward (MB5B)", BookName, $"{from:yyyy-MM-dd} to {to:yyyy-MM-dd}", BookCurrency,
+            [new("Items", list.Count.ToString()), new("Currency", BookCurrency)], cols, rows, "Ledgerline Inventory Audit", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildFxRevalPaper(List<FxRevaluationAuditRow> list, DateOnly from, DateOnly to)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("date", "Posting Date", PaperReportColAlign.Left, "110px"),
+            new("doc", "Document No.", PaperReportColAlign.Left, "130px"),
+            new("acct", "G/L Account", PaperReportColAlign.Left),
+            new("ccy", "CCY", PaperReportColAlign.Left, "70px"),
+            new("gl", "Gain / (Loss) LCY", PaperReportColAlign.Right, "140px", true),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, x.PostingDate.ToString("yyyy-MM-dd"), x.DocumentNo,
+            [Txt($"{x.AccountCode} {x.AccountName}"), Txt(x.CurrencyCode), Num(x.GainLossLcy)])).ToList();
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total FX Revaluation",
+            [Num(list.Sum(x => x.GainLossLcy), true)], Bold: true));
+        return new("FX Revaluation Audit", BookName, $"{from:yyyy-MM-dd} to {to:yyyy-MM-dd}", BookCurrency,
+            [new("Entries", list.Count.ToString()), new("Currency", BookCurrency)], cols, rows, "Ledgerline Foreign Currency Audit", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+
+    private PaperReportDocument BuildProjectProfPaper(List<ProjectProfitabilityRow> list)
+    {
+        var cols = new List<PaperReportColumn>
+        {
+            new("no", "Project No.", PaperReportColAlign.Left, "120px"),
+            new("desc", "Description", PaperReportColAlign.Left),
+            new("cost", "Total Cost", PaperReportColAlign.Right, "130px", true),
+            new("rev", "Total Revenue", PaperReportColAlign.Right, "130px"),
+            new("gm", "Gross Margin", PaperReportColAlign.Right, "130px"),
+            new("pct", "Margin %", PaperReportColAlign.Right, "100px"),
+        };
+        var rows = list.Select(x => new PaperReportRow(PaperReportRowKind.Account, x.ProjectNo, $"{x.Description} ({x.Status})",
+            [Num(x.TotalCost), Num(x.TotalRevenue), Num(x.GrossMargin), Pct(x.GrossMarginPct)])).ToList();
+        var totRev = list.Sum(x => x.TotalRevenue);
+        var totGm = list.Sum(x => x.GrossMargin);
+        rows.Add(new PaperReportRow(PaperReportRowKind.GrandTotal, null, "Total Projects",
+            [Num(list.Sum(x => x.TotalCost), true), Num(totRev, true), Num(totGm, true), Pct(totRev == 0m ? 0m : Math.Round(totGm / totRev * 100m, 2), true)], Bold: true));
+        return new("Project Profitability", BookName, "Inception to Date", BookCurrency,
+            [new("Projects", list.Count.ToString()), new("Currency", BookCurrency)], cols, rows, "Ledgerline Project Accounting", $"Generated {DateTime.Now:yyyy-MM-dd HH:mm}");
+    }
+}

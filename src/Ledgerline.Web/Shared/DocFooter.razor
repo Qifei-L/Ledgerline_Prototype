@@ -1,0 +1,29 @@
+@* Below the document lines (as BC and Xero documents): notes on the left, the totals on the right (child content, one item per row). A draft has an editable notes box; a posted document shows the notes read-only
+   (and nothing when there are none). *@
+<div class="@(ReadOnly ? "ll-doc-foot solo" : "ll-doc-foot")">
+    <div class="ll-doc-note">
+        @if (HideNotes) { }
+        else if (ReadOnly)
+        {
+            @if (!string.IsNullOrWhiteSpace(Notes)) { <div class="ll-doc-note-label">@Label</div><div class="ll-doc-note-text">@Notes</div> }
+        }
+        else
+        {
+            <MudTextField T="string" Value="Notes" ValueChanged="NotesChanged" Label="@Label"
+                          Lines="4" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        }
+    </div>
+    @ChildContent
+</div>
+
+@code {
+    [Parameter] public string? Notes { get; set; }
+    [Parameter] public EventCallback<string?> NotesChanged { get; set; }
+    /// Posted document: notes are read-only and the footer has the "solo" look.
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public string Label { get; set; } = L.T("Notes");
+    /// A document that has no notes field of its own (for example a voucher, whose summary is in the header): only the totals are shown.
+    [Parameter] public bool HideNotes { get; set; }
+    /// The totals block.
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

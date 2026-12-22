@@ -1,0 +1,160 @@
+@inject SessionState Session
+@inject IDialogService Dialogs
+
+<div class="ll-cmdbar ll-no-print">
+    <a href="@BackHref" class="ll-cmd-back" title="@BackTitle" aria-label="@L.T("Back")">
+        <MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" />
+    </a>
+    <span class="ll-cmd-title">@HeaderTitle</span>
+    <span class="ll-cmd-divider" aria-hidden="true"></span>
+    <div class="ll-cmd-actions">
+        @if (!string.IsNullOrWhiteSpace(NewHref))
+        {
+            <a href="@NewHref" class="ll-cmd-btn ll-cmd-primary">
+                <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("New")</span>
+            </a>
+        }
+        <button type="button" class="ll-cmd-btn" onclick="window.print()">
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("Print / PDF")</span>
+        </button>
+        @if (CanReverse && (OnReverse.HasDelegate || OnVoid.HasDelegate))
+        {
+            <span class="ll-cmd-sep" aria-hidden="true"></span>
+            @if (OnReverse.HasDelegate)
+            {
+                <button type="button" class="ll-cmd-btn" disabled="@ReverseBusy" @onclick="OnReverse" title="@L.T("Post positive opposite-side reversal entry")">
+                    <MudIcon Icon="@Icons.Material.Outlined.Undo" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Reverse")</span>
+                </button>
+            }
+            @if (OnVoid.HasDelegate)
+            {
+                <button type="button" class="ll-cmd-btn ll-cmd-danger" disabled="@ReverseBusy" @onclick="OnVoid" title="@L.T("Post negative red-storno entry to zero out turnover")">
+                    <MudIcon Icon="@Icons.Material.Outlined.Block" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Void")</span>
+                </button>
+            }
+        }
+        @if (TransactionNo.HasValue || ExtraRelated != null)
+        {
+            <span class="ll-cmd-sep" aria-hidden="true"></span>
+            @if (TransactionNo.HasValue)
+            {
+                <button type="button" class="ll-cmd-btn" @onclick="OpenFindEntriesModal">
+                    <MudIcon Icon="@Icons.Material.Outlined.FindInPage" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Find Entries")</span>
+                </button>
+            }
+            @ExtraRelated
+        }
+    </div>
+    <div class="ll-cmd-right">
+        <button type="button"
+                class="ll-cmd-btn ll-cmd-icon-btn @(_showFactBox ? "ll-cmd-active" : "")"
+                title="@(_showFactBox ? L.T("Hide FactBox") : L.T("Show FactBox"))"
+                aria-label="@(_showFactBox ? L.T("Hide FactBox") : L.T("Show FactBox"))"
+                @onclick="@(() => _showFactBox = !_showFactBox)">
+            <MudIcon Icon="@Icons.Material.Outlined.ViewSidebar" Size="Size.Small" Class="ll-cmd-ico" />
+        </button>
+    </div>
+</div>
+
+<div class="ll-doc-split @(_showFactBox ? "" : "factbox-collapsed")">
+    <div class="ll-w1-paper">
+        @PaperContent
+    </div>
+
+    @if (_showFactBox)
+    {
+        <aside class="ll-doc-factbox ll-no-print ll-pdoc-fb">
+            <section class="ll-pdoc-card">
+                <div class="ll-pdoc-card-hdr">
+                    <span class="ll-pdoc-card-title">
+                        <MudIcon Icon="@Icons.Material.Outlined.FactCheck" Size="Size.Small" Style="color:#00858A;font-size:16px" />
+                        <span>@L.T("Posting Summary")</span>
+                    </span>
+                    <span class="ll-count-tag @(IsReversed ? "st-reversed" : "st-posted") ll-pdoc-badge">@StatusText</span>
+                </div>
+                <div class="ll-pdoc-body">
+                    <div class="ll-pdoc-kv">
+                        <span class="ll-pdoc-lbl">@L.T("Transaction #")</span>
+                        @if (TransactionNo.HasValue)
+                        {
+                            <button type="button" @onclick="OpenFindEntriesModal" class="ll-pdoc-txbtn">#@TransactionNo</button>
+                        }
+                        else { <span>—</span> }
+                    </div>
+                    <div class="ll-pdoc-kv">
+                        <span class="ll-pdoc-lbl">@L.T("Lines")</span>
+                        <span class="ll-pdoc-val">@LineCount</span>
+                    </div>
+                    <div class="ll-pdoc-kv">
+                        <span class="ll-pdoc-lbl">@L.T("Total Amount")</span>
+                        <span class="ll-pdoc-val-mono">@TotalDisplay</span>
+                    </div>
+                    @if (TransactionNo.HasValue || !string.IsNullOrWhiteSpace(LedgerHref))
+                    {
+                        <div class="ll-pdoc-foot">
+                            @if (TransactionNo.HasValue)
+                            {
+                                <button type="button" @onclick="OpenFindEntriesModal" class="ll-pdoc-linkbtn">@L.T("Find Entries →")</button>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(LedgerHref))
+                            {
+                                <a href="@LedgerHref" class="ll-pdoc-link">@LedgerLabel</a>
+                            }
+                        </div>
+                    }
+                </div>
+            </section>
+            @if (RecordSystemId != Guid.Empty)
+            {
+                <RecordAccessoriesPanel EntityType="@EntityType" RecordSystemId="@RecordSystemId" Compact="true" />
+            }
+        </aside>
+    }
+</div>
+
+@code {
+    [Parameter] public string BackHref { get; set; } = "/";
+    [Parameter] public string BackTitle { get; set; } = "Back";
+    [Parameter] public string HeaderTitle { get; set; } = "";
+    [Parameter] public string? NewHref { get; set; }
+    [Parameter] public bool CanReverse { get; set; }
+    [Parameter] public bool ReverseBusy { get; set; }
+    [Parameter] public EventCallback OnReverse { get; set; }
+    [Parameter] public EventCallback OnVoid { get; set; }
+    [Parameter] public int? TransactionNo { get; set; }
+    [Parameter] public RenderFragment? ExtraRelated { get; set; }
+    [Parameter] public string StatusText { get; set; } = "Posted";
+    [Parameter] public bool IsReversed { get; set; }
+    [Parameter] public int LineCount { get; set; }
+    [Parameter] public string TotalDisplay { get; set; } = "";
+    [Parameter] public string? LedgerHref { get; set; }
+    [Parameter] public string LedgerLabel { get; set; } = "Ledger";
+    [Parameter] public string EntityType { get; set; } = "";
+    [Parameter] public Guid RecordSystemId { get; set; }
+    [Parameter] public RenderFragment? PaperContent { get; set; }
+
+    bool _showFactBox = true;
+
+    async Task OpenFindEntriesModal()
+    {
+        if (!TransactionNo.HasValue) return;
+        var parameters = new DialogParameters<FindEntriesDialog>
+        {
+            { x => x.TransactionNo, TransactionNo }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.ExtraLarge,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true,
+            NoHeader = false
+        };
+        await Dialogs.ShowAsync<FindEntriesDialog>(L.T("Find Entries"), parameters, options);
+    }
+}

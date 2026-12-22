@@ -1,0 +1,92 @@
+@page "/purchases/returns/{Id:int}"
+@inject SessionState Session
+@inject PurchasesAdvancedService PurchAdvSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@(_doc?.ReturnNo ?? L.T("Purchase Return Order"))</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading purchase return order…")</div>
+}
+else if (_doc == null)
+{
+    <div class="ll-mc-loading">@L.T("Purchase return order not found.")</div>
+}
+else
+{
+    <PostedDocShell HeaderTitle="@($"{L.T("Purchase Return Order")} · {_doc.ReturnNo}")"
+                    BackHref="/purchases/advanced"
+                    StatusText="@_doc.Status.ToString()"
+                    LineCount="@_doc.Lines.Count"
+                    TotalDisplay="@TotalAmount.ToString("N2")"
+                    LedgerHref="/purchases/ledger"
+                    LedgerLabel="@L.T("Vendor Ledger →")"
+                    EntityType="PURCHASE_RETURN"
+                    RecordSystemId="@_doc.SystemId">
+        <PaperContent>
+            <div class="ll-paper-hdr">
+                <div>
+                    <div class="ll-paper-title">@L.T("PURCHASE RETURN ORDER")</div>
+                    <span class="ll-count-tag st-posted">@L.T("Posted")</span>
+                    <div class="ll-paper-sub mono">@_doc.ReturnNo</div>
+                </div>
+                <div class="ll-paper-meta">
+                    <div><span>@L.T("Transaction #"):</span> <a href="/gl/entries?txNo=@_doc.Id" class="mono">#@_doc.Id</a></div>
+                    <div><span>@L.T("Order Date"):</span> <strong class="mono">@_doc.OrderDate.ToString("yyyy-MM-dd")</strong></div>
+                    <div><span>@L.T("Reason"):</span> <strong class="mono">@_doc.ReasonCode</strong></div>
+                    <div><span>@L.T("Credit Memo"):</span> <strong class="mono">@(_doc.PostedCreditDocNo ?? "—")</strong></div>
+                </div>
+            </div>
+            <table class="ll-tbl">
+                <thead>
+                    <tr>
+                        <th>@L.T("Description")</th>
+                        <th class="num">@L.T("Qty")</th>
+                        <th class="num">@L.T("Shipped")</th>
+                        <th class="num">@L.T("Unit Cost")</th>
+                        <th class="num">@L.T("Line Total")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ln in _doc.Lines)
+                    {
+                        <tr>
+                            <td>@ln.Description</td>
+                            <td class="num mono">@ln.Qty.ToString("N2")</td>
+                            <td class="num mono">@ln.QtyShipped.ToString("N2")</td>
+                            <td class="num mono">@ln.UnitCost.ToString("N2")</td>
+                            <td class="num mono">@((ln.Qty * ln.UnitCost).ToString("N2"))</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr style="border-top:2px solid #212121;border-bottom:3px double #212121;font-weight:700">
+                        <td colspan="4">@L.T("Total Return Cost")</td>
+                        <td class="num" style="font-variant-numeric:tabular-nums;font-family:var(--ll-font-mono)">@TotalAmount.ToString("N2")</td>
+                    </tr>
+                </tfoot>
+            </table>
+            <div class="ll-paper-foot">
+                <span>@L.T("Created by"): @_doc.CreatedBy</span>
+                <span>@L.T("Posted by"): @_doc.CreatedBy</span>
+            </div>
+        </PaperContent>
+    </PostedDocShell>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    bool _loading = true;
+    PurchaseReturnOrder? _doc;
+    decimal TotalAmount => _doc?.Lines.Sum(x => x.Qty * x.UnitCost) ?? 0m;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try { _doc = await PurchAdvSvc.GetReturnOrderAsync(Session.Caller, Id); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+}

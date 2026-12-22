@@ -1,0 +1,76 @@
+@page "/gl/currencies"
+@inject SessionState Session
+@inject CurrencyService CurrencySvc
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Currencies & Exchange Rates")</PageTitle>
+<ActionBar Title="@L.T("Currencies & Exchange Rates")">
+    <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="@(() => OpenCurrencyDialogAsync(null))">
+        <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("New Currency")</span>
+    </button>
+    <span class="ll-cmd-sep" aria-hidden="true"></span>
+    <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+    <span style="margin-left:auto;font-size:var(--ll-fs-xs);color:var(--ll-muted)">
+        @L.T("Base currency"): <b style="color:var(--ll-text);font-family:var(--ll-font-mono)">@(Session.Caller?.BaseCurrency ?? "USD")</b>
+    </span>
+</ActionBar>
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="5">
+        <DataTable T="Currency" Items="_currencies" Columns="CurrencyCols" PageKey="gl-currencies" Paging="false" Totals="false"
+                   OnRowClick="@(c => OpenCurrencyDialogAsync(c))"
+                   Empty="@L.T("No foreign currencies yet. Click '+ New Currency' to add one.")" />
+    </MudItem>
+
+    <MudItem xs="12" md="7">
+        <DataTable T="ExchangeRate" Items="_rates" Columns="RateCols" PageKey="gl-rates" Paging="false" Totals="false"
+                   Empty="@L.T("No exchange rates yet")" />
+    </MudItem>
+</MudGrid>
+
+@code {
+    List<Currency> _currencies = [];
+    List<ExchangeRate> _rates = [];
+
+    List<DataCol<Currency>> CurrencyCols => _ccyCols ??=
+    [
+        DataCol<Currency>.Text("code", L.T("Code"), c => c.Code, MinWidth: 72, CellClass: _ => "b"),
+        DataCol<Currency>.Text("name", L.T("Name"), c => c.Name, MinWidth: 140),
+        DataCol<Currency>.Text("sym", L.T("Symbol"), c => c.Symbol, MinWidth: 68),
+        DataCol<Currency>.Number("step", L.T("Rounding"), c => c.AmountRoundingPrecision, Format: "0.####", MinWidth: 80),
+    ];
+    List<DataCol<Currency>>? _ccyCols;
+
+    List<DataCol<ExchangeRate>> RateCols => _rateCols ??=
+    [
+        DataCol<ExchangeRate>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 80, CellClass: _ => "b"),
+        DataCol<ExchangeRate>.Date("date", L.T("Effective Date"), r => r.StartingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 100),
+        DataCol<ExchangeRate>.Number("fc", L.T("Foreign Amt"), r => r.CurrencyAmount, Format: "N4", MinWidth: 110),
+        DataCol<ExchangeRate>.Number("lcy", L.T("LCY Amt"), r => r.RelationalAmount, Format: "N4", MinWidth: 100),
+    ];
+    List<DataCol<ExchangeRate>>? _rateCols;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _currencies = await CurrencySvc.ListCurrenciesAsync(Session.Caller);
+        _rates = await CurrencySvc.ListExchangeRatesAsync(Session.Caller);
+    }
+
+    async Task OpenCurrencyDialogAsync(Currency? existing)
+    {
+        var p = new DialogParameters<CurrencyDialog> { { x => x.Existing, existing } };
+        var opts = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, NoHeader = false, CloseButton = false };
+        var dlg = await Dialogs.ShowAsync<CurrencyDialog>("", p, opts);
+        var res = await dlg.Result;
+        if (res is { Canceled: false })
+            await LoadAsync();
+    }
+}

@@ -1,0 +1,521 @@
+@page "/gl/entries"
+@page "/gl/registers"
+@page "/gl/entries/{Tab}"
+@using Ledgerline.Modules.Reporting
+@inject SessionState Session
+@inject GlReportService ReportSvc
+@inject ReportingService DatasetSvc
+@inject GlAccountService AccountSvc
+@inject GlExtendedService ExtSvc
+@inject GlOperationsService OpsSvc
+@inject IDialogService Dialogs
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_mode is "entries" or "registers")
+{
+    <ActionBar Title="@PageTitleText" BackHref="/gl/vouchers">
+        @if (_mode != "entries")
+        {
+            <a href="/gl/entries" class="ll-cmd-btn">
+                <MudIcon Icon="@Icons.Material.Outlined.ListAlt" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("G/L Entries")</span>
+            </a>
+        }
+        @if (_mode != "registers")
+        {
+            <a href="/gl/registers" class="ll-cmd-btn">
+                <MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("G/L Registers")</span>
+            </a>
+        }
+        <span class="ll-cmd-sep" aria-hidden="true"></span>
+        <button type="button" class="ll-cmd-btn" @onclick="@(() => OpenFindEntriesModal(_txNo))">
+            <MudIcon Icon="@Icons.Material.Outlined.FindInPage" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("Find Entries")</span>
+        </button>
+        <a href="/gl/vouchers" class="ll-cmd-btn">
+            <MudIcon Icon="@Icons.Material.Outlined.Description" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("Journal Vouchers")</span>
+        </a>
+        <span class="ll-cmd-sep" aria-hidden="true"></span>
+        <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+            <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("Refresh")</span>
+        </button>
+    </ActionBar>
+}
+else
+{
+    <ActionBar Title="@PageTitleText" BackHref="/gl/entries">
+        <a href="/gl/entries" class="ll-cmd-btn">
+            <MudIcon Icon="@Icons.Material.Outlined.ListAlt" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("G/L Entries")</span>
+        </a>
+        <a href="/gl/entries/budgets" class="ll-cmd-btn @(_mode == "budgets" ? "ll-cmd-active" : "")"><span>@L.T("Budgets")</span></a>
+        <a href="/gl/entries/stat-accounts" class="ll-cmd-btn @(_mode == "stat-accounts" ? "ll-cmd-active" : "")"><span>@L.T("Stat. Accounts")</span></a>
+        <a href="/gl/entries/allocations" class="ll-cmd-btn @(_mode == "allocations" ? "ll-cmd-active" : "")"><span>@L.T("Allocations")</span></a>
+    </ActionBar>
+}
+
+@switch (_mode)
+{
+    case "registers":
+        <DataTable T="GlRegisterRow" Items="_registerRows" Columns="RegisterCols" PageKey="gl-registers"
+                   Totals="true" Toolbar="RegisterToolbar" Empty="@L.T("No G/L registers match the current SQL filter")" />
+        break;
+    case "budgets":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_bCode" Label="@L.T("Budget Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:140px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_bName" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:200px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_bDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:220px;background:#FFFFFF" />
+            <button type="button" class="ll-cmd-btn ll-cmd-primary ll-btn-h36" @onclick="SaveBudgetAsync">@L.T("Save Budget")</button>
+        </div>
+        <DataTable T="GlBudget" Items="_budgets" Columns="BudgetCols" PageKey="gl-budgets" Empty="@L.T("No G/L budgets")" />
+        break;
+    case "stat-accounts":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_saCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_saName" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:200px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_saUom" Label="@L.T("UOM")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:100px;background:#FFFFFF" />
+            <button type="button" class="ll-cmd-btn ll-cmd-primary ll-btn-h36" @onclick="SaveStatAccountAsync">@L.T("Save Stat. Account")</button>
+        </div>
+        <DataTable T="StatisticalAccount" Items="_statAccounts" Columns="StatCols" PageKey="gl-stat-accts" Empty="@L.T("No statistical accounts")" />
+        break;
+    case "allocations":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_alCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_alName" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:220px;background:#FFFFFF" />
+            <button type="button" class="ll-cmd-btn ll-cmd-primary ll-btn-h36" @onclick="SaveAllocationAsync">@L.T("Save Allocation")</button>
+        </div>
+        <DataTable T="AllocationAccount" Items="_allocations" Columns="AllocCols" PageKey="gl-alloc-accts" Empty="@L.T("No allocation accounts")" />
+        break;
+    default:
+        @if (!string.IsNullOrWhiteSpace(_groupByField))
+        {
+            <DataTable T="GlGroupRow" Items="_groupRows" Columns="GroupCols" PageKey="gl-entries-grouped" Totals="true"
+                       OnRowClick="DrillIntoGroupAsync"
+                       Empty="@L.T("No grouped G/L entries match the current SQL filter")" Toolbar="EntryToolbar" />
+        }
+        else
+        {
+            <DataTable T="GlEntryRow" Items="_entryRows" Columns="EntryCols" PageKey="gl-entries" Groupable="true" Totals="true"
+                       RowClass="@(e => e.Reversed ? "strike" : null)"
+                       Empty="@L.T("No G/L entries match the current SQL filter")" Toolbar="EntryToolbar" />
+        }
+        break;
+}
+
+@code {
+    sealed record GlEntryRow(
+        int EntryNo,
+        int TransactionNo,
+        DateOnly PostingDate,
+        string DocumentNo,
+        string AccountCode,
+        string AccountName,
+        string SourceCode,
+        string Description,
+        decimal DebitAmount,
+        decimal CreditAmount,
+        decimal Amount,
+        bool Reversed);
+
+    sealed record GlGroupRow(
+        string GroupKey,
+        long RowCount,
+        decimal DebitAmount,
+        decimal CreditAmount,
+        decimal Amount);
+
+    [Parameter] public string? Tab { get; set; }
+    [SupplyParameterFromQuery(Name = "accountId")] public int? QueryAccountId { get; set; }
+    [SupplyParameterFromQuery(Name = "txNo")] public int? QueryTxNo { get; set; }
+    [SupplyParameterFromQuery(Name = "docNo")] public string? QueryDocNo { get; set; }
+    [SupplyParameterFromQuery(Name = "doc")] public string? QueryDoc { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? QueryFrom { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? QueryTo { get; set; }
+
+    string _mode = "entries";
+    string PageTitleText => _mode switch
+    {
+        "registers" => L.T("G/L Registers"),
+        "budgets" => L.T("G/L Budgets"),
+        "stat-accounts" => L.T("Statistical Accounts"),
+        "allocations" => L.T("Allocation Accounts"),
+        _ => L.T("G/L Entries")
+    };
+
+    sealed record GlRegisterRow(int RegisterNo, int TransactionNo, DateOnly PostingDate, string DocumentNo, string SourceCode, string ReasonCode, int FromEntryNo, int ToEntryNo, string UserId);
+    DatasetSchemaInfo? _glSchema;
+    DatasetSchemaInfo? _regSchema;
+    List<GlRegisterRow> _registerRows = [];
+    DateOnly? _regFromDate, _regToDate;
+    List<SqlFilterPopover.SqlFilterRule> _regSqlRules = [];
+    string? _regGroupBy;
+    Dictionary<string, int> _acctIdByCode = new(StringComparer.OrdinalIgnoreCase);
+    List<GlEntryRow> _entryRows = [];
+    List<GlGroupRow> _groupRows = [];
+    decimal _sqlTotalDr, _sqlTotalCr, _sqlTotalNet;
+    long _sqlTotalCount;
+
+    DateOnly? _fromDate, _toDate;
+    List<SqlFilterPopover.SqlFilterRule> _sqlRules = [];
+    string? _groupByField;
+    int? _txNo;
+
+
+    List<GlBudget> _budgets = [];
+    List<StatisticalAccount> _statAccounts = [];
+    List<AllocationAccount> _allocations = [];
+    string _bCode = "", _bName = "", _bDesc = "";
+    string _saCode = "", _saName = "", _saUom = "UNIT";
+    string _alCode = "", _alName = "";
+
+    static readonly List<SqlFilterPopover.SqlQuickView> GlQuickViews =
+    [
+        new("Exclude Reversed", [new() { Field = "reversed", Op = "eq", Value = "false" }]),
+        new("Large ≥ 10,000", [new() { Field = "debit_amount", Op = "gte", Value = "10000" }]),
+        new("Pivot by Account", [], GroupBy: "account_code"),
+    ];
+
+    List<DataCol<GlRegisterRow>> RegisterCols => _regCols ??=
+    [
+        DataCol<GlRegisterRow>.Int("reg", L.T("Reg #"), r => r.RegisterNo, Format: "'#'0", Id: true, MinWidth: 68),
+        DataCol<GlRegisterRow>.Int("tx", L.T("Tx #"), r => r.TransactionNo, Id: true, MinWidth: 74, Cell: RegTxCell),
+        DataCol<GlRegisterRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 100),
+        DataCol<GlRegisterRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 115, Href: r => $"/gl/entries?txNo={r.TransactionNo}"),
+        DataCol<GlRegisterRow>.Text("src", L.T("Source"), r => r.SourceCode, MinWidth: 85, Cell: RegSourceCell),
+        DataCol<GlRegisterRow>.Int("cnt", L.T("Entries"), r => Math.Max(0, r.ToEntryNo - r.FromEntryNo + 1), Sum: true, MinWidth: 78),
+        DataCol<GlRegisterRow>.Int("from", L.T("From #"), r => r.FromEntryNo, Id: true, MinWidth: 78),
+        DataCol<GlRegisterRow>.Int("to", L.T("To #"), r => r.ToEntryNo, Id: true, MinWidth: 78),
+        DataCol<GlRegisterRow>.Text("user", L.T("Posted By"), r => r.UserId, MinWidth: 130),
+    ];
+    List<DataCol<GlRegisterRow>>? _regCols;
+
+    List<DataCol<GlEntryRow>> EntryCols => _entryCols ??=
+    [
+        DataCol<GlEntryRow>.Int("entry", L.T("Entry #"), e => e.EntryNo, Id: true, MinWidth: 70),
+        DataCol<GlEntryRow>.Int("tx", L.T("Tx #"), e => e.TransactionNo, Id: true, MinWidth: 68, Cell: EntryTxCell),
+        DataCol<GlEntryRow>.Date("date", L.T("Posting Date"), e => e.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 96),
+        DataCol<GlEntryRow>.Text("doc", L.T("Document No."), e => e.DocumentNo, MinWidth: 110, Cell: EntryDocCell),
+        DataCol<GlEntryRow>.Text("acct", L.T("Account"), e => $"{e.AccountCode} {e.AccountName}".Trim(), MinWidth: 215, Cell: AccountCell),
+        DataCol<GlEntryRow>.Text("desc", L.T("Description"), e => e.Description, MinWidth: 180, MaxWidth: 280),
+        DataCol<GlEntryRow>.Money("dr", L.T("Debit"), e => e.DebitAmount, BlankZero: true, Sum: true, MinWidth: 108),
+        DataCol<GlEntryRow>.Money("cr", L.T("Credit"), e => e.CreditAmount, BlankZero: true, Sum: true, MinWidth: 108),
+        DataCol<GlEntryRow>.Text("src", L.T("Source"), e => e.SourceCode, MinWidth: 76, Default: false),
+        DataCol<GlEntryRow>.Text("status", L.T("Status"), e => e.Reversed ? "Reversed" : "Posted", MinWidth: 88, Cell: StatusCell),
+    ];
+    List<DataCol<GlEntryRow>>? _entryCols;
+
+    List<DataCol<GlGroupRow>> GroupCols => _groupCols ??=
+    [
+        DataCol<GlGroupRow>.Text("grp", L.T("Group"), g => g.GroupKey, MinWidth: 220, Cell: GroupKeyCell),
+        DataCol<GlGroupRow>.Int("cnt", L.T("Entries"), g => (int)g.RowCount, Sum: true, MinWidth: 95),
+        DataCol<GlGroupRow>.Money("dr", L.T("Total Debit"), g => g.DebitAmount, BlankZero: true, Sum: true, MinWidth: 130),
+        DataCol<GlGroupRow>.Money("cr", L.T("Total Credit"), g => g.CreditAmount, BlankZero: true, Sum: true, MinWidth: 130),
+        DataCol<GlGroupRow>.Money("net", L.T("Net Amount"), g => g.Amount, Sum: true, MinWidth: 130),
+    ];
+    List<DataCol<GlGroupRow>>? _groupCols;
+
+    static readonly List<DataCol<GlBudget>> BudgetCols =
+    [
+        DataCol<GlBudget>.Text("code", L.T("Budget Code"), r => r.Code, MinWidth: 120),
+        DataCol<GlBudget>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<GlBudget>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 220),
+        DataCol<GlBudget>.Text("blk", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 85),
+    ];
+
+    static readonly List<DataCol<StatisticalAccount>> StatCols =
+    [
+        DataCol<StatisticalAccount>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<StatisticalAccount>.Text("name", L.T("Name"), r => r.Name, MinWidth: 200),
+        DataCol<StatisticalAccount>.Text("uom", L.T("Unit of Measure"), r => r.UnitOfMeasure, MinWidth: 110),
+        DataCol<StatisticalAccount>.Text("blk", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 85),
+    ];
+
+    static readonly List<DataCol<AllocationAccount>> AllocCols =
+    [
+        DataCol<AllocationAccount>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<AllocationAccount>.Text("name", L.T("Name"), r => r.Name, MinWidth: 200),
+        DataCol<AllocationAccount>.Text("var", L.T("Variable by Stat"), r => r.VariableByStatAccount ? "Yes" : "No", MinWidth: 120),
+        DataCol<AllocationAccount>.Int("lines", L.T("Lines"), r => r.Lines.Count, MinWidth: 75),
+        DataCol<AllocationAccount>.Text("blk", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 85),
+    ];
+
+    RenderFragment EntryTxCell(GlEntryRow e) => __builder =>
+    {
+        <a href="javascript:void(0)" @onclick="@(() => OpenFindEntriesModal(e.TransactionNo))" @onclick:preventDefault="true"
+           title="@L.T("Open Find Entries for Transaction #{0}", e.TransactionNo)"
+           class="ll-mono-link">#@e.TransactionNo</a>
+    };
+
+    RenderFragment RegTxCell(GlRegisterRow r) => __builder =>
+    {
+        <a href="javascript:void(0)" @onclick="@(() => OpenFindEntriesModal(r.TransactionNo))" @onclick:preventDefault="true"
+           class="ll-mono-link">#@r.TransactionNo</a>
+    };
+
+    RenderFragment RegSourceCell(GlRegisterRow r) => __builder =>
+    {
+        <span class="ll-count-tag st-info">@r.SourceCode</span>
+    };
+
+    RenderFragment EntryDocCell(GlEntryRow e) => __builder =>
+    {
+        <a href="javascript:void(0)" @onclick="@(() => OpenFindEntriesModal(e.TransactionNo, e.DocumentNo))" @onclick:preventDefault="true"
+           class="ll-mono-dark-link">@e.DocumentNo</a>
+    };
+
+    RenderFragment AccountCell(GlEntryRow e) => __builder =>
+    {
+        if (_acctIdByCode.TryGetValue(e.AccountCode, out var aid))
+        {
+            <a href="@($"/reports/detail-ledger?accountId={aid}")" class="ll-mono-link">@e.AccountCode</a>
+        }
+        else
+        {
+            <span class="ll-mono-accent">@e.AccountCode</span>
+        }
+        @if (!string.IsNullOrWhiteSpace(e.AccountName))
+        {
+            <span class="ll-acct-name">@e.AccountName</span>
+        }
+    };
+
+    RenderFragment GroupKeyCell(GlGroupRow g) => __builder =>
+    {
+        <span class="ll-mono-accent">@g.GroupKey</span>
+        <span class="ll-drill-hint">@L.T("Click to drill down →")</span>
+    };
+
+    RenderFragment StatusCell(GlEntryRow e) => __builder =>
+    {
+        <span class="ll-count-tag @(e.Reversed ? "st-reversed" : "st-posted")">@L.T(e.Reversed ? "Reversed" : "Posted")</span>
+    };
+
+    RenderFragment RegisterToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_regSchema"
+                          FromDate="_regFromDate"
+                          ToDate="_regToDate"
+                          AppliedRules="_regSqlRules"
+                          GroupByField="@_regGroupBy"
+                          OnApply="OnRegSqlFilterAppliedAsync" />
+    };
+
+    async Task OnRegSqlFilterAppliedAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _regFromDate = args.From;
+        _regToDate = args.To;
+        _regSqlRules = args.Rules;
+        _regGroupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    RenderFragment EntryToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_glSchema"
+                          FromDate="_fromDate"
+                          ToDate="_toDate"
+                          AppliedRules="_sqlRules"
+                          GroupByField="@_groupByField"
+                          QuickViews="GlQuickViews"
+                          OnApply="OnSqlFilterAppliedAsync" />
+        <span>@L.T("Debit") <b class="ll-num">@_sqlTotalDr.ToString("N2")</b></span>
+        <span>@L.T("Credit") <b class="ll-num">@_sqlTotalCr.ToString("N2")</b></span>
+        <span>@L.T("Net") <b class="ll-num @(_sqlTotalNet == 0m ? "ll-num-ok" : "ll-num-accent")">@_sqlTotalNet.ToString("N2")</b></span>
+    };
+
+    async Task OnSqlFilterAppliedAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _fromDate = args.From;
+        _toDate = args.To;
+        _sqlRules = args.Rules;
+        _groupByField = args.GroupBy;
+        await LoadAsync();
+    }
+
+    async Task DrillIntoGroupAsync(GlGroupRow row)
+    {
+        if (string.IsNullOrWhiteSpace(_groupByField)) return;
+        _sqlRules.RemoveAll(r => r.Field == _groupByField);
+        _sqlRules.Add(new SqlFilterPopover.SqlFilterRule { Field = _groupByField, Op = "eq", Value = row.GroupKey });
+        _groupByField = null;
+        await LoadAsync();
+    }
+
+    async Task OpenFindEntriesModal(int? txNo, string? docNo = null)
+    {
+        var parameters = new DialogParameters<FindEntriesDialog>();
+        if (txNo.HasValue) parameters.Add(x => x.TransactionNo, txNo);
+        if (!string.IsNullOrWhiteSpace(docNo)) parameters.Add(x => x.DocumentNo, docNo);
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.ExtraLarge,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true
+        };
+        await Dialogs.ShowAsync<FindEntriesDialog>(L.T("Find Entries"), parameters, options);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _mode = Nav.Uri.Contains("/gl/registers", StringComparison.OrdinalIgnoreCase)
+            ? "registers"
+            : string.IsNullOrWhiteSpace(Tab) ? "entries" : Tab.ToLowerInvariant();
+        if (_mode == "find")
+        {
+            Nav.NavigateTo("/gl/find-entries", replace: true);
+            return;
+        }
+
+        _glSchema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "gl_entries");
+        _regSchema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "gl_registers");
+        if (_acctIdByCode.Count == 0)
+        {
+            var accts = await AccountSvc.ListAccountsAsync(Session.Caller, postingOnly: true);
+            _acctIdByCode = accts.ToDictionary(a => a.Code, a => a.Id, StringComparer.OrdinalIgnoreCase);
+        }
+
+        _sqlRules = [];
+        _txNo = QueryTxNo;
+        if (QueryTxNo.HasValue)
+            _sqlRules.Add(new() { Field = "transaction_no", Op = "eq", Value = QueryTxNo.Value.ToString() });
+        var qDoc = QueryDocNo ?? QueryDoc;
+        if (!string.IsNullOrWhiteSpace(qDoc))
+            _sqlRules.Add(new() { Field = "document_no", Op = "contains", Value = qDoc.Trim() });
+        if (QueryAccountId.HasValue)
+        {
+            var code = _acctIdByCode.FirstOrDefault(kv => kv.Value == QueryAccountId.Value).Key;
+            if (!string.IsNullOrWhiteSpace(code))
+                _sqlRules.Add(new() { Field = "account_code", Op = "eq", Value = code });
+        }
+        _fromDate = DateOnly.TryParse(QueryFrom, out var f) ? f : null;
+        _toDate = DateOnly.TryParse(QueryTo, out var t) ? t : null;
+
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            switch (_mode)
+            {
+                case "registers":
+                    var regFilters = SqlFilterPopover.ToDatasetFilters(_regSqlRules, _regSchema);
+                    var regPage = await DatasetSvc.QueryDatasetAsync(Session.Caller, "gl_registers", new DatasetQuery(
+                        FromDate: _regFromDate,
+                        ToDate: _regToDate,
+                        Filters: regFilters.Count > 0 ? regFilters : null,
+                        Page: 1,
+                        PageSize: 200));
+                    _registerRows = regPage.Items.Select(row => new GlRegisterRow(
+                        Int(row, "register_no"),
+                        Int(row, "transaction_no"),
+                        Date(row, "posting_date"),
+                        Str(row, "document_no"),
+                        Str(row, "source_code"),
+                        Str(row, "reason_code"),
+                        Int(row, "from_entry_no"),
+                        Int(row, "to_entry_no"),
+                        Str(row, "user_id"))).ToList();
+                    break;
+                case "budgets":
+                    _budgets = await OpsSvc.ListBudgetsAsync(Session.Caller);
+                    break;
+                case "stat-accounts":
+                    _statAccounts = await ExtSvc.ListStatAccountsAsync(Session.Caller);
+                    break;
+                case "allocations":
+                    _allocations = await ExtSvc.ListAllocationAccountsAsync(Session.Caller);
+                    break;
+                default:
+                    var filters = SqlFilterPopover.ToDatasetFilters(_sqlRules, _glSchema);
+                    var groupBy = string.IsNullOrWhiteSpace(_groupByField) ? null : new List<string> { _groupByField };
+                    var page = await DatasetSvc.QueryDatasetAsync(Session.Caller, "gl_entries", new DatasetQuery(
+                        FromDate: _fromDate,
+                        ToDate: _toDate,
+                        Filters: filters.Count > 0 ? filters : null,
+                        GroupBy: groupBy,
+                        Page: 1,
+                        PageSize: 200));
+
+                    _sqlTotalCount = page.Total;
+                    _sqlTotalDr = page.Summary.GetValueOrDefault("debit_amount");
+                    _sqlTotalCr = page.Summary.GetValueOrDefault("credit_amount");
+                    _sqlTotalNet = page.Summary.GetValueOrDefault("amount");
+
+                    if (!string.IsNullOrWhiteSpace(_groupByField))
+                    {
+                        _groupRows = page.Items.Select(row => new GlGroupRow(
+                            Str(row, _groupByField),
+                            Long(row, "row_count"),
+                            Dec(row, "debit_amount"),
+                            Dec(row, "credit_amount"),
+                            Dec(row, "amount"))).ToList();
+                        _entryRows = [];
+                    }
+                    else
+                    {
+                        _entryRows = page.Items.Select(row => new GlEntryRow(
+                            Int(row, "entry_no"),
+                            Int(row, "transaction_no"),
+                            Date(row, "posting_date"),
+                            Str(row, "document_no"),
+                            Str(row, "account_code"),
+                            Str(row, "account_name"),
+                            Str(row, "source_code"),
+                            Str(row, "description"),
+                            Dec(row, "debit_amount"),
+                            Dec(row, "credit_amount"),
+                            Dec(row, "amount"),
+                            Bool(row, "reversed"))).ToList();
+                        _groupRows = [];
+                    }
+                    break;
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    static string Str(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToString(v) ?? "" : "";
+    static int Int(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToInt32(v) : 0;
+    static long Long(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToInt64(v) : 0;
+    static decimal Dec(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToDecimal(v) : 0m;
+    static bool Bool(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null && Convert.ToBoolean(v);
+    static DateOnly Date(Dictionary<string, object?> r, string k)
+    {
+        if (!r.TryGetValue(k, out var v) || v == null) return DateOnly.MinValue;
+        if (v is DateOnly d) return d;
+        if (v is DateTime dt) return DateOnly.FromDateTime(dt);
+        return DateOnly.TryParse(v.ToString(), out var p) ? p : DateOnly.MinValue;
+    }
+
+    async Task SaveBudgetAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_bCode)) return;
+        try { await OpsSvc.UpsertBudgetAsync(Session.Caller, new(_bCode, _bName, _bDesc)); _bCode = ""; _bName = ""; _bDesc = ""; await LoadAsync(); Snackbar.Add("Budget saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveStatAccountAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_saCode)) return;
+        try { await ExtSvc.UpsertStatAccountAsync(Session.Caller, new(_saCode, _saName, _saUom)); _saCode = ""; _saName = ""; await LoadAsync(); Snackbar.Add("Statistical account saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveAllocationAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_alCode)) return;
+        try { await ExtSvc.UpsertAllocationAccountAsync(Session.Caller, new(_alCode, _alName)); _alCode = ""; _alName = ""; await LoadAsync(); Snackbar.Add("Allocation account saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

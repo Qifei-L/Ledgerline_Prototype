@@ -1,0 +1,149 @@
+[
+  {
+    "name": "01_login_page",
+    "route": "/login",
+    "skip_auth": true,
+    "wait_ms": 1200
+  },
+  {
+    "name": "02_dashboard_home",
+    "route": "/",
+    "wait_ms": 1600
+  },
+  {
+    "name": "03_gl_entries",
+    "route": "/gl/entries",
+    "wait_ms": 1600
+  },
+  {
+    "name": "04_gl_entries_filter_open",
+    "route": "/gl/entries",
+    "stay_on_page": true,
+    "click_js": "Array.from(document.querySelectorAll(\u0027button\u0027)).find(b =\u003E /Filter/i.test(b.innerText))?.click()",
+    "post_click_wait_ms": 900
+  },
+  {
+    "name": "05_gl_registers",
+    "route": "/gl/registers",
+    "wait_ms": 1400
+  },
+  {
+    "name": "06_gl_vouchers_list",
+    "route": "/gl/vouchers",
+    "wait_ms": 1400
+  },
+  {
+    "name": "07_sales_invoices",
+    "route": "/sales/invoices",
+    "wait_ms": 1400
+  },
+  {
+    "name": "08_sales_quotes",
+    "route": "/sales/quotes",
+    "wait_ms": 1400
+  },
+  {
+    "name": "09_purchases_bills",
+    "route": "/purchases/bills",
+    "wait_ms": 1400
+  },
+  {
+    "name": "10_purchases_quotes",
+    "route": "/purchases/quotes",
+    "wait_ms": 1400
+  },
+  {
+    "name": "11_bank_payments",
+    "route": "/finance/bank/payments",
+    "wait_ms": 1400
+  },
+  {
+    "name": "12_supply_inv_entries",
+    "route": "/supply/inventory/entries",
+    "wait_ms": 1400
+  },
+  {
+    "name": "13_customer_card_ro",
+    "route": "/trade/sales/customers/1",
+    "wait_ms": 1400
+  },
+  {
+    "name": "14_gl_account_card_new",
+    "route": "/gl/coa/new",
+    "wait_ms": 1400
+  },
+  {
+    "name": "15_vendor_card_ro",
+    "route": "/trade/purchases/vendors/1",
+    "wait_ms": 1400
+  },
+  {
+    "name": "16_bank_card_ro",
+    "route": "/finance/bank/accounts/1",
+    "wait_ms": 1400
+  },
+  {
+    "name": "17_fa_card_ro",
+    "route": "/finance/assets/cards/1",
+    "wait_ms": 1400
+  },
+  {
+    "name": "18_currencies_list",
+    "route": "/gl/currencies",
+    "wait_ms": 1400
+  },
+  {
+    "name": "19_paper_trial_balance",
+    "route": "/reports/trial-balance",
+    "wait_ms": 1800
+  },
+  {
+    "name": "20_paper_statements",
+    "route": "/reports/statements",
+    "wait_ms": 1800
+  },
+  {
+    "name": "21_paper_ar_aging",
+    "route": "/reporting/subledger/ar-aging",
+    "wait_ms": 1800
+  },
+  {
+    "name": "22_paper_asset_register",
+    "route": "/reporting/subledger/asset-register",
+    "wait_ms": 1800
+  },
+  {
+    "name": "23_custom_report_designer",
+    "route": "/reporting/custom",
+    "wait_ms": 1800
+  },
+  {
+    "name": "24_ai_floating_panel",
+    "route": "/gl/entries",
+    "wait_ms": 1600,
+    "click_js": "document.querySelector(\u0027.ll-ai-fab\u0027)?.click()",
+    "post_click_wait_ms": 900
+  },
+  {
+    "name": "25_ai_fullscreen",
+    "route": "/gl/entries",
+    "stay_on_page": true,
+    "click_js": "document.querySelector(\u0027.ll-ai-fullscreen-btn\u0027)?.click()",
+    "post_click_wait_ms": 800
+  },
+  {
+    "name": "26_gateway_status_page",
+    "route": "/setup/gateway/ai",
+    "wait_ms": 1400
+  },
+  {
+    "name": "27_missing_record_status",
+    "route": "/supply-chain/inventory/items/999",
+    "wait_ms": 1400
+  },
+  {
+    "name": "28_gl_account_card_saved",
+    "route": "/gl/coa/1",
+    "wait_ms": 1500
+  }
+]

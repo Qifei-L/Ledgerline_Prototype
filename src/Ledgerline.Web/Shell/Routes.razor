@@ -1,0 +1,23 @@
+@using Microsoft.AspNetCore.Components.Authorization
+<CascadingAuthenticationState>
+    <Router AppAssembly="typeof(Program).Assembly">
+        <Found Context="routeData">
+            <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+            <FocusOnNavigate RouteData="routeData" Selector="h5" />
+        </Found>
+        <NotFound>
+            <LayoutView Layout="typeof(MainLayout)">
+                <div class="ll-notfound-stage">
+                    <StatusPanel Variant="notfound"
+                                 Code="404"
+                                 Title="@L.T("Page Not Found")"
+                                 Description="@L.T("The requested workspace page does not exist or its route has changed.")"
+                                 PrimaryText="@L.T("Back to Role Center")"
+                                 PrimaryHref="/"
+                                 SecondaryText="@L.T("Open Site Map")"
+                                 SecondaryHref="/sitemap" />
+                </div>
+            </LayoutView>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>

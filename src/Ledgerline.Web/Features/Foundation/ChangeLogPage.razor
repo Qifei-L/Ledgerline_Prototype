@@ -1,0 +1,76 @@
+@page "/gl/changelog"
+@using Ledgerline.Modules.Reporting
+@inject SessionState Session
+@inject ReportingService DatasetSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Change Log")</PageTitle>
+<ActionBar Title="@L.T("Change Log")">
+    <button class="ll-cmd-btn" @onclick="LoadAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+</ActionBar>
+
+<DataTable T="ChangeLogRow" Items="_rows" Columns="Cols" PageKey="gl-changelog" Groupable="true" Totals="false" Toolbar="LogToolbar" Empty="@L.T("No change log entries match the current SQL filter")" />
+
+@code {
+    sealed record ChangeLogRow(long Id, DateOnly CreatedDate, string TableName, string RecordKey, string ChangeType, string FieldName, string OldValue, string NewValue, string Actor);
+
+    DatasetSchemaInfo? _schema;
+    List<ChangeLogRow> _rows = [];
+    DateOnly? _from, _to;
+    List<SqlFilterPopover.SqlFilterRule> _rules = [];
+    string? _groupBy;
+
+    List<DataCol<ChangeLogRow>> Cols => _cols ??=
+    [
+        DataCol<ChangeLogRow>.Int("id", L.T("Log ID"), e => (int)e.Id, Id: true, MinWidth: 75),
+        DataCol<ChangeLogRow>.Date("date", L.T("Date"), e => e.CreatedDate.ToDateTime(TimeOnly.MinValue), MinWidth: 105),
+        DataCol<ChangeLogRow>.Text("table", L.T("Table"), e => e.TableName, MinWidth: 120),
+        DataCol<ChangeLogRow>.Text("key", L.T("Key"), e => e.RecordKey, MinWidth: 85),
+        DataCol<ChangeLogRow>.Text("type", L.T("Type"), e => e.ChangeType, MinWidth: 85, Cell: e => UiBadges.Status(e.ChangeType)),
+        DataCol<ChangeLogRow>.Text("field", L.T("Field"), e => e.FieldName, MinWidth: 115),
+        DataCol<ChangeLogRow>.Text("old", L.T("Old"), e => e.OldValue, MinWidth: 100, MaxWidth: 200),
+        DataCol<ChangeLogRow>.Text("new", L.T("New"), e => e.NewValue, MinWidth: 100, MaxWidth: 200),
+        DataCol<ChangeLogRow>.Text("actor", L.T("Actor"), e => e.Actor, MinWidth: 120),
+    ];
+    List<DataCol<ChangeLogRow>>? _cols;
+
+    RenderFragment LogToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_schema" FromDate="_from" ToDate="_to" AppliedRules="_rules" GroupByField="@_groupBy" OnApply="OnFilterAsync" />
+    };
+
+    async Task OnFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _from = args.From; _to = args.To; _rules = args.Rules; _groupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _schema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "change_log_entries");
+            var filters = SqlFilterPopover.ToDatasetFilters(_rules, _schema);
+            var page = await DatasetSvc.QueryDatasetAsync(caller, "change_log_entries", new DatasetQuery(
+                FromDate: _from, ToDate: _to, Filters: filters.Count > 0 ? filters : null, Page: 1, PageSize: 300));
+            _rows = page.Items.Select(r => new ChangeLogRow(
+                r.TryGetValue("id", out var id) && id != null ? Convert.ToInt64(id) : 0L,
+                r.TryGetValue("created_date", out var cd) && cd is DateOnly d ? d : (cd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("table_name", out var tn) && tn != null ? Convert.ToString(tn) ?? "" : "",
+                r.TryGetValue("record_key", out var rk) && rk != null ? Convert.ToString(rk) ?? "" : "",
+                r.TryGetValue("change_type", out var ct) && ct != null ? Convert.ToString(ct) ?? "" : "",
+                r.TryGetValue("field_name", out var fn) && fn != null ? Convert.ToString(fn) ?? "" : "",
+                r.TryGetValue("old_value", out var ov) && ov != null ? Convert.ToString(ov) ?? "" : "",
+                r.TryGetValue("new_value", out var nv) && nv != null ? Convert.ToString(nv) ?? "" : "",
+                r.TryGetValue("actor", out var ac) && ac != null ? Convert.ToString(ac) ?? "" : "")).ToList();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

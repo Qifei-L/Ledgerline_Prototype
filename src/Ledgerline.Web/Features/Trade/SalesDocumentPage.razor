@@ -1,0 +1,567 @@
+@page "/trade/sales/documents/new"
+@page "/trade/sales/documents/{Id:int}"
+@inject SessionState Session
+@inject SalesService SalesSvc
+@inject GlAccountService AccountSvc
+@inject InventoryService InvSvc
+@inject FoundationService Foundation
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+@if (_loading)
+{
+    <div class="ll-doc-loading"><MudProgressCircular Indeterminate="true" Size="Size.Small" /></div>
+}
+else if (_doc != null && _doc.Status != SalesDocStatus.Draft)
+{
+    var docTitle = _doc.DocumentType switch
+    {
+        SalesDocType.Order => "SALES ORDER",
+        SalesDocType.CreditMemo => "SALES CREDIT MEMO",
+        _ => "SALES INVOICE"
+    };
+    var cust = _customers.FirstOrDefault(c => c.Id == _doc.CustomerId);
+    var ccy = string.IsNullOrWhiteSpace(_doc.CurrencyCode) ? Session.Caller?.BaseCurrency : _doc.CurrencyCode;
+
+    <PageTitle>@L.T("{0} {1}", docTitle, _doc.DocumentNo)</PageTitle>
+    <PostedDocShell BackHref="@BackHref"
+                    BackTitle="@L.T("Back to Sales Documents")"
+                    HeaderTitle="@_doc.DocumentNo"
+                    NewHref="@($"/trade/sales/documents/new?type={_doc.DocumentType}")"
+                    CanReverse="@(_doc.Status == SalesDocStatus.Posted)"
+                    ReverseBusy="@_busy"
+                    OnReverse="@(() => ReverseAsync(negative: false))"
+                    OnVoid="@(() => ReverseAsync(negative: true))"
+                    TransactionNo="@_doc.TransactionNo"
+                    StatusText="@_doc.Status.ToString()"
+                    IsReversed="@(_doc.Status == SalesDocStatus.Reversed)"
+                    LineCount="@_doc.Lines.Count"
+                    TotalDisplay="@($"{ccy} {_doc.GrossAmount:N2}")"
+                    LedgerHref="/trade/sales/ledger"
+                    LedgerLabel="@L.T("Customer Ledger")"
+                    EntityType="SALES_DOC"
+                    RecordSystemId="@_doc.SystemId">
+        <ExtraRelated>
+            <a href="/trade/sales/ledger" class="ll-cmd-btn">
+                <MudIcon Icon="@Icons.Material.Outlined.ListAlt" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Customer Ledger")</span>
+            </a>
+        </ExtraRelated>
+        <PaperContent>
+            <div class="ll-doc-hdr">
+                <div class="ll-doc-minw0">
+                    <div class="ll-doc-title-row">
+                        <span class="ll-doc-title">@docTitle</span>
+                        <span class="ll-count-tag ll-doc-badge @(_doc.Status == SalesDocStatus.Reversed ? "st-reversed" : "st-posted")">
+                            @_doc.Status.ToString().ToUpperInvariant()
+                        </span>
+                    </div>
+                    <div class="ll-doc-sub">
+                        <div class="ll-doc-strong">
+                            Bill To: <a href="/trade/sales/customers" class="ll-doc-link">@(cust != null ? $"{cust.CustomerNo} · {cust.Name}" : $"Customer #{_doc.CustomerId}")</a>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(cust?.TaxId)) { <div class="ll-doc-muted-xs">VAT TIN: @cust.TaxId</div> }
+                        @if (!string.IsNullOrWhiteSpace(cust?.Address)) { <div class="ll-doc-muted-xs">@cust.Address</div> }
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_doc.Description))
+                    {
+                        <div class="ll-doc-sub-muted">@_doc.Description</div>
+                    }
+                </div>
+                <div class="ll-doc-meta-right">
+                    <div class="ll-doc-no">@(_company?.Name ?? Session.Caller?.BookName)</div>
+                    @if (!string.IsNullOrWhiteSpace(_company?.LocalName)) { <div class="ll-doc-muted">@_company.LocalName</div> }
+                    <div class="ll-doc-mt6"><b>No.:</b> <span class="ll-doc-mono-b">@_doc.DocumentNo</span></div>
+                    <div><b>Posting Date:</b> @_doc.PostingDate.ToString("yyyy-MM-dd")</div>
+                    @if (_doc.DueDate.HasValue) { <div><b>Due Date:</b> @_doc.DueDate.Value.ToString("yyyy-MM-dd")</div> }
+                    @if (!string.IsNullOrWhiteSpace(_doc.ExternalDocumentNo)) { <div><b>Ext. Doc No.:</b> @_doc.ExternalDocumentNo</div> }
+                    @if (_doc.TransactionNo.HasValue) { <div><b>Transaction #:</b> <a href="@($"/gl/entries?txNo={_doc.TransactionNo}")" class="ll-doc-mono-link">@_doc.TransactionNo</a></div> }
+                    @if (_doc.ReversalTransactionNo.HasValue) { <div class="ll-doc-danger"><b>Reversed by Tx #:</b> <a href="@($"/gl/entries?txNo={_doc.ReversalTransactionNo}")" class="ll-doc-danger-link">@_doc.ReversalTransactionNo</a></div> }
+                </div>
+            </div>
+
+            <div class="ll-doc-xscroll">
+                <table class="ll-doc-tbl">
+                    <thead>
+                        <tr class="ll-doc-thead-tr">
+                            <th class="ll-doc-th-idx">#</th>
+                            <th class="ll-doc-th">Type / Target</th>
+                            <th class="ll-doc-th">Description</th>
+                            <th class="ll-doc-th-r">Qty</th>
+                            <th class="ll-doc-th-r">Unit Price</th>
+                            <th class="ll-doc-th-r">Amount (@ccy)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var ln in _doc.Lines.OrderBy(l => l.LineNo))
+                        {
+                            var isItem = ln.LineType == SalesLineType.Item;
+                            var itemObj = isItem ? _items.FirstOrDefault(i => i.Id == ln.ItemId) : null;
+                            var acctObj = !isItem ? _accounts.FirstOrDefault(a => a.Id == ln.GlAccountId) : null;
+                            var targetCode = isItem ? (itemObj?.ItemNo ?? $"Item #{ln.ItemId}") : (acctObj?.Code ?? $"G/L #{ln.GlAccountId}");
+                            var targetName = isItem ? (itemObj?.Name ?? "") : (acctObj?.Name ?? "");
+                            var targetHref = isItem ? "/supply/inventory/entries" : $"/gl/entries?q={targetCode}";
+                            <tr class="ll-doc-tr">
+                                <td class="ll-doc-td-muted">@ln.LineNo</td>
+                                <td class="ll-doc-td-nowrap">
+                                    <a href="@targetHref" class="ll-doc-mono-link">@targetCode</a>
+                                    @if (!string.IsNullOrEmpty(targetName)) { <span class="ll-doc-acct-lbl">@targetName</span> }
+                                </td>
+                                <td class="ll-doc-th">@ln.Description</td>
+                                <td class="ll-doc-td-num">@ln.Quantity.ToString("N2")</td>
+                                <td class="ll-doc-td-num">@ln.UnitPrice.ToString("N2")</td>
+                                <td class="ll-doc-td-num">@ln.LineGrossAmount.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="ll-doc-tfoot-sub">
+                            <td colspan="5" class="ll-doc-tfoot-lbl6">Subtotal</td>
+                            <td class="ll-doc-tfoot-num6">@_doc.NetAmount.ToString("N2")</td>
+                        </tr>
+                        @if (_doc.TaxAmount != 0m)
+                        {
+                            <tr>
+                                <td colspan="5" class="ll-doc-tfoot-lbl4">Tax</td>
+                                <td class="ll-doc-tfoot-num4">@_doc.TaxAmount.ToString("N2")</td>
+                            </tr>
+                        }
+                        <tr class="ll-doc-tfoot-tot" style="border-top:2px solid #1C1917;border-bottom:3px double #1C1917;font-weight:700;background:#FAFAFA">
+                            <td colspan="5" class="ll-doc-tfoot-tot-lbl">TOTAL (@ccy)</td>
+                            <td class="ll-doc-tfoot-tot-num" style="padding:9px 8px;text-align:right;font-variant-numeric:tabular-nums;font-family:var(--ll-font-mono)">@_doc.GrossAmount.ToString("N2")</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+
+            <div class="ll-doc-foot">
+                <span>Created by @_doc.CreatedBy · @_doc.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span>
+                @if (_doc.PostedAt.HasValue) { <span>Posted by @_doc.PostedBy · @_doc.PostedAt.Value.ToString("yyyy-MM-dd HH:mm") UTC</span> }
+            </div>
+        </PaperContent>
+    </PostedDocShell>
+}
+else
+{
+    var title = _doc == null ? L.T("New Sales Document") : L.T("Draft Sales {0}", _doc.DocumentNo);
+    var totalPreview = _lines.Sum(l => Math.Round(l.Quantity * l.UnitPrice, 2));
+
+    <PageTitle>@title</PageTitle>
+    <CardPage Title="@title" BackHref="@BackHref">
+        <Actions>
+            <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="SaveAndPostAsync" disabled="@(_busy || _customerId == 0 || !_lines.Any())">
+                <MudIcon Icon="@Icons.Material.Outlined.PlayArrow" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Post Document")</span>
+            </button>
+            <button type="button" class="ll-cmd-btn" @onclick="SaveDraftAsync" disabled="@(_busy || _customerId == 0)">
+                <MudIcon Icon="@Icons.Material.Outlined.Save" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Save Draft")</span>
+            </button>
+            @if (_doc != null)
+            {
+                <span class="ll-cmd-sep" aria-hidden="true"></span>
+                <button type="button" class="ll-cmd-btn ll-cmd-danger" @onclick="DeleteDraftAsync" disabled="@_busy">
+                    <MudIcon Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Delete Draft")</span>
+                </button>
+            }
+        </Actions>
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Wide="true">
+                <div class="ll-form-grid ll-rows">
+                    <MudSelect T="SalesDocType" @bind-Value="_docType" Label="@L.T("Document Type")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem Value="SalesDocType.Invoice">@L.T("Sales Invoice")</MudSelectItem>
+                        <MudSelectItem Value="SalesDocType.Order">@L.T("Sales Order")</MudSelectItem>
+                        <MudSelectItem Value="SalesDocType.CreditMemo">@L.T("Sales Credit Memo")</MudSelectItem>
+                    </MudSelect>
+                    <SearchSelect TItem="Customer"
+                                  Items="_customers"
+                                  Value="@(_customers.FirstOrDefault(c => c.Id == _customerId))"
+                                  ValueChanged="@(c => _customerId = c?.Id ?? 0)"
+                                  CodeFunc="@(c => c.CustomerNo)"
+                                  NameFunc="@(c => c.Name)"
+                                  SecondaryFunc="@(c => c.CurrencyCode)"
+                                  Label="@L.T("Customer")"
+                                  Placeholder="@L.T("Search customer code or name...")" />
+                    <DateField Value="@(_postingDate.ToDateTime(TimeOnly.MinValue))" ValueChanged="@(d => _postingDate = d.HasValue ? DateOnly.FromDateTime(d.Value) : DateOnly.FromDateTime(DateTime.Today))" Label="@L.T("Posting Date")" Required="true" Width="100%" />
+                    <DateField Value="@(_dueDate?.ToDateTime(TimeOnly.MinValue))" ValueChanged="@(d => _dueDate = d.HasValue ? DateOnly.FromDateTime(d.Value) : null)" Label="@L.T("Due Date")" Width="100%" />
+                    <MudTextField @bind-Value="_extDocNo" Label="@L.T("External Doc No.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField @bind-Value="_description" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="ll-span-2" />
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Lines")" Wide="true">
+                <DocLines @ref="_docLines" TLine="DraftLine" Lines="_lines" Columns="LineCols" IsTyped="IsTyped" NewLine="@(_ => new DraftLine())" Appended="StateHasChanged" />
+                <div class="ll-doc-foot">
+                    <div class="ll-doc-tots">
+                        <div class="ll-doc-tot">
+                            <span>@L.T("Lines")</span>
+                            <span class="ll-tnum">@ActiveLineCount</span>
+                        </div>
+                        <div class="ll-doc-tot ll-doc-tot-main">
+                            <span>@L.T("Total") (@(Session.Caller?.BaseCurrency ?? "USD"))</span>
+                            <span class="ll-tnum">@totalPreview.ToString("N2")</span>
+                        </div>
+                    </div>
+                </div>
+            </FastTab>
+        </ChildContent>
+        <FactBoxes>
+            <CardFactBox Title="@L.T("Document Summary")">
+                <div class="ll-ed-sum-row">
+                    <span class="ll-doc-muted-var">Status</span>
+                    <strong>@(_doc?.Status.ToString() ?? "New Draft")</strong>
+                </div>
+                <div class="ll-ed-sum-row">
+                    <span class="ll-doc-muted-var">Lines</span>
+                    <strong>@_lines.Count</strong>
+                </div>
+                <div class="ll-ed-sum-tot">
+                    <span class="ll-fw600">Total (@Session.Caller?.BaseCurrency)</span>
+                    <strong class="ll-tnum">@totalPreview.ToString("N2")</strong>
+                </div>
+            </CardFactBox>
+            @if (_doc != null)
+            {
+                <RecordAccessoriesPanel EntityType="SALES_DOC" RecordSystemId="@_doc.SystemId" Compact="true" />
+            }
+        </FactBoxes>
+    </CardPage>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "type")] public string? InitialType { get; set; }
+
+    sealed class DraftLine
+    {
+        public SalesLineType LineType { get; set; } = SalesLineType.Item;
+        public int? GlAccountId { get; set; }
+        public int? ItemId { get; set; }
+        public string Description { get; set; } = "";
+        public decimal Quantity { get; set; } = 1m;
+        public decimal UnitPrice { get; set; }
+    }
+
+    bool _loading = true;
+    bool _busy;
+    SalesDocument? _doc;
+    CompanyInfo? _company;
+    List<Customer> _customers = [];
+    List<GlAccount> _accounts = [];
+    List<Item> _items = [];
+
+    SalesDocType _docType = SalesDocType.Invoice;
+    string BackHref => (_doc?.DocumentType ?? _docType) switch
+    {
+        SalesDocType.Order => "/sales/orders",
+        SalesDocType.CreditMemo => "/sales/credit-memos",
+        _ => "/sales/invoices"
+    };
+    int _customerId;
+    DateOnly _postingDate = DateOnly.FromDateTime(DateTime.Today);
+    DateOnly? _dueDate;
+    string _extDocNo = "";
+    string _description = "";
+    List<DraftLine> _lines = [new DraftLine()];
+    DocLines<DraftLine>? _docLines;
+    int ActiveLineCount => _lines.Count(IsTyped);
+    static bool IsTyped(DraftLine l) => l.ItemId.HasValue || l.GlAccountId.HasValue || !string.IsNullOrWhiteSpace(l.Description) || l.UnitPrice > 0;
+
+    List<DocColumn<DraftLine>> LineCols =>
+    [
+        new() { Header = "#", HeaderClass = "ll-lc-num", CellClass = "ll-lc-num", Display = IndexCell },
+        new() { Header = L.T("Type"), HeaderClass = "ll-lc-type", CellClass = "ll-lc-type", Display = TypeCell, Edit = TypeEdit },
+        new() { Header = L.T("No. / Item"), HeaderClass = "ll-lc-acct", CellClass = "ll-lc-acct", Display = TargetCell, Edit = TargetEdit },
+        new() { Header = L.T("Description"), HeaderClass = "ll-lc-desc", CellClass = "ll-lc-desc", Display = DescCell, Edit = DescEdit },
+        new() { Header = L.T("Qty"), HeaderClass = "ll-lc-qty ll-dt-num", CellClass = "ll-lc-qty ll-dt-num", Display = QtyCell, Edit = QtyEdit },
+        new() { Header = L.T("Unit Price"), HeaderClass = "ll-lc-amt ll-dt-num", CellClass = "ll-lc-amt ll-dt-num", Display = PriceCell, Edit = PriceEdit },
+        new() { Header = L.T("Amount"), HeaderClass = "ll-lc-amt ll-dt-num", CellClass = "ll-lc-amt ll-dt-num", Display = AmtCell },
+        new() { Header = "", HeaderClass = "ll-lc-del", CellClass = "ll-lc-del", Display = ActionCell }
+    ];
+
+    RenderFragment IndexCell(DraftLine l) => __builder => { @(_lines.IndexOf(l) + 1) };
+
+    RenderFragment TypeCell(DraftLine l) => __builder =>
+    {
+        <span class="ll-count-tag @(l.LineType == SalesLineType.Item ? "st-info" : "st-draft")">
+            @(l.LineType == SalesLineType.Item ? "ITEM" : "G/L")
+        </span>
+    };
+
+    RenderFragment TypeEdit(DraftLine l) => __builder =>
+    {
+        <MudSelect T="SalesLineType" Value="l.LineType" ValueChanged="@(t => { l.LineType = t; l.ItemId = null; l.GlAccountId = null; StateHasChanged(); })"
+                   Dense="true" Variant="Variant.Text" Margin="Margin.Dense">
+            <MudSelectItem Value="SalesLineType.Item">@L.T("Item")</MudSelectItem>
+            <MudSelectItem Value="SalesLineType.GlAccount">@L.T("G/L Acct")</MudSelectItem>
+        </MudSelect>
+    };
+
+    RenderFragment TargetCell(DraftLine l) => __builder =>
+    {
+        @if (l.LineType == SalesLineType.Item)
+        {
+            var it = _items.FirstOrDefault(i => i.Id == l.ItemId);
+            if (it != null) { <span>@it.ItemNo · @it.Description</span> }
+            else { <span class="ll-line-placeholder">@L.T("Type to search item...")</span> }
+        }
+        else
+        {
+            var ac = _accounts.FirstOrDefault(a => a.Id == l.GlAccountId);
+            if (ac != null) { <span>@ac.Code · @ac.Name</span> }
+            else { <span class="ll-line-placeholder">@L.T("Type to search G/L account...")</span> }
+        }
+    };
+
+    RenderFragment TargetEdit(DraftLine l) => __builder =>
+    {
+        @if (l.LineType == SalesLineType.Item)
+        {
+            <SearchSelect TItem="Item" Inline="true" Items="_items"
+                          Value="@(_items.FirstOrDefault(i => i.Id == l.ItemId))"
+                          ValueChanged="@(it => { l.ItemId = it?.Id; if (it != null && string.IsNullOrWhiteSpace(l.Description)) l.Description = it.Description; StateHasChanged(); })"
+                          CodeFunc="@(i => i.ItemNo)" NameFunc="@(i => i.Description)" SecondaryFunc="@(i => i.BaseUnitOfMeasure)"
+                          Placeholder="@L.T("Search item...")" />
+        }
+        else
+        {
+            <SearchSelect TItem="GlAccount" Inline="true" Items="_accounts"
+                          Value="@(_accounts.FirstOrDefault(a => a.Id == l.GlAccountId))"
+                          ValueChanged="@(a => { l.GlAccountId = a?.Id; StateHasChanged(); })"
+                          CodeFunc="@(a => a.Code)" NameFunc="@(a => a.Name)" SecondaryFunc="@(a => a.Category.ToString())"
+                          Placeholder="@L.T("Search G/L account...")" />
+        }
+    };
+
+    RenderFragment DescCell(DraftLine l) => __builder => { <div class="ll-line-wrap">@l.Description</div> };
+    RenderFragment DescEdit(DraftLine l) => __builder =>
+    {
+        <MudTextField T="string" @bind-Value="l.Description" Variant="Variant.Text" Margin="Margin.Dense" Placeholder="@L.T("Line description")" />
+    };
+
+    RenderFragment QtyCell(DraftLine l) => __builder => { @(IsTyped(l) ? l.Quantity.ToString("N2") : "") };
+    RenderFragment QtyEdit(DraftLine l) => __builder =>
+    {
+        <MudNumericField T="decimal" @bind-Value="l.Quantity" Min="0" HideSpinButtons="true" Immediate="true" Variant="Variant.Text" Margin="Margin.Dense" Class="ll-num-qty" />
+    };
+
+    RenderFragment PriceCell(DraftLine l) => __builder => { @(l.UnitPrice > 0 ? l.UnitPrice.ToString("N2") : "") };
+    RenderFragment PriceEdit(DraftLine l) => __builder =>
+    {
+        <MudNumericField T="decimal" @bind-Value="l.UnitPrice" Min="0" HideSpinButtons="true" Immediate="true" Variant="Variant.Text" Margin="Margin.Dense" Class="ll-num-cost" />
+    };
+
+    RenderFragment AmtCell(DraftLine l) => __builder =>
+    {
+        var amt = Math.Round(l.Quantity * l.UnitPrice, 2);
+        @(amt > 0 ? amt.ToString("N2") : "")
+    };
+
+    RenderFragment ActionCell(DraftLine l) => __builder =>
+    {
+        @if (IsTyped(l))
+        {
+            <span @onclick:stopPropagation="true">
+                <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" tabindex="-1" OnClick="@(() => { _lines.Remove(l); if (_lines.Count == 0) _lines.Add(new DraftLine()); })" title="@L.T("Remove line")" />
+            </span>
+        }
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        _company = await Foundation.GetCompanyInfoAsync(Session.Caller);
+        _customers = await SalesSvc.ListCustomersAsync(Session.Caller);
+        _accounts = (await AccountSvc.ListAccountsAsync(Session.Caller)).Where(a => a.AccountType == AccountType.Posting).ToList();
+        _items = await InvSvc.ListItemsAsync(Session.Caller);
+
+        if (Id.HasValue && Id.Value > 0)
+        {
+            _doc = await SalesSvc.GetDocumentAsync(Session.Caller, Id.Value);
+            _docType = _doc.DocumentType;
+            _customerId = _doc.CustomerId;
+            _postingDate = _doc.PostingDate;
+            _dueDate = _doc.DueDate;
+            _extDocNo = _doc.ExternalDocumentNo;
+            _description = _doc.Description;
+            _lines = _doc.Lines.OrderBy(l => l.LineNo).Select(l => new DraftLine
+            {
+                LineType = l.LineType,
+                GlAccountId = l.GlAccountId,
+                ItemId = l.ItemId,
+                Description = l.Description,
+                Quantity = l.Quantity,
+                UnitPrice = l.UnitPrice
+            }).ToList();
+            if (_lines.Count == 0) _lines.Add(new DraftLine());
+        }
+        else
+        {
+            _doc = null;
+            if (!string.IsNullOrWhiteSpace(InitialType) && Enum.TryParse<SalesDocType>(InitialType, true, out var parsedType))
+                _docType = parsedType;
+            if (_customerId == 0 && _customers.Count > 0) _customerId = _customers[0].Id;
+            if (_lines.Count == 0) _lines.Add(new DraftLine());
+        }
+        _loading = false;
+    }
+
+    CreateSalesDocumentRequest BuildRequest() => new(
+        _docType,
+        _customerId,
+        _postingDate,
+        _lines.Where(l => l.Quantity > 0 && (l.GlAccountId.HasValue || l.ItemId.HasValue))
+            .Select(l => new SalesLineInput(l.LineType, l.Quantity, l.UnitPrice, l.GlAccountId, l.ItemId, Description: l.Description))
+            .ToList(),
+        Description: _description,
+        ExternalDocumentNo: _extDocNo,
+        DueDate: _dueDate);
+
+    async Task<SalesDocument?> PersistDraftAsync()
+    {
+        if (Session.Caller == null) return null;
+        if (_doc != null)
+            await SalesSvc.DeleteDraftDocumentAsync(Session.Caller, _doc.Id);
+        var created = await SalesSvc.CreateDocumentAsync(Session.Caller, BuildRequest());
+        _doc = created;
+        return created;
+    }
+
+    async Task SaveDraftAsync()
+    {
+        _busy = true;
+        try
+        {
+            var saved = await PersistDraftAsync();
+            if (saved != null)
+            {
+                Snackbar.Add($"Saved draft {saved.DocumentNo}.", Severity.Success);
+                Nav.NavigateTo($"/trade/sales/documents/{saved.Id}");
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task SaveAndPostAsync()
+    {
+        if (Session.Caller == null) return;
+        SalesDocument? saved;
+        PostedBatchResult preview;
+        _busy = true;
+        try
+        {
+            saved = await PersistDraftAsync();
+            if (saved == null) return;
+            preview = await SalesSvc.PreviewPostDocumentAsync(Session.Caller, saved.Id);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }
+        finally { _busy = false; }
+
+        var acctMap = _accounts.ToDictionary(a => a.Id);
+        var audit = FindEntriesPreviewMapper.FromBatch(
+            preview, acctMap, Session.Caller.BaseCurrency, "Preview",
+            saved.DocumentNo, saved.PostingDate, "SALES");
+        var parameters = new DialogParameters<FindEntriesDialog>
+        {
+            { x => x.PreviewResult, audit },
+            { x => x.DialogTitle, L.T("Posting Preview") },
+            { x => x.ModeBadgeText, L.T("Preview") },
+            { x => x.ModeBadgeClass, "st-info" },
+            { x => x.ConfirmButtonText, L.T("Confirm & Post") },
+            { x => x.ConfirmDanger, false }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.ExtraLarge,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true
+        };
+        var dialogRef = await Dialogs.ShowAsync<FindEntriesDialog>(L.T("Posting Preview"), parameters, options);
+        var dialogResult = await dialogRef.Result;
+        if (dialogResult is { Canceled: false })
+        {
+            _busy = true;
+            try
+            {
+                _doc = await SalesSvc.PostDocumentAsync(Session.Caller, saved.Id);
+                Snackbar.Add($"Posted {_doc.DocumentNo}.", Severity.Success);
+                Nav.NavigateTo($"/trade/sales/documents/{_doc.Id}");
+            }
+            catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+            finally { _busy = false; }
+        }
+    }
+
+    async Task DeleteDraftAsync()
+    {
+        if (Session.Caller == null || _doc == null) return;
+        _busy = true;
+        try
+        {
+            await SalesSvc.DeleteDraftDocumentAsync(Session.Caller, _doc.Id);
+            Snackbar.Add("Draft deleted.", Severity.Info);
+            Nav.NavigateTo(BackHref);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task ReverseAsync(bool negative)
+    {
+        if (Session.Caller == null || _doc == null) return;
+        var req = new ReverseSalesDocumentRequest(NegativeReversal: negative);
+        PostedBatchResult preview;
+        _busy = true;
+        try
+        {
+            preview = await SalesSvc.PreviewReverseDocumentAsync(Session.Caller, _doc.Id, req);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }
+        finally { _busy = false; }
+
+        var statusLabel = negative ? "Void" : "Reversal";
+        var title = negative
+            ? L.T("Void Preview — Negative Red-Storno")
+            : L.T("Reverse Preview — Opposite-Side Positive");
+        var confirmText = negative ? L.T("Confirm Void") : L.T("Confirm Reversal");
+
+        var acctMap = _accounts.ToDictionary(a => a.Id);
+        var audit = FindEntriesPreviewMapper.FromBatch(
+            preview, acctMap, Session.Caller.BaseCurrency, statusLabel,
+            _doc.DocumentNo, _doc.PostingDate, "SALES");
+        var parameters = new DialogParameters<FindEntriesDialog>
+        {
+            { x => x.PreviewResult, audit },
+            { x => x.DialogTitle, title },
+            { x => x.ModeBadgeText, statusLabel },
+            { x => x.ModeBadgeClass, "st-reversed" },
+            { x => x.ConfirmButtonText, confirmText },
+            { x => x.ConfirmDanger, negative }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.ExtraLarge,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true
+        };
+        var dialogRef = await Dialogs.ShowAsync<FindEntriesDialog>(title, parameters, options);
+        var dialogResult = await dialogRef.Result;
+        if (dialogResult is { Canceled: false })
+        {
+            _busy = true;
+            try
+            {
+                _doc = await SalesSvc.ReverseDocumentAsync(Session.Caller, _doc.Id, req);
+                Snackbar.Add($"{(negative ? "Voided" : "Reversed")} {_doc.DocumentNo}.", Severity.Success);
+            }
+            catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+            finally { _busy = false; }
+        }
+    }
+}

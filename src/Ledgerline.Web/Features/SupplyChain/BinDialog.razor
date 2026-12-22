@@ -1,0 +1,122 @@
+@inject SessionState Session
+@inject WmsService WmsSvc
+@inject ISnackbar Snackbar
+
+<LookupDialogShell Title="@(IsEdit ? L.T("Edit Bin") : L.T("New Bin"))"
+                   BadgeText="@(IsEdit ? _code : "BIN")"
+                   Icon="@Icons.Material.Outlined.GridView"
+                   Saving="@_saving"
+                   OnSave="@(() => SaveAsync(keepOpen: false))"
+                   OnSaveAndNew="@(IsEdit ? default : EventCallback.Factory.Create(this, () => SaveAsync(keepOpen: true)))"
+                   OnCancel="@(() => MudDialog.Cancel())">
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Location Code") *</span>
+        <input type="text" value="@_locationCode" @oninput="@(e => _locationCode = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. MAIN, WH-01"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Bin Code") *</span>
+        <input type="text" value="@_code" @oninput="@(e => _code = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. A-01-01"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Description")</span>
+        <input type="text" value="@_description" @oninput="@(e => _description = e.Value?.ToString() ?? "")"
+               placeholder="e.g. Main Storage Rack A1"
+               class="ll-dlg-input" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Zone Code")</span>
+        <input type="text" value="@_zoneCode" @oninput="@(e => _zoneCode = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               placeholder="e.g. PICK, RECV, SHIP"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Zone Type")</span>
+        <select class="ll-dlg-input" @bind="_zoneType">
+            @foreach (var zt in Enum.GetValues<BinZoneType>())
+            {
+                <option value="@zt">@zt</option>
+            }
+        </select>
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Capacity Qty")</span>
+        <input type="number" step="0.01" min="0" value="@_capacityQty" @oninput="@(e => { if (decimal.TryParse(e.Value?.ToString(), out var d)) _capacityQty = d; })"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Status")</span>
+        <label class="ll-mc-check">
+            <input type="checkbox" @bind="_blocked" />
+            <span>@L.T("Blocked")</span>
+        </label>
+    </div>
+</LookupDialogShell>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Bin? Existing { get; set; }
+    [Parameter] public string? DefaultLocationCode { get; set; }
+
+    bool IsEdit => Existing != null;
+    bool _saving;
+    string _locationCode = "MAIN", _code = "", _description = "", _zoneCode = "";
+    BinZoneType _zoneType = BinZoneType.Storage;
+    decimal _capacityQty;
+    bool _blocked;
+
+    protected override void OnInitialized()
+    {
+        if (Existing != null)
+        {
+            _locationCode = Existing.LocationCode;
+            _code = Existing.Code;
+            _description = Existing.Description;
+            _zoneCode = Existing.ZoneCode;
+            _zoneType = Existing.ZoneType;
+            _capacityQty = Existing.CapacityQty;
+            _blocked = Existing.Blocked;
+        }
+        else if (!string.IsNullOrWhiteSpace(DefaultLocationCode))
+        {
+            _locationCode = DefaultLocationCode.Trim().ToUpperInvariant();
+        }
+    }
+
+    async Task SaveAsync(bool keepOpen)
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_locationCode) || string.IsNullOrWhiteSpace(_code))
+        {
+            Snackbar.Add(L.T("Location Code and Bin Code are required."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await WmsSvc.UpsertBinAsync(Session.Caller, new UpsertBinRequest(_locationCode.Trim(), _code.Trim(), _description.Trim(), _zoneCode.Trim(), _zoneType, _capacityQty, _blocked));
+            Snackbar.Add(L.T("Bin {0} saved.", _code.Trim()), Severity.Success);
+            if (keepOpen)
+            {
+                _code = "";
+                _description = "";
+            }
+            else
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

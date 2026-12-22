@@ -1,0 +1,213 @@
+@page "/gl/coa"
+@inject SessionState Session
+@inject GlAccountService AccountSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Chart of Accounts")</PageTitle>
+<ActionBar Title="@L.T("Chart of Accounts")">
+    <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="StartNew">
+        <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("New")</span>
+    </button>
+    @if (_accounts.Count == 0)
+    {
+        <span class="ll-cmd-sep" aria-hidden="true"></span>
+        <button type="button" class="ll-cmd-btn" @onclick="SeedStarter">
+            <MudIcon Icon="@Icons.Material.Outlined.AutoFixHigh" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("Load Standard COA")</span>
+        </button>
+    }
+    <span class="ll-cmd-sep" aria-hidden="true"></span>
+    <a href="/gl/entries" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.ListAlt" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("G/L Entries")</span>
+    </a>
+    <a href="/gl/reports/trial-balance" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.Balance" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Trial Balance")</span>
+    </a>
+</ActionBar>
+
+<DataTable T="GlAccount" Items="_filtered" Columns="Cols" PageKey="gl-coa"
+           RowClass="@(a => a.AccountType == AccountType.Posting ? null : "b")"
+           Sortable="false" Paging="false" Totals="false" Empty="@L.T("No accounts yet")" Toolbar="Bar" />
+
+<MudDialog @bind-Visible="_editing" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6" Style="font-weight:600">@(_editId == 0 ? L.T("New G/L Account") : L.T("Account {0}", _code))</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="4"><MudTextField @bind-Value="_code" Label="@L.T("No.")" Disabled="@(_editId != 0)" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+            <MudItem xs="8"><MudTextField @bind-Value="_name" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" /></MudItem>
+            <MudItem xs="4">
+                <MudSelect T="AccountType" @bind-Value="_type" Label="@L.T("Account Type")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var t in Enum.GetValues<AccountType>()) { <MudSelectItem Value="@t">@t</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="4">
+                <MudSelect T="IncomeBalance" @bind-Value="_ib" Label="@L.T("Statement")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var t in Enum.GetValues<IncomeBalance>()) { <MudSelectItem Value="@t">@t</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="4">
+                <MudSelect T="AccountCategory" @bind-Value="_cat" Label="@L.T("Category")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var t in Enum.GetValues<AccountCategory>()) { <MudSelectItem Value="@t">@t</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12">
+                <MudSelect T="DebitCreditRestriction" @bind-Value="_dc" Label="@L.T("Debit/Credit")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var t in Enum.GetValues<DebitCreditRestriction>()) { <MudSelectItem Value="@t">@t</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6"><MudCheckBox @bind-Value="_direct" Label="@L.T("Direct Posting")" Color="Color.Primary" Dense="true" /></MudItem>
+            <MudItem xs="6"><MudCheckBox @bind-Value="_blocked" Label="@L.T("Blocked")" Color="Color.Primary" Dense="true" /></MudItem>
+        </MudGrid>
+        @if (_editId > 0)
+        {
+            <div class="mt-3">
+                <MudLink Href="@($"/gl/reports/detail-ledger?accountId={_editId}")" Typo="Typo.body2">@L.T("View detail ledger")</MudLink>
+                <span class="mx-2" style="color:var(--ll-muted)">·</span>
+                <MudLink Href="@($"/gl/entries?accountId={_editId}")" Typo="Typo.body2">@L.T("View G/L entries")</MudLink>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_editId > 0)
+        {
+            <MudButton Color="Color.Error" OnClick="DeleteEditingAccount">@L.T("Delete")</MudButton>
+        }
+        <MudSpacer />
+        <MudButton OnClick="@(() => _editing = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveAccount"
+                   Disabled="@(string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_name))">@L.T("Save")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    List<GlAccount> _accounts = [];
+    bool _postingOnly;
+    AccountCategory? _catFilter;
+
+    bool _editing;
+    int _editId, _editVersion;
+    string _code = "", _name = "";
+    AccountType _type = AccountType.Posting;
+    IncomeBalance _ib = IncomeBalance.BalanceSheet;
+    AccountCategory _cat = AccountCategory.Assets;
+    DebitCreditRestriction _dc = DebitCreditRestriction.Both;
+    bool _direct = true, _blocked;
+
+    IEnumerable<GlAccount> _filtered => _accounts
+        .Where(a => !_postingOnly || a.AccountType == AccountType.Posting)
+        .Where(a => !_catFilter.HasValue || a.Category == _catFilter.Value);
+
+    List<DataCol<GlAccount>> Cols => _cols ??=
+    [
+        DataCol<GlAccount>.Text("code", L.T("No."), a => a.Code, MinWidth: 90, Cell: CodeLinkCell),
+        DataCol<GlAccount>.Text("name", L.T("Name"), a => a.Name, MinWidth: 200, MaxWidth: 320, Cell: NameCell),
+        DataCol<GlAccount>.Text("cat", L.T("Category"), a => a.Category.ToString(), MinWidth: 100),
+        DataCol<GlAccount>.Text("stmt", L.T("Statement"), a => a.IncomeBalance.ToString(), MinWidth: 110),
+        DataCol<GlAccount>.Text("type", L.T("Type"), a => a.AccountType.ToString(), MinWidth: 85, Default: false),
+        DataCol<GlAccount>.Text("direct", L.T("Direct Posting"), a => a.DirectPosting ? L.T("Yes") : L.T("No"), MinWidth: 95),
+        DataCol<GlAccount>.Text("dc", L.T("Debit/Credit"), a => a.DebitCredit.ToString(), MinWidth: 90, Default: false),
+        DataCol<GlAccount>.Text("status", L.T("Status"), a => a.Blocked ? L.T("Blocked") : L.T("Active"), MinWidth: 80, Cell: StatusCell),
+        DataCol<GlAccount>.Text("ledger", L.T("Ledger"), a => L.T("Detail"), MinWidth: 68, Sortable: false, Filterable: false,
+            Href: a => a.AccountType == AccountType.Posting ? $"/gl/reports/detail-ledger?accountId={a.Id}" : null),
+    ];
+    List<DataCol<GlAccount>>? _cols;
+
+    RenderFragment CodeLinkCell(GlAccount a) => __builder =>
+    {
+        <a href="javascript:void(0)" class="ll-dt-link" @onclick="@(() => StartEdit(a))" @onclick:preventDefault="true" @onclick:stopPropagation="true">@a.Code</a>
+    };
+    RenderFragment NameCell(GlAccount a) => __builder =>
+    {
+        <span style="@($"padding-left:{a.Indentation * 14}px;font-weight:{(a.AccountType != AccountType.Posting ? "600" : "400")}")">@a.Name</span>
+    };
+    RenderFragment StatusCell(GlAccount a) => __builder =>
+    {
+        <span class="ll-count-tag @(a.Blocked ? "open" : "")">@(a.Blocked ? L.T("Blocked") : L.T("Active"))</span>
+    };
+
+    List<(string, Action)> ActiveFilters()
+    {
+        var l = new List<(string, Action)>();
+        if (_catFilter.HasValue) l.Add(($"{L.T("Category")}: {_catFilter}", () => _catFilter = null));
+        if (_postingOnly) l.Add((L.T("Posting accounts only"), () => _postingOnly = false));
+        return l;
+    }
+
+    RenderFragment Bar => __builder =>
+    {
+        <FilterButton Active="ActiveFilters()" OnChange="StateHasChanged">
+            <MudSelect T="AccountCategory?" @bind-Value="_catFilter" Label="@L.T("Category")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var c in Enum.GetValues<AccountCategory>()) { <MudSelectItem T="AccountCategory?" Value="@c">@c</MudSelectItem> }
+            </MudSelect>
+            <MudCheckBox T="bool" @bind-Value="_postingOnly" Label="@L.T("Posting accounts only")" Dense="true" Color="Color.Primary" />
+        </FilterButton>
+    };
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _accounts = await AccountSvc.ListAccountsAsync(Session.Caller);
+    }
+
+    void StartNew()
+    {
+        _editing = true; _editId = 0; _code = ""; _name = ""; _type = AccountType.Posting;
+        _ib = IncomeBalance.BalanceSheet; _cat = AccountCategory.Assets; _dc = DebitCreditRestriction.Both;
+        _direct = true; _blocked = false;
+    }
+
+    void StartEdit(GlAccount a)
+    {
+        _editing = true; _editId = a.Id; _editVersion = a.Version; _code = a.Code; _name = a.Name;
+        _type = a.AccountType; _ib = a.IncomeBalance; _cat = a.Category; _dc = a.DebitCredit;
+        _direct = a.DirectPosting; _blocked = a.Blocked;
+    }
+
+    async Task SaveAccount()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            if (_editId == 0)
+                await AccountSvc.CreateAccountAsync(Session.Caller, new CreateGlAccountRequest(_code, _name, _type, _ib, _cat, _direct, _blocked, _dc));
+            else
+                await AccountSvc.UpdateAccountAsync(Session.Caller, _editId, new UpdateGlAccountRequest(_name, _type, _ib, _cat, _direct, _blocked, _dc, SourceCurrencyPosting.Any, null, 0, null, _editVersion));
+            _editing = false;
+            await LoadAsync();
+            Snackbar.Add("Account saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task DeleteEditingAccount()
+    {
+        if (Session.Caller == null || _editId == 0) return;
+        try
+        {
+            await AccountSvc.DeleteAccountAsync(Session.Caller, _editId);
+            _editing = false;
+            await LoadAsync();
+            Snackbar.Add($"Account {_code} deleted.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SeedStarter()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            var n = await AccountSvc.SeedStandardCoaAsync(Session.Caller);
+            await LoadAsync();
+            Snackbar.Add($"Added {n} standard accounts.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

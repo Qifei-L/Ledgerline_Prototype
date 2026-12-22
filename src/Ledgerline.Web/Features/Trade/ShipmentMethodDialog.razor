@@ -1,0 +1,80 @@
+@inject SessionState Session
+@inject TradeSetupService TradeSetupSvc
+@inject ISnackbar Snackbar
+
+<LookupDialogShell Title="@(IsEdit ? L.T("Edit Shipment Method") : L.T("New Shipment Method"))"
+                   BadgeText="@(IsEdit ? _code : "SHIP")"
+                   Icon="@Icons.Material.Outlined.LocalShipping"
+                   Saving="@_saving"
+                   OnSave="@(() => SaveAsync(keepOpen: false))"
+                   OnSaveAndNew="@(IsEdit ? default : EventCallback.Factory.Create(this, () => SaveAsync(keepOpen: true)))"
+                   OnCancel="@(() => MudDialog.Cancel())">
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Code") *</span>
+        <input type="text" value="@_code" @oninput="@(e => _code = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. FOB, CIF, EXW, DDP"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Description") *</span>
+        <input type="text" value="@_description" @oninput="@(e => _description = e.Value?.ToString() ?? "")"
+               placeholder="e.g. Free On Board"
+               class="ll-dlg-input" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Incoterm Code")</span>
+        <input type="text" value="@_incoterm" @oninput="@(e => _incoterm = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               placeholder="e.g. FOB"
+               class="ll-dlg-input mono" />
+    </div>
+</LookupDialogShell>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public ShipmentMethod? Existing { get; set; }
+
+    bool IsEdit => Existing != null;
+    bool _saving;
+    string _code = "", _description = "", _incoterm = "";
+
+    protected override void OnInitialized()
+    {
+        if (Existing != null)
+        {
+            _code = Existing.Code;
+            _description = Existing.Description;
+            _incoterm = Existing.IncotermCode;
+        }
+    }
+
+    async Task SaveAsync(bool keepOpen)
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_description))
+        {
+            Snackbar.Add(L.T("Code and Description are required."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await TradeSetupSvc.UpsertShipmentMethodAsync(Session.Caller, new UpsertShipmentMethodRequest(_code.Trim(), _description.Trim(), _incoterm.Trim()));
+            Snackbar.Add(L.T("Shipment method {0} saved.", _code.Trim()), Severity.Success);
+            if (keepOpen)
+            {
+                _code = "";
+                _description = "";
+                _incoterm = "";
+            }
+            else
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

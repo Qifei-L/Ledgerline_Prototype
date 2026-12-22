@@ -1,0 +1,195 @@
+@page "/supply/mfg/boms/new"
+@page "/supply/mfg/boms/{Id:int}"
+@inject SessionState Session
+@inject MfgService MfgSvc
+@inject InventoryService InvSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading production BOM card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/supply/mfg"
+                     StatusLabel="@_fStatus.ToString()"
+                     StatusClass="@(_fStatus == BomStatus.Certified ? "st-ok" : "st-info")"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="PRODUCTION_BOM"
+                     RecordSystemId="@(_bom?.SystemId ?? Guid.Empty)"
+                     Version="@(_bom?.Version ?? 0)"
+                     OnStartEdit="@(() => _editing = true)"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ChildContent>
+            <FastTab Title="@L.T("BOM Header")" Expanded="true" Summary="@($"{_fCode} v{_fVersionCode} · {_fStatus}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("BOM Code") *</label>
+                    @if (_editing && IsNew) { <input class="ll-input ll-mc-mono" @bind="_fCode" placeholder="BOM-FG-001" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fCode</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Version Code") *</label>
+                    @if (_editing && IsNew) { <input class="ll-input ll-mc-mono" @bind="_fVersionCode" placeholder="V1" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fVersionCode</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Parent Item") *</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fParentItemId">
+                            <option value="0">-- @L.T("Select Parent Item") --</option>
+                            @foreach (var it in _items) { <option value="@it.Id">@it.ItemNo · @it.Description</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@ItemLabel(_fParentItemId)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Effective From")</label>
+                    @if (_editing) { <input type="date" class="ll-input ll-mc-mono" value="@_fEffectiveStr" @oninput="@(e => _fEffectiveStr = e.Value?.ToString() ?? "")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fEffectiveStr</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Status")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fStatus">
+                            @foreach (var st in Enum.GetValues<BomStatus>()) { <option value="@st">@st</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fStatus</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Component Lines")" Expanded="true" Summary="@($"{_lines.Count} component(s)")">
+                @if (_lines.Count == 0)
+                {
+                    <div class="ll-mc-val">@L.T("No BOM components defined.")</div>
+                }
+                else
+                {
+                    <table class="ll-tbl">
+                        <thead>
+                            <tr>
+                                <th>@L.T("Component Item")</th>
+                                <th class="num">@L.T("Qty Per")</th>
+                                <th class="num">@L.T("Scrap %")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var ln in _lines)
+                            {
+                                <tr>
+                                    <td class="mono">@ItemLabel(ln.ComponentItemId)</td>
+                                    <td class="num mono">@ln.QtyPer.ToString("N4")</td>
+                                    <td class="num mono">@ln.ScrapPct.ToString("N2")%</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("BOM Structure")</div>
+                <div class="ll-mc-fb-kpi">
+                    <div class="ll-mc-fb-kpi-lbl">@L.T("Components")</div>
+                    <div class="ll-mc-fb-kpi-val">@_lines.Count</div>
+                </div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("Version")</span><span class="ll-mc-mono">@_fVersionCode</span>
+                    <span>@L.T("Effective")</span><span class="ll-mc-mono">@_fEffectiveStr</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    bool IsNew => !Id.HasValue;
+    bool _loading = true, _editing, _saving;
+    ProductionBom? _bom;
+    List<Item> _items = [];
+    List<BomLineInput> _lines = [];
+
+    string _fCode = "", _fVersionCode = "V1", _fEffectiveStr = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+    int _fParentItemId;
+    BomStatus _fStatus = BomStatus.New;
+
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New Production BOM") : $"{_bom?.Code} ({_bom?.VersionCode})";
+    string ItemLabel(int id) => _items.FirstOrDefault(i => i.Id == id) is { } i ? $"{i.ItemNo} · {i.Description}" : $"#{id}";
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            _items = await InvSvc.ListItemsAsync(Session.Caller);
+            if (Id.HasValue)
+            {
+                var list = await MfgSvc.ListBomsAsync(Session.Caller);
+                _bom = list.FirstOrDefault(x => x.Id == Id.Value);
+                if (_bom != null) PopulateFrom(_bom);
+                _editing = false;
+            }
+            else
+            {
+                _bom = null; _fCode = ""; _fVersionCode = "V1"; _fParentItemId = 0; _fStatus = BomStatus.New;
+                _fEffectiveStr = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+                _lines = [];
+                _editing = true;
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    void PopulateFrom(ProductionBom b)
+    {
+        _fCode = b.Code; _fVersionCode = b.VersionCode; _fParentItemId = b.ParentItemId;
+        _fEffectiveStr = b.EffectiveFrom.ToString("yyyy-MM-dd"); _fStatus = b.Status;
+        _lines = b.Lines.Select(l => new BomLineInput(l.ComponentItemId, l.QtyPer, l.ScrapPct)).ToList();
+    }
+
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/supply/mfg"); return; }
+        if (_bom != null) PopulateFrom(_bom);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_fCode) || _fParentItemId <= 0 || !DateOnly.TryParse(_fEffectiveStr, out var eff))
+        {
+            Snackbar.Add(L.T("BOM Code, Parent Item, and Effective Date are required."), Severity.Warning);
+            return;
+        }
+        _saving = true;
+        try
+        {
+            var saved = await MfgSvc.UpsertBomAsync(Session.Caller, new UpsertBomRequest(
+                _fCode.Trim().ToUpperInvariant(), _fVersionCode.Trim().ToUpperInvariant(), _fParentItemId, eff, _fStatus, _lines));
+            Snackbar.Add(L.T("Production BOM {0} saved.", saved.Code), Severity.Success);
+            if (IsNew) Nav.NavigateTo($"/supply/mfg/boms/{saved.Id}");
+            else { _bom = saved; PopulateFrom(saved); _editing = false; }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

@@ -1,0 +1,76 @@
+@page "/onboarding/book"
+@layout BareLayout
+@inject SessionState Session
+@inject NavigationManager Nav
+
+<div class="ll-login">
+    <div class="ll-login-card" style="max-width:460px;width:100%">
+        <div class="ll-login-brand">
+            <span class="ll-brand-mark">L</span>
+            <span class="ll-brand-text">Ledgerline</span>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@Error</MudAlert>
+        }
+
+        @if (_loading)
+        {
+            <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+        }
+        else if (Session.User is { } user && user.IsOrgAdmin)
+        {
+            <MudText Typo="Typo.h6" Class="mb-1">@L.T("Step 2 · Initialize Accounting Book")</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+                @L.T("Signed in as") <strong>@user.Email</strong>. @L.T("Create your first PostgreSQL accounting book to start working.")
+            </MudText>
+            <form method="post" action="/ui/onboarding/create-book" style="display:flex;flex-direction:column;gap:12px">
+                <AntiforgeryToken />
+                <label class="ll-field-label">@L.T("Book Slug")<input name="bookSlug" type="text" required value="main_kh" class="ll-input" /></label>
+                <label class="ll-field-label">@L.T("Company / Book Name")<input name="bookName" type="text" required value="Angkor Heritage Trading Co., Ltd." class="ll-input" /></label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                    <label class="ll-field-label">@L.T("Base Currency (LCY)")<input name="baseCurrency" type="text" required value="USD" class="ll-input" /></label>
+                    <label class="ll-field-label">@L.T("Country Code")<input name="countryCode" type="text" required value="KH" class="ll-input" /></label>
+                </div>
+                <label class="ll-field-label">@L.T("VAT TIN (Optional)")<input name="vatTin" type="text" placeholder="K001-902600123" class="ll-input" /></label>
+                <button type="submit" class="ll-btn-primary" style="margin-top:6px">@L.T("Create Book & Enter Ledgerline")</button>
+            </form>
+            <form method="post" action="/ui/logout" style="margin-top:12px;text-align:center">
+                <AntiforgeryToken />
+                <button type="submit" style="border:none;background:none;color:#78716C;font-size:12.5px;cursor:pointer">@L.T("Sign out")</button>
+            </form>
+        }
+        else if (Session.User is { } nonAdmin)
+        {
+            <MudText Typo="Typo.h6" Class="mb-1">@L.T("No Accounting Books Assigned")</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+                @L.T("Signed in as") <strong>@nonAdmin.Email</strong>, @L.T("but no accounting books have been granted to your account yet. Please contact an organization administrator.")
+            </MudText>
+            <form method="post" action="/ui/logout">
+                <AntiforgeryToken />
+                <button type="submit" class="ll-btn-primary">@L.T("Sign out")</button>
+            </form>
+        }
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Session.EnsureLoadedAsync(force: true);
+        _loading = false;
+        if (Session.User == null)
+        {
+            Nav.NavigateTo("/login", forceLoad: true);
+            return;
+        }
+        if (Session.Caller != null)
+        {
+            Nav.NavigateTo("/", forceLoad: true);
+        }
+    }
+}

@@ -1,0 +1,125 @@
+@page "/supply/wms"
+@page "/supply/wms/{Tab}"
+@inject SessionState Session
+@inject WmsService WmsSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Warehouse Management (WMS)")</PageTitle>
+<ActionBar Title="@L.T("Warehouse Management (WMS)")">
+    <a href="/supply/wms/bins" class="ll-cmd-btn @(_tab == "bins" ? "ll-cmd-active" : "")"><span>@L.T("Bins")</span></a>
+    <a href="/supply/wms/contents" class="ll-cmd-btn @(_tab == "contents" ? "ll-cmd-active" : "")"><span>@L.T("Bin Contents")</span></a>
+    <a href="/supply/wms/activities" class="ll-cmd-btn @(_tab == "activities" ? "ll-cmd-active" : "")"><span>@L.T("Activities")</span></a>
+    <a href="/supply/wms/transfers" class="ll-cmd-btn @(_tab == "transfers" ? "ll-cmd-active" : "")"><span>@L.T("Transfer Orders")</span></a>
+    <a href="/supply/wms/counts" class="ll-cmd-btn @(_tab == "counts" ? "ll-cmd-active" : "")"><span>@L.T("Physical Counts")</span></a>
+    <a href="/supply/wms/revals" class="ll-cmd-btn @(_tab == "revals" ? "ll-cmd-active" : "")"><span>@L.T("Revaluations")</span></a>
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "contents":
+        <DataTable T="BinContent" Items="_contents" Columns="ContentCols" PageKey="sc-wms-contents" Empty="@L.T("No bin stock balances")" />
+        break;
+    case "activities":
+        <DataTable T="WarehouseActivity" Items="_activities" Columns="ActivityCols" PageKey="sc-wms-activities" Empty="@L.T("No warehouse activities")" />
+        break;
+    case "transfers":
+        <DataTable T="TransferOrder" Items="_transfers" Columns="TransferCols" PageKey="sc-wms-transfers" Empty="@L.T("No transfer orders")" />
+        break;
+    case "counts":
+        <DataTable T="PhysCount" Items="_counts" Columns="CountCols" PageKey="sc-wms-counts" Empty="@L.T("No physical counts")" />
+        break;
+    case "revals":
+        <DataTable T="InventoryRevaluation" Items="_revals" Columns="RevalCols" PageKey="sc-wms-revals" Empty="@L.T("No inventory revaluations")" />
+        break;
+    default:
+        <DataTable T="Bin" Items="_bins" Columns="BinCols" PageKey="sc-wms-bins" Empty="@L.T("No warehouse bins")" />
+        break;
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "bins";
+    List<Bin> _bins = [];
+    List<BinContent> _contents = [];
+    List<WarehouseActivity> _activities = [];
+    List<TransferOrder> _transfers = [];
+    List<PhysCount> _counts = [];
+    List<InventoryRevaluation> _revals = [];
+
+    static readonly List<DataCol<Bin>> BinCols =
+    [
+        DataCol<Bin>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 95),
+        DataCol<Bin>.Text("code", L.T("Bin Code"), r => r.Code, MinWidth: 95),
+        DataCol<Bin>.Text("zone", L.T("Zone Type"), r => r.ZoneType.ToString(), MinWidth: 105),
+        DataCol<Bin>.Money("cap", L.T("Capacity"), r => r.CapacityQty),
+        DataCol<Bin>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 180),
+    ];
+
+    static readonly List<DataCol<BinContent>> ContentCols =
+    [
+        DataCol<BinContent>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 95),
+        DataCol<BinContent>.Text("bin", L.T("Bin"), r => r.BinCode, MinWidth: 95),
+        DataCol<BinContent>.Text("item", L.T("Item ID"), r => r.ItemId.ToString(), MinWidth: 80),
+        DataCol<BinContent>.Text("lot", L.T("Lot No."), r => r.LotNo, MinWidth: 100),
+        DataCol<BinContent>.Money("qty", L.T("Qty"), r => r.Qty),
+    ];
+
+    static readonly List<DataCol<WarehouseActivity>> ActivityCols =
+    [
+        DataCol<WarehouseActivity>.Text("no", L.T("Activity No."), r => r.ActivityNo, MinWidth: 110),
+        DataCol<WarehouseActivity>.Text("type", L.T("Type"), r => r.Type.ToString(), MinWidth: 95),
+        DataCol<WarehouseActivity>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 90),
+        DataCol<WarehouseActivity>.Text("src", L.T("Source Doc"), r => r.SourceDocNo, MinWidth: 110),
+        DataCol<WarehouseActivity>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 95, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<TransferOrder>> TransferCols =
+    [
+        DataCol<TransferOrder>.Text("no", L.T("Order No."), r => r.OrderNo, MinWidth: 110),
+        DataCol<TransferOrder>.Text("from", L.T("From"), r => r.FromLocationCode, MinWidth: 90),
+        DataCol<TransferOrder>.Text("transit", L.T("In-Transit"), r => r.InTransitLocationCode, MinWidth: 90),
+        DataCol<TransferOrder>.Text("to", L.T("To"), r => r.ToLocationCode, MinWidth: 90),
+        DataCol<TransferOrder>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 110, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<PhysCount>> CountCols =
+    [
+        DataCol<PhysCount>.Text("no", L.T("Count No."), r => r.CountNo, MinWidth: 110),
+        DataCol<PhysCount>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 90),
+        DataCol<PhysCount>.Text("date", L.T("Count Date"), r => r.CountDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<PhysCount>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 90, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<InventoryRevaluation>> RevalCols =
+    [
+        DataCol<InventoryRevaluation>.Text("no", L.T("Reval No."), r => r.RevalNo, MinWidth: 110),
+        DataCol<InventoryRevaluation>.Text("date", L.T("Date"), r => r.PostingDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<InventoryRevaluation>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 90),
+        DataCol<InventoryRevaluation>.Money("old", L.T("Old Cost"), r => r.OldUnitCost),
+        DataCol<InventoryRevaluation>.Money("new", L.T("New Cost"), r => r.NewUnitCost),
+        DataCol<InventoryRevaluation>.Money("amt", L.T("Reval Amount"), r => r.RevalAmount),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "bins" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _bins = await WmsSvc.ListBinsAsync(caller);
+            _contents = await WmsSvc.ListBinContentsAsync(caller);
+            _activities = await WmsSvc.ListActivitiesAsync(caller);
+            _transfers = await WmsSvc.ListTransferOrdersAsync(caller);
+            _counts = await WmsSvc.ListPhysCountsAsync(caller);
+            _revals = await WmsSvc.ListRevaluationsAsync(caller);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

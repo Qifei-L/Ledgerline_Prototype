@@ -1,0 +1,165 @@
+@implements IDisposable
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject SessionState Session
+@inject NavRegistry NavReg
+@inject GlAccountService AccountSvc
+
+@* Clean BC/Odoo-style top utility controls: centered Ctrl+K global search (no horizontal nav tabs). *@
+<div class="ll-w1-search-center">
+    <div class="ll-w1-search" @onfocusout="OnSearchFocusOut">
+        <MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" Class="ll-w1-search-ico" />
+        <input id="ll-global-search"
+               type="text"
+               class="ll-w1-search-in"
+               placeholder="@L.T("Search pages, accounts...")"
+               value="@_query"
+               @oninput="OnQueryInput"
+               @onfocus="OnSearchFocus"
+               @onkeydown="OnSearchKeyDown"
+               autocomplete="off" />
+        <span class="ll-w1-kbd">Ctrl K</span>
+
+        @if (_searchOpen && _hits.Count > 0)
+        {
+            <div class="ll-w1-search-pop" @onmousedown:preventDefault="true">
+                @for (var i = 0; i < _hits.Count; i++)
+                {
+                    var idx = i;
+                    var hit = _hits[idx];
+                    <div class="ll-w1-search-hit @(idx == _selected ? "sel" : "")"
+                         @onclick="@(() => GoHit(hit))"
+                         @onmouseenter="@(() => _selected = idx)">
+                        <MudIcon Icon="@hit.Icon" Size="Size.Small" Class="ll-w1-hit-ico" />
+                        <span class="ll-w1-hit-title">@hit.Title</span>
+                        <span class="ll-w1-hit-meta">@hit.Meta</span>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<string> RecentKeys { get; set; } = [];
+
+    string _query = "";
+    bool _searchOpen;
+    int _selected;
+    List<SearchHit> _hits = [];
+    List<GlAccount> _cachedAccounts = [];
+    int _cachedBookId;
+
+    sealed record SearchHit(string Title, string Meta, string Href, string Icon);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try { await JS.InvokeVoidAsync("llWave1Nav.init", "ll-global-search"); }
+            catch { /* prerender safe */ }
+        }
+    }
+
+    async Task OnSearchFocus()
+    {
+        _searchOpen = true;
+        await EnsureAccountsLoadedAsync();
+        RebuildHits();
+    }
+
+    void OnSearchFocusOut() => _searchOpen = false;
+
+    async Task OnQueryInput(ChangeEventArgs e)
+    {
+        _query = e.Value?.ToString() ?? "";
+        _searchOpen = true;
+        _selected = 0;
+        await EnsureAccountsLoadedAsync();
+        RebuildHits();
+    }
+
+    async Task EnsureAccountsLoadedAsync()
+    {
+        if (Session.Caller == null) return;
+        if (_cachedBookId == Session.Caller.BookId && _cachedAccounts.Count > 0) return;
+        try
+        {
+            _cachedAccounts = await AccountSvc.ListAccountsAsync(Session.Caller);
+            _cachedBookId = Session.Caller.BookId;
+        }
+        catch { _cachedAccounts = []; }
+    }
+
+    void RebuildHits()
+    {
+        var q = _query.Trim();
+        var list = new List<SearchHit>();
+        var isAdmin = Session.User?.IsOrgAdmin == true;
+
+        if (string.IsNullOrEmpty(q))
+        {
+            list.Add(new SearchHit(L.T("Home"), L.T("Role Center"), "/", Icons.Material.Outlined.Home));
+            list.Add(new SearchHit(L.T("New Journal Voucher"), L.T("Action"), "/gl/vouchers/new", Icons.Material.Outlined.AddCircleOutline));
+            foreach (var key in RecentKeys.Take(4))
+            {
+                if (NavReg.FindByKey(key) is { } rp && (!rp.OrgAdminOnly || isAdmin))
+                    list.Add(new SearchHit(L.T(rp.Title), L.T("Recent"), rp.Path, rp.Icon));
+            }
+            if (list.Count < 6)
+            {
+                foreach (var p in NavReg.Pages.Where(p => !p.OrgAdminOnly || isAdmin).Take(6))
+                {
+                    if (list.All(x => x.Href != p.Path))
+                        list.Add(new SearchHit(L.T(p.Title), L.T(p.GroupKey), p.Path, p.Icon));
+                }
+            }
+            _hits = list.Take(8).ToList();
+            return;
+        }
+
+        if ("new voucher".Contains(q, StringComparison.OrdinalIgnoreCase) || "新建凭证".Contains(q, StringComparison.OrdinalIgnoreCase))
+            list.Add(new SearchHit(L.T("New Journal Voucher"), L.T("Action"), "/gl/vouchers/new", Icons.Material.Outlined.AddCircleOutline));
+
+        foreach (var p in NavReg.SearchPages(q, isAdmin))
+        {
+            if (list.All(x => x.Href != p.Path))
+                list.Add(new SearchHit(L.T(p.Title), L.T(p.GroupKey), p.Path, p.Icon));
+        }
+
+        foreach (var a in _cachedAccounts)
+        {
+            if (list.Count >= 9) break;
+            if (a.Code.Contains(q, StringComparison.OrdinalIgnoreCase) || a.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
+            {
+                list.Add(new SearchHit($"{a.Code} · {a.Name}", L.T("Account Ledger"), $"/gl/reports/detail-ledger?accountId={a.Id}", Icons.Material.Outlined.AccountBalanceWallet));
+            }
+        }
+
+        if (q.Length >= 2)
+        {
+            list.Add(new SearchHit(L.T("Find document \"{0}\" in G/L Entries", q), L.T("Entries"), $"/gl/entries?docNo={Uri.EscapeDataString(q)}", Icons.Material.Outlined.FindInPage));
+        }
+
+        _hits = list.Take(9).ToList();
+        if (_selected >= _hits.Count) _selected = 0;
+    }
+
+    void OnSearchKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") { _searchOpen = false; return; }
+        if (_hits.Count == 0) return;
+        if (e.Key == "ArrowDown") { _selected = (_selected + 1) % _hits.Count; }
+        else if (e.Key == "ArrowUp") { _selected = (_selected - 1 + _hits.Count) % _hits.Count; }
+        else if (e.Key == "Enter") { GoHit(_hits[_selected]); }
+    }
+
+    void GoHit(SearchHit hit)
+    {
+        _searchOpen = false;
+        _query = "";
+        Nav.NavigateTo(hit.Href);
+    }
+
+    public void Dispose() { }
+}

@@ -1,0 +1,131 @@
+@page "/ops/approvals"
+@page "/ops/approvals/{Tab}"
+@using Ledgerline.Modules.Reporting
+@inject SessionState Session
+@inject ApprovalService AppSvc
+@inject ReportingService DatasetSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Approval Workflows")</PageTitle>
+<ActionBar Title="@L.T("Approval Workflows & Inbox")">
+    <a href="/ops/approvals/inbox" class="ll-cmd-btn @(_tab == "inbox" ? "ll-cmd-active" : "")"><span>@L.T("Approval Requests")</span></a>
+    <a href="/ops/approvals/entries" class="ll-cmd-btn @(_tab == "entries" ? "ll-cmd-active" : "")"><span>@L.T("Approval Entries")</span></a>
+    <a href="/ops/approvals/rules" class="ll-cmd-btn @(_tab == "rules" ? "ll-cmd-active" : "")"><span>@L.T("Approval Rules")</span></a>
+    <a href="/ops/approvals/delegates" class="ll-cmd-btn @(_tab == "delegates" ? "ll-cmd-active" : "")"><span>@L.T("Delegates")</span></a>
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "entries":
+        <DataTable T="ApprovalEntryRow" Items="_entryRows" Columns="EntryCols" PageKey="ops-app-entries" Totals="true" Toolbar="EntryToolbar" Empty="@L.T("No approval entries match the current SQL filter")" />
+        break;
+    case "rules":
+        <DataTable T="ApprovalRule" Items="_rules" Columns="RuleCols" PageKey="ops-app-rules" Empty="@L.T("No approval rules")" />
+        break;
+    case "delegates":
+        <DataTable T="ApprovalDelegate" Items="_delegates" Columns="DelCols" PageKey="ops-app-delegates" Empty="@L.T("No approval delegates")" />
+        break;
+    default:
+        <DataTable T="ApprovalRequest" Items="_requests" Columns="ReqCols" PageKey="ops-app-requests" Empty="@L.T("No approval requests")" />
+        break;
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "inbox";
+    List<ApprovalRequest> _requests = [];
+    List<ApprovalRule> _rules = [];
+    List<ApprovalDelegate> _delegates = [];
+
+    sealed record ApprovalEntryRow(int Id, DateOnly CreatedDate, string DocType, string DocNo, int Step, int ApproverUserId, string Status, string Currency, decimal Amount, string Comment);
+    DatasetSchemaInfo? _entrySchema;
+    List<ApprovalEntryRow> _entryRows = [];
+    DateOnly? _from, _to;
+    List<SqlFilterPopover.SqlFilterRule> _rulesFilter = [];
+    string? _groupBy;
+
+    static readonly List<DataCol<ApprovalRequest>> ReqCols =
+    [
+        DataCol<ApprovalRequest>.Text("doc", L.T("Document"), r => $"{r.DocType} #{r.DocNo}", MinWidth: 160),
+        DataCol<ApprovalRequest>.Money("amt", L.T("Amount"), r => r.Amount),
+        DataCol<ApprovalRequest>.Text("ccy", L.T("Currency"), r => r.Currency, MinWidth: 75),
+        DataCol<ApprovalRequest>.Text("req", L.T("Requested By"), r => r.RequesterUserId.ToString(), MinWidth: 140),
+        DataCol<ApprovalRequest>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 95, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<ApprovalEntryRow>> EntryCols =
+    [
+        DataCol<ApprovalEntryRow>.Int("id", L.T("Entry #"), r => r.Id, Id: true, MinWidth: 75),
+        DataCol<ApprovalEntryRow>.Date("date", L.T("Requested Date"), r => r.CreatedDate.ToDateTime(TimeOnly.MinValue), MinWidth: 110),
+        DataCol<ApprovalEntryRow>.Text("type", L.T("Doc Type"), r => r.DocType, MinWidth: 115),
+        DataCol<ApprovalEntryRow>.Text("doc", L.T("Document No."), r => r.DocNo, MinWidth: 120),
+        DataCol<ApprovalEntryRow>.Int("step", L.T("Step"), r => r.Step, MinWidth: 65),
+        DataCol<ApprovalEntryRow>.Int("approver", L.T("Approver"), r => r.ApproverUserId, MinWidth: 90),
+        DataCol<ApprovalEntryRow>.Text("status", L.T("Status"), r => r.Status, MinWidth: 95, Cell: r => UiBadges.Status(r.Status)),
+        DataCol<ApprovalEntryRow>.Text("ccy", L.T("Currency"), r => r.Currency, MinWidth: 70),
+        DataCol<ApprovalEntryRow>.Money("amt", L.T("Amount"), r => r.Amount, Sum: true),
+        DataCol<ApprovalEntryRow>.Text("comment", L.T("Comment"), r => r.Comment, MinWidth: 150),
+    ];
+
+    static readonly List<DataCol<ApprovalRule>> RuleCols =
+    [
+        DataCol<ApprovalRule>.Text("type", L.T("Doc Type"), r => r.DocType.ToString(), MinWidth: 130),
+        DataCol<ApprovalRule>.Text("name", L.T("Rule Name"), r => r.Name, MinWidth: 180),
+        DataCol<ApprovalRule>.Money("min", L.T("Min Amount"), r => r.MinAmount),
+        DataCol<ApprovalRule>.Text("active", L.T("Status"), r => r.Active ? "Active" : "Inactive", MinWidth: 85),
+    ];
+
+    static readonly List<DataCol<ApprovalDelegate>> DelCols =
+    [
+        DataCol<ApprovalDelegate>.Text("from", L.T("From User"), r => r.UserId.ToString(), MinWidth: 160),
+        DataCol<ApprovalDelegate>.Text("to", L.T("To User"), r => r.SubstituteUserId.ToString(), MinWidth: 160),
+        DataCol<ApprovalDelegate>.Text("start", L.T("Start"), r => r.FromDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<ApprovalDelegate>.Text("end", L.T("End"), r => r.ToDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+    ];
+
+    RenderFragment EntryToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_entrySchema" FromDate="_from" ToDate="_to" AppliedRules="_rulesFilter" GroupByField="@_groupBy" OnApply="OnFilterAsync" />
+    };
+
+    async Task OnFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _from = args.From; _to = args.To; _rulesFilter = args.Rules; _groupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "inbox" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _requests = await AppSvc.ListRequestsAsync(caller);
+            _rules = await AppSvc.ListRulesAsync(caller);
+            _delegates = await AppSvc.ListDelegatesAsync(caller);
+            _entrySchema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "approval_entries");
+            var filters = SqlFilterPopover.ToDatasetFilters(_rulesFilter, _entrySchema);
+            var page = await DatasetSvc.QueryDatasetAsync(caller, "approval_entries", new DatasetQuery(
+                FromDate: _from, ToDate: _to, Filters: filters.Count > 0 ? filters : null, Page: 1, PageSize: 200));
+            _entryRows = page.Items.Select(r => new ApprovalEntryRow(
+                r.TryGetValue("id", out var id) && id != null ? Convert.ToInt32(id) : 0,
+                r.TryGetValue("created_date", out var cd) && cd is DateOnly d ? d : (cd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("doc_type", out var dt2) && dt2 != null ? Convert.ToString(dt2) ?? "" : "",
+                r.TryGetValue("doc_no", out var dn) && dn != null ? Convert.ToString(dn) ?? "" : "",
+                r.TryGetValue("step", out var st) && st != null ? Convert.ToInt32(st) : 0,
+                r.TryGetValue("approver_user_id", out var au) && au != null ? Convert.ToInt32(au) : 0,
+                r.TryGetValue("status", out var sv) && sv != null ? Convert.ToString(sv) ?? "" : "",
+                r.TryGetValue("currency", out var cc) && cc != null ? Convert.ToString(cc) ?? "" : "",
+                r.TryGetValue("amount", out var am) && am != null ? Convert.ToDecimal(am) : 0m,
+                r.TryGetValue("comment", out var cm) && cm != null ? Convert.ToString(cm) ?? "" : "")).ToList();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

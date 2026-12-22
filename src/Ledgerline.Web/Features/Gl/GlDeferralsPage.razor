@@ -1,0 +1,146 @@
+@page "/gl/deferrals"
+@page "/gl/deferrals/{Tab}"
+@inject SessionState Session
+@inject GlDeferralService DeferralSvc
+@inject GlAccountService AccountSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Deferrals")</PageTitle>
+<ActionBar Title="@L.T("Deferral Templates & Schedules")">
+    <a href="/gl/deferrals/templates" class="ll-cmd-btn @(_tab == "templates" ? "ll-cmd-active" : "")"><span>@L.T("Templates")</span></a>
+    <a href="/gl/deferrals/schedules" class="ll-cmd-btn @(_tab == "schedules" ? "ll-cmd-active" : "")"><span>@L.T("Schedules")</span></a>
+    @if (_tab == "templates")
+    {
+        <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="OpenNewTemplate"><MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" /><span>@L.T("New Template")</span></button>
+    }
+    else
+    {
+        <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="RecognizeDueAsync"><MudIcon Icon="@Icons.Material.Outlined.PlayArrow" Size="Size.Small" Class="ll-cmd-ico" /><span>@L.T("Post Due Deferrals")</span></button>
+    }
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+@if (_tab == "schedules")
+{
+    <DataTable T="DeferralSchedule" Items="_schedules" Columns="ScheduleCols" PageKey="gl-deferral-schedules" Empty="@L.T("No deferral schedules yet")" />
+}
+else
+{
+    <DataTable T="DeferralTemplate" Items="_templates" Columns="TemplateCols" PageKey="gl-deferral-templates" OnRowClick="EditTemplate" Empty="@L.T("No deferral templates yet")" />
+}
+
+<MudDialog @bind-Visible="_dlgOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">@(_isNew ? L.T("New Deferral Template") : $"{L.T("Edit Template")} {_code}")</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="4"><MudTextField T="string" @bind-Value="_code" Label="@L.T("Code")" Disabled="!_isNew" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="8"><MudTextField T="string" @bind-Value="_desc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12">
+                <MudSelect T="int" @bind-Value="_accId" Label="@L.T("Deferral Account")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var a in _accounts)
+                    {
+                        <MudSelectItem T="int" Value="a.Id">@($"{a.Code} - {a.Name}")</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6"><MudNumericField T="int" @bind-Value="_periods" Label="@L.T("Periods (Months)")" Min="1" Max="600" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6">
+                <MudSelect T="DeferralStart" @bind-Value="_start" Label="@L.T("Start")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem T="DeferralStart" Value="DeferralStart.PostingMonth">@L.T("Posting Month")</MudSelectItem>
+                    <MudSelectItem T="DeferralStart" Value="DeferralStart.NextMonth">@L.T("Next Month")</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dlgOpen = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveTemplateAsync">@L.T("Save")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "templates";
+    List<DeferralTemplate> _templates = [];
+    List<DeferralSchedule> _schedules = [];
+    List<GlAccount> _accounts = [];
+
+    bool _dlgOpen, _isNew;
+    string _code = "", _desc = "";
+    int _accId, _periods = 12;
+    DeferralStart _start = DeferralStart.PostingMonth;
+
+    static readonly List<DataCol<DeferralTemplate>> TemplateCols =
+    [
+        DataCol<DeferralTemplate>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<DeferralTemplate>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 200),
+        DataCol<DeferralTemplate>.Text("acc", L.T("Deferral Acc #"), r => r.DeferralAccountId.ToString(), MinWidth: 100),
+        DataCol<DeferralTemplate>.Text("per", L.T("Periods"), r => r.Periods.ToString(), MinWidth: 80),
+        DataCol<DeferralTemplate>.Text("start", L.T("Start"), r => r.Start.ToString(), MinWidth: 110),
+    ];
+
+    static readonly List<DataCol<DeferralSchedule>> ScheduleCols =
+    [
+        DataCol<DeferralSchedule>.Text("no", L.T("Schedule No."), r => r.ScheduleNo, MinWidth: 120),
+        DataCol<DeferralSchedule>.Text("src", L.T("Source Doc"), r => r.SourceDocNo, MinWidth: 120),
+        DataCol<DeferralSchedule>.Text("tpl", L.T("Template"), r => r.TemplateCode, MinWidth: 100),
+        DataCol<DeferralSchedule>.Text("start", L.T("Start Date"), r => r.StartDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<DeferralSchedule>.Money("amt", L.T("Amount"), r => r.Amount),
+        DataCol<DeferralSchedule>.Text("cnt", L.T("Lines"), r => r.Lines.Count.ToString(), MinWidth: 70),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "templates" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        try
+        {
+            if (Session.Caller is not { } caller) return;
+            _templates = await DeferralSvc.ListTemplatesAsync(caller);
+            _schedules = await DeferralSvc.ListSchedulesAsync(caller);
+            _accounts = (await AccountSvc.ListAccountsAsync(caller, postingOnly: true)).Where(a => a.AccountType == AccountType.Posting).ToList();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void OpenNewTemplate()
+    {
+        _isNew = true; _code = ""; _desc = ""; _periods = 12; _start = DeferralStart.PostingMonth;
+        _accId = _accounts.FirstOrDefault()?.Id ?? 0;
+        _dlgOpen = true;
+    }
+
+    void EditTemplate(DeferralTemplate row)
+    {
+        _isNew = false; _code = row.Code; _desc = row.Description; _accId = row.DeferralAccountId;
+        _periods = row.Periods; _start = row.Start;
+        _dlgOpen = true;
+    }
+
+    async Task SaveTemplateAsync()
+    {
+        try
+        {
+            await DeferralSvc.UpsertTemplateAsync(Session.Caller!, new UpsertDeferralTemplateRequest(_code, _desc, _accId, _periods, _start));
+            _dlgOpen = false;
+            Snackbar.Add(L.T("Deferral template saved."), Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task RecognizeDueAsync()
+    {
+        try
+        {
+            var count = await DeferralSvc.PostDueInstallmentsAsync(Session.Caller!, DateOnly.FromDateTime(DateTime.UtcNow));
+            Snackbar.Add($"{L.T("Posted deferral installments")}: {count}", Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

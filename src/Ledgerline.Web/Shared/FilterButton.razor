@@ -1,0 +1,47 @@
+@* The Filter button at the left of a table toolbar (as on Item): its box opens under the button and applies at once,
+   closes on a click outside or Esc; each filter that is set shows as a chip after the button. *@
+
+<div class="ll-filter-anchor">
+    <button type="button" class="ll-cmd-btn @(Active.Count > 0 ? "ll-cmd-active" : "")"
+            @onclick="@(() => _open = !_open)">
+        <MudIcon Icon="@Icons.Material.Outlined.FilterList" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Filter{0}", Active.Count > 0 ? $" ({Active.Count})" : "")</span>
+    </button>
+    <MudPopover Open="_open" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Elevation="3" Class="ll-filter-pop">
+        <div class="ll-filter-box" tabindex="-1" @onkeydown="@(e => { if (e.Key == "Escape") _open = false; })">
+            <div class="ll-filter-grid">@ChildContent</div>
+            <div class="ll-filter-foot">
+                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@(Active.Count == 0)" OnClick="ClearAll">@L.T("Clear")</MudButton>
+            </div>
+        </div>
+    </MudPopover>
+</div>
+@if (_open) { <div class="ll-filter-backdrop" @onclick="@(() => _open = false)"></div> }
+@foreach (var (text, clear) in Active)
+{
+    var c = clear;
+    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClose="@(() => Clear(c))">@text</MudChip>
+}
+
+@code {
+    /// The filters that are set: chip text and how to clear it.
+    [Parameter] public List<(string Text, Action Clear)> Active { get; set; } = [];
+    /// After a chip or Clear cleared filters.
+    [Parameter] public EventCallback OnChange { get; set; }
+    /// The fields of the box (two columns; a date range takes a whole row).
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    bool _open;
+
+    Task Clear(Action clear)
+    {
+        clear();
+        return OnChange.InvokeAsync();
+    }
+
+    Task ClearAll()
+    {
+        foreach (var (_, clear) in Active.ToList()) clear();
+        return OnChange.InvokeAsync();
+    }
+}

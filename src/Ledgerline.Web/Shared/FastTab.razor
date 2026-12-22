@@ -1,0 +1,68 @@
+@* One FastTab of a card page: a MudExpansionPanel (CardPage puts them in one MudExpansionPanels). Fields flow into two
+   columns (one on narrow screens). Collapsed: the header shows the Promoted fields' values on the right, as BC does.
+   Additional fields stay hidden until "Show more". KeepContentAlive keeps the body rendered while collapsed, so the Fields
+   can register their importance with the tab and auto-sized text boxes measure their content. *@
+<MudExpansionPanel @bind-Expanded="_open" KeepContentAlive="true" Class="@Css">
+    <TitleContent>
+        <div class="ll-ft-head" title="@Tip">
+            <MudText Typo="Typo.subtitle1" Class="ll-ft-title">@Title</MudText>
+            @if (!_open && !string.IsNullOrEmpty(Summary))
+            {
+                <span class="ll-ft-promo"><span>@Summary</span></span>
+            }
+            else if (!_open && _promoted.Count > 0)
+            {
+                <span class="ll-ft-promo">
+                    @foreach (var f in _promoted.Where(f => !string.IsNullOrEmpty(f.SummaryText)))
+                    {
+                        <span title="@f.Label">@f.SummaryText</span>
+                    }
+                </span>
+            }
+        </div>
+    </TitleContent>
+    <ChildContent>
+        <CascadingValue Value="this" IsFixed="true">
+            @if (Wide) { @ChildContent }
+            else { <div class="ll-ft-grid">@ChildContent</div> }
+        </CascadingValue>
+        @if (_hasAdditional)
+        {
+            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Class="mt-1" OnClick="@(() => _more = !_more)">@(_more ? L.T("Show less") : L.T("Show more"))</MudButton>
+        }
+    </ChildContent>
+</MudExpansionPanel>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    /// <summary>Optional explanation, shown as a tooltip on the title instead of a sentence under it.</summary>
+    [Parameter] public string? Tip { get; set; }
+    [Parameter] public bool Expanded { get; set; } = true;
+    /// <summary>Body is free content (a table of lines, entries) instead of a two-column field grid.</summary>
+    [Parameter] public bool Wide { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    /// <summary>Shown on the right of the header while collapsed, instead of the promoted fields: what is filled in inside (for a section of fields that are not Field components).</summary>
+    [Parameter] public string? Summary { get; set; }
+
+    bool _open;
+    bool _more;
+    bool _hasAdditional;
+    readonly List<Field> _promoted = new();
+
+    string Css => "ll-ft" + (_open ? " open" : "") + (_more ? " more" : "");
+
+    protected override void OnInitialized() => _open = Expanded;
+
+    internal void Register(Field f)
+    {
+        var changed = false;
+        if (f.Importance == Importance.Promoted && !_promoted.Contains(f)) { _promoted.Add(f); changed = true; }
+        if (f.Importance == Importance.Additional && !_hasAdditional) { _hasAdditional = true; changed = true; }
+        if (changed) StateHasChanged();
+    }
+
+    internal void Unregister(Field f) => _promoted.Remove(f);
+
+    /// <summary>A promoted field's value changed: the collapsed header must show the new one.</summary>
+    internal void SummaryChanged() { if (!_open) StateHasChanged(); }
+}

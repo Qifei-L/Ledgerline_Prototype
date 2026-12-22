@@ -1,0 +1,288 @@
+@page "/trade/purchases/vendors/new"
+@page "/trade/purchases/vendors/{Id:int}"
+@using Ledgerline.Modules.Purchases
+@inject SessionState Session
+@inject PurchasesService PurchSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading vendor card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/trade/purchases"
+                     StatusLabel="@StatusLabel"
+                     StatusClass="@StatusClass"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="VENDOR"
+                     RecordSystemId="@(_vendor?.SystemId ?? Guid.Empty)"
+                     CreatedBy="@_vendor?.CreatedBy"
+                     CreatedAt="@_vendor?.CreatedAt"
+                     UpdatedAt="@_vendor?.UpdatedAt"
+                     Version="@(_vendor?.Version ?? 0)"
+                     OnStartEdit="StartEdit"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ExtraActions>
+            @if (!IsNew && _vendor != null)
+            {
+                <a href="@($"/trade/purchases/documents/new?type=Invoice&vendorId={_vendor.Id}")" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("New Purchase Invoice")</span>
+                </a>
+                <a href="/trade/purchases/ledger" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.AccountBalanceWallet" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Vendor Ledger")</span>
+                </a>
+                <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+                    <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Refresh")</span>
+                </button>
+            }
+        </ExtraActions>
+
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Expanded="true" Summary="@($"{_fNo} · {_fKind}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Vendor No.")</label>
+                    @if (_editing && IsNew) { <input class="ll-input ll-mc-mono" @bind="_fNo" placeholder="@L.T("Auto-assigned if blank")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fNo</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Name") *</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fName" /> }
+                    else { <span class="ll-mc-val">@_fName</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Local Name")</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fLocalName" /> }
+                    else { <span class="ll-mc-val">@(string.IsNullOrEmpty(_fLocalName) ? "—" : _fLocalName)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Vendor Kind")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fKind">
+                            <option value="Company">Company</option>
+                            <option value="Individual">Individual</option>
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fKind</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Blocked")</label>
+                    @if (_editing) { <label class="ll-mc-check"><input type="checkbox" @bind="_fBlocked" /> @(_fBlocked ? L.T("Blocked (posting disabled)") : L.T("Not blocked"))</label> }
+                    else { <span class="ll-mc-val">@(_fBlocked ? L.T("Blocked") : L.T("Active"))</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Address & Contact")" Expanded="true" Summary="@($"{_fContact} {_fEmail}".Trim())">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Contact Person")</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fContact" /> }
+                    else { <span class="ll-mc-val">@(string.IsNullOrEmpty(_fContact) ? "—" : _fContact)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Email")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fEmail" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fEmail) ? "—" : _fEmail)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Phone No.")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fPhone" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fPhone) ? "—" : _fPhone)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Address")</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fAddress" /> }
+                    else { <span class="ll-mc-val">@(string.IsNullOrEmpty(_fAddress) ? "—" : _fAddress)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("City / Country")</label>
+                    @if (_editing)
+                    {
+                        <div class="ll-mc-inline-pair">
+                            <input class="ll-input" @bind="_fCity" placeholder="@L.T("City")" />
+                            <input class="ll-input ll-mc-mono" @bind="_fCountry" placeholder="KH" />
+                        </div>
+                    }
+                    else { <span class="ll-mc-val">@($"{_fCity} {_fCountry}".Trim() is { Length: > 0 } s ? s : "—")</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Invoicing, Tax & Bank")" Expanded="true" Summary="@($"{_fPostingGroup} · {_fVatBusGroup}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Vendor Posting Group") *</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fPostingGroup">
+                            @foreach (var pg in _postingGroups) { <option value="@pg.Code">@pg.Code · @pg.Description</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fPostingGroup</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("VAT Bus. Posting Group")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fVatBusGroup" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fVatBusGroup</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Tax Registration No. (TIN)")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fTaxId" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fTaxId) ? "—" : _fTaxId)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Currency Code")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fCurrency" placeholder="USD" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fCurrency) ? Session.Caller?.BaseCurrency : _fCurrency)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Payment Terms (Days)")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" type="number" min="0" @bind="_fTermsDays" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fTermsDays</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Bank Account / IBAN")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fBankAccountNo" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fBankAccountNo) ? "—" : _fBankAccountNo)</span> }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Vendor Statistics")</div>
+                <div class="ll-mc-fb-kpi">
+                    <div class="ll-mc-fb-kpi-lbl">@L.T("Open Payable (LCY)")</div>
+                    <a href="/trade/purchases/ledger" class="ll-mc-fb-kpi-val">@_openBalance.ToString("N2")</a>
+                </div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("Open Entries")</span><span class="ll-mc-mono">@_openEntryCount</span>
+                    <span>@L.T("Payment Terms")</span><span class="ll-mc-mono">@_fTermsDays d</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    bool IsNew => !Id.HasValue;
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New Vendor") : _vendor != null ? $"{_vendor.VendorNo} · {_vendor.Name}" : L.T("Vendor Card");
+    string StatusLabel => IsNew ? L.T("New") : (_vendor?.Blocked == true ? L.T("Blocked") : L.T("Active"));
+    string StatusClass => IsNew ? "st-draft" : (_vendor?.Blocked == true ? "st-reversed" : "st-posted");
+
+    bool _loading = true, _editing, _saving;
+    Vendor? _vendor;
+    List<VendorPostingGroup> _postingGroups = [];
+    decimal _openBalance;
+    int _openEntryCount;
+
+    string _fNo = "", _fName = "", _fLocalName = "", _fKind = "Company", _fContact = "", _fEmail = "", _fPhone = "", _fAddress = "", _fCity = "", _fCountry = "";
+    string _fPostingGroup = "DOMESTIC", _fVatBusGroup = "DOMESTIC", _fTaxId = "", _fCurrency = "", _fBankAccountNo = "";
+    int _fTermsDays = 30;
+    bool _fBlocked;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            _postingGroups = await PurchSvc.ListPostingGroupsAsync(Session.Caller);
+            if (IsNew)
+            {
+                _vendor = null;
+                _editing = true;
+                _fPostingGroup = _postingGroups.FirstOrDefault()?.Code ?? "DOMESTIC";
+            }
+            else
+            {
+                _vendor = await PurchSvc.GetVendorAsync(Session.Caller, Id!.Value);
+                BindFrom(_vendor);
+                _editing = false;
+                var openEntries = await PurchSvc.ListVendorEntriesAsync(Session.Caller, vendorId: _vendor.Id, openOnly: true);
+                _openEntryCount = openEntries.Count;
+                _openBalance = openEntries.Sum(e => e.RemainingAmount);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    void BindFrom(Vendor v)
+    {
+        _fNo = v.VendorNo; _fName = v.Name; _fLocalName = v.LocalName; _fKind = v.Kind;
+        _fContact = v.Contact; _fEmail = v.Email; _fPhone = v.Phone; _fAddress = v.Address;
+        _fCity = v.City; _fCountry = v.CountryCode;
+        _fPostingGroup = v.PostingGroupCode; _fVatBusGroup = v.VatBusGroupCode;
+        _fTaxId = v.TaxId; _fCurrency = v.CurrencyCode; _fTermsDays = v.PaymentTermsDays;
+        _fBankAccountNo = v.BankAccountNo; _fBlocked = v.Blocked;
+    }
+
+    void StartEdit() => _editing = true;
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/trade/purchases"); return; }
+        if (_vendor != null) BindFrom(_vendor);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        _saving = true;
+        try
+        {
+            var saved = await PurchSvc.UpsertVendorAsync(Session.Caller, new UpsertVendorRequest(
+                Name: _fName,
+                PostingGroupCode: _fPostingGroup,
+                VendorNo: string.IsNullOrWhiteSpace(_fNo) ? null : _fNo,
+                VatBusGroupCode: _fVatBusGroup,
+                CurrencyCode: _fCurrency,
+                TaxId: _fTaxId,
+                Email: _fEmail,
+                Phone: _fPhone,
+                Address: _fAddress,
+                PaymentTermsDays: _fTermsDays,
+                Blocked: _fBlocked,
+                LocalName: _fLocalName,
+                Kind: _fKind,
+                Contact: _fContact,
+                City: _fCity,
+                CountryCode: _fCountry,
+                BankAccountNo: _fBankAccountNo));
+            _vendor = saved;
+            BindFrom(saved);
+            _editing = false;
+            Snackbar.Add(L.T("Vendor saved."), Severity.Success);
+            if (IsNew) Nav.NavigateTo($"/trade/purchases/vendors/{saved.Id}", replace: true);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

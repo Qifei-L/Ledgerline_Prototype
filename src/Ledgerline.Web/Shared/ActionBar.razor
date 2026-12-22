@@ -1,0 +1,42 @@
+@* BC-style page title + optional back-to-home arrow + left-aligned flat command bar. *@
+<div class="ll-cmdbar">
+    @if (ShowBack && !string.IsNullOrEmpty(BackHref))
+    {
+        <a href="@BackHref" class="ll-cmd-back" title="@L.T("Back to Home")" aria-label="@L.T("Back to Home")">
+            <MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" />
+        </a>
+    }
+    <span class="ll-cmd-title">@Title</span>
+    @if (ChildContent != null)
+    {
+        <span class="ll-cmd-divider" aria-hidden="true"></span>
+        <div class="ll-cmd-actions">@ChildContent</div>
+    }
+    @if (RightContent != null || (ContextMeta is { } m && (m.ReadOnly || m.LockDate.HasValue)))
+    {
+        <div class="ll-cmd-right">
+            @RightContent
+            @if (ContextMeta is { } meta)
+            {
+                @if (meta.ReadOnly)
+                {
+                    <span class="ll-w1-pill warn">@L.T("Read-only")</span>
+                }
+                @if (meta.LockDate.HasValue)
+                {
+                    <span class="ll-w1-pill">@L.T("Locked") ≤ @meta.LockDate.Value.ToString("yyyy-MM-dd")</span>
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [CascadingParameter] public PageContextMeta? ContextMeta { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? En { get; set; }
+    [Parameter] public bool ShowBack { get; set; } = true;
+    [Parameter] public string BackHref { get; set; } = "/";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? RightContent { get; set; }
+}

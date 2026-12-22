@@ -1,0 +1,34 @@
+@page "/finance/payment-recon"
+@inject SessionState Session
+@inject PaymentReconService ReconSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Payment Reconciliation")</PageTitle>
+<ActionBar Title="@L.T("Payment Reconciliation Rules")">
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+<DataTable T="PaymentMatchRule" Items="_rules" Columns="RuleCols" PageKey="fin-payrecon-rules" Empty="@L.T("No payment match rules configured")" />
+
+@code {
+    List<PaymentMatchRule> _rules = [];
+
+    static readonly List<DataCol<PaymentMatchRule>> RuleCols =
+    [
+        DataCol<PaymentMatchRule>.Text("prio", L.T("Priority"), r => r.Priority.ToString(), MinWidth: 80),
+        DataCol<PaymentMatchRule>.Text("name", L.T("Rule Name"), r => r.Name, MinWidth: 180),
+        DataCol<PaymentMatchRule>.Text("dir", L.T("Direction"), r => r.Direction.ToString(), MinWidth: 90),
+        DataCol<PaymentMatchRule>.Text("kw", L.T("Keyword"), r => r.KeywordContains, MinWidth: 160),
+        DataCol<PaymentMatchRule>.Text("active", L.T("Status"), r => r.Active ? "Active" : "Inactive", MinWidth: 80),
+    ];
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try { _rules = await ReconSvc.ListRulesAsync(caller); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

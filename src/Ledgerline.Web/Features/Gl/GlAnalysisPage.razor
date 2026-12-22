@@ -1,0 +1,175 @@
+@page "/gl/analysis"
+@page "/gl/analysis/{Tab}"
+@inject SessionState Session
+@inject GlAnalysisService AnalysisSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Analysis Views & Financial Reports")</PageTitle>
+<ActionBar Title="@L.T("Analysis Views & Account Schedules")">
+    <a href="/gl/analysis/views" class="ll-cmd-btn @(_tab == "views" ? "ll-cmd-active" : "")"><span>@L.T("Analysis Views")</span></a>
+    <a href="/gl/analysis/reports" class="ll-cmd-btn @(_tab == "reports" ? "ll-cmd-active" : "")"><span>@L.T("Financial Reports")</span></a>
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+<div class="d-flex align-center gap-3 flex-wrap mb-3">
+    <DateField @bind-Value="_fromDate" Label="@L.T("From Date")" />
+    <DateField @bind-Value="_toDate" Label="@L.T("To Date")" />
+    @if (_tab == "views")
+    {
+        <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="@(() => _viewDlg = true)">@L.T("New Analysis View")</button>
+    }
+</div>
+
+@if (_tab == "reports")
+{
+    <DataTable T="FinReportDefinition" Items="_reports" Columns="ReportCols" PageKey="gl-fin-reports" OnRowClick="EvalReportAsync" Empty="@L.T("No custom financial reports defined")" />
+    @if (_evalReport != null)
+    {
+        <div class="mt-4">
+            <MudText Typo="Typo.h6" Class="mb-2">@($"{_evalReport.Code} — {_evalReport.Name} ({_evalReport.FromDate:yyyy-MM-dd} .. {_evalReport.ToDate:yyyy-MM-dd})")</MudText>
+            <table class="ll-rep-table">
+                <thead>
+                    <tr>
+                        <th>@L.T("Row")</th>
+                        <th>@L.T("Description")</th>
+                        @foreach (var h in _evalReport.ColumnHeaders)
+                        {
+                            <th style="text-align:right">@h</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in _evalReport.Rows)
+                    {
+                        <tr style="@(r.Bold ? "font-weight:700" : "")">
+                            <td>@r.RowNo</td>
+                            <td>@r.Description</td>
+                            @foreach (var v in r.Values)
+                            {
+                                <td style="text-align:right">@v.ToString("N2")</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+else
+{
+    <DataTable T="AnalysisView" Items="_views" Columns="ViewCols" PageKey="gl-analysis-views" OnRowClick="EvalViewAsync" Empty="@L.T("No analysis views defined")" />
+    @if (_cubeCells.Count > 0)
+    {
+        <div class="mt-4">
+            <MudText Typo="Typo.subtitle1" Class="mb-2">@($"{L.T("Analysis Cube")}: {_selectedViewCode}")</MudText>
+            <DataTable T="AnalysisCubeCell" Items="_cubeCells" Columns="CubeCols" PageKey="gl-analysis-cube" Empty="@L.T("No matching G/L entries")" />
+        </div>
+    }
+}
+
+<MudDialog @bind-Visible="_viewDlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">@L.T("New Analysis View")</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="4"><MudTextField T="string" @bind-Value="_vCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="8"><MudTextField T="string" @bind-Value="_vName" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12"><MudTextField T="string" @bind-Value="_vFilter" Label="@L.T("Account Filter (e.g. 4000..5999)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_vDim1" Label="@L.T("Dimension 1 Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_vDim2" Label="@L.T("Dimension 2 Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _viewDlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveViewAsync">@L.T("Save")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "views";
+    DateTime? _fromDate = new DateTime(DateTime.UtcNow.Year, 1, 1);
+    DateTime? _toDate = DateTime.UtcNow.Date;
+    List<AnalysisView> _views = [];
+    List<FinReportDefinition> _reports = [];
+    List<AnalysisCubeCell> _cubeCells = [];
+    string _selectedViewCode = "";
+    EvaluatedFinReport? _evalReport;
+
+    bool _viewDlg;
+    string _vCode = "", _vName = "", _vFilter = "", _vDim1 = "", _vDim2 = "";
+
+    static readonly List<DataCol<AnalysisView>> ViewCols =
+    [
+        DataCol<AnalysisView>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<AnalysisView>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<AnalysisView>.Text("flt", L.T("Account Filter"), r => r.AccountFilter, MinWidth: 130),
+        DataCol<AnalysisView>.Text("d1", L.T("Dim 1"), r => r.Dim1Code, MinWidth: 90),
+        DataCol<AnalysisView>.Text("d2", L.T("Dim 2"), r => r.Dim2Code, MinWidth: 90),
+    ];
+
+    static readonly List<DataCol<AnalysisCubeCell>> CubeCols =
+    [
+        DataCol<AnalysisCubeCell>.Text("acc", L.T("Account"), r => r.AccountNo, MinWidth: 100),
+        DataCol<AnalysisCubeCell>.Text("name", L.T("Name"), r => r.AccountName, MinWidth: 180),
+        DataCol<AnalysisCubeCell>.Text("d1", L.T("Dim 1"), r => r.Dim1Value, MinWidth: 90),
+        DataCol<AnalysisCubeCell>.Text("d2", L.T("Dim 2"), r => r.Dim2Value, MinWidth: 90),
+        DataCol<AnalysisCubeCell>.Money("dr", L.T("Debit"), r => r.DebitAmount),
+        DataCol<AnalysisCubeCell>.Money("cr", L.T("Credit"), r => r.CreditAmount),
+        DataCol<AnalysisCubeCell>.Money("net", L.T("Net"), r => r.NetAmount),
+    ];
+
+    static readonly List<DataCol<FinReportDefinition>> ReportCols =
+    [
+        DataCol<FinReportDefinition>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<FinReportDefinition>.Text("name", L.T("Name"), r => r.Name, MinWidth: 200),
+        DataCol<FinReportDefinition>.Text("rows", L.T("Rows"), r => r.Rows.Count.ToString(), MinWidth: 70),
+        DataCol<FinReportDefinition>.Text("cols", L.T("Cols"), r => r.Columns.Count.ToString(), MinWidth: 70),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "views" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        try
+        {
+            _views = await AnalysisSvc.ListAnalysisViewsAsync(Session.Caller!);
+            _reports = await AnalysisSvc.ListFinReportsAsync(Session.Caller!);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveViewAsync()
+    {
+        try
+        {
+            await AnalysisSvc.UpsertAnalysisViewAsync(Session.Caller!, new UpsertAnalysisViewRequest(_vCode, _vName, _vFilter, _vDim1, _vDim2));
+            _viewDlg = false;
+            Snackbar.Add(L.T("Analysis view saved."), Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task EvalViewAsync(AnalysisView v)
+    {
+        try
+        {
+            _selectedViewCode = v.Code;
+            _cubeCells = await AnalysisSvc.EvaluateAnalysisViewAsync(Session.Caller!, v.Code, DateOnly.FromDateTime(_fromDate ?? new DateTime(DateTime.UtcNow.Year, 1, 1)), DateOnly.FromDateTime(_toDate ?? DateTime.UtcNow.Date));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task EvalReportAsync(FinReportDefinition r)
+    {
+        try
+        {
+            _evalReport = await AnalysisSvc.EvaluateFinReportAsync(Session.Caller!, r.Code, DateOnly.FromDateTime(_fromDate ?? new DateTime(DateTime.UtcNow.Year, 1, 1)), DateOnly.FromDateTime(_toDate ?? DateTime.UtcNow.Date));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

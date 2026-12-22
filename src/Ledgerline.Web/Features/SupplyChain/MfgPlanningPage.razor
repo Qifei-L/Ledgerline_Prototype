@@ -1,0 +1,96 @@
+@page "/supply/mfg-planning"
+@inject SessionState Session
+@inject MfgPlanningService PlanningSvc
+@inject InventoryService InvSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Multi-Level MRP & Standard Cost Roll-Up")</PageTitle>
+<ActionBar Title="@L.T("Multi-Level MRP Planning & Standard Cost Roll-Up")">
+    <MudNumericField T="int" @bind-Value="_leadDays" Label="@L.T("Default Lead Days")" Min="0" Max="365" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:150px" />
+    <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="RunMrpAsync"><span>@L.T("Run Multi-Level MRP")</span></button>
+</ActionBar>
+
+<DataTable T="MultiLevelMrpSuggestion" Items="_mrp" Columns="MrpCols" PageKey="mfg-ml-mrp" Empty="@L.T("No material shortages detected")" />
+
+<MudPaper Outlined="true" Class="pa-3 mt-4">
+    <div class="d-flex align-center gap-3 flex-wrap mb-3">
+        <MudText Typo="Typo.h6">@L.T("Standard Cost Roll-Up")</MudText>
+        <div style="min-width:260px">
+            <SearchSelect TItem="Item" Items="_items" Value="@(_items.FirstOrDefault(i => i.Id == _selectedItemId))" ValueChanged="@(it => _selectedItemId = it?.Id ?? 0)" CodeFunc="@(i => i.ItemNo)" NameFunc="@(i => i.Description)" Label="@L.T("Parent Item")" Placeholder="@L.T("Search parent item...")" />
+        </div>
+        <MudCheckBox T="bool" @bind-Value="_updateItemCost" Label="@L.T("Write back to Item Standard Cost")" Dense="true" />
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="RunRollupAsync" Disabled="@(_selectedItemId <= 0)">@L.T("Calculate Roll-Up")</MudButton>
+    </div>
+
+    @if (_rollup != null)
+    {
+        <MudGrid Spacing="2" Class="mb-3">
+            <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">@L.T("Material")</MudText><MudText Typo="Typo.subtitle1">@_rollup.MaterialCost.ToString("N4")</MudText></MudItem>
+            <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">@L.T("Direct Capacity")</MudText><MudText Typo="Typo.subtitle1">@_rollup.DirectCapacityCost.ToString("N4")</MudText></MudItem>
+            <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">@L.T("Overhead")</MudText><MudText Typo="Typo.subtitle1">@_rollup.OverheadCost.ToString("N4")</MudText></MudItem>
+            <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">@L.T("Subcontract")</MudText><MudText Typo="Typo.subtitle1">@_rollup.SubcontractCost.ToString("N4")</MudText></MudItem>
+            <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">@L.T("Total Standard Cost")</MudText><MudText Typo="Typo.h6">@_rollup.TotalStandardCost.ToString("N4")</MudText></MudItem>
+        </MudGrid>
+        <DataTable T="CostRollupComponentLine" Items="_rollup.Components.ToList()" Columns="RollupCols" PageKey="mfg-cost-rollup" Empty="@L.T("Leaf item (no sub-components)")" />
+    }
+</MudPaper>
+
+@code {
+    int _leadDays = 7;
+    int _selectedItemId;
+    bool _updateItemCost;
+    List<MultiLevelMrpSuggestion> _mrp = [];
+    List<Item> _items = [];
+    StandardCostRollupResult? _rollup;
+
+    static readonly List<DataCol<MultiLevelMrpSuggestion>> MrpCols =
+    [
+        DataCol<MultiLevelMrpSuggestion>.Text("lvl", L.T("BOM Lvl"), r => r.BomLevel.ToString(), MinWidth: 70),
+        DataCol<MultiLevelMrpSuggestion>.Text("item", L.T("Item No."), r => r.ItemNo, MinWidth: 110),
+        DataCol<MultiLevelMrpSuggestion>.Text("act", L.T("Action"), r => r.Action.ToString(), MinWidth: 90),
+        DataCol<MultiLevelMrpSuggestion>.Money("oh", L.T("On Hand"), r => r.OnHandQty),
+        DataCol<MultiLevelMrpSuggestion>.Money("dem", L.T("Gross Demand"), r => r.GrossDemandQty),
+        DataCol<MultiLevelMrpSuggestion>.Money("net", L.T("Net Shortage"), r => r.NetShortageQty),
+        DataCol<MultiLevelMrpSuggestion>.Text("rel", L.T("Release Date"), r => r.ReleaseDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<MultiLevelMrpSuggestion>.Text("due", L.T("Due Date"), r => r.DueDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+    ];
+
+    static readonly List<DataCol<CostRollupComponentLine>> RollupCols =
+    [
+        DataCol<CostRollupComponentLine>.Text("lvl", L.T("Level"), r => r.Level.ToString(), MinWidth: 70),
+        DataCol<CostRollupComponentLine>.Text("item", L.T("Component"), r => r.ItemNo, MinWidth: 120),
+        DataCol<CostRollupComponentLine>.Money("qty", L.T("Qty Per"), r => r.QtyPerParent),
+        DataCol<CostRollupComponentLine>.Money("uc", L.T("Unit Cost"), r => r.UnitCost),
+        DataCol<CostRollupComponentLine>.Money("ext", L.T("Extended"), r => r.ExtendedCost),
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _items = await InvSvc.ListItemsAsync(Session.Caller!);
+            _selectedItemId = _items.FirstOrDefault()?.Id ?? 0;
+            await RunMrpAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task RunMrpAsync()
+    {
+        try
+        {
+            _mrp = await PlanningSvc.RunMultiLevelMrpAsync(Session.Caller!, new MultiLevelMrpRequest(_leadDays));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task RunRollupAsync()
+    {
+        try
+        {
+            _rollup = await PlanningSvc.CalculateStandardCostRollupAsync(Session.Caller!, _selectedItemId, updateItemStandardCost: _updateItemCost);
+            if (_rollup.UpdatedOnItem) Snackbar.Add(L.T("Item standard cost updated."), Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

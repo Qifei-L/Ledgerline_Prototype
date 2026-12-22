@@ -1,0 +1,470 @@
+@page "/finance/bank/documents/new"
+@page "/finance/bank/documents/{Id:int}"
+@inject SessionState Session
+@inject BankService BankSvc
+@inject GlAccountService AccountSvc
+@inject FoundationService Foundation
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+@if (_loading)
+{
+    <div class="ll-doc-loading"><MudProgressCircular Indeterminate="true" Size="Size.Small" /></div>
+}
+else if (_doc != null && _doc.Status != BankDocStatus.Draft)
+{
+    var docTitle = _doc.DocumentType switch
+    {
+        BankDocumentType.Receipt => "BANK RECEIPT",
+        BankDocumentType.Interest => "BANK INTEREST RECEIPT",
+        BankDocumentType.Charge => "BANK CHARGE",
+        BankDocumentType.Transfer => "BANK TRANSFER",
+        BankDocumentType.Adjustment => "BANK ADJUSTMENT",
+        _ => "BANK PAYMENT"
+    };
+    var bank = _banks.FirstOrDefault(b => b.Id == _doc.BankAccountId);
+    var ccy = string.IsNullOrWhiteSpace(_doc.CurrencyCode) ? Session.Caller?.BaseCurrency : _doc.CurrencyCode;
+
+    <PageTitle>@L.T("{0} {1}", docTitle, _doc.DocumentNo)</PageTitle>
+    <PostedDocShell BackHref="@BackHref"
+                    BackTitle="@L.T("Back to Bank Documents")"
+                    HeaderTitle="@_doc.DocumentNo"
+                    NewHref="@NewSameTypeHref"
+                    CanReverse="@(_doc.Status == BankDocStatus.Posted)"
+                    ReverseBusy="@_busy"
+                    OnReverse="@(() => ReverseAsync(negative: false))"
+                    OnVoid="@(() => ReverseAsync(negative: true))"
+                    TransactionNo="@_doc.TransactionNo"
+                    StatusText="@_doc.Status.ToString()"
+                    IsReversed="@(_doc.Status == BankDocStatus.Reversed)"
+                    LineCount="@_doc.Lines.Count"
+                    TotalDisplay="@($"{ccy} {_doc.TotalBankAmount:N2}")"
+                    LedgerHref="/finance/bank/entries"
+                    LedgerLabel="@L.T("Bank Ledger")"
+                    EntityType="BANK_DOC"
+                    RecordSystemId="@_doc.SystemId">
+        <ExtraRelated>
+            <a href="/finance/bank/entries" class="ll-cmd-btn">
+                <MudIcon Icon="@Icons.Material.Outlined.ListAlt" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Bank Ledger")</span>
+            </a>
+        </ExtraRelated>
+        <PaperContent>
+            <div class="ll-doc-hdr">
+                <div class="ll-doc-minw0">
+                    <div class="ll-doc-title-row">
+                        <span class="ll-doc-title">@docTitle</span>
+                        <span class="ll-count-tag ll-doc-badge @(_doc.Status == BankDocStatus.Reversed ? "st-reversed" : "st-posted")">
+                            @_doc.Status.ToString().ToUpperInvariant()
+                        </span>
+                    </div>
+                    <div class="ll-doc-sub">
+                        <div class="ll-doc-strong">
+                            Bank Account: <a href="/finance/bank/accounts" class="ll-doc-link">@(bank != null ? $"{bank.Code} · {bank.Name}" : $"Bank #{_doc.BankAccountId}")</a>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(bank?.BankAccountNo)) { <div class="ll-doc-muted-xs">Account No.: @bank.BankAccountNo</div> }
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_doc.Description))
+                    {
+                        <div class="ll-doc-sub-muted">@_doc.Description</div>
+                    }
+                </div>
+                <div class="ll-doc-meta-right">
+                    <div class="ll-doc-no">@(_company?.Name ?? Session.Caller?.BookName)</div>
+                    @if (!string.IsNullOrWhiteSpace(_company?.LocalName)) { <div class="ll-doc-muted">@_company.LocalName</div> }
+                    <div class="ll-doc-mt6"><b>No.:</b> <span class="ll-doc-mono-b">@_doc.DocumentNo</span></div>
+                    <div><b>Posting Date:</b> @_doc.PostingDate.ToString("yyyy-MM-dd")</div>
+                    <div><b>Document Date:</b> @_doc.DocumentDate.ToString("yyyy-MM-dd")</div>
+                    @if (!string.IsNullOrWhiteSpace(_doc.ExternalDocumentNo)) { <div><b>Ext. Doc No.:</b> @_doc.ExternalDocumentNo</div> }
+                    @if (_doc.TransactionNo.HasValue) { <div><b>Transaction #:</b> <a href="@($"/gl/entries?txNo={_doc.TransactionNo}")" class="ll-doc-mono-link">@_doc.TransactionNo</a></div> }
+                    @if (_doc.ReversalTransactionNo.HasValue) { <div class="ll-doc-danger"><b>Reversed by Tx #:</b> <a href="@($"/gl/entries?txNo={_doc.ReversalTransactionNo}")" class="ll-doc-danger-link">@_doc.ReversalTransactionNo</a></div> }
+                </div>
+            </div>
+
+            <div class="ll-doc-xscroll">
+                <table class="ll-doc-tbl">
+                    <thead>
+                        <tr class="ll-doc-thead-tr">
+                            <th class="ll-doc-th-idx">#</th>
+                            <th class="ll-doc-th">Offset G/L Account</th>
+                            <th class="ll-doc-th">Description</th>
+                            <th class="ll-doc-th-r">Amount (@ccy)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var ln in _doc.Lines.OrderBy(l => l.LineNo))
+                        {
+                            var acct = _accounts.FirstOrDefault(a => a.Id == ln.GlAccountId);
+                            <tr class="ll-doc-tr">
+                                <td class="ll-doc-td-muted">@ln.LineNo</td>
+                                <td class="ll-doc-td-nowrap">
+                                    @if (acct != null)
+                                    {
+                                        <a href="@($"/gl/entries?q={acct.Code}")" class="ll-doc-mono-link">@acct.Code</a>
+                                        <span class="ll-doc-acct-lbl">@acct.Name</span>
+                                    }
+                                    else { <span>G/L #@ln.GlAccountId</span> }
+                                </td>
+                                <td class="ll-doc-th">@ln.Description</td>
+                                <td class="ll-doc-td-num">@ln.Amount.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="ll-doc-tfoot-tot" style="border-top:2px solid #1C1917;border-bottom:3px double #1C1917;font-weight:700;background:#FAFAFA">
+                            <td colspan="3" class="ll-doc-tfoot-tot-lbl">TOTAL (@ccy)</td>
+                            <td class="ll-doc-tfoot-tot-num" style="padding:9px 8px;text-align:right;font-variant-numeric:tabular-nums;font-family:var(--ll-font-mono)">@_doc.TotalBankAmount.ToString("N2")</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+
+            <div class="ll-doc-foot">
+                <span>Created by @_doc.CreatedBy · @_doc.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span>
+                @if (_doc.PostedAt.HasValue) { <span>Posted by @_doc.PostedBy · @_doc.PostedAt.Value.ToString("yyyy-MM-dd HH:mm") UTC</span> }
+            </div>
+        </PaperContent>
+    </PostedDocShell>
+}
+else
+{
+    var isNew = _doc == null;
+    <PageTitle>@(isNew ? L.T("New Bank Document") : L.T("Bank Document {0}", _doc!.DocumentNo))</PageTitle>
+    <CardPage Title="@(isNew ? L.T("New Bank Document") : _doc!.DocumentNo)"
+              Status="@(isNew ? "NEW" : "DRAFT")"
+              BackHref="@BackHref">
+        <Actions>
+            <button type="button" class="ll-cmd-btn" disabled="@_busy" @onclick="SaveDraftAsync">
+                <MudIcon Icon="@Icons.Material.Outlined.Save" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Save Draft")</span>
+            </button>
+            <button type="button" class="ll-cmd-btn ll-cmd-primary" disabled="@_busy" @onclick="SaveAndPostAsync">
+                <MudIcon Icon="@Icons.Material.Outlined.CheckCircleOutline" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Post")</span>
+            </button>
+            @if (!isNew)
+            {
+                <span class="ll-cmd-sep" aria-hidden="true"></span>
+                <button type="button" class="ll-cmd-btn ll-cmd-danger" disabled="@_busy" @onclick="DeleteDraftAsync">
+                    <MudIcon Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Delete Draft")</span>
+                </button>
+            }
+        </Actions>
+
+        <ChildContent>
+            <FastTab Title="@L.T("General")">
+                <div class="ll-field-grid">
+                    <MudSelect T="BankDocumentType" @bind-Value="_docType" Label="@L.T("Document Type")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem Value="BankDocumentType.Payment">@L.T("Bank Payment")</MudSelectItem>
+                        <MudSelectItem Value="BankDocumentType.Receipt">@L.T("Bank Receipt")</MudSelectItem>
+                        <MudSelectItem Value="BankDocumentType.Charge">@L.T("Bank Charge")</MudSelectItem>
+                        <MudSelectItem Value="BankDocumentType.Interest">@L.T("Interest Receipt")</MudSelectItem>
+                        <MudSelectItem Value="BankDocumentType.Adjustment">@L.T("Bank Adjustment")</MudSelectItem>
+                    </MudSelect>
+                    <MudSelect T="int" @bind-Value="_bankAccountId" Label="@L.T("Bank Account")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var b in _banks)
+                        {
+                            <MudSelectItem Value="@b.Id">@b.Code · @b.Name (@b.CurrencyCode)</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <DateField Value="@(_postingDate.ToDateTime(TimeOnly.MinValue))" ValueChanged="@(d => _postingDate = d.HasValue ? DateOnly.FromDateTime(d.Value) : DateOnly.FromDateTime(DateTime.Today))" Label="@L.T("Posting Date")" Required="true" Width="100%" />
+                    <MudTextField @bind-Value="_extDocNo" Label="@L.T("External Doc / Check No.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField @bind-Value="_description" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="ll-span-2" />
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Offset G/L Lines")" Wide="true">
+                <div class="ll-doc-xscroll">
+                    <table class="ll-doc-tbl">
+                        <thead>
+                            <tr class="ll-ed-thead-tr-strong">
+                                <th class="ll-ed-th-mw240">Offset G/L Account</th>
+                                <th class="ll-ed-th-mw200">Description</th>
+                                <th class="ll-ed-th-w130r">Amount</th>
+                                <th class="ll-ed-th-w40"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (var i = 0; i < _lines.Count; i++)
+                            {
+                                var idx = i;
+                                var ln = _lines[idx];
+                                <tr class="ll-ed-tr">
+                                    <td class="ll-ed-td">
+                                        <MudSelect T="int?" @bind-Value="ln.GlAccountId" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                            @foreach (var a in _accounts)
+                                            {
+                                                <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem>
+                                            }
+                                        </MudSelect>
+                                    </td>
+                                    <td class="ll-ed-td">
+                                        <MudTextField @bind-Value="ln.Description" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                    </td>
+                                    <td class="ll-ed-td">
+                                        <MudNumericField T="decimal" @bind-Value="ln.Amount" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                    </td>
+                                    <td class="ll-ed-td-c">
+                                        @if (_lines.Count > 1)
+                                        {
+                                            <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" Color="Color.Error" OnClick="@(() => _lines.RemoveAt(idx))" />
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="ll-ed-foot">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.Add" OnClick="@(() => _lines.Add(new DraftLine()))">@L.T("Add Line")</MudButton>
+                    <div class="ll-ed-tot-txt">
+                        @L.T("Total"): @_lines.Sum(x => x.Amount).ToString("N2")
+                    </div>
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxes>
+            <CardFactBox Title="@L.T("Document Summary")">
+                <div class="ll-fb-row"><span>@L.T("Type")</span><b>@_docType</b></div>
+                <div class="ll-fb-row"><span>@L.T("Lines")</span><b>@_lines.Count</b></div>
+                <div class="ll-fb-row"><span>@L.T("Total Amount")</span><b>@_lines.Sum(x => x.Amount).ToString("N2")</b></div>
+            </CardFactBox>
+            @if (_doc != null && _doc.SystemId != Guid.Empty)
+            {
+                <RecordAccessoriesPanel EntityType="BANK_DOC" RecordSystemId="@_doc.SystemId" Compact="true" />
+            }
+        </FactBoxes>
+    </CardPage>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "type")] public string? InitialType { get; set; }
+
+    bool _loading = true;
+    bool _busy;
+    BankDocument? _doc;
+    CompanyInfo? _company;
+    List<BankAccount> _banks = [];
+    List<GlAccount> _accounts = [];
+
+    BankDocumentType _docType = BankDocumentType.Payment;
+    int _bankAccountId;
+    DateOnly _postingDate = DateOnly.FromDateTime(DateTime.Today);
+    string _extDocNo = "";
+    string _description = "";
+    List<DraftLine> _lines = [new DraftLine()];
+
+    bool IsReceiptType => (_doc?.DocumentType ?? _docType) is BankDocumentType.Receipt or BankDocumentType.Interest;
+    string BackHref => IsReceiptType ? "/finance/bank/receipts" : "/finance/bank/payments";
+    string NewSameTypeHref => IsReceiptType ? "/finance/bank/documents/new?type=Receipt" : "/finance/bank/documents/new?type=Payment";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        _company = await Foundation.GetCompanyInfoAsync(Session.Caller);
+        _banks = await BankSvc.ListBankAccountsAsync(Session.Caller);
+        _accounts = (await AccountSvc.ListAccountsAsync(Session.Caller)).Where(a => a.AccountType == AccountType.Posting).ToList();
+
+        if (Id.HasValue && Id.Value > 0)
+        {
+            _doc = await BankSvc.GetDocumentAsync(Session.Caller, Id.Value);
+            _docType = _doc.DocumentType;
+            _bankAccountId = _doc.BankAccountId;
+            _postingDate = _doc.PostingDate;
+            _extDocNo = _doc.ExternalDocumentNo;
+            _description = _doc.Description;
+            _lines = _doc.Lines.OrderBy(l => l.LineNo).Select(l => new DraftLine
+            {
+                GlAccountId = l.GlAccountId,
+                Description = l.Description,
+                Amount = Math.Abs(l.Amount)
+            }).ToList();
+            if (_lines.Count == 0) _lines.Add(new DraftLine());
+        }
+        else
+        {
+            _doc = null;
+            if (!string.IsNullOrWhiteSpace(InitialType) && Enum.TryParse<BankDocumentType>(InitialType, true, out var parsedType))
+                _docType = parsedType;
+            if (_bankAccountId == 0 && _banks.Count > 0) _bankAccountId = _banks[0].Id;
+            if (_lines.Count == 0) _lines.Add(new DraftLine());
+        }
+        _loading = false;
+    }
+
+    CreateBankDocumentRequest BuildRequest()
+    {
+        var sign = _docType is BankDocumentType.Receipt or BankDocumentType.Interest ? -1m : 1m;
+        var inputs = _lines
+            .Where(l => l.GlAccountId.HasValue && l.Amount != 0)
+            .Select(l => new BankDocumentLineInput(l.GlAccountId!.Value, Math.Abs(l.Amount) * sign, l.Description))
+            .ToList();
+        return new CreateBankDocumentRequest(
+            _bankAccountId,
+            _docType,
+            _postingDate,
+            inputs,
+            Description: _description,
+            ExternalDocumentNo: _extDocNo,
+            DocumentDate: _postingDate);
+    }
+
+    async Task<BankDocument?> PersistDraftAsync()
+    {
+        if (Session.Caller == null) return null;
+        if (_doc != null)
+            await BankSvc.DeleteDraftDocumentAsync(Session.Caller, _doc.Id);
+        var created = await BankSvc.CreateDocumentAsync(Session.Caller, BuildRequest());
+        _doc = created;
+        return created;
+    }
+
+    async Task SaveDraftAsync()
+    {
+        if (Session.Caller == null) return;
+        _busy = true;
+        try
+        {
+            var created = await PersistDraftAsync();
+            if (created != null)
+            {
+                Snackbar.Add(L.T("Draft saved ({0}).", created.DocumentNo), Severity.Success);
+                Nav.NavigateTo($"/finance/bank/documents/{created.Id}", replace: true);
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task SaveAndPostAsync()
+    {
+        if (Session.Caller == null) return;
+        BankDocument? created;
+        PostedBatchResult preview;
+        _busy = true;
+        try
+        {
+            created = await PersistDraftAsync();
+            if (created == null) return;
+            preview = await BankSvc.PreviewPostDocumentAsync(Session.Caller, created.Id);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }
+        finally { _busy = false; }
+
+        var acctMap = _accounts.ToDictionary(a => a.Id);
+        var audit = FindEntriesPreviewMapper.FromBatch(
+            preview, acctMap, Session.Caller.BaseCurrency, "Preview",
+            created.DocumentNo, created.PostingDate, "BANK");
+        var parameters = new DialogParameters<FindEntriesDialog>
+        {
+            { x => x.PreviewResult, audit },
+            { x => x.DialogTitle, L.T("Posting Preview") },
+            { x => x.ModeBadgeText, L.T("Preview") },
+            { x => x.ModeBadgeClass, "st-info" },
+            { x => x.ConfirmButtonText, L.T("Confirm & Post") },
+            { x => x.ConfirmDanger, false }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.ExtraLarge,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true
+        };
+        var dialogRef = await Dialogs.ShowAsync<FindEntriesDialog>(L.T("Posting Preview"), parameters, options);
+        var dialogResult = await dialogRef.Result;
+        if (dialogResult is { Canceled: false })
+        {
+            _busy = true;
+            try
+            {
+                var posted = await BankSvc.PostDocumentAsync(Session.Caller, created.Id);
+                _doc = posted;
+                Snackbar.Add(L.T("Posted {0} (Tx #{1}).", posted.DocumentNo, posted.TransactionNo ?? 0), Severity.Success);
+                Nav.NavigateTo($"/finance/bank/documents/{posted.Id}", replace: true);
+            }
+            catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+            finally { _busy = false; }
+        }
+    }
+
+    async Task DeleteDraftAsync()
+    {
+        if (Session.Caller == null || _doc == null) return;
+        _busy = true;
+        try
+        {
+            await BankSvc.DeleteDraftDocumentAsync(Session.Caller, _doc.Id);
+            Snackbar.Add(L.T("Draft deleted."), Severity.Info);
+            Nav.NavigateTo(BackHref);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task ReverseAsync(bool negative)
+    {
+        if (Session.Caller == null || _doc == null) return;
+        var req = new ReverseBankTransactionRequest(DateOnly.FromDateTime(DateTime.Today), negative ? "VOID" : "REV", negative);
+        PostedBatchResult preview;
+        _busy = true;
+        try
+        {
+            preview = await BankSvc.PreviewReverseDocumentAsync(Session.Caller, _doc.Id, req);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }
+        finally { _busy = false; }
+
+        var statusLabel = negative ? "Void" : "Reversal";
+        var title = negative
+            ? L.T("Void Preview — Negative Red-Storno")
+            : L.T("Reverse Preview — Opposite-Side Positive");
+        var confirmText = negative ? L.T("Confirm Void") : L.T("Confirm Reversal");
+
+        var acctMap = _accounts.ToDictionary(a => a.Id);
+        var audit = FindEntriesPreviewMapper.FromBatch(
+            preview, acctMap, Session.Caller.BaseCurrency, statusLabel,
+            _doc.DocumentNo, _doc.PostingDate, "BANK");
+        var parameters = new DialogParameters<FindEntriesDialog>
+        {
+            { x => x.PreviewResult, audit },
+            { x => x.DialogTitle, title },
+            { x => x.ModeBadgeText, statusLabel },
+            { x => x.ModeBadgeClass, "st-reversed" },
+            { x => x.ConfirmButtonText, confirmText },
+            { x => x.ConfirmDanger, negative }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.ExtraLarge,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true
+        };
+        var dialogRef = await Dialogs.ShowAsync<FindEntriesDialog>(title, parameters, options);
+        var dialogResult = await dialogRef.Result;
+        if (dialogResult is { Canceled: false })
+        {
+            _busy = true;
+            try
+            {
+                _doc = await BankSvc.ReverseDocumentAsync(Session.Caller, _doc.Id, req);
+                Snackbar.Add(negative ? L.T("Document voided.") : L.T("Document reversed."), Severity.Warning);
+            }
+            catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+            finally { _busy = false; }
+        }
+    }
+
+    sealed class DraftLine
+    {
+        public int? GlAccountId { get; set; }
+        public string Description { get; set; } = "";
+        public decimal Amount { get; set; }
+    }
+}

@@ -1,0 +1,491 @@
+@page "/trade/sales"
+@page "/trade/sales/{Tab}"
+@inject SessionState Session
+@inject NavigationManager Nav
+@inject IDialogService Dialogs
+@using Ledgerline.Modules.Reporting
+@inject SalesService SalesSvc
+@inject ReportingService DatasetSvc
+@inject SalesTradeExtService ExtSvc
+@inject SalesPartnerAndArService PartnerSvc
+@inject SalesMasterExtService MasterExtSvc
+@inject GlAccountService GlAcctSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Sales & Receivables")</PageTitle>
+<ActionBar Title="@PageHeading">
+    @if (_tab == "documents")
+    {
+        <a href="/trade/sales/documents/new" class="ll-cmd-btn ll-cmd-primary">
+            <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" Style="color:#FFFFFF" />
+            <span>@L.T("New Sales Document")</span>
+        </a>
+    }
+    else if (_tab == "customers")
+    {
+        <button class="ll-cmd-btn ll-cmd-primary" @onclick="@(() => OpenCustDialog(null))">
+            <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" Style="color:#FFFFFF" />
+            <span>@L.T("New Customer")</span>
+        </button>
+    }
+    <button class="ll-cmd-btn" @onclick="LoadAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "documents":
+        <DataTable T="SalesDocument" Items="_docs" Columns="DocCols" PageKey="trd-sales-docs" OnRowClick="OpenSalesDoc" Empty="@L.T("No sales documents")" />
+        break;
+    case "ledger":
+        <DataTable T="ArLedgerRow" Items="_ledgerRows" Columns="LedgerCols" PageKey="trd-sales-ledger" Totals="true" Toolbar="ArLedgerToolbar" Empty="@L.T("No customer ledger entries match the current SQL filter")" />
+        break;
+    case "blankets":
+        <DataTable T="SalesBlanketOrder" Items="_blankets" Columns="BlanketCols" PageKey="trd-sales-blankets" Empty="@L.T("No sales blanket orders")" />
+        break;
+    case "posting-groups":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_cpgCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_cpgDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:180px;background:#FFFFFF" />
+            <MudSelect T="int" @bind-Value="_cpgArAcctId" Label="@L.T("Receivables Account")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:200px;background:#FFFFFF">
+                @foreach (var a in _glAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int?" @bind-Value="_cpgRevAcctId" Label="@L.T("Sales Revenue Account")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:200px;background:#FFFFFF">
+                @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveCustPostingGroupAsync">@L.T("Save Group")</MudButton>
+        </div>
+        <MudExpansionPanels Elevation="0" Class="mb-3" Style="border:1px solid #E7E5E4;border-radius:8px;background:#FFFFFF">
+            <MudExpansionPanel Text="@L.T("Advanced Auxiliary Accounts (Optional: Discounts, Rounding, Interest, Fees)")" Dense="true">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="3">
+                        <MudSelect T="int?" @bind-Value="_cpgPmtDiscDr" Label="@L.T("Payment Disc. Debit")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="3">
+                        <MudSelect T="int?" @bind-Value="_cpgRounding" Label="@L.T("Invoice Rounding")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="3">
+                        <MudSelect T="int?" @bind-Value="_cpgInterest" Label="@L.T("Interest Account")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="3">
+                        <MudSelect T="int?" @bind-Value="_cpgAddlFee" Label="@L.T("Additional Fee")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                </MudGrid>
+            </MudExpansionPanel>
+        </MudExpansionPanels>
+        <DataTable T="CustomerPostingGroup" Items="_custPostingGroups" Columns="CustPgCols" PageKey="trd-sales-cpg" Empty="@L.T("No customer posting groups")" />
+        break;
+    case "ship-to":
+        <div class="ll-w1-filterbar">
+            <div style="min-width:250px;background:#FFFFFF">
+                <SearchSelect TItem="Customer" Items="_customers" Value="@(_customers.FirstOrDefault(c => c.Id == _shipCustId))" ValueChanged="@(async c => await OnShipCustChanged(c?.Id ?? 0))" CodeFunc="@(c => c.CustomerNo)" NameFunc="@(c => c.Name)" SecondaryFunc="@(c => c.CurrencyCode)" Label="@L.T("Customer")" Placeholder="@L.T("Search customer...")" />
+            </div>
+            <MudTextField @bind-Value="_stCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:110px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_stName" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:170px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_stAddr" Label="@L.T("Address")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:200px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_stCity" Label="@L.T("City")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveShipToAsync">@L.T("Save Address")</MudButton>
+        </div>
+        <DataTable T="CustomerShipToAddress" Items="_shipTos" Columns="ShipToCols" PageKey="trd-sales-shipto" Empty="@L.T("No ship-to addresses for selected customer")" />
+        break;
+    case "price-groups":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_pgCode" Label="@L.T("Price Group Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:140px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_pgDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:200px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SavePriceGroupAsync">@L.T("Save Price Group")</MudButton>
+            <MudTextField @bind-Value="_dgCode" Label="@L.T("Disc. Group Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:140px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_dgDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:180px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="SaveDiscGroupAsync">@L.T("Save Disc. Group")</MudButton>
+        </div>
+        <DataTable T="CustomerPriceGroup" Items="_priceGroups" Columns="PriceGroupCols" PageKey="trd-sales-pg" Empty="@L.T("No customer price groups")" />
+        <div class="mt-3">
+            <DataTable T="CustomerDiscountGroup" Items="_discGroups" Columns="DiscGroupCols" PageKey="trd-sales-dg" Empty="@L.T("No customer discount groups")" />
+        </div>
+        break;
+    case "inv-discounts":
+        <DataTable T="SalesInvoiceDiscount" Items="_invDiscounts" Columns="InvDiscCols" PageKey="trd-sales-invdisc" Empty="@L.T("No sales invoice discounts")" />
+        break;
+    case "recurring":
+        <DataTable T="RecurringSalesLine" Items="_recurringLines" Columns="RecCols" PageKey="trd-sales-rec" Empty="@L.T("No recurring sales lines")" />
+        break;
+    case "fin-charges":
+        <DataTable T="FinanceChargeTerm" Items="_fcTerms" Columns="FcTermCols" PageKey="trd-sales-fcterm" Empty="@L.T("No finance charge terms")" />
+        <div class="mt-3">
+            <DataTable T="FinanceChargeMemo" Items="_fcMemos" Columns="FcMemoCols" PageKey="trd-sales-fcmemo" Empty="@L.T("No finance charge memos")" />
+        </div>
+        break;
+    default:
+        <DataTable T="Customer" Items="_customers" Columns="CustCols" PageKey="trd-sales-customers" OnRowClick="OpenCustAccessoriesAsync" Empty="@L.T("No customers")" />
+        break;
+}
+
+<MudDialog Visible="_custDlg" VisibleChanged="@(v => _custDlg = v)" Options="new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true }">
+    <TitleContent>@(_editCustNo == "" ? L.T("New Customer Card") : L.T("Customer Card — {0}", _editCustNo))</TitleContent>
+    <DialogContent>
+        <MudTabs Elevation="0" Rounded="true" TabPanelsClass="pt-3">
+            <MudTabPanel Text="@L.T("General")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_editCustNo" Label="@L.T("Customer No. (Auto if blank)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cName" Label="@L.T("Name")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cName2" Label="@L.T("Name 2")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_cLocalName" Label="@L.T("Local / Statutory Name")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3">
+                        <MudSelect T="string" @bind-Value="_cKind" Label="@L.T("Kind")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            <MudSelectItem Value="@("Company")">Company</MudSelectItem>
+                            <MudSelectItem Value="@("Individual")">Individual</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="3"><MudCheckBox T="bool" @bind-Value="_cBlocked" Label="@L.T("Blocked")" Dense="true" Color="Color.Error" /></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+            <MudTabPanel Text="@L.T("Contact & Address")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cContact" Label="@L.T("Contact Person")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cEmail" Label="@L.T("Email")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cPhone" Label="@L.T("Phone")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cMobile" Label="@L.T("Mobile Phone")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cWebsite" Label="@L.T("Home Page")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cLang" Label="@L.T("Language Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_cAddr" Label="@L.T("Address")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_cAddr2" Label="@L.T("Address Line 2")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_cLocalAddr" Label="@L.T("Local / Statutory Address")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="2"><MudTextField @bind-Value="_cCity" Label="@L.T("City")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="2"><MudTextField @bind-Value="_cCountry" Label="@L.T("Country")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="2"><MudTextField @bind-Value="_cPostal" Label="@L.T("Postal Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+            <MudTabPanel Text="@L.T("Invoicing, Tax & Pricing")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="4">
+                        <SearchSelect TItem="CustomerPostingGroup" Items="_custPostingGroups" Value="@(_custPostingGroups.FirstOrDefault(pg => pg.Code == _cPgCode))" ValueChanged="@(pg => _cPgCode = pg?.Code ?? "")" CodeFunc="@(pg => pg.Code)" NameFunc="@(pg => pg.Description)" Label="@L.T("Customer Posting Group")" Placeholder="@L.T("Search posting group...")" />
+                    </MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cVatBus" Label="@L.T("VAT Bus. Posting Group")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cTaxId" Label="@L.T("Tax ID / VAT TIN")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cTaxBranch" Label="@L.T("Tax Branch Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cCcy" Label="@L.T("Currency Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudNumericField T="int" @bind-Value="_cTerms" Min="0" Label="@L.T("Payment Terms (Days)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudNumericField T="decimal" @bind-Value="_cCredit" Min="0" Label="@L.T("Credit Limit")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cPayMethod" Label="@L.T("Default Payment Method")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cSalesperson" Label="@L.T("Salesperson Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cPriceGrp" Label="@L.T("Customer Price Group")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cDiscGrp" Label="@L.T("Customer Disc. Group")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cAppMethod" Label="@L.T("Application Method")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cRemTerms" Label="@L.T("Reminder Terms")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_cFcTerms" Label="@L.T("Finance Charge Terms")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudCheckBox T="bool" @bind-Value="_cPricesIncVat" Label="@L.T("Prices Including VAT")" Dense="true" Color="Color.Primary" /></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+        </MudTabs>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _custDlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveCustomerAsync">@L.T("Save Customer")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "customers";
+    string PageHeading => _tab switch
+    {
+        "documents" => L.T("Sales Orders & Invoices"),
+        "ledger" => L.T("Customer Ledger"),
+        "blankets" => L.T("Sales Blanket Orders"),
+        _ => L.T("Sales & Accounts Receivable")
+    };
+
+    List<Customer> _customers = [];
+    List<CustomerPostingGroup> _custPostingGroups = [];
+    List<GlAccount> _glAccounts = [];
+    List<SalesDocument> _docs = [];
+    sealed record ArLedgerRow(int EntryNo, DateOnly PostingDate, DateOnly? DueDate, string CustomerNo, string CustomerName, string DocumentType, string DocumentNo, string CurrencyCode, decimal Amount, decimal RemainingAmount, bool Open, bool Reversed);
+    DatasetSchemaInfo? _arSchema;
+    List<ArLedgerRow> _ledgerRows = [];
+    DateOnly? _arFrom, _arTo;
+    List<SqlFilterPopover.SqlFilterRule> _arRules = [];
+    string? _arGroupBy;
+    List<SalesBlanketOrder> _blankets = [];
+    List<CustomerShipToAddress> _shipTos = [];
+    List<CustomerPriceGroup> _priceGroups = [];
+    List<CustomerDiscountGroup> _discGroups = [];
+    List<SalesInvoiceDiscount> _invDiscounts = [];
+    List<RecurringSalesLine> _recurringLines = [];
+    List<FinanceChargeTerm> _fcTerms = [];
+    List<FinanceChargeMemo> _fcMemos = [];
+
+    int _shipCustId; string _stCode = "", _stName = "", _stAddr = "", _stCity = "";
+    string _pgCode = "", _pgDesc = "", _dgCode = "", _dgDesc = "";
+    string _cpgCode = "", _cpgDesc = ""; int _cpgArAcctId; int? _cpgRevAcctId; int? _cpgPmtDiscDr, _cpgRounding, _cpgInterest, _cpgAddlFee;
+
+    bool _custDlg;
+    string _editCustNo = "", _cName = "", _cName2 = "", _cLocalName = "", _cKind = "Company";
+    string _cContact = "", _cEmail = "", _cPhone = "", _cMobile = "", _cWebsite = "", _cLang = "";
+    string _cAddr = "", _cAddr2 = "", _cLocalAddr = "", _cCity = "", _cCountry = "", _cPostal = "";
+    string _cPgCode = "DOMESTIC", _cVatBus = "DOMESTIC", _cTaxId = "", _cTaxBranch = "", _cCcy = "";
+    int _cTerms = 30; decimal _cCredit = 0m; bool _cBlocked, _cPricesIncVat;
+    string _cPayMethod = "", _cSalesperson = "", _cPriceGrp = "", _cDiscGrp = "", _cAppMethod = "Manual", _cRemTerms = "", _cFcTerms = "";
+
+    List<DataCol<Customer>> CustCols => _custCols ??=
+    [
+        DataCol<Customer>.Text("no", L.T("Customer No."), r => r.CustomerNo, MinWidth: 100),
+        DataCol<Customer>.Text("name", L.T("Name"), r => r.Name, MinWidth: 170),
+        DataCol<Customer>.Text("pg", L.T("Posting Grp"), r => r.PostingGroupCode, MinWidth: 95),
+        DataCol<Customer>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 70),
+        DataCol<Customer>.Int("terms", L.T("Terms (Days)"), r => r.PaymentTermsDays, MinWidth: 95),
+        DataCol<Customer>.Money("limit", L.T("Credit Limit"), r => r.CreditLimit),
+        DataCol<Customer>.Text("status", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 75, Cell: r => UiBadges.Status(r.Blocked ? "Blocked" : "Active")),
+        DataCol<Customer>.Text("act", "", r => "", MinWidth: 64, Sortable: false, Filterable: false, Cell: CustEditCell),
+    ];
+    List<DataCol<Customer>>? _custCols;
+
+    RenderFragment CustEditCell(Customer c) => __builder =>
+    {
+        <MudButton Size="Size.Small" Variant="Variant.Text" Style="min-width:0;padding:0 6px;font-size:11.5px" OnClick="@(() => OpenCustDialog(c))">@L.T("Edit")</MudButton>
+    };
+
+    static readonly List<DataCol<CustomerPostingGroup>> CustPgCols =
+    [
+        DataCol<CustomerPostingGroup>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<CustomerPostingGroup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 200),
+        DataCol<CustomerPostingGroup>.Int("ar", L.T("Receivables Acct ID"), r => r.ReceivablesAccountId, MinWidth: 130),
+        DataCol<CustomerPostingGroup>.Text("rev", L.T("Revenue Acct ID"), r => r.SalesRevenueAccountId.HasValue ? r.SalesRevenueAccountId.Value.ToString() : "", MinWidth: 120),
+    ];
+
+    static readonly List<DataCol<SalesDocument>> DocCols =
+    [
+        DataCol<SalesDocument>.Text("type", L.T("Type"), r => r.DocumentType.ToString(), MinWidth: 95),
+        DataCol<SalesDocument>.Text("no", L.T("Document No."), r => r.DocumentNo, MinWidth: 120),
+        DataCol<SalesDocument>.Text("date", L.T("Posting Date"), r => r.PostingDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<SalesDocument>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 70),
+        DataCol<SalesDocument>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 85, Cell: r => UiBadges.Status(r.Status.ToString())),
+        DataCol<SalesDocument>.Money("total", L.T("Total Incl. VAT"), r => r.GrossAmount),
+    ];
+
+    List<DataCol<ArLedgerRow>> LedgerCols => _ledgerCols ??=
+    [
+        DataCol<ArLedgerRow>.Int("no", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 80),
+        DataCol<ArLedgerRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 105),
+        DataCol<ArLedgerRow>.Text("cust", L.T("Customer"), r => $"{r.CustomerNo} {r.CustomerName}".Trim(), MinWidth: 170),
+        DataCol<ArLedgerRow>.Text("type", L.T("Doc Type"), r => r.DocumentType, MinWidth: 95),
+        DataCol<ArLedgerRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 120, Cell: ArDocCell),
+        DataCol<ArLedgerRow>.Money("amt", L.T("Amount"), r => r.Amount, Sum: true),
+        DataCol<ArLedgerRow>.Money("rem", L.T("Remaining"), r => r.RemainingAmount, Sum: true),
+        DataCol<ArLedgerRow>.Text("open", L.T("Open"), r => r.Open ? "Open" : "Closed", MinWidth: 78),
+    ];
+    List<DataCol<ArLedgerRow>>? _ledgerCols;
+
+    RenderFragment ArDocCell(ArLedgerRow r) => __builder =>
+    {
+        <a href="javascript:void(0)" class="ll-link-mono" @onclick="@(() => OpenFindEntriesAsync(r.DocumentNo))" @onclick:preventDefault="true">@r.DocumentNo</a>
+    };
+
+    RenderFragment ArLedgerToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_arSchema" FromDate="_arFrom" ToDate="_arTo" AppliedRules="_arRules" GroupByField="@_arGroupBy" OnApply="OnArFilterAsync" />
+    };
+
+    async Task OnArFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _arFrom = args.From; _arTo = args.To; _arRules = args.Rules; _arGroupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    Task OpenFindEntriesAsync(string? docNo) => Dialogs.ShowAsync<FindEntriesDialog>(
+        L.T("Find Entries"),
+        new DialogParameters<FindEntriesDialog> { { x => x.DocumentNo, docNo } },
+        new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseOnEscapeKey = true, BackdropClick = true });
+
+    static readonly List<DataCol<SalesBlanketOrder>> BlanketCols =
+    [
+        DataCol<SalesBlanketOrder>.Text("no", L.T("Blanket No."), r => r.OrderNo, MinWidth: 120),
+        DataCol<SalesBlanketOrder>.Text("valid", L.T("Valid From"), r => r.ValidFrom.ToString("yyyy-MM-dd"), MinWidth: 100),
+        DataCol<SalesBlanketOrder>.Text("to", L.T("Valid To"), r => r.ValidTo.HasValue ? r.ValidTo.Value.ToString("yyyy-MM-dd") : "", MinWidth: 100),
+        DataCol<SalesBlanketOrder>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 90, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<CustomerShipToAddress>> ShipToCols =
+    [
+        DataCol<CustomerShipToAddress>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<CustomerShipToAddress>.Text("name", L.T("Name"), r => r.Name, MinWidth: 160),
+        DataCol<CustomerShipToAddress>.Text("addr", L.T("Address"), r => r.Address, MinWidth: 200),
+        DataCol<CustomerShipToAddress>.Text("city", L.T("City"), r => r.City, MinWidth: 110),
+        DataCol<CustomerShipToAddress>.Text("ctry", L.T("Country"), r => r.CountryCode, MinWidth: 80),
+        DataCol<CustomerShipToAddress>.Text("def", L.T("Default"), r => r.IsDefault ? "Yes" : "No", MinWidth: 75),
+    ];
+
+    static readonly List<DataCol<CustomerPriceGroup>> PriceGroupCols =
+    [
+        DataCol<CustomerPriceGroup>.Text("code", L.T("Price Group"), r => r.Code, MinWidth: 130),
+        DataCol<CustomerPriceGroup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 240),
+        DataCol<CustomerPriceGroup>.Text("vat", L.T("Incl. VAT"), r => r.PricesIncludeVat ? "Yes" : "No", MinWidth: 90),
+    ];
+
+    static readonly List<DataCol<CustomerDiscountGroup>> DiscGroupCols =
+    [
+        DataCol<CustomerDiscountGroup>.Text("code", L.T("Discount Group"), r => r.Code, MinWidth: 130),
+        DataCol<CustomerDiscountGroup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 260),
+    ];
+
+    static readonly List<DataCol<SalesInvoiceDiscount>> InvDiscCols =
+    [
+        DataCol<SalesInvoiceDiscount>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<SalesInvoiceDiscount>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 80),
+        DataCol<SalesInvoiceDiscount>.Money("min", L.T("Min. Amount"), r => r.MinimumAmount),
+        DataCol<SalesInvoiceDiscount>.Money("pct", L.T("Discount %"), r => r.DiscountPct),
+        DataCol<SalesInvoiceDiscount>.Money("fee", L.T("Service Charge"), r => r.ServiceCharge),
+    ];
+
+    static readonly List<DataCol<RecurringSalesLine>> RecCols =
+    [
+        DataCol<RecurringSalesLine>.Text("code", L.T("Code"), r => r.Code, MinWidth: 120),
+        DataCol<RecurringSalesLine>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 240),
+        DataCol<RecurringSalesLine>.Int("cnt", L.T("Lines"), r => r.Items.Count, MinWidth: 75),
+    ];
+
+    static readonly List<DataCol<FinanceChargeTerm>> FcTermCols =
+    [
+        DataCol<FinanceChargeTerm>.Text("code", L.T("Term Code"), r => r.Code, MinWidth: 110),
+        DataCol<FinanceChargeTerm>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 200),
+        DataCol<FinanceChargeTerm>.Money("rate", L.T("Interest %"), r => r.InterestRatePct),
+        DataCol<FinanceChargeTerm>.Int("grace", L.T("Grace Days"), r => r.GracePeriodDays, MinWidth: 95),
+        DataCol<FinanceChargeTerm>.Money("fee", L.T("Addl. Fee"), r => r.AdditionalFee),
+    ];
+
+    static readonly List<DataCol<FinanceChargeMemo>> FcMemoCols =
+    [
+        DataCol<FinanceChargeMemo>.Text("no", L.T("Memo No."), r => r.MemoNo, MinWidth: 120),
+        DataCol<FinanceChargeMemo>.Text("term", L.T("Term"), r => r.TermCode, MinWidth: 90),
+        DataCol<FinanceChargeMemo>.Text("date", L.T("Doc Date"), r => r.DocumentDate.ToString("yyyy-MM-dd"), MinWidth: 100),
+        DataCol<FinanceChargeMemo>.Money("total", L.T("Total"), r => r.TotalAmount),
+        DataCol<FinanceChargeMemo>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 90, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "customers" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _customers = await SalesSvc.ListCustomersAsync(caller);
+            _custPostingGroups = await SalesSvc.ListPostingGroupsAsync(caller);
+            _glAccounts = await GlAcctSvc.ListAccountsAsync(caller, postingOnly: true);
+            if (_cpgArAcctId == 0 && _glAccounts.Count > 0) _cpgArAcctId = _glAccounts[0].Id;
+            if (_shipCustId == 0 && _customers.Count > 0) _shipCustId = _customers[0].Id;
+            _docs = await SalesSvc.ListDocumentsAsync(caller);
+            _arSchema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "ar_ledger");
+            var arFilters = SqlFilterPopover.ToDatasetFilters(_arRules, _arSchema);
+            var arPage = await DatasetSvc.QueryDatasetAsync(caller, "ar_ledger", new DatasetQuery(
+                FromDate: _arFrom, ToDate: _arTo, Filters: arFilters.Count > 0 ? arFilters : null, Page: 1, PageSize: 200));
+            _ledgerRows = arPage.Items.Select(r => new ArLedgerRow(
+                r.TryGetValue("entry_no", out var en) && en != null ? Convert.ToInt32(en) : 0,
+                r.TryGetValue("posting_date", out var pd) && pd is DateOnly d ? d : (pd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("due_date", out var dd) && dd is DateOnly d2 ? d2 : (dd is DateTime dt2 ? DateOnly.FromDateTime(dt2) : (DateOnly?)null),
+                r.TryGetValue("customer_no", out var cn) && cn != null ? Convert.ToString(cn) ?? "" : "",
+                r.TryGetValue("customer_name", out var cm) && cm != null ? Convert.ToString(cm) ?? "" : "",
+                r.TryGetValue("document_type", out var tp) && tp != null ? Convert.ToString(tp) ?? "" : "",
+                r.TryGetValue("document_no", out var dn) && dn != null ? Convert.ToString(dn) ?? "" : "",
+                r.TryGetValue("currency_code", out var cc) && cc != null ? Convert.ToString(cc) ?? "" : "",
+                r.TryGetValue("amount", out var am) && am != null ? Convert.ToDecimal(am) : 0m,
+                r.TryGetValue("remaining_amount", out var rm) && rm != null ? Convert.ToDecimal(rm) : 0m,
+                r.TryGetValue("open", out var op) && op != null && Convert.ToBoolean(op),
+                r.TryGetValue("reversed", out var rv) && rv != null && Convert.ToBoolean(rv))).ToList();
+            _blankets = await ExtSvc.ListBlanketOrdersAsync(caller);
+            _shipTos = _shipCustId > 0 ? await MasterExtSvc.ListShipToAddressesAsync(caller, _shipCustId) : [];
+            _priceGroups = await PartnerSvc.ListPriceGroupsAsync(caller);
+            _discGroups = await PartnerSvc.ListDiscGroupsAsync(caller);
+            _invDiscounts = await PartnerSvc.ListInvoiceDiscountsAsync(caller);
+            _recurringLines = await PartnerSvc.ListRecurringLinesAsync(caller);
+            _fcTerms = await PartnerSvc.ListFinanceChargeTermsAsync(caller);
+            _fcMemos = await PartnerSvc.ListFinanceChargeMemosAsync(caller);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void OpenCustDialog(Customer? c)
+    {
+        _editCustNo = c?.CustomerNo ?? "";
+        _cName = c?.Name ?? ""; _cName2 = c?.Name2 ?? ""; _cLocalName = c?.LocalName ?? ""; _cKind = c?.Kind ?? "Company";
+        _cContact = c?.Contact ?? ""; _cEmail = c?.Email ?? ""; _cPhone = c?.Phone ?? ""; _cMobile = c?.MobilePhoneNo ?? ""; _cWebsite = c?.HomePage ?? ""; _cLang = c?.LanguageCode ?? "";
+        _cAddr = c?.Address ?? ""; _cAddr2 = c?.AddressLine2 ?? ""; _cLocalAddr = c?.LocalAddress ?? ""; _cCity = c?.City ?? ""; _cCountry = c?.CountryCode ?? ""; _cPostal = c?.PostalCode ?? "";
+        _cPgCode = c?.PostingGroupCode ?? _custPostingGroups.FirstOrDefault(x => x.Code == "DOMESTIC")?.Code ?? _custPostingGroups.FirstOrDefault()?.Code ?? "DOMESTIC";
+        _cVatBus = c?.VatBusGroupCode ?? "DOMESTIC"; _cTaxId = c?.TaxId ?? ""; _cTaxBranch = c?.TaxBranchCode ?? ""; _cCcy = c?.CurrencyCode ?? "";
+        _cTerms = c?.PaymentTermsDays ?? 30; _cCredit = c?.CreditLimit ?? 0m; _cBlocked = c?.Blocked ?? false; _cPricesIncVat = c?.PricesIncludingVat ?? false;
+        _cPayMethod = c?.DefaultPaymentMethodCode ?? ""; _cSalesperson = c?.SalespersonCode ?? ""; _cPriceGrp = c?.CustomerPriceGroupCode ?? ""; _cDiscGrp = c?.CustomerDiscountGroupCode ?? "";
+        _cAppMethod = c?.ApplicationMethod ?? "Manual"; _cRemTerms = c?.ReminderTermsCode ?? ""; _cFcTerms = c?.FinanceChargeTermsCode ?? "";
+        _custDlg = true;
+    }
+
+    async Task SaveCustomerAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_cName)) return;
+        try
+        {
+            await SalesSvc.UpsertCustomerAsync(Session.Caller, new UpsertCustomerRequest(
+                _cName, _cPgCode, string.IsNullOrWhiteSpace(_editCustNo) ? null : _editCustNo,
+                _cVatBus, _cCcy, _cTaxId, _cEmail, _cPhone, _cAddr, _cTerms, _cCredit, _cBlocked,
+                _cName2, _cLocalName, _cLocalAddr, _cKind, _cContact, _cMobile, _cWebsite, _cTaxBranch,
+                _cAddr2, _cCity, _cCountry, _cPostal, _cPayMethod, _cSalesperson, _cLang, _cPricesIncVat,
+                _cAppMethod, _cRemTerms, _cFcTerms, _cPriceGrp, _cDiscGrp));
+            _custDlg = false;
+            await LoadAsync();
+            Snackbar.Add("Customer saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveCustPostingGroupAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_cpgCode) || _cpgArAcctId == 0) return;
+        try { await SalesSvc.UpsertPostingGroupAsync(Session.Caller, new(_cpgCode, _cpgDesc, _cpgArAcctId, _cpgRevAcctId, PaymentDiscDebitAccountId: _cpgPmtDiscDr, RoundingAccountId: _cpgRounding, InterestAccountId: _cpgInterest, AdditionalFeeAccountId: _cpgAddlFee)); _cpgCode = ""; _cpgDesc = ""; _cpgPmtDiscDr = _cpgRounding = _cpgInterest = _cpgAddlFee = null; await LoadAsync(); Snackbar.Add("Customer posting group saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task OnShipCustChanged(int id)
+    {
+        _shipCustId = id;
+        if (Session.Caller != null && id > 0)
+            _shipTos = await MasterExtSvc.ListShipToAddressesAsync(caller: Session.Caller, customerId: id);
+    }
+
+    async Task SaveShipToAsync()
+    {
+        if (Session.Caller == null || _shipCustId == 0 || string.IsNullOrWhiteSpace(_stCode)) return;
+        try { await MasterExtSvc.UpsertShipToAddressAsync(Session.Caller, _shipCustId, new(_stCode, _stName, _stAddr, City: _stCity)); _stCode = ""; _stName = ""; _stAddr = ""; _stCity = ""; await OnShipCustChanged(_shipCustId); Snackbar.Add("Ship-to address saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SavePriceGroupAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_pgCode)) return;
+        try { await PartnerSvc.UpsertPriceGroupAsync(Session.Caller, new(_pgCode, _pgDesc)); _pgCode = ""; _pgDesc = ""; await LoadAsync(); Snackbar.Add("Price group saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveDiscGroupAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_dgCode)) return;
+        try { await PartnerSvc.UpsertDiscGroupAsync(Session.Caller, new(_dgCode, _dgDesc)); _dgCode = ""; _dgDesc = ""; await LoadAsync(); Snackbar.Add("Discount group saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void OpenSalesDoc(SalesDocument d) => Nav.NavigateTo($"/trade/sales/documents/{d.Id}");
+
+    Task OpenCustAccessoriesAsync(Customer c) => Dialogs.ShowAsync<RecordAccessoriesDialog>(
+        $"Customer {c.CustomerNo}", new DialogParameters<RecordAccessoriesDialog> { { x => x.Title, $"Customer {c.CustomerNo} · {c.Name}" }, { x => x.EntityType, "CUSTOMER" }, { x => x.RecordSystemId, c.SystemId } });
+}

@@ -1,0 +1,265 @@
+@using Ledgerline.Modules.Reporting
+@inject SessionState Session
+@inject FindEntriesAuditService FindSvc
+@inject ISnackbar Snackbar
+
+<div class="ll-w1-filterbar ll-no-print ll-fe-bar">
+    @if (!HideSearchBar)
+    {
+        <MudTextField T="string" @bind-Value="_txInput" Label="@L.T("Transaction #")" Placeholder="e.g. 4" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+        <MudTextField T="string" @bind-Value="_docInput" Label="@L.T("Document No.")" Placeholder="e.g. JV-00001" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:185px;background:#FFFFFF" />
+        <DateField Value="_dateInput" ValueChanged="@(d => _dateInput = d)" Label="@L.T("Posting Date")" Width="150px" />
+        <button type="button" class="ll-cmd-btn ll-cmd-primary ll-fe-findbtn" @onclick="SearchAsync" disabled="@_busy">
+            <MudIcon Icon="@Icons.Material.Outlined.FindInPage" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("Find")</span>
+        </button>
+    }
+    @if (_result != null)
+    {
+        <div class="ll-fe-meta @(HideSearchBar ? "" : "push-right")">
+            @if (_result.TransactionNo.HasValue)
+            {
+                <span>Tx <b class="ll-fe-mono">#@_result.TransactionNo</b></span>
+            }
+            @if (!string.IsNullOrWhiteSpace(_result.DocumentNo))
+            {
+                <span>Doc <b class="ll-fe-mono">@_result.DocumentNo</b></span>
+            }
+            @if (_result.PostingDate.HasValue)
+            {
+                <span>Date <b class="ll-fe-val">@_result.PostingDate.Value.ToString("yyyy-MM-dd")</b></span>
+            }
+            @if (!string.IsNullOrWhiteSpace(_result.SourceCode))
+            {
+                <span class="ll-count-tag st-info">@_result.SourceCode</span>
+            }
+            <span><b>@_result.TotalEntries</b> @L.T("entries") / <b>@_result.Tables.Count</b> @L.T("ledgers")</span>
+            <span>G/L <b class="ll-fe-accent-mono">@($"{Session.Caller?.BaseCurrency} {_result.TotalGlDebit:N2}")</b></span>
+        </div>
+    }
+</div>
+
+@if (_busy && _result == null)
+{
+    <div class="ll-fe-loading">@L.T("Searching ledgers...")</div>
+}
+else if (_result == null)
+{
+    <div class="ll-fe-empty">
+        @L.T("Enter a Transaction # or Document No. above to trace every G/L and subledger entry created by a posting.")
+    </div>
+}
+else
+{
+    <div class="ll-fe-sec-hdr">
+        <div class="ll-fe-sec-title">
+            @L.T("Related Ledger Tables ({0})", _result.Tables.Count)
+        </div>
+        <span class="ll-fe-hint">@L.T("Click any row below to inspect its posted entries")</span>
+    </div>
+
+    <DataTable T="FindEntriesAuditTable"
+               Items="_result.Tables"
+               Columns="SummaryCols"
+               PageKey="gl-find-entries-summary"
+               Search="false"
+               Paging="false"
+               Totals="false"
+               ShowToolbar="false"
+               Filterable="false"
+               Sortable="false"
+               OnRowClick="SelectTable"
+               RowClass="@(t => t.TableKey == _selectedTableKey ? "ll-row-selected" : null)"
+               Empty="@L.T("No ledger entries matched this Transaction # / Document No.")" />
+
+    @if (SelectedTable is { } tbl)
+    {
+        <div class="ll-fe-sec-hdr-lg">
+            <div class="ll-fe-sec-left">
+                <span class="ll-fe-sec-title-dark">
+                    @tbl.TableLabel
+                </span>
+                <span class="ll-count-tag st-info">@tbl.ModuleName</span>
+                <span class="ll-fe-hint">@L.T("{0} entries", tbl.Count)</span>
+            </div>
+            <a href="@tbl.DrilldownHref" class="ll-fe-drill">
+                @L.T("Open Full Ledger →")
+            </a>
+        </div>
+
+        <DataTable T="FindEntriesAuditRow"
+                   Items="tbl.Rows"
+                   Columns="DetailCols"
+                   PageKey="gl-find-entries-detail"
+                   MaxHeight="@(CompactModal ? "340px" : "none")"
+                   Totals="true"
+                   Toolbar="DetailToolbar"
+                   Empty="@L.T("No entries in this ledger")" />
+    }
+}
+
+@code {
+    [Parameter] public int? InitialTxNo { get; set; }
+    [Parameter] public string? InitialDocNo { get; set; }
+    [Parameter] public DateOnly? InitialDate { get; set; }
+    [Parameter] public bool CompactModal { get; set; }
+    [Parameter] public FindEntriesAuditResult? PreviewResult { get; set; }
+    [Parameter] public bool HideSearchBar { get; set; }
+    [Parameter] public EventCallback<FindEntriesAuditResult?> OnResultChanged { get; set; }
+
+    string _txInput = "";
+    string _docInput = "";
+    DateTime? _dateInput;
+    bool _busy;
+    bool _initialized;
+    FindEntriesAuditResult? _result;
+    string? _selectedTableKey;
+
+    FindEntriesAuditTable? SelectedTable =>
+        _result?.Tables.FirstOrDefault(t => t.TableKey == _selectedTableKey)
+        ?? _result?.Tables.FirstOrDefault();
+
+    List<DataCol<FindEntriesAuditTable>> SummaryCols => _summaryCols ??=
+    [
+        DataCol<FindEntriesAuditTable>.Text("table", L.T("Ledger Table"), t => t.TableLabel, MinWidth: 220, Cell: TableNameCell),
+        DataCol<FindEntriesAuditTable>.Text("mod", L.T("Module"), t => t.ModuleName, MinWidth: 120, Cell: ModuleCell),
+        DataCol<FindEntriesAuditTable>.Int("cnt", L.T("No. of Entries"), t => t.Count, MinWidth: 110),
+        DataCol<FindEntriesAuditTable>.Money("dr", L.T("Total Debit / +"), t => t.TotalDebit, BlankZero: true, MinWidth: 130),
+        DataCol<FindEntriesAuditTable>.Money("cr", L.T("Total Credit / -"), t => t.TotalCredit, BlankZero: true, MinWidth: 130),
+        DataCol<FindEntriesAuditTable>.Text("open", L.T("Full Ledger"), t => t.DrilldownHref, MinWidth: 110, Cell: DrilldownCell),
+    ];
+    List<DataCol<FindEntriesAuditTable>>? _summaryCols;
+
+    List<DataCol<FindEntriesAuditRow>> DetailCols => _detailCols ??=
+    [
+        DataCol<FindEntriesAuditRow>.Int("entry", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 74),
+        DataCol<FindEntriesAuditRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 96),
+        DataCol<FindEntriesAuditRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 105),
+        DataCol<FindEntriesAuditRow>.Text("acct", L.T("Account / Party"), r => $"{r.AccountCode} {r.AccountName}".Trim(), MinWidth: 200, Cell: AccountCell),
+        DataCol<FindEntriesAuditRow>.Text("sub", L.T("Type"), r => r.SubType, MinWidth: 105),
+        DataCol<FindEntriesAuditRow>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 170, MaxWidth: 260),
+        DataCol<FindEntriesAuditRow>.Money("dr", L.T("Debit"), r => r.Debit, BlankZero: true, Sum: true, MinWidth: 105),
+        DataCol<FindEntriesAuditRow>.Money("cr", L.T("Credit"), r => r.Credit, BlankZero: true, Sum: true, MinWidth: 105),
+        DataCol<FindEntriesAuditRow>.Text("status", L.T("Status"), r => r.Status, MinWidth: 88, Cell: StatusCell),
+    ];
+    List<DataCol<FindEntriesAuditRow>>? _detailCols;
+
+    RenderFragment TableNameCell(FindEntriesAuditTable t) => __builder =>
+    {
+        var active = t.TableKey == SelectedTable?.TableKey;
+        <span class="@(active ? "ll-fe-tbl-active" : "ll-fe-tbl-inactive")">
+            @(active ? "▸ " : "")@t.TableLabel
+        </span>
+    };
+
+    RenderFragment ModuleCell(FindEntriesAuditTable t) => __builder =>
+    {
+        <span class="ll-count-tag st-info">@t.ModuleName</span>
+    };
+
+    RenderFragment DrilldownCell(FindEntriesAuditTable t) => __builder =>
+    {
+        <a href="@t.DrilldownHref" @onclick:stopPropagation="true" class="ll-fe-drill">@L.T("View →")</a>
+    };
+
+    RenderFragment AccountCell(FindEntriesAuditRow r) => __builder =>
+    {
+        <span class="ll-fe-acct-code">@r.AccountCode</span>
+        @if (!string.IsNullOrWhiteSpace(r.AccountName))
+        {
+            <span class="ll-fe-acct-name">@r.AccountName</span>
+        }
+    };
+
+    RenderFragment StatusCell(FindEntriesAuditRow r) => __builder =>
+    {
+        var cls = r.Status switch
+        {
+            "Reversed" or "Reversal" or "Correction" or "Void" => "st-reversed",
+            "Posted" or "Closed" => "st-posted",
+            "Open" or "Preview" => "st-info",
+            _ => "st-draft"
+        };
+        <span class="ll-count-tag @cls">@r.Status</span>
+    };
+
+    RenderFragment DetailToolbar => __builder =>
+    {
+        @if (SelectedTable is { } tbl)
+        {
+            <span>@L.T("Debit") <b class="ll-num">@tbl.TotalDebit.ToString("N2")</b></span>
+            <span>@L.T("Credit") <b class="ll-num">@tbl.TotalCredit.ToString("N2")</b></span>
+            <span>@L.T("Net") <b class="ll-num">@tbl.NetAmount.ToString("N2")</b></span>
+        }
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (PreviewResult != null)
+        {
+            if (!ReferenceEquals(_result, PreviewResult))
+            {
+                _result = PreviewResult;
+                _selectedTableKey = _result.Tables.FirstOrDefault()?.TableKey;
+            }
+            _initialized = true;
+            return;
+        }
+        if (Session.Caller == null) return;
+        var changed = false;
+        if (InitialTxNo.HasValue && (!_initialized || _txInput != InitialTxNo.Value.ToString()))
+        {
+            _txInput = InitialTxNo.Value.ToString();
+            changed = true;
+        }
+        if (!string.IsNullOrWhiteSpace(InitialDocNo) && (!_initialized || _docInput != InitialDocNo))
+        {
+            _docInput = InitialDocNo;
+            changed = true;
+        }
+        if (InitialDate.HasValue && !_initialized)
+        {
+            _dateInput = InitialDate.Value.ToDateTime(TimeOnly.MinValue);
+            changed = true;
+        }
+        _initialized = true;
+
+        if (changed && (!string.IsNullOrWhiteSpace(_txInput) || !string.IsNullOrWhiteSpace(_docInput)))
+            await SearchAsync();
+    }
+
+    void SelectTable(FindEntriesAuditTable tbl)
+    {
+        _selectedTableKey = tbl.TableKey;
+        StateHasChanged();
+    }
+
+    public async Task SearchAsync()
+    {
+        if (Session.Caller == null) return;
+        int? txNo = int.TryParse(_txInput?.Trim(), out var parsed) ? parsed : null;
+        var docNo = _docInput?.Trim();
+        if (!txNo.HasValue && string.IsNullOrWhiteSpace(docNo))
+        {
+            Snackbar.Add(L.T("Enter a Transaction # or Document No."), Severity.Info);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var dt = _dateInput.HasValue ? DateOnly.FromDateTime(_dateInput.Value) : (DateOnly?)null;
+            _result = await FindSvc.FindAsync(Session.Caller, txNo, docNo, dt);
+            _selectedTableKey = _result.Tables.FirstOrDefault()?.TableKey;
+            await OnResultChanged.InvokeAsync(_result);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

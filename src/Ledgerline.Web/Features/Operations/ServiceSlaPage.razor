@@ -1,0 +1,50 @@
+@page "/ops/service-sla"
+@inject SessionState Session
+@inject ServiceOperationsExtService SlaSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Service SLA Compliance")</PageTitle>
+<ActionBar Title="@L.T("Field Service SLA Compliance")">
+    <DateField @bind-Value="_from" Label="@L.T("From Date")" />
+    <DateField @bind-Value="_to" Label="@L.T("To Date")" />
+    <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="LoadAsync">@L.T("Refresh")</button>
+</ActionBar>
+
+@if (_report != null)
+{
+    <div class="ll-sys-status-bar mb-4">
+        <div class="ll-sys-tile"><span class="ll-sys-tile-lbl">@L.T("Total Service Orders")</span><span class="ll-sys-tile-val">@_report.TotalOrders</span></div>
+        <div class="ll-sys-tile"><span class="ll-sys-tile-lbl">@L.T("Response SLA %")</span><span class="ll-sys-tile-val">@($"{_report.ResponseSlaCompliancePct:N1}%")</span></div>
+        <div class="ll-sys-tile"><span class="ll-sys-tile-lbl">@L.T("Resolve SLA %")</span><span class="ll-sys-tile-val">@($"{_report.ResolveSlaCompliancePct:N1}%")</span></div>
+        <div class="ll-sys-tile"><span class="ll-sys-tile-lbl">@L.T("Avg Resolve Hours")</span><span class="ll-sys-tile-val">@($"{_report.AvgResolveHours:N1}h")</span></div>
+    </div>
+
+    <DataTable T="ServiceSlaPriorityBreakdown" Items="_report.ByPriority.ToList()" Columns="Cols" PageKey="ops-service-sla" Empty="@L.T("No service orders in selected period")" />
+}
+
+@code {
+    DateTime? _from = new DateTime(DateTime.UtcNow.Year, 1, 1);
+    DateTime? _to = DateTime.UtcNow.Date;
+    ServiceSlaComplianceReport? _report;
+
+    static readonly List<DataCol<ServiceSlaPriorityBreakdown>> Cols =
+    [
+        DataCol<ServiceSlaPriorityBreakdown>.Text("prio", L.T("Priority"), r => r.Priority.ToString(), MinWidth: 110),
+        DataCol<ServiceSlaPriorityBreakdown>.Text("tot", L.T("Orders"), r => r.TotalOrders.ToString(), MinWidth: 80),
+        DataCol<ServiceSlaPriorityBreakdown>.Text("rmet", L.T("Response Met"), r => r.ResponseMet.ToString(), MinWidth: 110),
+        DataCol<ServiceSlaPriorityBreakdown>.Text("rbr", L.T("Response Breached"), r => r.ResponseBreached.ToString(), MinWidth: 120),
+        DataCol<ServiceSlaPriorityBreakdown>.Text("smet", L.T("Resolve Met"), r => r.ResolveMet.ToString(), MinWidth: 110),
+        DataCol<ServiceSlaPriorityBreakdown>.Text("sbr", L.T("Resolve Breached"), r => r.ResolveBreached.ToString(), MinWidth: 120),
+    ];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    async Task LoadAsync()
+    {
+        try
+        {
+            _report = await SlaSvc.GetSlaComplianceReportAsync(Session.Caller!, _from.HasValue ? DateOnly.FromDateTime(_from.Value) : null, _to.HasValue ? DateOnly.FromDateTime(_to.Value) : null);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

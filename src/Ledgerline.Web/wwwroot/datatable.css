@@ -1,0 +1,180 @@
+/* DataTable (Components/Shared/DataTable.razor): crisp BC/Excel-grade reading & interaction polish. */
+.ll-dt.mud-table { border: 1px solid var(--ll-border); border-radius: 10px; background: var(--ll-surface); box-shadow: var(--ll-shadow-xs); overflow: clip; }
+.ll-dt .mud-toolbar { height: auto; min-height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--ll-border); flex-wrap: wrap; background: var(--ll-surface); border-top-left-radius: 10px; border-top-right-radius: 10px; }
+.ll-dt-bar { display: flex; align-items: center; gap: 8px; width: 100%; flex-wrap: wrap; font-size: var(--ll-fs-sm); }
+.ll-dt-sum { display: flex; gap: 16px; flex-wrap: wrap; flex: 1 1 auto; align-items: center; }
+.ll-dt-cnt { color: var(--ll-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ll-dt-search { flex: 0 1 200px; min-width: 120px; margin: 0 !important; }
+.ll-dt-search .mud-input-outlined .mud-input-slot { padding-top: 5px; padding-bottom: 5px; font-size: var(--ll-fs-sm); }
+
+/* Clear active filters pill */
+.ll-dt-clear-btn {
+    border: 1px solid var(--ll-danger-border);
+    background: var(--ll-danger-bg);
+    color: var(--ll-danger);
+    border-radius: 6px;
+    padding: 3px 9px;
+    font-size: var(--ll-fs-xs);
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+.ll-dt-clear-btn:hover { background: var(--ll-danger-border); border-color: var(--ll-danger); }
+
+/* Compact / Normal / Roomy density switcher */
+.ll-dt-density {
+    display: inline-flex;
+    align-items: center;
+    background: var(--ll-border-subtle);
+    border: 1px solid var(--ll-border);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 1px;
+}
+.ll-dt-density button {
+    border: none;
+    background: transparent;
+    color: var(--ll-muted);
+    font-size: var(--ll-fs-xs);
+    font-weight: 500;
+    padding: 2px 5px;
+    border-radius: 4px;
+    cursor: pointer;
+    line-height: 0;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+.ll-dt-density button:hover { color: var(--ll-text); }
+.ll-dt-density button.active { background: var(--ll-surface); color: var(--ll-accent); font-weight: 600; box-shadow: var(--ll-shadow-xs); }
+
+/* Horizontal scroll only; page handles vertical scroll with zero double scrollbar. */
+.ll-dt .mud-table-container { max-height: var(--ll-dt-max, none); overflow-x: auto; overflow-y: visible; position: relative; }
+.ll-dt table.mud-table-root { font-size: var(--ll-fs-sm); border-collapse: separate; border-spacing: 0; }
+.ll-dt .mud-table-head .mud-table-cell {
+    background: var(--ll-surface-subtle);
+    color: var(--ll-text-2);
+    font-weight: 600;
+    white-space: nowrap;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--ll-border);
+    line-height: 1.3;
+    user-select: none;
+}
+.ll-dt .mud-table-head .column-header { gap: 2px; }
+.ll-dt .mud-table-body .mud-table-cell {
+    padding: 0 10px;
+    height: 35px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border-bottom: 1px solid var(--ll-border-subtle);
+    transition: background-color 110ms ease;
+}
+.ll-dt.ll-dt-compact .mud-table-body .mud-table-cell { height: 28px; font-size: var(--ll-fs-xs); padding: 0 8px; }
+.ll-dt.ll-dt-roomy .mud-table-body .mud-table-cell { height: 42px; font-size: var(--ll-fs-base); padding: 0 12px; }
+
+/* No zebra stripes: the row background is all white, with only a very light divider line */
+
+.ll-dt .mud-table-foot .mud-table-cell { background: var(--ll-surface-subtle); font-weight: 600; padding: 7px 10px; border-top: 1px solid var(--ll-border); border-bottom: none; white-space: nowrap; }
+.ll-dt .mud-table-body .mud-table-row:last-child .mud-table-cell { border-bottom: none; }
+
+/* Numbers: right-aligned, tabular figures, subtle red for negative values, double-click copy hint. */
+.ll-dt .ll-dt-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ll-dt .mud-table-body .ll-dt-neg { color: var(--ll-danger); }
+.ll-dt .mud-table-head .ll-dt-num .column-header { justify-content: flex-end; }
+.ll-dt .mud-table-head .ll-dt-num .column-header > span:first-child { order: 2; }
+
+.ll-dt-link { color: var(--ll-accent); text-decoration: none; font-weight: 500; }
+.ll-dt-link:hover { text-decoration: underline; }
+.ll-dt-click .mud-table-body .mud-table-row { cursor: pointer; }
+.ll-dt .mud-table-body .mud-table-row:hover > .mud-table-cell { background: var(--ll-border-subtle) !important; }
+
+/* Active selected row highlight (BC-style reading focus) */
+.ll-dt .mud-table-body .mud-table-row.ll-dt-selected > .mud-table-cell { background: var(--ll-accent-soft) !important; }
+.ll-dt .mud-table-body .mud-table-row.ll-dt-selected > .mud-table-cell:first-child { box-shadow: inset 3px 0 0 var(--ll-accent); }
+
+.ll-dt-empty { display: block; padding: 24px 8px; text-align: center; color: var(--ll-muted); }
+
+/* Row states pages ask for through RowClass. */
+.ll-dt .mud-table-root .mud-table-body tr.strike > td { text-decoration: line-through; opacity: 0.58; }
+.ll-dt .mud-table-root .mud-table-body tr.hl > td { background: var(--ll-warn-bg) !important; }
+.ll-dt .mud-table-root .mud-table-body tr.b > td { font-weight: 600; }
+.ll-dt .mud-table-root .mud-table-body tr.muted > td { color: var(--ll-muted); }
+.ll-dt .mud-table-root .mud-table-body td.b { font-weight: 600; }
+.ll-dt .mud-table-root .mud-table-body td.muted { color: var(--ll-muted); }
+
+/* Hierarchy (detail) arrow column and the detail panel. */
+.ll-dt .mud-table-body .mud-table-cell:has(> .mud-icon-button) { width: 30px; padding: 0 0 0 4px; }
+.ll-dt .mud-table-body td[colspan] { white-space: normal; height: auto; overflow: visible; }
+.ll-dt-detail { padding: 10px 14px 12px 34px; background: var(--ll-surface-subtle); border-left: 3px solid var(--ll-accent); animation: ll-panel-enter 140ms ease both; }
+
+/* Groups. */
+.ll-dt .mud-table-body .mud-datagrid-group .mud-table-cell, .ll-dt .mud-datagrid-group td { background: var(--ll-border-subtle); font-weight: 600; }
+
+/* Pager: clean footer with proper breathing room */
+.ll-dt .mud-table-pagination { border-top: 1px solid var(--ll-border); background: var(--ll-surface-subtle); min-height: 44px; position: relative; z-index: 3; border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
+.ll-dt-pager { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: var(--ll-fs-sm); color: var(--ll-muted); }
+.ll-dt-size { flex: 0 0 64px; margin: 0 !important; }
+.ll-dt-size .mud-input { font-size: var(--ll-fs-sm); }
+.ll-dt-page { white-space: nowrap; color: inherit; padding: 0 4px; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 600px) {
+    .ll-dt-search { flex: 1 1 100%; order: 10; }
+    .ll-dt .ll-dt-clip { max-width: 160px !important; }
+}
+
+/* Filter funnel only on header hover, or while the column has a filter. */
+.ll-dt th .filter-button:is([aria-label="\6DFB\52A0\7B5B\9009"], [aria-label="Add filter"]) { opacity: 0; transition: opacity .15s; }
+.ll-dt th:hover .filter-button, .ll-dt th .filter-button:focus-visible { opacity: 1; }
+@media (hover: none) { .ll-dt th .filter-button:is([aria-label="\6DFB\52A0\7B5B\9009"], [aria-label="Add filter"]) { opacity: .45; } }
+.ll-dt-group { display: inline-flex; gap: 14px; align-items: baseline; flex-wrap: wrap; font-size: var(--ll-fs-sm); }
+.ll-dt-group .n { color: var(--ll-muted); font-weight: 400; }
+
+/* Text cells: cut at the column's max width with "…"; the full text is in the tooltip and the detail panel. */
+.ll-dt-clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Column resize handle affordance */
+.ll-dt .mud-resizer { opacity: 0.35; transition: opacity 120ms ease, background-color 120ms ease; }
+.ll-dt th:hover .mud-resizer { opacity: 1; }
+
+/* Header sort / filter buttons float over the header edge cleanly */
+.ll-dt th .column-header { position: relative; }
+.ll-dt th .column-options { position: absolute; right: -6px; top: 50%; transform: translateY(-50%); display: flex; border-radius: 4px; }
+.ll-dt th.ll-dt-num .column-options { position: static; transform: none; order: 1; margin-right: 4px; flex-shrink: 0; }
+.ll-dt th:hover .column-options { background: var(--ll-surface-subtle); }
+.ll-dt th .column-options .mud-icon-button { padding: 2px; }
+.ll-dt th .column-options .mud-icon-button .mud-icon-root { font-size: 1rem; width: 1rem; height: 1rem; }
+.ll-dt th:has(.mud-direction-asc, .mud-direction-desc, .filter-button:not([aria-label="\6DFB\52A0\7B5B\9009"], [aria-label="Add filter"])) { padding-right: 46px; }
+.ll-dt th.ll-dt-num:has(.mud-direction-asc, .mud-direction-desc, .filter-button:not([aria-label="\6DFB\52A0\7B5B\9009"], [aria-label="Add filter"])) { padding-right: 10px; padding-left: 10px; }
+
+/* Horizontal scroll shadow hints */
+.ll-scroll-l { box-shadow: inset 10px 0 8px -8px rgba(28, 25, 23, 0.14); }
+.ll-scroll-r { box-shadow: inset -10px 0 8px -8px rgba(28, 25, 23, 0.14); }
+.ll-scroll-l.ll-scroll-r { box-shadow: inset 10px 0 8px -8px rgba(28, 25, 23, 0.14), inset -10px 0 8px -8px rgba(28, 25, 23, 0.14); }
+
+/* Click-to-focus reading guide on COA & Report tables + floating copy toast */
+.ll-rep-table tbody tr:not(.sec-title),
+.ll-coa-table tbody tr { cursor: default; }
+.ll-rep-table tbody tr.ll-row-focus > td,
+.ll-coa-table tbody tr.ll-row-focus > td { background: var(--ll-accent-soft) !important; }
+.ll-rep-table tbody tr.ll-row-focus > td:first-child,
+.ll-coa-table tbody tr.ll-row-focus > td:first-child { box-shadow: inset 3px 0 0 var(--ll-accent); }
+
+.ll-copy-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 22px;
+    transform: translate(-50%, 10px);
+    background: var(--ll-text);
+    color: var(--ll-surface);
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: var(--ll-fs-sm);
+    font-weight: 500;
+    box-shadow: var(--ll-shadow-pop);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 9999;
+    transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ll-copy-toast.show { opacity: 1; transform: translate(-50%, 0); }

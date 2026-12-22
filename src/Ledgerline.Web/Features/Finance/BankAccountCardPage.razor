@@ -1,0 +1,224 @@
+@page "/finance/bank/accounts/new"
+@page "/finance/bank/accounts/{Id:int}"
+@using Ledgerline.Modules.Bank
+@inject SessionState Session
+@inject BankService BankSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading bank account card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/finance/bank"
+                     StatusLabel="@StatusLabel"
+                     StatusClass="@StatusClass"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="BANK_ACCOUNT"
+                     RecordSystemId="@(_bank?.SystemId ?? Guid.Empty)"
+                     Version="@(_bank?.Version ?? 0)"
+                     OnStartEdit="StartEdit"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ExtraActions>
+            @if (!IsNew && _bank != null)
+            {
+                <a href="/finance/bank/ledger" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.AccountBalance" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Bank Ledger")</span>
+                </a>
+                <a href="/finance/bank/documents" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.Description" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Bank Documents")</span>
+                </a>
+                <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+                    <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Refresh")</span>
+                </button>
+            }
+        </ExtraActions>
+
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Expanded="true" Summary="@($"{_fCode} · {_fCurrency}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Bank Code") *</label>
+                    @if (_editing && IsNew) { <input class="ll-input ll-mc-mono" @bind="_fCode" placeholder="BANK-USD" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fCode</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Bank Account Name") *</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fName" /> }
+                    else { <span class="ll-mc-val">@_fName</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Bank Posting Group") *</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fPostingGroup">
+                            @foreach (var pg in _postingGroups) { <option value="@pg.Code">@pg.Code · @pg.Description</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fPostingGroup</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Currency Code")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fCurrency" placeholder="USD" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fCurrency) ? Session.Caller?.BaseCurrency : _fCurrency)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Blocked")</label>
+                    @if (_editing) { <label class="ll-mc-check"><input type="checkbox" @bind="_fBlocked" /> @(_fBlocked ? L.T("Blocked (posting disabled)") : L.T("Not blocked"))</label> }
+                    else { <span class="ll-mc-val">@(_fBlocked ? L.T("Blocked") : L.T("Active"))</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Banking Details & Numbering")" Expanded="true" Summary="@(_fBankAccountNo)">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Bank Account No.")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fBankAccountNo" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fBankAccountNo) ? "—" : _fBankAccountNo)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("IBAN")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fIban" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fIban) ? "—" : _fIban)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("SWIFT / BIC")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fSwift" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fSwift) ? "—" : _fSwift)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Branch Name")</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fBranch" /> }
+                    else { <span class="ll-mc-val">@(string.IsNullOrEmpty(_fBranch) ? "—" : _fBranch)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("No. Series Code")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fNoSeries" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fNoSeries</span> }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Statement & Reconciliation")</div>
+                <div class="ll-mc-fb-kpi">
+                    <div class="ll-mc-fb-kpi-lbl">@L.T("Last Statement Balance")</div>
+                    <div class="ll-mc-fb-kpi-val">@((_bank?.LastStatementBalance ?? 0m).ToString("N2"))</div>
+                </div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("Last Statement No.")</span><span class="ll-mc-mono">@(_bank?.LastStatementNo ?? "—")</span>
+                    <span>@L.T("Currency")</span><span class="ll-mc-mono">@(string.IsNullOrEmpty(_fCurrency) ? Session.Caller?.BaseCurrency : _fCurrency)</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    bool IsNew => !Id.HasValue;
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New Bank Account") : _bank != null ? $"{_bank.Code} · {_bank.Name}" : L.T("Bank Account Card");
+    string StatusLabel => IsNew ? L.T("New") : (_bank?.Blocked == true ? L.T("Blocked") : L.T("Active"));
+    string StatusClass => IsNew ? "st-draft" : (_bank?.Blocked == true ? "st-reversed" : "st-posted");
+
+    bool _loading = true, _editing, _saving;
+    BankAccount? _bank;
+    List<BankPostingGroup> _postingGroups = [];
+
+    string _fCode = "", _fName = "", _fPostingGroup = "", _fCurrency = "", _fBankAccountNo = "", _fIban = "", _fSwift = "", _fBranch = "", _fNoSeries = "BANK";
+    bool _fBlocked;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            _postingGroups = await BankSvc.ListPostingGroupsAsync(Session.Caller);
+            if (IsNew)
+            {
+                _bank = null;
+                _editing = true;
+                _fPostingGroup = _postingGroups.FirstOrDefault()?.Code ?? "MAIN";
+            }
+            else
+            {
+                _bank = await BankSvc.GetBankAccountAsync(Session.Caller, Id!.Value);
+                BindFrom(_bank);
+                _editing = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    void BindFrom(BankAccount b)
+    {
+        _fCode = b.Code; _fName = b.Name; _fPostingGroup = b.PostingGroupCode;
+        _fCurrency = b.CurrencyCode; _fBankAccountNo = b.BankAccountNo;
+        _fIban = b.Iban; _fSwift = b.SwiftCode; _fBranch = b.BranchName;
+        _fNoSeries = b.NoSeriesCode; _fBlocked = b.Blocked;
+    }
+
+    void StartEdit() => _editing = true;
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/finance/bank"); return; }
+        if (_bank != null) BindFrom(_bank);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        _saving = true;
+        try
+        {
+            var saved = await BankSvc.UpsertBankAccountAsync(Session.Caller, new UpsertBankAccountRequest(
+                Code: _fCode,
+                Name: _fName,
+                PostingGroupCode: _fPostingGroup,
+                CurrencyCode: _fCurrency,
+                BankAccountNo: _fBankAccountNo,
+                Iban: _fIban,
+                SwiftCode: _fSwift,
+                BranchName: _fBranch,
+                NoSeriesCode: _fNoSeries,
+                Blocked: _fBlocked));
+            _bank = saved;
+            BindFrom(saved);
+            _editing = false;
+            Snackbar.Add(L.T("Bank account saved."), Severity.Success);
+            if (IsNew) Nav.NavigateTo($"/finance/bank/accounts/{saved.Id}", replace: true);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

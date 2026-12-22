@@ -1,0 +1,465 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@using Ledgerline.Web.Shell
+@inject SessionState Session
+@inject GlSetupService SetupSvc
+@inject PlatformCollaborationService CollabSvc
+@inject NavRegistry NavReg
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject ILogger<MainLayout> Logger
+
+<MudThemeProvider Theme="_theme" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+@if (_checking)
+{
+    <div class="ll-boot-splash">
+        <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+    </div>
+}
+else if (Session.Caller is { } caller && Session.User is { } user)
+{
+    var resolved = NavReg.Resolve(CurrentPath);
+    var activeModKey = resolved.Module?.Key;
+    var currentPage = resolved.Page;
+
+    <MudLayout>
+        @* ── TIER 1: BC Top Utility Header (Dark Chrome: Launcher, Brand, Tell Me Search, AI, Settings, Profile) ── *@
+        <header class="bc-top-utility ll-no-print">
+            <div class="bc-util-left">
+                <div class="ll-launcher-wrap">
+                    <button type="button"
+                            class="bc-util-btn @(_launcherOpen ? "active" : "")"
+                            title="@L.T("Explore All Modules")"
+                            aria-label="@L.T("Explore All Modules")"
+                            @onclick="ToggleLauncher">
+                        <MudIcon Icon="@Icons.Material.Outlined.Apps" Size="Size.Small" />
+                    </button>
+                    @if (_launcherOpen)
+                    {
+                        <div class="ll-launcher-backdrop" @onclick="CloseAllMenus"></div>
+                        <div class="ll-launcher-pop bc-explore-pop">
+                            <div class="ll-launcher-head">
+                                <a href="/" class="ll-launcher-home" @onclick="CloseAllMenus">
+                                    <MudIcon Icon="@Icons.Material.Outlined.Home" Size="Size.Small" />
+                                    <span>@L.T("Role Center Home")</span>
+                                </a>
+                                <a href="/gl/vouchers/new" class="ll-launcher-quick" @onclick="CloseAllMenus">
+                                    <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" />
+                                    <span>@L.T("New Voucher")</span>
+                                </a>
+                            </div>
+                            <div class="ll-launcher-grid">
+                                @foreach (var mod in NavReg.Modules)
+                                {
+                                    var pages = NavReg.PagesInModule(mod.Key, user.IsOrgAdmin).ToList();
+                                    <div class="ll-launcher-col">
+                                        <div class="ll-launcher-mod">@L.T(mod.Title)</div>
+                                        @foreach (var item in pages)
+                                        {
+                                            <a href="@item.Path"
+                                               class="ll-launcher-item @(currentPage?.Key == item.Key ? "active" : "")"
+                                               @onclick="CloseAllMenus">
+                                                <MudIcon Icon="@item.Icon" Size="Size.Small" Class="ll-w1-link-ico" />
+                                                <span>@L.T(item.Title)</span>
+                                            </a>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <a href="/" class="bc-brand" @onclick="CloseAllMenus">
+                    <span class="bc-brand-mark">L</span>
+                    <span class="bc-brand-text">Ledgerline</span>
+                </a>
+            </div>
+
+            <div class="bc-util-right">
+                <div class="bc-tellme-wrap">
+                    <GlobalSearch RecentKeys="_recentKeys" />
+                </div>
+
+                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true">
+                    <ActivatorContent Context="nmenu">
+                        <button type="button" class="bc-util-btn ll-rel"
+                                title="@L.T("Notifications")" aria-label="@L.T("Notifications")"
+                                @onclick="@(async e => { await LoadNotificationsAsync(); await nmenu.ToggleAsync(e); })">
+                            <MudIcon Icon="@Icons.Material.Outlined.Notifications" Size="Size.Small" />
+                            @if (_unreadNotifCount > 0)
+                            {
+                                <span class="ll-notif-badge">@_unreadNotifCount</span>
+                            }
+                        </button>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <div class="ll-notif-pop">
+                            <div class="ll-notif-hdr">
+                                <span class="ll-notif-hdr-title">@L.T("Notifications") (@_unreadNotifCount)</span>
+                                @if (_unreadNotifCount > 0)
+                                {
+                                    <button type="button" class="ll-notif-markall" @onclick="MarkAllNotifsReadAsync">@L.T("Mark all read")</button>
+                                }
+                            </div>
+                            @if (_notifs.Count == 0)
+                            {
+                                <div class="ll-notif-empty">@L.T("No notifications yet.")</div>
+                            }
+                            else
+                            {
+                                @foreach (var nf in _notifs.Take(12))
+                                {
+                                    <div class="ll-notif-item @(nf.IsRead ? "" : "unread")">
+                                        <div class="ll-notif-item-title">@nf.Title</div>
+                                        <div class="ll-notif-item-msg">@nf.Message</div>
+                                        <div class="ll-notif-item-meta">
+                                            <span>@nf.CreatedAt.ToString("MM-dd HH:mm")</span>
+                                            @if (!string.IsNullOrWhiteSpace(nf.LinkPath))
+                                            {
+                                                <a href="@nf.LinkPath" class="ll-notif-open">@L.T("Open")</a>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </ChildContent>
+                </MudMenu>
+
+                <button type="button"
+                        class="bc-util-btn @(_aiOpen ? "active" : "")"
+                        title="@L.T("AI Assistant")"
+                        aria-label="@L.T("AI Assistant")"
+                        @onclick="@(() => _aiOpen = !_aiOpen)">
+                    <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Small" />
+                </button>
+
+                <a href="/gl/setup" class="bc-util-btn" title="@L.T("Settings & Setup")" aria-label="@L.T("Settings")" @onclick="CloseAllMenus">
+                    <MudIcon Icon="@Icons.Material.Outlined.Settings" Size="Size.Small" />
+                </a>
+
+                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true">
+                    <ActivatorContent Context="menu">
+                        <button type="button" class="bc-util-btn bc-avatar-btn" @onclick="@(e => menu.ToggleAsync(e))" title="@user.DisplayName (@user.Email)">
+                            <span class="bc-avatar-circle">@Initials(user.DisplayName)</span>
+                        </button>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <div class="ll-profile-hdr">
+                            <div class="ll-profile-name">@user.DisplayName</div>
+                            <div>@caller.BookName (<code>@caller.BookSchema</code>)</div>
+                        </div>
+                        @if (user.IsOrgAdmin)
+                        {
+                            <MudMenuItem Href="/console" Icon="@Icons.Material.Outlined.AdminPanelSettings">@L.T("Organization Console")</MudMenuItem>
+                        }
+                        <MudMenuItem Href="/setup/platform" Icon="@Icons.Material.Outlined.CloudUpload">@L.T("Platform & Bulk Import")</MudMenuItem>
+                        <MudMenuItem Href="/gl/changelog" Icon="@Icons.Material.Outlined.History">@L.T("Change Log")</MudMenuItem>
+                        <form method="post" action="/ui/lang" class="ll-lang-form">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="returnUrl" value="@CurrentPath" />
+                            <span class="ll-lang-lbl">@L.T("Language"):</span>
+                            <button type="submit" name="lang" value="en" class="ll-lang-btn @(!L.IsChinese ? "active" : "")">EN</button>
+                            <button type="submit" name="lang" value="zh" class="ll-lang-btn @(L.IsChinese ? "active" : "")">中文</button>
+                        </form>
+                        <form method="post" action="/ui/logout" class="ll-logout">
+                            <AntiforgeryToken />
+                            <button type="submit">@L.T("Sign out")</button>
+                        </form>
+                    </ChildContent>
+                </MudMenu>
+            </div>
+        </header>
+
+        @* ── TIER 2: BC Navigation Menu Bar (Company Anchor | Horizontal Module Dropdowns) ── *@
+        <nav class="bc-nav-menu ll-no-print" aria-label="Primary Module Navigation">
+            <div class="bc-company-anchor">
+                <MudMenu AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Dense="true">
+                    <ActivatorContent Context="menu">
+                        <button type="button" class="bc-company-btn" @onclick="@(e => menu.ToggleAsync(e))" title="@L.T("Switch Company / Book")">
+                            <span class="bc-company-name">@caller.BookName</span>
+                            <span class="bc-company-ccy">@caller.BaseCurrency</span>
+                            <MudIcon Icon="@Icons.Material.Outlined.KeyboardArrowDown" Size="Size.Small" Class="bc-caret" />
+                        </button>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <div class="ll-book-hdr">@L.T("Switch Company / Book")</div>
+                        @foreach (var b in user.Books)
+                        {
+                            <MudMenuItem OnClick="@(() => OnSwitchBook(b.BookId))"
+                                         Icon="@(b.BookId == caller.BookId ? Icons.Material.Filled.Check : Icons.Material.Outlined.Business)">
+                                @b.Name · @b.BaseCurrency
+                            </MudMenuItem>
+                        }
+                    </ChildContent>
+                </MudMenu>
+            </div>
+
+            <span class="bc-nav-divider" aria-hidden="true"></span>
+
+            <div class="bc-mod-strip">
+                @foreach (var mod in NavReg.Modules)
+                {
+                    var isModOpen = _openModKey == mod.Key;
+                    var isModActive = activeModKey == mod.Key;
+                    var modPages = NavReg.PagesInModule(mod.Key, user.IsOrgAdmin, workspaceOnly: true).ToList();
+                    var groups = modPages.GroupBy(p => p.GroupKey).ToList();
+
+                    <div class="bc-mod-item">
+                        <button type="button"
+                                class="bc-mod-btn @(isModActive ? "active" : "") @(isModOpen ? "open" : "")"
+                                @onclick="@(() => ToggleModuleMenu(mod.Key))">
+                            <span>@L.T(mod.Title)</span>
+                            <MudIcon Icon="@Icons.Material.Outlined.KeyboardArrowDown" Size="Size.Small" Class="bc-caret" />
+                        </button>
+
+                        @if (isModOpen)
+                        {
+                            <div class="bc-menu-backdrop" @onclick="CloseAllMenus"></div>
+                            <div class="bc-mod-dropdown @(groups.Count > 1 ? "multi-col" : "")">
+                                @foreach (var grp in groups)
+                                {
+                                    <div class="bc-dd-group">
+                                        <div class="bc-dd-group-title">@L.T(grp.Key)</div>
+                                        @foreach (var item in grp)
+                                        {
+                                            <a href="@item.Path"
+                                               class="bc-dd-link @(currentPage?.Key == item.Key ? "active" : "")"
+                                               @onclick="CloseAllMenus">
+                                                <MudIcon Icon="@item.Icon" Size="Size.Small" Class="bc-dd-ico" />
+                                                <span>@L.T(item.Title)</span>
+                                            </a>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="ll-nav-right-slot">
+                <a href="/sitemap"
+                   class="bc-mod-btn ll-nav-sitemap-btn @(CurrentPath == "/sitemap" ? "active" : "")"
+                   title="@L.T("ERP Site Map")"
+                   @onclick="CloseAllMenus">
+                    <MudIcon Icon="@Icons.Material.Outlined.AccountTree" Size="Size.Small" />
+                    <span>@L.T("Site Map")</span>
+                </a>
+            </div>
+        </nav>
+        @* ── WORKSPACE BODY ── *@
+        <main class="bc-main-shell">
+            <CascadingValue Value="@(new PageContextMeta(caller.BaseCurrency, caller.BookSchema, _lockDate, caller.ReadOnly))">
+                <div class="ll-w1-workspace">
+                    <div class="ll-w1-canvas">
+                        <div class="ll-w1-sheet @(IsDocStage(CurrentPath) ? "ll-w1-sheet-doc" : "ll-w1-sheet-list")">
+                            <div class="ll-content">
+                                <div class="ll-page" @key="@($"{caller.BookId}:{CurrentPath}")">@Body</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                @if (_aiOpen)
+                {
+                    <AiAssistantDrawer OnClose="@(() => _aiOpen = false)" />
+                }
+                else
+                {
+                    <button type="button"
+                            class="ll-ai-fab ll-no-print"
+                            title="@L.T("AI Assistant")"
+                            aria-label="@L.T("AI Assistant")"
+                            @onclick="@(() => _aiOpen = true)">
+                        <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Small" />
+                        <span>@L.T("AI")</span>
+                    </button>
+                }
+            </CascadingValue>
+        </main>
+    </MudLayout>
+}
+
+@code {
+    bool _checking = true;
+    bool _aiOpen;
+    bool _launcherOpen;
+    string? _openModKey;
+    DateOnly? _lockDate;
+    int _loadedSetupBookId;
+    readonly List<string> _recentKeys = [];
+    List<Ledgerline.Modules.Foundation.UserNotification> _notifs = [];
+    int _unreadNotifCount;
+
+    async Task LoadNotificationsAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            _notifs = await CollabSvc.ListNotificationsAsync(Session.Caller, unreadOnly: false);
+            _unreadNotifCount = _notifs.Count(x => !x.IsRead);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load notifications for book {BookId}", Session.Caller?.BookId);
+        }
+    }
+
+    async Task MarkAllNotifsReadAsync()
+    {
+        if (Session.Caller == null) return;
+        await CollabSvc.MarkAllNotificationsReadAsync(Session.Caller);
+        await LoadNotificationsAsync();
+    }
+
+    readonly MudTheme _theme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#00858A",
+            PrimaryDarken = "#00676B",
+            PrimaryLighten = "#00858A",
+            Secondary = "#78716C",
+            Info = "#00858A",
+            Success = "#15803D",
+            Warning = "#B45309",
+            Error = "#B91C1C",
+            AppbarBackground = "#212121",
+            AppbarText = "#FFFFFF",
+            Background = "#F6F7F8",
+            BackgroundGray = "#F6F7F8",
+            Surface = "#FFFFFF",
+            TextPrimary = "#212121",
+            TextSecondary = "#525C6B",
+            TextDisabled = "#78716C",
+            ActionDefault = "#525C6B",
+            LinesDefault = "#D3D6DA",
+            TableLines = "#D3D6DA",
+            Divider = "#D3D6DA"
+        },
+        LayoutProperties = new LayoutProperties
+        {
+            AppbarHeight = "44px",
+            DefaultBorderRadius = "4px"
+        }
+    };
+
+    string CurrentPath => NavRegistry.NormalizePath("/" + Nav.ToBaseRelativePath(Nav.Uri));
+
+    static string Initials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "U";
+        var parts = name.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2
+            ? $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[^1][0])}"
+            : name.Trim()[..Math.Min(2, name.Trim().Length)].ToUpperInvariant();
+    }
+
+    static bool IsDocStage(string path) =>
+        path == "/"
+        || path.StartsWith("/gl/vouchers/", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith("/trade/sales/documents/", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith("/trade/purchases/documents/", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith("/finance/bank/documents/", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith("/reports/", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith("/gl/reports/", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/gl/setup", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/gl/close", StringComparison.OrdinalIgnoreCase)
+        || path.Equals("/console", StringComparison.OrdinalIgnoreCase);
+
+    void ToggleLauncher()
+    {
+        _openModKey = null;
+        _launcherOpen = !_launcherOpen;
+    }
+
+    void ToggleModuleMenu(string modKey)
+    {
+        _launcherOpen = false;
+        _openModKey = _openModKey == modKey ? null : modKey;
+    }
+
+    void CloseAllMenus()
+    {
+        _launcherOpen = false;
+        _openModKey = null;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += OnSessionChanged;
+        Nav.LocationChanged += OnLocationChanged;
+        var ok = await Session.EnsureLoadedAsync();
+        _checking = false;
+        if (!ok)
+        {
+            Nav.NavigateTo(Session.NeedsBookOnboarding ? "/onboarding/book" : "/login", forceLoad: true);
+            return;
+        }
+        TrackRecent(CurrentPath);
+        await LoadBookMetaAsync();
+        await LoadNotificationsAsync();
+    }
+
+    async Task LoadBookMetaAsync()
+    {
+        if (Session.Caller == null || _loadedSetupBookId == Session.Caller.BookId) return;
+        try
+        {
+            var setup = await SetupSvc.GetSetupAsync(Session.Caller);
+            _lockDate = setup.LockDate;
+            _loadedSetupBookId = Session.Caller.BookId;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load book setup metadata (including lock date) for book {BookId}", Session.Caller?.BookId);
+            Snackbar.Add(L.T("Unable to refresh period lock date. Please reload before posting."), Severity.Warning);
+        }
+    }
+
+    void TrackRecent(string path)
+    {
+        var r = NavReg.Resolve(path);
+        if (r.Page == null) return;
+        _recentKeys.Remove(r.Page.Key);
+        _recentKeys.Insert(0, r.Page.Key);
+        if (_recentKeys.Count > 10) _recentKeys.RemoveAt(_recentKeys.Count - 1);
+    }
+
+    void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        CloseAllMenus();
+        TrackRecent(CurrentPath);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    void OnSessionChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await LoadBookMetaAsync();
+            StateHasChanged();
+        });
+    }
+
+    async Task OnSwitchBook(int bookId)
+    {
+        CloseAllMenus();
+        await Session.SwitchBookAsync(bookId);
+        _loadedSetupBookId = 0;
+        await LoadBookMetaAsync();
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
+}

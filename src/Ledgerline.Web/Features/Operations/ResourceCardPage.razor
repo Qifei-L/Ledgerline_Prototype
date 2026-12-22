@@ -1,0 +1,216 @@
+@page "/ops/resources/new"
+@page "/ops/resources/{Id:int}"
+@inject SessionState Session
+@inject ResourcesService ResourcesSvc
+@inject GlAccountService GlAcctSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading resource card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/ops/resources"
+                     StatusLabel="@StatusLabel"
+                     StatusClass="@StatusClass"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="RESOURCE"
+                     RecordSystemId="@(_res?.SystemId ?? Guid.Empty)"
+                     Version="@(_res?.Version ?? 0)"
+                     OnStartEdit="@(() => _editing = true)"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ExtraActions>
+            @if (!IsNew && _res != null)
+            {
+                <a href="/ops/resources" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.Engineering" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Resources & Ledger")</span>
+                </a>
+                <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+                    <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Refresh")</span>
+                </button>
+            }
+        </ExtraActions>
+
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Expanded="true" Summary="@($"{_fNo} · {_fType}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Resource No.")</label>
+                    @if (_editing && IsNew) { <input class="ll-input ll-mc-mono" @bind="_fNo" placeholder="@L.T("Auto-assigned if blank")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(_fNo ?? "—")</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Name") *</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fName" /> }
+                    else { <span class="ll-mc-val">@_fName</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Type")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fType">
+                            @foreach (var t in Enum.GetValues<ResourceType>()) { <option value="@t">@t</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fType</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Base Unit of Measure")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fBaseUom" placeholder="HR" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fBaseUom</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Blocked")</label>
+                    @if (_editing) { <label class="ll-mc-check"><input type="checkbox" @bind="_fBlocked" /> @(_fBlocked ? L.T("Blocked") : L.T("Active"))</label> }
+                    else { <span class="ll-mc-val">@(_fBlocked ? L.T("Blocked") : L.T("Active"))</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Costing & Invoicing")" Expanded="true" Summary="@($"{_fDirectCost:N2} / {_fUnitPrice:N2}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Direct Unit Cost")</label>
+                    @if (_editing) { <input type="number" step="0.01" class="ll-input ll-mc-mono" @bind="_fDirectCost" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fDirectCost.ToString("N2")</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Indirect Cost %")</label>
+                    @if (_editing) { <input type="number" step="0.01" class="ll-input ll-mc-mono" @bind="_fIndirectPct" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fIndirectPct.ToString("N2")%</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Unit Price")</label>
+                    @if (_editing) { <input type="number" step="0.01" class="ll-input ll-mc-mono" @bind="_fUnitPrice" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fUnitPrice.ToString("N2")</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Cost G/L Account")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fCostAccountId">
+                            <option value="">—</option>
+                            @foreach (var a in _accounts) { <option value="@a.Id">@a.Code · @a.Name</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@AccountLabel(_fCostAccountId)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Offset G/L Account")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fOffsetAccountId">
+                            <option value="">—</option>
+                            @foreach (var a in _accounts) { <option value="@a.Id">@a.Code · @a.Name</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@AccountLabel(_fOffsetAccountId)</span> }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Unit Economics")</div>
+                <div class="ll-mc-fb-kpi">
+                    <div class="ll-mc-fb-kpi-lbl">@L.T("Loaded Unit Cost")</div>
+                    <div class="ll-mc-fb-kpi-val">@((_res?.UnitCost ?? _fDirectCost).ToString("N2"))</div>
+                </div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("Billing Price")</span><span class="ll-mc-mono">@_fUnitPrice.ToString("N2")</span>
+                    <span>@L.T("Base UOM")</span><span class="ll-mc-mono">@_fBaseUom</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    bool IsNew => !Id.HasValue;
+    bool _loading = true, _editing, _saving;
+    Resource? _res;
+    List<GlAccount> _accounts = [];
+
+    string? _fNo;
+    string _fName = "", _fBaseUom = "HR";
+    ResourceType _fType = ResourceType.Person;
+    decimal _fDirectCost, _fIndirectPct, _fUnitPrice;
+    int? _fCostAccountId, _fOffsetAccountId;
+    bool _fBlocked;
+
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New Resource") : $"{_res?.ResourceNo} · {_res?.Name}";
+    string StatusLabel => IsNew ? L.T("New") : (_fBlocked ? L.T("Blocked") : L.T("Active"));
+    string StatusClass => _fBlocked ? "st-bad" : "st-ok";
+    string AccountLabel(int? id) => _accounts.FirstOrDefault(a => a.Id == id) is { } a ? $"{a.Code} · {a.Name}" : "—";
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            _accounts = await GlAcctSvc.ListAccountsAsync(Session.Caller, postingOnly: true);
+            if (Id.HasValue)
+            {
+                _res = await ResourcesSvc.GetResourceAsync(Session.Caller, Id.Value);
+                PopulateFrom(_res);
+                _editing = false;
+            }
+            else
+            {
+                _res = null;
+                _fNo = null; _fName = ""; _fType = ResourceType.Person; _fBaseUom = "HR";
+                _fDirectCost = _fIndirectPct = _fUnitPrice = 0m;
+                _fCostAccountId = _fOffsetAccountId = null; _fBlocked = false;
+                _editing = true;
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    void PopulateFrom(Resource r)
+    {
+        _fNo = r.ResourceNo; _fName = r.Name; _fType = r.Type; _fBaseUom = r.BaseUom;
+        _fDirectCost = r.DirectUnitCost; _fIndirectPct = r.IndirectCostPct; _fUnitPrice = r.UnitPrice;
+        _fCostAccountId = r.CostAccountId; _fOffsetAccountId = r.OffsetAccountId; _fBlocked = r.Blocked;
+    }
+
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/ops/resources"); return; }
+        if (_res != null) PopulateFrom(_res);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_fName)) { Snackbar.Add(L.T("Resource Name is required."), Severity.Warning); return; }
+        _saving = true;
+        try
+        {
+            var saved = await ResourcesSvc.UpsertResourceAsync(Session.Caller, Id, new UpsertResourceRequest(
+                string.IsNullOrWhiteSpace(_fNo) ? null : _fNo.Trim(),
+                _fName.Trim(), _fType, _fBaseUom.Trim(), _fDirectCost, _fIndirectPct, _fUnitPrice,
+                _fCostAccountId, _fOffsetAccountId, _fBlocked));
+            Snackbar.Add(L.T("Resource {0} saved.", saved.ResourceNo), Severity.Success);
+            if (IsNew) Nav.NavigateTo($"/ops/resources/{saved.Id}");
+            else { _res = saved; PopulateFrom(saved); _editing = false; }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

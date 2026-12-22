@@ -1,0 +1,198 @@
+@page "/ops/service/items/new"
+@page "/ops/service/items/{Id:int}"
+@inject SessionState Session
+@inject ServiceManagementService SvcMgmt
+@inject SalesService SalesSvc
+@inject InventoryService InvSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading service item card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/ops/service"
+                     StatusLabel="@_fStatus.ToString()"
+                     StatusClass="@(_fStatus == ServiceItemStatus.Installed ? "st-ok" : "st-info")"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="SERVICE_ITEM"
+                     RecordSystemId="@(_item?.SystemId ?? Guid.Empty)"
+                     Version="@(_item?.Version ?? 0)"
+                     OnStartEdit="@(() => _editing = true)"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Expanded="true" Summary="@($"{_fCode} · {_fSerialNo}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Service Item Code")</label>
+                    @if (_editing && IsNew) { <input class="ll-input ll-mc-mono" @bind="_fCode" placeholder="@L.T("Auto-assigned if blank")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(_fCode ?? "—")</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Name") *</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fName" /> }
+                    else { <span class="ll-mc-val">@_fName</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Customer") *</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fCustomerId">
+                            <option value="0">-- @L.T("Select Customer") --</option>
+                            @foreach (var c in _customers) { <option value="@c.Id">@c.CustomerNo · @c.Name</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@CustomerLabel</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Serial No.")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fSerialNo" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fSerialNo) ? "—" : _fSerialNo)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Linked Inventory Item")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fItemId">
+                            <option value="">—</option>
+                            @foreach (var it in _items) { <option value="@it.Id">@it.ItemNo · @it.Description</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@ItemLabel</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Status")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fStatus">
+                            @foreach (var st in Enum.GetValues<ServiceItemStatus>()) { <option value="@st">@st</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fStatus</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Installation & Warranty")" Expanded="true" Summary="@_fInstallStr">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Install Date")</label>
+                    @if (_editing) { <input type="date" class="ll-input ll-mc-mono" value="@_fInstallStr" @oninput="@(e => _fInstallStr = e.Value?.ToString() ?? "")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fInstallStr</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Warranty Parts Until")</label>
+                    @if (_editing) { <input type="date" class="ll-input ll-mc-mono" value="@_fWarrPartsStr" @oninput="@(e => _fWarrPartsStr = e.Value?.ToString() ?? "")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fWarrPartsStr) ? "—" : _fWarrPartsStr)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Warranty Labor Until")</label>
+                    @if (_editing) { <input type="date" class="ll-input ll-mc-mono" value="@_fWarrLaborStr" @oninput="@(e => _fWarrLaborStr = e.Value?.ToString() ?? "")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fWarrLaborStr) ? "—" : _fWarrLaborStr)</span> }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Equipment Info")</div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("Serial No.")</span><span class="ll-mc-mono">@(string.IsNullOrEmpty(_fSerialNo) ? "—" : _fSerialNo)</span>
+                    <span>@L.T("Install Date")</span><span class="ll-mc-mono">@_fInstallStr</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    bool IsNew => !Id.HasValue;
+    bool _loading = true, _editing, _saving;
+    ServiceItem? _item;
+    List<Customer> _customers = [];
+    List<Item> _items = [];
+
+    string? _fCode;
+    string _fName = "", _fSerialNo = "", _fInstallStr = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd"), _fWarrPartsStr = "", _fWarrLaborStr = "";
+    int _fCustomerId;
+    int? _fItemId;
+    ServiceItemStatus _fStatus = ServiceItemStatus.Installed;
+
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New Service Item") : $"{_item?.Code} · {_item?.Name}";
+    string CustomerLabel => _customers.FirstOrDefault(c => c.Id == _fCustomerId) is { } c ? $"{c.CustomerNo} · {c.Name}" : "—";
+    string ItemLabel => _items.FirstOrDefault(i => i.Id == _fItemId) is { } i ? $"{i.ItemNo} · {i.Description}" : "—";
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            _customers = await SalesSvc.ListCustomersAsync(Session.Caller);
+            _items = await InvSvc.ListItemsAsync(Session.Caller);
+            if (Id.HasValue)
+            {
+                var list = await SvcMgmt.ListServiceItemsAsync(Session.Caller);
+                _item = list.FirstOrDefault(x => x.Id == Id.Value);
+                if (_item != null) PopulateFrom(_item);
+                _editing = false;
+            }
+            else
+            {
+                _item = null; _fCode = null; _fName = ""; _fSerialNo = ""; _fCustomerId = 0; _fItemId = null;
+                _fInstallStr = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+                _fWarrPartsStr = ""; _fWarrLaborStr = ""; _fStatus = ServiceItemStatus.Installed;
+                _editing = true;
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    void PopulateFrom(ServiceItem s)
+    {
+        _fCode = s.Code; _fName = s.Name; _fSerialNo = s.SerialNo; _fCustomerId = s.CustomerId; _fItemId = s.ItemId;
+        _fInstallStr = s.InstallDate.ToString("yyyy-MM-dd");
+        _fWarrPartsStr = s.WarrantyPartsUntil?.ToString("yyyy-MM-dd") ?? "";
+        _fWarrLaborStr = s.WarrantyLaborUntil?.ToString("yyyy-MM-dd") ?? "";
+        _fStatus = s.Status;
+    }
+
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/ops/service"); return; }
+        if (_item != null) PopulateFrom(_item);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_fName) || _fCustomerId <= 0) { Snackbar.Add(L.T("Name and Customer are required."), Severity.Warning); return; }
+        _saving = true;
+        try
+        {
+            DateOnly? inst = DateOnly.TryParse(_fInstallStr, out var d0) ? d0 : null;
+            DateOnly? wp = DateOnly.TryParse(_fWarrPartsStr, out var d1) ? d1 : null;
+            DateOnly? wl = DateOnly.TryParse(_fWarrLaborStr, out var d2) ? d2 : null;
+            var saved = await SvcMgmt.UpsertServiceItemAsync(Session.Caller, Id, new UpsertServiceItemRequest(
+                string.IsNullOrWhiteSpace(_fCode) ? null : _fCode.Trim(),
+                _fName.Trim(), _fCustomerId, _fSerialNo.Trim(), _fItemId, inst, wp, wl, _fStatus));
+            Snackbar.Add(L.T("Service item {0} saved.", saved.Code), Severity.Success);
+            if (IsNew) Nav.NavigateTo($"/ops/service/items/{saved.Id}");
+            else { _item = saved; PopulateFrom(saved); _editing = false; }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

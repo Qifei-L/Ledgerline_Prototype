@@ -1,0 +1,185 @@
+@page "/foundation/company-info"
+@inject SessionState Session
+@inject FoundationService FoundationSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Company Information")</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading company information…")</div>
+}
+else
+{
+    <MasterCardShell Title="@(string.IsNullOrWhiteSpace(_fName) ? L.T("Company Information") : _fName)"
+                     BackHref="/gl/setup"
+                     StatusLabel="@(string.IsNullOrWhiteSpace(_fCountry) ? "BOOK" : _fCountry)"
+                     StatusClass="st-info"
+                     IsNew="false"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="COMPANY_INFO"
+                     RecordSystemId="@(_info?.SystemId ?? Guid.Empty)"
+                     Version="@(_info?.Version ?? 0)"
+                     OnStartEdit="@(() => _editing = true)"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ChildContent>
+            <FastTab Title="@L.T("Legal Identity & Statutory")" Expanded="true" Summary="@($"{_fName} · {_fTin}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Legal Name (English)") *</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fName" /> }
+                    else { <span class="ll-mc-val">@_fName</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Statutory Local Name")</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fLocalName" /> }
+                    else { <span class="ll-mc-val">@(string.IsNullOrEmpty(_fLocalName) ? "—" : _fLocalName)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("VAT TIN")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fTin" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fTin) ? "—" : _fTin)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Registration No.")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fRegNo" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fRegNo) ? "—" : _fRegNo)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Country Code")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fCountry" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fCountry</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Fiscal Year Start Month")</label>
+                    @if (_editing) { <input type="number" min="1" max="12" class="ll-input ll-mc-mono" @bind="_fFyMonth" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fFyMonth</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Address & Communication")" Expanded="true" Summary="@_fCity">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Address")</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fAddress" /> }
+                    else { <span class="ll-mc-val">@(string.IsNullOrEmpty(_fAddress) ? "—" : _fAddress)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Statutory Local Address")</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fLocalAddress" /> }
+                    else { <span class="ll-mc-val">@(string.IsNullOrEmpty(_fLocalAddress) ? "—" : _fLocalAddress)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("City")</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fCity" /> }
+                    else { <span class="ll-mc-val">@(string.IsNullOrEmpty(_fCity) ? "—" : _fCity)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Phone")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fPhone" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fPhone) ? "—" : _fPhone)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Email")</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fEmail" /> }
+                    else { <span class="ll-mc-val">@(string.IsNullOrEmpty(_fEmail) ? "—" : _fEmail)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Home Page")</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fHomePage" /> }
+                    else { <span class="ll-mc-val">@(string.IsNullOrEmpty(_fHomePage) ? "—" : _fHomePage)</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Primary Banking Details")" Expanded="true" Summary="@_fBankName">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Bank Name")</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fBankName" /> }
+                    else { <span class="ll-mc-val">@(string.IsNullOrEmpty(_fBankName) ? "—" : _fBankName)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Bank Account No.")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fBankAcct" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fBankAcct) ? "—" : _fBankAcct)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("SWIFT / BIC")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fSwift" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fSwift) ? "—" : _fSwift)</span> }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Entity Profile")</div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("Base Currency")</span><span class="ll-mc-mono">@(Session.Caller?.BaseCurrency ?? "USD")</span>
+                    <span>@L.T("Jurisdiction")</span><span class="ll-mc-mono">@_fCountry</span>
+                    <span>@L.T("Updated")</span><span class="ll-mc-mono">@(_info?.UpdatedAt.ToString("yyyy-MM-dd") ?? "—")</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    bool _loading = true, _editing, _saving;
+    CompanyInfo? _info;
+    string _fName = "", _fLocalName = "", _fAddress = "", _fAddress2 = "", _fLocalAddress = "", _fCity = "", _fCountry = "KH", _fTin = "", _fPhone = "", _fEmail = "", _fLang = "en";
+    string _fRegNo = "", _fHomePage = "", _fBankName = "", _fBankAcct = "", _fSwift = "";
+    int _fFyMonth = 1;
+
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            _info = await FoundationSvc.GetCompanyInfoAsync(Session.Caller);
+            PopulateFrom(_info);
+            _editing = false;
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    void PopulateFrom(CompanyInfo c)
+    {
+        _fName = c.Name; _fLocalName = c.LocalName; _fAddress = c.Address; _fAddress2 = c.Address2;
+        _fLocalAddress = c.LocalAddress; _fCity = c.City; _fCountry = c.CountryCode; _fTin = c.VatTin;
+        _fPhone = c.Phone; _fEmail = c.Email; _fLang = c.Language;
+        _fRegNo = c.RegistrationNo; _fHomePage = c.HomePage; _fBankName = c.BankName;
+        _fBankAcct = c.BankAccountNo; _fSwift = c.SwiftCode; _fFyMonth = c.FiscalYearStartMonth;
+    }
+
+    void CancelEdit()
+    {
+        if (_info != null) PopulateFrom(_info);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null || _info == null) return;
+        _saving = true;
+        try
+        {
+            _info = await FoundationSvc.UpdateCompanyInfoAsync(Session.Caller, new UpdateCompanyInfoRequest(
+                _fName.Trim(), _fLocalName.Trim(), _fAddress.Trim(), _fAddress2.Trim(), _fCity.Trim(), _fCountry.Trim(),
+                _fLocalAddress.Trim(), _fTin.Trim(), _fPhone.Trim(), _fEmail.Trim(), _fLang, _info.Version,
+                RegistrationNo: _fRegNo.Trim(), HomePage: _fHomePage.Trim(), BankName: _fBankName.Trim(),
+                BankAccountNo: _fBankAcct.Trim(), SwiftCode: _fSwift.Trim(), FiscalYearStartMonth: _fFyMonth));
+            PopulateFrom(_info);
+            _editing = false;
+            Snackbar.Add(L.T("Company information saved."), Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

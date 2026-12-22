@@ -1,0 +1,28 @@
+@* Unified FactBox card matching PostedDocShell's right-hand FactBox visual language. *@
+<section class="ll-pdoc-card">
+    <div class="ll-pdoc-card-hdr">
+        <span class="ll-pdoc-card-title">
+            @if (!string.IsNullOrWhiteSpace(Icon))
+            {
+                <MudIcon Icon="@Icon" Size="Size.Small" Style="color:#00858A;font-size:16px" />
+            }
+            <span>@Title</span>
+        </span>
+        @if (!string.IsNullOrWhiteSpace(BadgeText))
+        {
+            <span class="ll-count-tag @BadgeClass ll-pdoc-badge">@BadgeText</span>
+        }
+    </div>
+    <div class="ll-pdoc-body">
+        @ChildContent
+    </div>
+</section>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Icon { get; set; }
+    [Parameter] public string? BadgeText { get; set; }
+    [Parameter] public string BadgeClass { get; set; } = "st-draft";
+    [Parameter] public string? Tip { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

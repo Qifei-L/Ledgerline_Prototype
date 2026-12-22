@@ -1,0 +1,212 @@
+@page "/purchases/quotes"
+@page "/purchases/orders"
+@page "/purchases/bills"
+@page "/purchases/credit-memos"
+@using System.Text.Json
+@using Ledgerline.Modules.Reporting
+@inject SessionState Session
+@inject ReportingService DatasetSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+<ActionBar Title="@PageTitleText">
+    <a href="@NewDocHref" class="ll-cmd-btn ll-cmd-primary">
+        <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("New")</span>
+    </a>
+    <span class="ll-cmd-sep" aria-hidden="true"></span>
+    <a href="/trade/purchases/vendors" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.Storefront" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Vendors")</span>
+    </a>
+    <a href="/trade/purchases/ledger" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.ListAlt" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Vendor Ledger")</span>
+    </a>
+    <span class="ll-cmd-sep" aria-hidden="true"></span>
+    <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+</ActionBar>
+
+<DataTable T="PurchaseDocRow"
+           Items="_rows"
+           Columns="DocCols"
+           PageKey="@PageKeyStr"
+           Totals="true"
+           OnRowClick="OpenDoc"
+           Toolbar="ListBar"
+           Empty="@EmptyText" />
+
+@code {
+    sealed record PurchaseDocRow(
+        int Id,
+        string DocumentNo,
+        string DocumentType,
+        DateOnly PostingDate,
+        DateOnly? DueDate,
+        string VendorNo,
+        string VendorName,
+        string VendorInvoiceNo,
+        string CurrencyCode,
+        decimal NetAmount,
+        decimal TaxAmount,
+        decimal GrossAmount,
+        string Status,
+        int? TransactionNo);
+
+    DatasetSchemaInfo? _schema;
+    List<PurchaseDocRow> _rows = [];
+    DateOnly? _fromDate, _toDate;
+    List<SqlFilterPopover.SqlFilterRule> _sqlRules = [];
+    string? _groupByField;
+    decimal _sqlTotalGross;
+
+    static readonly List<SqlFilterPopover.SqlQuickView> QuickViews =
+    [
+        new("Drafts Only", [new() { Field = "status", Op = "eq", Value = "Draft" }]),
+        new("Posted Only", [new() { Field = "status", Op = "eq", Value = "Posted" }]),
+    ];
+
+    PurchaseDocType TargetType
+    {
+        get
+        {
+            var rel = "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/');
+            if (rel.Equals("/purchases/quotes", StringComparison.OrdinalIgnoreCase)) return PurchaseDocType.Quote;
+            if (rel.Equals("/purchases/orders", StringComparison.OrdinalIgnoreCase)) return PurchaseDocType.Order;
+            if (rel.Equals("/purchases/credit-memos", StringComparison.OrdinalIgnoreCase)) return PurchaseDocType.CreditMemo;
+            return PurchaseDocType.Invoice;
+        }
+    }
+
+    string PageTitleText => TargetType switch
+    {
+        PurchaseDocType.Quote => L.T("Purchase Quotes"),
+        PurchaseDocType.Order => L.T("Purchase Orders"),
+        PurchaseDocType.CreditMemo => L.T("Purchase Credit Memos"),
+        _ => L.T("Purchase Bills")
+    };
+
+    string NewDocHref => TargetType switch
+    {
+        PurchaseDocType.Quote => "/trade/purchases/documents/new?type=Quote",
+        PurchaseDocType.Order => "/trade/purchases/documents/new?type=Order",
+        PurchaseDocType.CreditMemo => "/trade/purchases/documents/new?type=CreditMemo",
+        _ => "/trade/purchases/documents/new?type=Invoice"
+    };
+
+    string PageKeyStr => TargetType switch
+    {
+        PurchaseDocType.Quote => "purchases-quotes",
+        PurchaseDocType.Order => "purchases-orders",
+        PurchaseDocType.CreditMemo => "purchases-credit-memos",
+        _ => "purchases-bills"
+    };
+
+    string EmptyText => TargetType switch
+    {
+        PurchaseDocType.Quote => L.T("No purchase quotes match the current SQL filter"),
+        PurchaseDocType.Order => L.T("No purchase orders match the current SQL filter"),
+        PurchaseDocType.CreditMemo => L.T("No purchase credit memos match the current SQL filter"),
+        _ => L.T("No purchase bills match the current SQL filter")
+    };
+
+    List<DataCol<PurchaseDocRow>> DocCols => _cols ??=
+    [
+        DataCol<PurchaseDocRow>.Text("no", L.T("No."), r => r.DocumentNo, MinWidth: 120, Href: r => $"/trade/purchases/documents/{r.Id}"),
+        DataCol<PurchaseDocRow>.Text("vend", L.T("Vendor"), r => string.IsNullOrEmpty(r.VendorNo) ? r.VendorName : $"{r.VendorNo} · {r.VendorName}", MinWidth: 185),
+        DataCol<PurchaseDocRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 100),
+        DataCol<PurchaseDocRow>.Text("due", L.T("Due Date"), r => r.DueDate.HasValue ? r.DueDate.Value.ToString("yyyy-MM-dd") : "", MinWidth: 96),
+        DataCol<PurchaseDocRow>.Text("status", L.T("Status"), r => r.Status, MinWidth: 85, Cell: StatusCell),
+        DataCol<PurchaseDocRow>.Text("vinv", L.T("Vendor Inv. No."), r => r.VendorInvoiceNo, MinWidth: 120),
+        DataCol<PurchaseDocRow>.Text("ccy", L.T("CCY"), r => r.CurrencyCode, MinWidth: 64),
+        DataCol<PurchaseDocRow>.Money("net", L.T("Net"), r => r.NetAmount, Sum: true, MinWidth: 105),
+        DataCol<PurchaseDocRow>.Money("total", L.T("Total Incl. VAT"), r => r.GrossAmount, Sum: true, MinWidth: 115),
+    ];
+    List<DataCol<PurchaseDocRow>>? _cols;
+
+    RenderFragment StatusCell(PurchaseDocRow d) => __builder =>
+    {
+        <span class="ll-count-tag @(d.Status switch { "Draft" => "st-draft", "Posted" => "st-posted", "Reversed" => "st-reversed", _ => "st-info" })">@d.Status</span>
+    };
+
+    RenderFragment ListBar => __builder =>
+    {
+        <SqlFilterPopover Schema="_schema"
+                          FromDate="_fromDate"
+                          ToDate="_toDate"
+                          AppliedRules="_sqlRules"
+                          GroupByField="@_groupByField"
+                          QuickViews="QuickViews"
+                          OnApply="OnSqlFilterAppliedAsync" />
+        <span>@L.T("Total") <b class="ll-num">@_sqlTotalGross.ToString("N2")</b></span>
+    };
+
+    async Task OnSqlFilterAppliedAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _fromDate = args.From;
+        _toDate = args.To;
+        _sqlRules = args.Rules;
+        _groupByField = args.GroupBy;
+        await LoadAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _schema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "purchase_documents");
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            var filters = SqlFilterPopover.ToDatasetFilters(_sqlRules, _schema);
+            filters.Add(new DatasetFilter("document_type", "eq", JsonSerializer.SerializeToElement(TargetType.ToString())));
+            var page = await DatasetSvc.QueryDatasetAsync(caller, "purchase_documents", new DatasetQuery(
+                FromDate: _fromDate,
+                ToDate: _toDate,
+                Filters: filters,
+                Page: 1,
+                PageSize: 200));
+
+            _sqlTotalGross = page.Summary.GetValueOrDefault("gross_amount");
+            _rows = page.Items.Select(r => new PurchaseDocRow(
+                Int(r, "id"),
+                Str(r, "document_no"),
+                Str(r, "document_type"),
+                Date(r, "posting_date"),
+                NullableDate(r, "due_date"),
+                Str(r, "vendor_no"),
+                Str(r, "vendor_name"),
+                Str(r, "vendor_invoice_no"),
+                Str(r, "currency_code"),
+                Dec(r, "net_amount"),
+                Dec(r, "tax_amount"),
+                Dec(r, "gross_amount"),
+                Str(r, "status"),
+                NullableInt(r, "transaction_no"))).ToList();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void OpenDoc(PurchaseDocRow d) => Nav.NavigateTo($"/trade/purchases/documents/{d.Id}");
+
+    static string Str(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToString(v) ?? "" : "";
+    static int Int(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToInt32(v) : 0;
+    static int? NullableInt(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToInt32(v) : null;
+    static decimal Dec(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToDecimal(v) : 0m;
+    static DateOnly Date(Dictionary<string, object?> r, string k) => NullableDate(r, k) ?? DateOnly.MinValue;
+    static DateOnly? NullableDate(Dictionary<string, object?> r, string k)
+    {
+        if (!r.TryGetValue(k, out var v) || v == null) return null;
+        if (v is DateOnly d) return d;
+        if (v is DateTime dt) return DateOnly.FromDateTime(dt);
+        return DateOnly.TryParse(v.ToString(), out var p) ? p : null;
+    }
+}

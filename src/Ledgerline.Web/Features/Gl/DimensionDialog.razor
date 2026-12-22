@@ -1,0 +1,82 @@
+@inject SessionState Session
+@inject DimensionService DimensionSvc
+@inject ISnackbar Snackbar
+
+<LookupDialogShell Title="@(IsEdit ? L.T("Edit Dimension") : L.T("New Dimension"))"
+                   BadgeText="@(IsEdit ? _code : "DIM")"
+                   Icon="@Icons.Material.Outlined.Category"
+                   Saving="@_saving"
+                   OnSave="@(() => SaveAsync(keepOpen: false))"
+                   OnSaveAndNew="@(IsEdit ? default : EventCallback.Factory.Create(this, () => SaveAsync(keepOpen: true)))"
+                   OnCancel="@(() => MudDialog.Cancel())">
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Dimension Code") *</span>
+        <input type="text" value="@_code" @oninput="@(e => _code = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. DEPT, PROJECT, REGION"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Name") *</span>
+        <input type="text" value="@_name" @oninput="@(e => _name = e.Value?.ToString() ?? "")"
+               placeholder="e.g. Department"
+               class="ll-dlg-input" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Status")</span>
+        <label class="ll-mc-check">
+            <input type="checkbox" @bind="_blocked" />
+            <span>@L.T("Blocked")</span>
+        </label>
+    </div>
+</LookupDialogShell>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Dimension? Existing { get; set; }
+
+    bool IsEdit => Existing != null;
+    bool _saving;
+    string _code = "", _name = "";
+    bool _blocked;
+
+    protected override void OnInitialized()
+    {
+        if (Existing != null)
+        {
+            _code = Existing.Code;
+            _name = Existing.Name;
+            _blocked = Existing.Blocked;
+        }
+    }
+
+    async Task SaveAsync(bool keepOpen)
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_name))
+        {
+            Snackbar.Add(L.T("Dimension Code and Name are required."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await DimensionSvc.UpsertDimensionAsync(Session.Caller, _code.Trim(), _name.Trim(), _blocked);
+            Snackbar.Add(L.T("Dimension {0} saved.", _code.Trim()), Severity.Success);
+            if (keepOpen)
+            {
+                _code = "";
+                _name = "";
+                _blocked = false;
+            }
+            else
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

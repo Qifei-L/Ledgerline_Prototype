@@ -1,0 +1,169 @@
+@page "/supply/mfg/work-centers/new"
+@page "/supply/mfg/work-centers/{Id:int}"
+@inject SessionState Session
+@inject MfgService MfgSvc
+@inject GlAccountService GlAcctSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading work center card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/supply/mfg"
+                     StatusLabel="@(_fBlocked ? L.T("Blocked") : L.T("Active"))"
+                     StatusClass="@(_fBlocked ? "st-bad" : "st-ok")"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="WORK_CENTER"
+                     RecordSystemId="@(_wc?.SystemId ?? Guid.Empty)"
+                     Version="@(_wc?.Version ?? 0)"
+                     OnStartEdit="@(() => _editing = true)"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Expanded="true" Summary="@($"{_fCode} · {_fCapacityMin:N0} min/day")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Work Center Code") *</label>
+                    @if (_editing && IsNew) { <input class="ll-input ll-mc-mono" @bind="_fCode" placeholder="WC-ASM-01" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fCode</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Name") *</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fName" /> }
+                    else { <span class="ll-mc-val">@_fName</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Capacity (Min / Day)")</label>
+                    @if (_editing) { <input type="number" step="1" class="ll-input ll-mc-mono" @bind="_fCapacityMin" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fCapacityMin.ToString("N0")</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Blocked")</label>
+                    @if (_editing) { <label class="ll-mc-check"><input type="checkbox" @bind="_fBlocked" /> @(_fBlocked ? L.T("Blocked") : L.T("Active"))</label> }
+                    else { <span class="ll-mc-val">@(_fBlocked ? L.T("Blocked") : L.T("Active"))</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Costing & Overhead")" Expanded="true" Summary="@($"{_fDirectCostPerMin:N4}/min · {_fOverheadPct:N1}%")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Direct Cost / Minute")</label>
+                    @if (_editing) { <input type="number" step="0.0001" class="ll-input ll-mc-mono" @bind="_fDirectCostPerMin" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fDirectCostPerMin.ToString("N4")</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Overhead Rate %")</label>
+                    @if (_editing) { <input type="number" step="0.01" class="ll-input ll-mc-mono" @bind="_fOverheadPct" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fOverheadPct.ToString("N2")%</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Applied Overhead G/L Account")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fOverheadAcctId">
+                            <option value="">—</option>
+                            @foreach (var a in _accounts) { <option value="@a.Id">@a.Code · @a.Name</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@AccountLabel(_fOverheadAcctId)</span> }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Standard Rate")</div>
+                <div class="ll-mc-fb-kpi">
+                    <div class="ll-mc-fb-kpi-lbl">@L.T("Hourly Direct Cost")</div>
+                    <div class="ll-mc-fb-kpi-val">@((_fDirectCostPerMin * 60m).ToString("N2"))</div>
+                </div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("Daily Hours")</span><span class="ll-mc-mono">@((_fCapacityMin / 60m).ToString("N1")) h</span>
+                    <span>@L.T("Overhead %")</span><span class="ll-mc-mono">@_fOverheadPct.ToString("N1")%</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    bool IsNew => !Id.HasValue;
+    bool _loading = true, _editing, _saving;
+    WorkCenter? _wc;
+    List<GlAccount> _accounts = [];
+
+    string _fCode = "", _fName = "";
+    decimal _fCapacityMin = 480m, _fDirectCostPerMin, _fOverheadPct;
+    int? _fOverheadAcctId;
+    bool _fBlocked;
+
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New Work Center") : $"{_wc?.Code} · {_wc?.Name}";
+    string AccountLabel(int? id) => _accounts.FirstOrDefault(a => a.Id == id) is { } a ? $"{a.Code} · {a.Name}" : "—";
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            _accounts = await GlAcctSvc.ListAccountsAsync(Session.Caller, postingOnly: true);
+            if (Id.HasValue)
+            {
+                var list = await MfgSvc.ListWorkCentersAsync(Session.Caller);
+                _wc = list.FirstOrDefault(x => x.Id == Id.Value);
+                if (_wc != null) PopulateFrom(_wc);
+                _editing = false;
+            }
+            else
+            {
+                _wc = null; _fCode = ""; _fName = ""; _fCapacityMin = 480m;
+                _fDirectCostPerMin = 0m; _fOverheadPct = 0m; _fOverheadAcctId = null; _fBlocked = false;
+                _editing = true;
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    void PopulateFrom(WorkCenter w)
+    {
+        _fCode = w.Code; _fName = w.Name; _fCapacityMin = w.CapacityMinutesPerDay;
+        _fDirectCostPerMin = w.DirectCostPerMinute; _fOverheadPct = w.OverheadRatePct;
+        _fOverheadAcctId = w.AppliedOverheadAccountId; _fBlocked = w.Blocked;
+    }
+
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/supply/mfg"); return; }
+        if (_wc != null) PopulateFrom(_wc);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_fCode) || string.IsNullOrWhiteSpace(_fName)) { Snackbar.Add(L.T("Code and Name are required."), Severity.Warning); return; }
+        _saving = true;
+        try
+        {
+            var saved = await MfgSvc.UpsertWorkCenterAsync(Session.Caller, new UpsertWorkCenterRequest(
+                _fCode.Trim().ToUpperInvariant(), _fName.Trim(), _fCapacityMin, _fDirectCostPerMin, _fOverheadPct, _fOverheadAcctId, _fBlocked));
+            Snackbar.Add(L.T("Work Center {0} saved.", saved.Code), Severity.Success);
+            if (IsNew) Nav.NavigateTo($"/supply/mfg/work-centers/{saved.Id}");
+            else { _wc = saved; PopulateFrom(saved); _editing = false; }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

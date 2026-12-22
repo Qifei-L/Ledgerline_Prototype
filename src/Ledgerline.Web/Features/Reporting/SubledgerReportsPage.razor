@@ -1,0 +1,226 @@
+@page "/reporting/subledger"
+@page "/reporting/subledger/{Tab}"
+@using Ledgerline.Modules.Reporting
+@inject SessionState Session
+@inject ReportingService ReportSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Subledger & Tax Reports")</PageTitle>
+<ReportPaperShell Title="@L.T("Subledger, Tax & Inventory Reports")" OnRun="LoadAsync" Busy="_busy">
+    <Actions>
+        <a href="/reporting/subledger/ar-aging" class="ll-cmd-btn @(_tab == "ar-aging" ? "ll-cmd-active" : "")"><span>@L.T("AR Aging")</span></a>
+        <a href="/reporting/subledger/ap-aging" class="ll-cmd-btn @(_tab == "ap-aging" ? "ll-cmd-active" : "")"><span>@L.T("AP Aging")</span></a>
+        <a href="/reporting/subledger/bank" class="ll-cmd-btn @(_tab == "bank" ? "ll-cmd-active" : "")"><span>@L.T("Bank Position")</span></a>
+        <a href="/reporting/subledger/vat" class="ll-cmd-btn @(_tab == "vat" ? "ll-cmd-active" : "")"><span>@L.T("VAT Return")</span></a>
+        <a href="/reporting/subledger/assets" class="ll-cmd-btn @(_tab == "assets" ? "ll-cmd-active" : "")"><span>@L.T("Asset Register")</span></a>
+        <a href="/reporting/subledger/inventory" class="ll-cmd-btn @(_tab == "inventory" ? "ll-cmd-active" : "")"><span>@L.T("Inventory Valuation")</span></a>
+        <a href="/reporting/subledger/wht" class="ll-cmd-btn @(_tab == "wht" ? "ll-cmd-active" : "")"><span>@L.T("WHT Summary")</span></a>
+        <a href="/reporting/subledger/cash-flow" class="ll-cmd-btn @(_tab == "cash-flow" ? "ll-cmd-active" : "")"><span>@L.T("Cash Flow")</span></a>
+        <button type="button" class="ll-cmd-btn ll-no-print" @onclick="@(() => _paperMode = !_paperMode)">
+            <MudIcon Icon="@(_paperMode ? Icons.Material.Outlined.TableChart : Icons.Material.Outlined.Description)" Size="Size.Small" />
+            <span>@(_paperMode ? L.T("Grid View") : L.T("Paper View"))</span>
+        </button>
+    </Actions>
+    <FilterContent>
+        @if (_tab is "vat" or "wht" or "cash-flow")
+        {
+            <DateField Value="_from" ValueChanged="@(d => _from = d)" Label="@L.T("From Date")" Width="150px" />
+            <DateField Value="_to" ValueChanged="@(d => _to = d)" Label="@L.T("To Date")" Width="150px" />
+        }
+        else
+        {
+            <DateField Value="_asOf" ValueChanged="@(d => _asOf = d ?? DateTime.Today)" Label="@L.T("As of Date")" Width="150px" />
+        }
+    </FilterContent>
+    <ChildContent>
+        @if (_paperMode && _paperDoc != null)
+        {
+            <PaperReportRenderer Document="_paperDoc" />
+        }
+        else
+        {
+            @switch (_tab)
+            {
+                case "ar-aging":
+                    <DataTable T="AgingRow" Items="_agingRows" Columns="AgingCols" PageKey="rep-ar-aging" Empty="@L.T("No open customer receivables")" />
+                    break;
+                case "ap-aging":
+                    <DataTable T="AgingRow" Items="_agingRows" Columns="AgingCols" PageKey="rep-ap-aging" Empty="@L.T("No open vendor payables")" />
+                    break;
+                case "bank":
+                    <DataTable T="BankPositionRow" Items="_bankRows" Columns="BankCols" PageKey="rep-bank-pos" Empty="@L.T("No bank accounts")" />
+                    break;
+                case "vat":
+                    <DataTable T="VatReturnRow" Items="_vatReport?.Breakdown ?? []" Columns="VatCols" PageKey="rep-vat-return" Empty="@L.T("No VAT entries in period")" />
+                    break;
+                case "assets":
+                    <DataTable T="AssetRegisterRow" Items="_assetRows" Columns="AssetCols" PageKey="rep-asset-reg" Empty="@L.T("No fixed assets")" />
+                    break;
+                case "inventory":
+                    <DataTable T="ItemBalanceRow" Items="_invRows" Columns="InvCols" PageKey="rep-inv-val" Empty="@L.T("No inventory balances")" />
+                    break;
+                case "wht":
+                    <DataTable T="WhtSummaryRow" Items="_whtRows" Columns="WhtCols" PageKey="rep-wht-sum" Empty="@L.T("No WHT entries in period")" />
+                    break;
+                case "cash-flow":
+                    <DataTable T="CashFlowLine" Items="_cfReport?.Lines?.ToList() ?? []" Columns="CfCols" PageKey="rep-cash-flow" Empty="@L.T("No cash flow activity in period")" />
+                    break;
+            }
+        }
+    </ChildContent>
+</ReportPaperShell>
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+
+    string BookName => Session.Caller?.BookName ?? "Ledgerline";
+    string BookCurrency => Session.Caller?.BaseCurrency ?? "USD";
+
+    string _tab = "ar-aging";
+    bool _paperMode = true;
+    bool _busy;
+    DateTime? _asOf = DateTime.Today;
+    DateTime? _from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    DateTime? _to = DateTime.Today;
+
+    PaperReportDocument? _paperDoc;
+    List<AgingRow> _agingRows = [];
+    List<BankPositionRow> _bankRows = [];
+    VatReturnReport? _vatReport;
+    List<AssetRegisterRow> _assetRows = [];
+    List<ItemBalanceRow> _invRows = [];
+    List<WhtSummaryRow> _whtRows = [];
+    CashFlowStatementReport? _cfReport;
+
+    static readonly List<DataCol<WhtSummaryRow>> WhtCols =
+    [
+        DataCol<WhtSummaryRow>.Text("tax", L.T("Tax Type"), r => r.TaxTypeCode, MinWidth: 100),
+        DataCol<WhtSummaryRow>.Text("dir", L.T("Direction"), r => r.Direction, MinWidth: 100),
+        DataCol<WhtSummaryRow>.Money("base", L.T("Base Amount"), r => r.TotalBase),
+        DataCol<WhtSummaryRow>.Money("wht", L.T("WHT Payable"), r => r.TotalWithheld),
+        DataCol<WhtSummaryRow>.Text("cnt", L.T("Entries"), r => r.EntryCount.ToString(), MinWidth: 80),
+    ];
+
+    static readonly List<DataCol<CashFlowLine>> CfCols =
+    [
+        DataCol<CashFlowLine>.Text("sec", L.T("Section"), r => r.Section, MinWidth: 120),
+        DataCol<CashFlowLine>.Text("lbl", L.T("Line Item"), r => r.Label, MinWidth: 220),
+        DataCol<CashFlowLine>.Money("amt", L.T("Amount"), r => r.Amount),
+    ];
+
+    static readonly List<DataCol<AgingRow>> AgingCols =
+    [
+        DataCol<AgingRow>.Text("no", L.T("No."), r => r.PartyNo, MinWidth: 90),
+        DataCol<AgingRow>.Text("name", L.T("Name"), r => r.PartyName, MinWidth: 160),
+        DataCol<AgingRow>.Money("cur", L.T("Current"), r => r.Current),
+        DataCol<AgingRow>.Money("d30", L.T("1–30 Days"), r => r.Days1To30),
+        DataCol<AgingRow>.Money("d60", L.T("31–60 Days"), r => r.Days31To60),
+        DataCol<AgingRow>.Money("d90", L.T("61–90 Days"), r => r.Days61To90),
+        DataCol<AgingRow>.Money("over90", L.T("> 90 Days"), r => r.Over90),
+        DataCol<AgingRow>.Money("tot", L.T("Total"), r => r.Total, CellClass: _ => "b"),
+    ];
+
+    static readonly List<DataCol<BankPositionRow>> BankCols =
+    [
+        DataCol<BankPositionRow>.Text("code", L.T("Code"), r => r.Code, MinWidth: 90),
+        DataCol<BankPositionRow>.Text("name", L.T("Bank Account"), r => r.Name, MinWidth: 160),
+        DataCol<BankPositionRow>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 72),
+        DataCol<BankPositionRow>.Money("book", L.T("Book Balance"), r => r.BookBalance),
+        DataCol<BankPositionRow>.Money("rec", L.T("Reconciled"), r => r.ReconciledBalance),
+        DataCol<BankPositionRow>.Money("diff", L.T("Unreconciled"), r => r.UnreconciledDifference),
+    ];
+
+    static readonly List<DataCol<VatReturnRow>> VatCols =
+    [
+        DataCol<VatReturnRow>.Text("tax", L.T("Tax Type"), r => r.TaxTypeCode, MinWidth: 96),
+        DataCol<VatReturnRow>.Text("bus", L.T("Bus. Group"), r => r.BusCode, MinWidth: 96),
+        DataCol<VatReturnRow>.Text("prod", L.T("Prod. Group"), r => r.ProdCode, MinWidth: 96),
+        DataCol<VatReturnRow>.Money("sbase", L.T("Sales Base"), r => r.SalesBase),
+        DataCol<VatReturnRow>.Money("outvat", L.T("Output VAT"), r => r.OutputVat),
+        DataCol<VatReturnRow>.Money("pbase", L.T("Purchase Base"), r => r.PurchaseBase),
+        DataCol<VatReturnRow>.Money("invat", L.T("Input VAT"), r => r.InputVat),
+        DataCol<VatReturnRow>.Money("net", L.T("Net VAT"), r => r.NetVat, CellClass: _ => "b"),
+    ];
+
+    static readonly List<DataCol<AssetRegisterRow>> AssetCols =
+    [
+        DataCol<AssetRegisterRow>.Text("no", L.T("Asset No."), r => r.AssetNo, MinWidth: 96),
+        DataCol<AssetRegisterRow>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 160),
+        DataCol<AssetRegisterRow>.Text("book", L.T("Book"), r => r.BookCode, MinWidth: 84),
+        DataCol<AssetRegisterRow>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 90, Cell: r => UiBadges.Status(r.Status.ToString())),
+        DataCol<AssetRegisterRow>.Money("cost", L.T("Acquisition Cost"), r => r.AcquisitionCost),
+        DataCol<AssetRegisterRow>.Money("depr", L.T("Accum. Depr."), r => r.AccumDepreciation),
+        DataCol<AssetRegisterRow>.Money("nbv", L.T("Net Book Value"), r => r.NetBookValue, CellClass: _ => "b"),
+    ];
+
+    static readonly List<DataCol<ItemBalanceRow>> InvCols =
+    [
+        DataCol<ItemBalanceRow>.Text("no", L.T("Item No."), r => r.ItemNo, MinWidth: 100),
+        DataCol<ItemBalanceRow>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 90),
+        DataCol<ItemBalanceRow>.Number("qty", L.T("Qty On Hand"), r => r.QuantityOnHand, Sum: true, MinWidth: 100),
+        DataCol<ItemBalanceRow>.Money("act", L.T("Actual Value"), r => r.InventoryValueActual),
+        DataCol<ItemBalanceRow>.Money("exp", L.T("Expected Value"), r => r.InventoryValueExpected),
+        DataCol<ItemBalanceRow>.Number("avg", L.T("Avg Unit Cost"), r => r.AverageUnitCost, Format: "N4", MinWidth: 100),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "ar-aging" : Tab.Trim().ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _busy = true;
+        var asOf = DateOnly.FromDateTime(_asOf ?? DateTime.Today);
+        var from = DateOnly.FromDateTime(_from ?? new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1));
+        var to = DateOnly.FromDateTime(_to ?? DateTime.Today);
+        try
+        {
+            switch (_tab)
+            {
+                case "ar-aging":
+                    _agingRows = await ReportSvc.GetArAgingAsync(Session.Caller, asOf);
+                    _paperDoc = PaperReportBuilder.FromAging("Accounts Receivable Aging", _agingRows, asOf, BookName, BookCurrency);
+                    break;
+                case "ap-aging":
+                    _agingRows = await ReportSvc.GetApAgingAsync(Session.Caller, asOf);
+                    _paperDoc = PaperReportBuilder.FromAging("Accounts Payable Aging", _agingRows, asOf, BookName, BookCurrency);
+                    break;
+                case "bank":
+                    _bankRows = await ReportSvc.GetBankPositionAsync(Session.Caller, asOf);
+                    _paperDoc = PaperReportBuilder.FromBankPosition(_bankRows, asOf, BookName, BookCurrency);
+                    break;
+                case "vat":
+                    _vatReport = await ReportSvc.GetVatReturnReportAsync(Session.Caller, from, to);
+                    _paperDoc = PaperReportBuilder.FromVatReturn(_vatReport, from, to, BookName, BookCurrency);
+                    break;
+                case "assets":
+                    _assetRows = await ReportSvc.GetAssetRegisterAsync(Session.Caller, asOf);
+                    _paperDoc = PaperReportBuilder.FromAssetRegister(_assetRows, asOf, BookName, BookCurrency);
+                    break;
+                case "inventory":
+                    _invRows = await ReportSvc.GetInventoryValuationAsync(Session.Caller, asOf);
+                    _paperDoc = PaperReportBuilder.FromInventoryValuation(_invRows, asOf, BookName, BookCurrency);
+                    break;
+                case "wht":
+                    _whtRows = await ReportSvc.GetWhtSummaryReportAsync(Session.Caller, from, to);
+                    _paperDoc = PaperReportBuilder.FromWhtSummary(_whtRows, from, to, BookName, BookCurrency);
+                    break;
+                case "cash-flow":
+                    _cfReport = await ReportSvc.GetCashFlowStatementAsync(Session.Caller, from, to);
+                    _paperDoc = PaperReportBuilder.FromCashFlow(_cfReport, BookName, BookCurrency);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

@@ -1,0 +1,52 @@
+@page "/gl/find-entries"
+@using Ledgerline.Modules.Reporting
+
+<PageTitle>@L.T("Find Entries")</PageTitle>
+
+<ActionBar Title="@L.T("Find Entries")" BackHref="/gl/entries">
+    @if (!string.IsNullOrWhiteSpace(_result?.SourceDocumentHref))
+    {
+        <a href="@_result.SourceDocumentHref" class="ll-cmd-btn ll-cmd-primary">
+            <MudIcon Icon="@Icons.Material.Outlined.Description" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@(_result.SourceDocumentLabel ?? L.T("Source Document"))</span>
+        </a>
+        <span class="ll-cmd-sep" aria-hidden="true"></span>
+    }
+    <button type="button" class="ll-cmd-btn" onclick="window.print()">
+        <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Print / PDF")</span>
+    </button>
+    <a href="@(_result?.TransactionNo != null ? $"/gl/entries?txNo={_result.TransactionNo}" : "/gl/entries")" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.ListAlt" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("G/L Entries")</span>
+    </a>
+    <a href="/gl/registers" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("G/L Registers")</span>
+    </a>
+    <span class="ll-cmd-sep" aria-hidden="true"></span>
+    <button type="button" class="ll-cmd-btn" @onclick="RefreshAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+</ActionBar>
+
+<FindEntriesView @ref="_view"
+                 InitialTxNo="@QueryTxNo"
+                 InitialDocNo="@QueryDocNo"
+                 InitialDate="@ParsedQueryDate"
+                 CompactModal="false"
+                 OnResultChanged="@(r => _result = r)" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "txNo")] public int? QueryTxNo { get; set; }
+    [SupplyParameterFromQuery(Name = "docNo")] public string? QueryDocNo { get; set; }
+    [SupplyParameterFromQuery(Name = "date")] public string? QueryDate { get; set; }
+
+    FindEntriesView? _view;
+    FindEntriesAuditResult? _result;
+
+    DateOnly? ParsedQueryDate => DateOnly.TryParse(QueryDate, out var d) ? d : null;
+
+    Task RefreshAsync() => _view?.SearchAsync() ?? Task.CompletedTask;
+}

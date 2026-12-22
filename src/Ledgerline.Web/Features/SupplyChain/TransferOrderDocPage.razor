@@ -1,0 +1,91 @@
+@page "/supply/wms/transfers/{Id:int}"
+@inject SessionState Session
+@inject WmsService WmsSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@(_doc?.OrderNo ?? L.T("Transfer Order"))</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading transfer order…")</div>
+}
+else if (_doc == null)
+{
+    <div class="ll-mc-loading">@L.T("Transfer order not found.")</div>
+}
+else
+{
+    <PostedDocShell HeaderTitle="@($"{L.T("Transfer Order")} · {_doc.OrderNo}")"
+                    BackHref="/supply/wms"
+                    StatusText="@_doc.Status.ToString()"
+                    LineCount="@_doc.Lines.Count"
+                    TotalDisplay="@($"{TotalQty:N2} qty")"
+                    LedgerHref="/supply/inventory/ledger"
+                    LedgerLabel="@L.T("Item Ledger →")"
+                    EntityType="TRANSFER_ORDER"
+                    RecordSystemId="@_doc.SystemId">
+        <PaperContent>
+            <div class="ll-paper-hdr">
+                <div>
+                    <div class="ll-paper-title">@L.T("WAREHOUSE TRANSFER ORDER")</div>
+                    <span class="ll-count-tag st-posted">@L.T("Posted")</span>
+                    <div class="ll-paper-sub mono">@_doc.OrderNo</div>
+                </div>
+                <div class="ll-paper-meta">
+                    <div><span>@L.T("Transaction #"):</span> <a href="/gl/entries?txNo=@_doc.Id" class="mono">#@_doc.Id</a></div>
+                    <div><span>@L.T("Route"):</span> <strong class="mono">@_doc.FromLocationCode → @_doc.InTransitLocationCode → @_doc.ToLocationCode</strong></div>
+                    <div><span>@L.T("Shipment / Receipt"):</span> <strong class="mono">@_doc.ShipmentDate.ToString("yyyy-MM-dd") / @_doc.ReceiptDate.ToString("yyyy-MM-dd")</strong></div>
+                </div>
+            </div>
+            <table class="ll-tbl">
+                <thead>
+                    <tr>
+                        <th>@L.T("Item")</th>
+                        <th class="num">@L.T("Order Qty")</th>
+                        <th class="num">@L.T("Shipped")</th>
+                        <th class="num">@L.T("Received")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ln in _doc.Lines)
+                    {
+                        <tr>
+                            <td class="mono">#@ln.ItemId</td>
+                            <td class="num mono">@ln.Qty.ToString("N2")</td>
+                            <td class="num mono">@ln.QtyShipped.ToString("N2")</td>
+                            <td class="num mono">@ln.QtyReceived.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr style="border-top:2px solid #212121;border-bottom:3px double #212121;font-weight:700">
+                        <td>@L.T("Total Quantity")</td>
+                        <td class="num" style="font-variant-numeric:tabular-nums;font-family:var(--ll-font-mono)">@TotalQty.ToString("N2")</td>
+                        <td class="num mono">@_doc.Lines.Sum(x => x.QtyShipped).ToString("N2")</td>
+                        <td class="num mono">@_doc.Lines.Sum(x => x.QtyReceived).ToString("N2")</td>
+                    </tr>
+                </tfoot>
+            </table>
+            <div class="ll-paper-foot">
+                <span>@L.T("Created by"): @_doc.CreatedBy</span>
+                <span>@L.T("Posted by"): @_doc.CreatedBy</span>
+            </div>
+        </PaperContent>
+    </PostedDocShell>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    bool _loading = true;
+    TransferOrder? _doc;
+    decimal TotalQty => _doc?.Lines.Sum(x => x.Qty) ?? 0m;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try { _doc = await WmsSvc.GetTransferOrderAsync(Session.Caller, Id); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+}

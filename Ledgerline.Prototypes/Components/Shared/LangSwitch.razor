@@ -1,7 +1,0 @@
-@* English / Chinese switch. A plain form post to /ui/lang (sets the culture cookie, returns to the page the browser came from),
-   so it works on the static login page and inside the Blazor circuit alike. The Chinese language name is written with escapes:
-   it is the same in both languages and Chinese text belongs only in the resource files. *@
-<form method="post" action="/ui/lang" class="ll-lang">
-    <button type="submit" name="lang" value="en" class="@(L.IsChinese ? "" : "on")" aria-label="English">EN</button>
-    <button type="submit" name="lang" value="zh" class="@(L.IsChinese ? "on" : "")" aria-label="Chinese">@(L.T("Chinese"))</button>
-</form>

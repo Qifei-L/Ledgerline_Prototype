@@ -1,0 +1,345 @@
+@page "/gl/coa/new"
+@page "/gl/coa/{Id:int}"
+@using Ledgerline.Modules.Gl
+@inject SessionState Session
+@inject GlAccountService AccountSvc
+@inject GlReportService ReportSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading G/L Account card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/gl/coa"
+                     StatusLabel="@StatusLabel"
+                     StatusClass="@StatusClass"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="GL_ACCOUNT"
+                     RecordSystemId="@(_acct?.SystemId ?? Guid.Empty)"
+                     UpdatedAt="@(_acct != null ? new DateTimeOffset(_acct.UpdatedAt, TimeSpan.Zero) : null)"
+                     Version="@(_acct?.Version ?? 0)"
+                     OnStartEdit="StartEdit"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ExtraActions>
+            @if (!IsNew && _acct != null)
+            {
+                <a href="@($"/reports/detail-ledger?accountId={_acct.Id}")" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Detail Ledger")</span>
+                </a>
+                <a href="/gl/entries" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.ListAlt" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("G/L Entries")</span>
+                </a>
+                <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+                    <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Refresh")</span>
+                </button>
+            }
+        </ExtraActions>
+
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Expanded="true" Summary="@($"{_fCode} · {_fCategory}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Account No.") *</label>
+                    @if (_editing && IsNew)
+                    {
+                        <input class="ll-input ll-mc-mono" @bind="_fCode" placeholder="1010" />
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val ll-mc-mono">@(_fCode)</span>
+                    }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Account Name") *</label>
+                    @if (_editing)
+                    {
+                        <input class="ll-input" @bind="_fName" />
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val">@_fName</span>
+                    }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Account Type")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fAccountType">
+                            @foreach (var v in Enum.GetValues<AccountType>()) { <option value="@v">@v</option> }
+                        </select>
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val">@_fAccountType</span>
+                    }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Income / Balance")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fIncomeBalance">
+                            @foreach (var v in Enum.GetValues<IncomeBalance>()) { <option value="@v">@v</option> }
+                        </select>
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val">@_fIncomeBalance</span>
+                    }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Account Category")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fCategory">
+                            @foreach (var v in Enum.GetValues<AccountCategory>()) { <option value="@v">@v</option> }
+                        </select>
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val">@_fCategory</span>
+                    }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Blocked")</label>
+                    @if (_editing)
+                    {
+                        <label class="ll-mc-check"><input type="checkbox" @bind="_fBlocked" /> @(_fBlocked ? L.T("Blocked (posting disabled)") : L.T("Not blocked"))</label>
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val">@(_fBlocked ? L.T("Blocked") : L.T("Active"))</span>
+                    }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Posting & Controls")" Expanded="true" Summary="@(_fDirectPosting ? L.T("Direct Posting Allowed") : L.T("Control / Subledger Only"))">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Direct Posting")</label>
+                    @if (_editing)
+                    {
+                        <label class="ll-mc-check"><input type="checkbox" @bind="_fDirectPosting" /> @(_fDirectPosting ? L.T("Yes") : L.T("No (Control Account)"))</label>
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val">@(_fDirectPosting ? L.T("Yes") : L.T("No (Control Account)"))</span>
+                    }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Debit / Credit Restriction")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fDebitCredit">
+                            @foreach (var v in Enum.GetValues<DebitCreditRestriction>()) { <option value="@v">@v</option> }
+                        </select>
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val">@_fDebitCredit</span>
+                    }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Source Currency Posting")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fSourceCcyPosting">
+                            @foreach (var v in Enum.GetValues<SourceCurrencyPosting>()) { <option value="@v">@v</option> }
+                        </select>
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val">@_fSourceCcyPosting</span>
+                    }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Source Currency Code")</label>
+                    @if (_editing)
+                    {
+                        <input class="ll-input ll-mc-mono" @bind="_fSourceCcyCode" placeholder="USD" />
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fSourceCcyCode) ? "—" : _fSourceCcyCode)</span>
+                    }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Indentation")</label>
+                    @if (_editing)
+                    {
+                        <input class="ll-input ll-mc-mono" type="number" min="0" max="5" @bind="_fIndentation" />
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val ll-mc-mono">@_fIndentation</span>
+                    }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Totaling Range")</label>
+                    @if (_editing)
+                    {
+                        <input class="ll-input ll-mc-mono" @bind="_fTotaling" placeholder="1000..1999" />
+                    }
+                    else
+                    {
+                        <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fTotaling) ? "—" : _fTotaling)</span>
+                    }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Account Balance")</div>
+                <div class="ll-mc-fb-kpi">
+                    <div class="ll-mc-fb-kpi-lbl">@L.T("Closing Balance (LCY)")</div>
+                    <div class="ll-mc-fb-kpi-val">@_closingBalance.ToString("N2")</div>
+                </div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("YTD Debit")</span><span class="ll-mc-mono">@_ytdDebit.ToString("N2")</span>
+                    <span>@L.T("YTD Credit")</span><span class="ll-mc-mono">@_ytdCredit.ToString("N2")</span>
+                    <span>@L.T("Entries")</span><span class="ll-mc-mono">@_entryCount</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    bool IsNew => !Id.HasValue;
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New G/L Account") : _acct != null ? $"{_acct.Code} · {_acct.Name}" : L.T("G/L Account Card");
+    string StatusLabel => IsNew ? L.T("New") : (_acct?.Blocked == true ? L.T("Blocked") : L.T("Active"));
+    string StatusClass => IsNew ? "st-draft" : (_acct?.Blocked == true ? "st-reversed" : "st-posted");
+
+    bool _loading = true, _editing, _saving;
+    GlAccount? _acct;
+    decimal _closingBalance, _ytdDebit, _ytdCredit;
+    int _entryCount;
+
+    string _fCode = "", _fName = "", _fSourceCcyCode = "", _fTotaling = "";
+    AccountType _fAccountType = AccountType.Posting;
+    IncomeBalance _fIncomeBalance = IncomeBalance.BalanceSheet;
+    AccountCategory _fCategory = AccountCategory.Assets;
+    DebitCreditRestriction _fDebitCredit = DebitCreditRestriction.Both;
+    SourceCurrencyPosting _fSourceCcyPosting = SourceCurrencyPosting.Any;
+    bool _fDirectPosting = true, _fBlocked;
+    int _fIndentation;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            if (IsNew)
+            {
+                _acct = null;
+                _editing = true;
+                _fCode = ""; _fName = ""; _fSourceCcyCode = ""; _fTotaling = "";
+                _fAccountType = AccountType.Posting;
+                _fIncomeBalance = IncomeBalance.BalanceSheet;
+                _fCategory = AccountCategory.Assets;
+                _fDirectPosting = true; _fBlocked = false; _fIndentation = 0;
+            }
+            else
+            {
+                _acct = await AccountSvc.GetAccountAsync(Session.Caller, Id!.Value);
+                BindFrom(_acct);
+                _editing = false;
+                var ytdFrom = new DateOnly(DateTime.Today.Year, 1, 1);
+                var ytdTo = DateOnly.FromDateTime(DateTime.Today);
+                var det = await ReportSvc.GetAccountDetailLedgerAsync(Session.Caller, _acct.Id, ytdFrom, ytdTo);
+                _closingBalance = det.ClosingBalance;
+                _ytdDebit = det.TotalDebit;
+                _ytdCredit = det.TotalCredit;
+                _entryCount = det.Rows.Count;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    void BindFrom(GlAccount a)
+    {
+        _fCode = a.Code;
+        _fName = a.Name;
+        _fAccountType = a.AccountType;
+        _fIncomeBalance = a.IncomeBalance;
+        _fCategory = a.Category;
+        _fDirectPosting = a.DirectPosting;
+        _fBlocked = a.Blocked;
+        _fDebitCredit = a.DebitCredit;
+        _fSourceCcyPosting = a.SourceCurrencyPosting;
+        _fSourceCcyCode = a.SourceCurrencyCode ?? "";
+        _fIndentation = a.Indentation;
+        _fTotaling = a.Totaling ?? "";
+    }
+
+    void StartEdit() => _editing = true;
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/gl/coa"); return; }
+        if (_acct != null) BindFrom(_acct);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        _saving = true;
+        try
+        {
+            if (IsNew)
+            {
+                var created = await AccountSvc.CreateAccountAsync(Session.Caller, new CreateGlAccountRequest(
+                    _fCode, _fName, _fAccountType, _fIncomeBalance, _fCategory,
+                    _fDirectPosting, _fBlocked, _fDebitCredit, _fSourceCcyPosting,
+                    string.IsNullOrWhiteSpace(_fSourceCcyCode) ? null : _fSourceCcyCode,
+                    _fIndentation, string.IsNullOrWhiteSpace(_fTotaling) ? null : _fTotaling));
+                Snackbar.Add(L.T("G/L Account created."), Severity.Success);
+                Nav.NavigateTo($"/gl/coa/{created.Id}", replace: true);
+            }
+            else if (_acct != null)
+            {
+                _acct = await AccountSvc.UpdateAccountAsync(Session.Caller, _acct.Id, new UpdateGlAccountRequest(
+                    _fName, _fAccountType, _fIncomeBalance, _fCategory,
+                    _fDirectPosting, _fBlocked, _fDebitCredit, _fSourceCcyPosting,
+                    string.IsNullOrWhiteSpace(_fSourceCcyCode) ? null : _fSourceCcyCode,
+                    _fIndentation, string.IsNullOrWhiteSpace(_fTotaling) ? null : _fTotaling,
+                    _acct.Version));
+                BindFrom(_acct);
+                _editing = false;
+                Snackbar.Add(L.T("G/L Account saved."), Severity.Success);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

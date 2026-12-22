@@ -1,0 +1,101 @@
+@page "/sales/shipments/{Id:int}"
+@inject SessionState Session
+@inject SalesService SalesSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@(_doc?.ShipmentNo ?? L.T("Sales Shipment"))</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading sales shipment…")</div>
+}
+else if (_doc == null)
+{
+    <div class="ll-mc-loading">@L.T("Sales shipment not found.")</div>
+}
+else
+{
+    <PostedDocShell HeaderTitle="@($"{L.T("Posted Sales Shipment")} · {_doc.ShipmentNo}")"
+                    BackHref="/sales"
+                    StatusText="@L.T("Posted")"
+                    TransactionNo="@_doc.TransactionNo"
+                    LineCount="@_doc.Lines.Count"
+                    TotalDisplay="@($"{TotalQty:N2} qty")"
+                    LedgerHref="/supply/inventory/ledger"
+                    LedgerLabel="@L.T("Item Ledger →")"
+                    EntityType="SALES_SHIPMENT">
+        <PaperContent>
+            <div class="ll-paper-hdr">
+                <div>
+                    <div class="ll-paper-title">@L.T("POSTED SALES SHIPMENT")</div>
+                    <span class="ll-count-tag st-posted">@L.T("Posted")</span>
+                    <div class="ll-paper-sub mono">@_doc.ShipmentNo</div>
+                </div>
+                <div class="ll-paper-meta">
+                    <div><span>@L.T("Transaction #"):</span> <a href="/gl/entries?txNo=@_doc.TransactionNo" class="mono">#@_doc.TransactionNo</a></div>
+                    <div><span>@L.T("Posting Date"):</span> <strong class="mono">@_doc.PostingDate.ToString("yyyy-MM-dd")</strong></div>
+                    <div><span>@L.T("Order ID"):</span> <strong class="mono">#@_doc.OrderId</strong></div>
+                    <div><span>@L.T("Posted By"):</span> <strong>@_doc.CreatedBy</strong></div>
+                </div>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(_doc.Description))
+            {
+                <div class="ll-paper-note">@_doc.Description</div>
+            }
+            <table class="ll-tbl">
+                <thead>
+                    <tr>
+                        <th>@L.T("Item")</th>
+                        <th>@L.T("Location")</th>
+                        <th>@L.T("Lot / Serial")</th>
+                        <th class="num">@L.T("Qty Shipped")</th>
+                        <th class="num">@L.T("Qty Invoiced")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ln in _doc.Lines)
+                    {
+                        <tr>
+                            <td class="mono">#@ln.ItemId</td>
+                            <td class="mono">@ln.LocationCode</td>
+                            <td class="mono">@($"{ln.LotNo} {ln.SerialNo}".Trim())</td>
+                            <td class="num mono">@ln.Quantity.ToString("N2")</td>
+                            <td class="num mono">@ln.QuantityInvoiced.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr style="border-top:2px solid #212121;border-bottom:3px double #212121;font-weight:700">
+                        <td colspan="3">@L.T("Total Quantity")</td>
+                        <td class="num" style="font-variant-numeric:tabular-nums;font-family:var(--ll-font-mono)">@TotalQty.ToString("N2")</td>
+                        <td class="num mono">@_doc.Lines.Sum(x => x.QuantityInvoiced).ToString("N2")</td>
+                    </tr>
+                </tfoot>
+            </table>
+            <div class="ll-paper-foot">
+                <span>@L.T("Created by"): @_doc.CreatedBy</span>
+                <span>@L.T("Posted by"): @_doc.CreatedBy</span>
+            </div>
+        </PaperContent>
+    </PostedDocShell>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    bool _loading = true;
+    SalesShipment? _doc;
+    decimal TotalQty => _doc?.Lines.Sum(x => x.Quantity) ?? 0m;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            var all = await SalesSvc.ListShipmentsAsync(Session.Caller);
+            _doc = all.FirstOrDefault(x => x.Id == Id);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+}

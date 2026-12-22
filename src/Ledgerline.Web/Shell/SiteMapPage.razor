@@ -1,0 +1,115 @@
+@page "/sitemap"
+@using Ledgerline.Web.Shell
+@inject SessionState Session
+@inject NavRegistry NavReg
+
+<PageTitle>@L.T("Site Map")</PageTitle>
+
+<div class="ll-rc-shell ll-rc-shell-catalog">
+    <ActionBar Title="@L.T("Site Map")" ShowBack="true" BackHref="/">
+        <ChildContent>
+            <div class="ll-rc-search-wrap">
+                <MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" Class="ll-rc-search-ico" />
+                <input type="search"
+                       class="ll-rc-search-input"
+                       placeholder="@L.T("Search modules, pages, or topics...")"
+                       @bind="_filter"
+                       @bind:event="oninput" />
+            </div>
+            <a href="/gl/vouchers/new" class="ll-cmd-btn ll-cmd-primary">
+                <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("New Voucher")</span>
+            </a>
+            <a href="/reports" class="ll-cmd-btn">
+                <MudIcon Icon="@Icons.Material.Outlined.Summarize" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Report Center")</span>
+            </a>
+        </ChildContent>
+        <RightContent>
+            <span class="ll-sm-counts">
+                @L.T("Modules"): <b>@FilteredModules.Count</b> · @L.T("Pages"): <b>@FilteredModules.Sum(m => m.Pages.Count)</b>
+            </span>
+        </RightContent>
+    </ActionBar>
+
+    <div class="ll-rc-catalog">
+        @if (Session.User is { } user)
+        {
+            @if (FilteredModules.Count > 0)
+            {
+                <div class="ll-rc-panels">
+                    @foreach (var mod in FilteredModules)
+                    {
+                        var groups = mod.Pages.GroupBy(p => p.GroupKey).ToList();
+                        <section class="ll-rc-panel">
+                            <header class="ll-rc-panel-head">
+                                <a href="@mod.Def.DefaultPath" class="ll-rc-panel-title ll-sm-panel-link">@L.T(mod.Def.Title)</a>
+                                <span class="ll-rc-panel-count">@mod.Pages.Count</span>
+                            </header>
+
+                            @foreach (var grp in groups)
+                            {
+                                <div class="ll-sm-grp-block">
+                                    <div class="ll-sm-grp-title">@L.T(grp.Key)</div>
+                                    <ul class="ll-rc-rows">
+                                        @foreach (var p in grp)
+                                        {
+                                            <li class="ll-rc-row">
+                                                <a href="@p.Path" class="ll-rc-row-btn ll-sm-row-link">
+                                                    <span class="ll-sm-link-left">
+                                                        <MudIcon Icon="@p.Icon" Size="Size.Small" Class="ll-sm-row-ico" />
+                                                        <span class="ll-rc-row-name">@L.T(p.Title)</span>
+                                                    </span>
+                                                    <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" Class="ll-sm-row-arr" />
+                                                </a>
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        </section>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="ll-rc-empty-inbox">
+                    <MudIcon Icon="@Icons.Material.Outlined.SearchOff" Size="Size.Large" />
+                    <p>@L.T("No pages match your current filter.")</p>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    string _filter = "";
+
+    sealed record ModGroup(NavModuleDef Def, List<NavPageItem> Pages);
+
+    List<ModGroup> FilteredModules
+    {
+        get
+        {
+            var isOrgAdmin = Session.User?.IsOrgAdmin ?? false;
+            var q = _filter.Trim();
+            var list = new List<ModGroup>();
+            foreach (var mod in NavReg.Modules)
+            {
+                var pages = NavReg.PagesInModule(mod.Key, isOrgAdmin, workspaceOnly: false).ToList();
+                if (!string.IsNullOrEmpty(q))
+                {
+                    pages = pages.Where(p =>
+                        mod.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || p.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || p.GroupKey.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || p.Path.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || p.Keywords.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                }
+                if (pages.Count > 0)
+                    list.Add(new ModGroup(mod, pages));
+            }
+            return list;
+        }
+    }
+}

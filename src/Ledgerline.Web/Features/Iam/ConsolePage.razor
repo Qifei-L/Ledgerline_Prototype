@@ -1,0 +1,152 @@
+@page "/console"
+@inject SessionState Session
+@inject IamService Iam
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Organization Console")</PageTitle>
+<ActionBar Title="@L.T("Organization Console")">
+    <MudText Typo="Typo.caption" Style="color:var(--ll-muted)">@L.T("Isolated PostgreSQL schema per book (book_<slug>)")</MudText>
+</ActionBar>
+
+<MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-4" Style="background:#FFFFFF;border:1px solid #E7E5E4;border-radius:10px">
+    <MudTabPanel Text="@L.T("Accounting Books")">
+        <MudGrid Spacing="2" Class="mb-3">
+            <MudItem xs="12" md="2"><MudTextField @bind-Value="_bookSlug" Label="@L.T("Book Slug")" Margin="Margin.Dense" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="3"><MudTextField @bind-Value="_bookName" Label="@L.T("Book Name")" Margin="Margin.Dense" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="2"><MudTextField @bind-Value="_bookLcy" Label="@L.T("Base Currency")" Margin="Margin.Dense" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="2"><MudTextField @bind-Value="_bookCountry" Label="@L.T("Country")" Margin="Margin.Dense" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="3" Style="display:flex;align-items:center">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="CreateBook" Disabled="_busy">@L.T("Create Book")</MudButton>
+            </MudItem>
+        </MudGrid>
+
+        <DataTable T="IamBook" Items="_books" Columns="BookCols" PageKey="console-books" Paging="false" Totals="false" />
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("Users & Access")">
+        <MudGrid Spacing="2" Class="mb-3">
+            <MudItem xs="12" md="3"><MudTextField @bind-Value="_userEmail" Label="@L.T("Email")" Margin="Margin.Dense" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="3"><MudTextField @bind-Value="_userName" Label="@L.T("Display Name")" Margin="Margin.Dense" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="2"><MudTextField @bind-Value="_userPass" Label="@L.T("Password")" InputType="InputType.Password" Margin="Margin.Dense" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="2" Style="display:flex;align-items:center"><MudCheckBox @bind-Value="_userAdmin" Label="@L.T("Org Admin")" Dense="true" Color="Color.Primary" /></MudItem>
+            <MudItem xs="12" md="2" Style="display:flex;align-items:center">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="CreateUser" Disabled="_busy">@L.T("Add User")</MudButton>
+            </MudItem>
+        </MudGrid>
+
+        <DataTable T="IamUser" Items="_users" Columns="UserCols" PageKey="console-users" Paging="false" Totals="false" />
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("Auth Audit")">
+        <DataTable T="AuthAuditEntry" Items="_audits" Columns="AuditCols" PageKey="console-audits" Totals="false" />
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    List<IamBook> _books = [];
+    List<IamUser> _users = [];
+    List<AuthAuditEntry> _audits = [];
+    bool _busy;
+
+    string _bookSlug = "", _bookName = "", _bookLcy = "USD", _bookCountry = "KH";
+    string _userEmail = "", _userName = "", _userPass = "";
+    bool _userAdmin;
+
+    List<DataCol<IamBook>> BookCols => _bookCols ??=
+    [
+        DataCol<IamBook>.Int("id", "ID", b => b.Id, Id: true, MinWidth: 52),
+        DataCol<IamBook>.Text("slug", L.T("Slug"), b => b.Slug, MinWidth: 100),
+        DataCol<IamBook>.Text("schema", L.T("PG Schema"), b => b.SchemaName, MinWidth: 120),
+        DataCol<IamBook>.Text("name", L.T("Name"), b => b.Name, MinWidth: 180),
+        DataCol<IamBook>.Text("ccy", L.T("Currency"), b => b.BaseCurrency, MinWidth: 76),
+        DataCol<IamBook>.Text("country", L.T("Country"), b => b.CountryCode, MinWidth: 76),
+        DataCol<IamBook>.Text("act", "", b => "", MinWidth: 80, Sortable: false, Filterable: false, Cell: BookActionCell),
+    ];
+    List<DataCol<IamBook>>? _bookCols;
+
+    List<DataCol<IamUser>> UserCols => _userCols ??=
+    [
+        DataCol<IamUser>.Int("id", "ID", u => u.Id, Id: true, MinWidth: 52),
+        DataCol<IamUser>.Text("email", L.T("Email"), u => u.Email, MinWidth: 180),
+        DataCol<IamUser>.Text("name", L.T("Display Name"), u => u.DisplayName, MinWidth: 140),
+        DataCol<IamUser>.Text("admin", L.T("Org Admin"), u => u.IsOrgAdmin ? "Yes" : "No", MinWidth: 84),
+        DataCol<IamUser>.Text("grant", L.T("Grant Current Book"), u => "", MinWidth: 160, Sortable: false, Filterable: false, Cell: UserGrantCell),
+    ];
+    List<DataCol<IamUser>>? _userCols;
+
+    List<DataCol<AuthAuditEntry>> AuditCols => _auditCols ??=
+    [
+        DataCol<AuthAuditEntry>.Text("time", L.T("Time (UTC)"), a => a.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"), MinWidth: 145),
+        DataCol<AuthAuditEntry>.Text("actor", L.T("Actor"), a => a.ActorEmail, MinWidth: 160),
+        DataCol<AuthAuditEntry>.Text("act", L.T("Action"), a => a.Action, MinWidth: 110),
+        DataCol<AuthAuditEntry>.Text("detail", L.T("Detail"), a => a.Detail, MinWidth: 200, MaxWidth: 360),
+    ];
+    List<DataCol<AuthAuditEntry>>? _auditCols;
+
+    RenderFragment BookActionCell(IamBook b) => __builder =>
+    {
+        <MudButton Size="Size.Small" Variant="@(Session.Caller?.BookId == b.Id ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" DropShadow="false"
+                   Style="min-width:0;padding:1px 8px;font-size:11.5px" OnClick="@(() => Session.SwitchBookAsync(b.Id))">
+            @(Session.Caller?.BookId == b.Id ? L.T("Active") : L.T("Open"))
+        </MudButton>
+    };
+
+    RenderFragment UserGrantCell(IamUser u) => __builder =>
+    {
+        <MudButton Size="Size.Small" Variant="Variant.Text" Style="min-width:0;padding:0 6px;font-size:11.5px" OnClick="@(() => Grant(u.Id, "ACCOUNTANT"))">Accountant</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Text" Style="min-width:0;padding:0 6px;font-size:11.5px" OnClick="@(() => Grant(u.Id, "VIEWER"))">Viewer</MudButton>
+    };
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _books = (await Iam.ListAllBooksAsync()).ToList();
+        if (Session.Caller.IsOrgAdmin)
+            _users = (await Iam.ListUsersAsync(Session.Caller)).ToList();
+        _audits = (await Iam.ListAuthAuditsAsync(100)).ToList();
+    }
+
+    async Task CreateBook()
+    {
+        if (Session.Caller == null) return;
+        _busy = true;
+        try
+        {
+            var created = await Iam.CreateBookAsync(Session.Caller, new CreateBookRequest(_bookSlug, _bookName, _bookLcy, _bookCountry));
+            await Session.RefreshBooksAsync();
+            await LoadAsync();
+            _bookSlug = ""; _bookName = "";
+            Snackbar.Add($"Created book '{created.Name}' ({created.SchemaName})", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task CreateUser()
+    {
+        if (Session.Caller == null) return;
+        _busy = true;
+        try
+        {
+            await Iam.CreateUserAsync(Session.Caller, new CreateUserRequest(_userEmail, _userName, _userPass, _userAdmin));
+            await LoadAsync();
+            _userEmail = ""; _userName = ""; _userPass = "";
+            Snackbar.Add("User created.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task Grant(int userId, string role)
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await Iam.GrantMembershipAsync(Session.Caller, userId, Session.Caller.BookId, role);
+            Snackbar.Add($"Granted {role} on {Session.Caller.BookName}.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

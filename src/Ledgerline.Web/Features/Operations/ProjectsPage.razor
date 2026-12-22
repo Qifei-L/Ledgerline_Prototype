@@ -1,0 +1,146 @@
+@page "/ops/projects"
+@using Ledgerline.Modules.Reporting
+@inject SessionState Session
+@inject ProjectsService PrjSvc
+@inject ProjectsPostingGroupService PgSvc
+@inject ReportingService DatasetSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Projects & WIP")</PageTitle>
+<ActionBar Title="@L.T("Projects (Jobs), WBS & WIP")">
+    <button class="ll-cmd-btn @(_tab == "projects" ? "ll-cmd-primary" : "")" @onclick='() => _tab = "projects"'><span>@L.T("Projects") (@_projects.Count)</span></button>
+    <button class="ll-cmd-btn @(_tab == "ledger" ? "ll-cmd-primary" : "")" @onclick='() => _tab = "ledger"'><span>@L.T("Project Ledger") (@_ledgerRows.Count)</span></button>
+    <button class="ll-cmd-btn @(_tab == "posting-groups" ? "ll-cmd-primary" : "")" @onclick='() => _tab = "posting-groups"'><span>@L.T("Posting Groups") (@_postingGroups.Count)</span></button>
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+@if (_tab == "projects")
+{
+    <DataTable T="Project" Items="_projects" Columns="PrjCols" PageKey="ops-prj-list" Empty="@L.T("No projects")" />
+}
+else if (_tab == "ledger")
+{
+    <DataTable T="ProjectLedgerRow" Items="_ledgerRows" Columns="LedgerCols" PageKey="ops-prj-ledger" Totals="true" Toolbar="LedgerToolbar" Empty="@L.T("No project ledger entries match the current SQL filter")" />
+}
+else
+{
+    <div class="ll-w1-filterbar ll-mb10">
+        <MudTextField @bind-Value="_pgCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:110px;background:#FFFFFF" />
+        <MudTextField @bind-Value="_pgDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:180px;background:#FFFFFF" />
+        <MudNumericField T="int?" @bind-Value="_pgWipCost" Label="@L.T("WIP Costs Acct")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+        <MudNumericField T="int?" @bind-Value="_pgWipSales" Label="@L.T("WIP Sales Acct")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+        <MudNumericField T="int?" @bind-Value="_pgItemApplied" Label="@L.T("Item Costs Applied")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:140px;background:#FFFFFF" />
+        <MudNumericField T="int?" @bind-Value="_pgResApplied" Label="@L.T("Resource Costs Applied")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:155px;background:#FFFFFF" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SavePostingGroupAsync">@L.T("Save Group")</MudButton>
+    </div>
+    <DataTable T="ProjectPostingGroup" Items="_postingGroups" Columns="PgCols" PageKey="ops-prj-pg" Empty="@L.T("No project posting groups")" />
+}
+
+@code {
+    string _tab = "projects";
+    List<Project> _projects = [];
+    List<ProjectPostingGroup> _postingGroups = [];
+    string _pgCode = "", _pgDesc = "";
+    int? _pgWipCost, _pgWipSales, _pgItemApplied, _pgResApplied;
+
+    sealed record ProjectLedgerRow(int EntryNo, DateOnly PostingDate, string ProjectNo, string ProjectName, string TaskCode, string EntryType, string SourceKind, string DocumentNo, decimal Quantity, decimal TotalCost, decimal TotalPrice, bool Billable, bool Invoiced);
+    DatasetSchemaInfo? _ledgerSchema;
+    List<ProjectLedgerRow> _ledgerRows = [];
+    DateOnly? _from, _to;
+    List<SqlFilterPopover.SqlFilterRule> _rules = [];
+    string? _groupBy;
+
+    static readonly List<DataCol<Project>> PrjCols =
+    [
+        DataCol<Project>.Text("no", L.T("Project No."), r => r.ProjectNo, MinWidth: 110),
+        DataCol<Project>.Text("name", L.T("Name"), r => r.Name, MinWidth: 200),
+        DataCol<Project>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 95, Cell: r => UiBadges.Status(r.Status.ToString())),
+        DataCol<Project>.Text("wip", L.T("WIP Method"), r => r.WipMethod.ToString(), MinWidth: 150),
+        DataCol<Project>.Text("tasks", L.T("WBS Tasks"), r => r.Tasks.Count.ToString(), MinWidth: 85),
+        DataCol<Project>.Text("start", L.T("Start"), r => r.StartingDate.HasValue ? r.StartingDate.Value.ToString("yyyy-MM-dd") : "", MinWidth: 105),
+    ];
+
+    static readonly List<DataCol<ProjectLedgerRow>> LedgerCols =
+    [
+        DataCol<ProjectLedgerRow>.Int("no", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 75),
+        DataCol<ProjectLedgerRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 105),
+        DataCol<ProjectLedgerRow>.Text("prj", L.T("Project"), r => $"{r.ProjectNo} {r.ProjectName}".Trim(), MinWidth: 170),
+        DataCol<ProjectLedgerRow>.Text("task", L.T("Task"), r => r.TaskCode, MinWidth: 85),
+        DataCol<ProjectLedgerRow>.Text("type", L.T("Entry Type"), r => r.EntryType, MinWidth: 95),
+        DataCol<ProjectLedgerRow>.Text("src", L.T("Source"), r => r.SourceKind, MinWidth: 95),
+        DataCol<ProjectLedgerRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 120),
+        DataCol<ProjectLedgerRow>.Money("qty", L.T("Qty"), r => r.Quantity, Sum: true),
+        DataCol<ProjectLedgerRow>.Money("cost", L.T("Total Cost"), r => r.TotalCost, Sum: true),
+        DataCol<ProjectLedgerRow>.Money("price", L.T("Total Price"), r => r.TotalPrice, Sum: true),
+    ];
+
+    static readonly List<DataCol<ProjectPostingGroup>> PgCols =
+    [
+        DataCol<ProjectPostingGroup>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<ProjectPostingGroup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 180),
+        DataCol<ProjectPostingGroup>.Text("wipCost", L.T("WIP Costs"), r => r.WipCostsAccountId.HasValue ? r.WipCostsAccountId.Value.ToString() : "", MinWidth: 95),
+        DataCol<ProjectPostingGroup>.Text("wipSales", L.T("WIP Sales"), r => r.WipSalesAccountId.HasValue ? r.WipSalesAccountId.Value.ToString() : "", MinWidth: 95),
+        DataCol<ProjectPostingGroup>.Text("item", L.T("Item Applied"), r => r.ItemCostsAppliedAccountId.HasValue ? r.ItemCostsAppliedAccountId.Value.ToString() : "", MinWidth: 100),
+        DataCol<ProjectPostingGroup>.Text("res", L.T("Res. Applied"), r => r.ResourceCostsAppliedAccountId.HasValue ? r.ResourceCostsAppliedAccountId.Value.ToString() : "", MinWidth: 100),
+        DataCol<ProjectPostingGroup>.Text("gl", L.T("G/L Applied"), r => r.GlCostsAppliedAccountId.HasValue ? r.GlCostsAppliedAccountId.Value.ToString() : "", MinWidth: 100),
+        DataCol<ProjectPostingGroup>.Text("act", L.T("Status"), r => r.Active ? "Active" : "Inactive", MinWidth: 80),
+    ];
+
+    RenderFragment LedgerToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_ledgerSchema" FromDate="_from" ToDate="_to" AppliedRules="_rules" GroupByField="@_groupBy" OnApply="OnFilterAsync" />
+    };
+
+    async Task OnFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _from = args.From; _to = args.To; _rules = args.Rules; _groupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _projects = await PrjSvc.ListProjectsAsync(caller);
+            _postingGroups = await PgSvc.ListAsync(caller);
+            _ledgerSchema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "project_ledger_entries");
+            var filters = SqlFilterPopover.ToDatasetFilters(_rules, _ledgerSchema);
+            var page = await DatasetSvc.QueryDatasetAsync(caller, "project_ledger_entries", new DatasetQuery(
+                FromDate: _from, ToDate: _to, Filters: filters.Count > 0 ? filters : null, Page: 1, PageSize: 200));
+            _ledgerRows = page.Items.Select(r => new ProjectLedgerRow(
+                r.TryGetValue("entry_no", out var en) && en != null ? Convert.ToInt32(en) : 0,
+                r.TryGetValue("posting_date", out var pd) && pd is DateOnly d ? d : (pd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("project_no", out var pn) && pn != null ? Convert.ToString(pn) ?? "" : "",
+                r.TryGetValue("project_name", out var pnm) && pnm != null ? Convert.ToString(pnm) ?? "" : "",
+                r.TryGetValue("task_code", out var tc) && tc != null ? Convert.ToString(tc) ?? "" : "",
+                r.TryGetValue("entry_type", out var et) && et != null ? Convert.ToString(et) ?? "" : "",
+                r.TryGetValue("source_kind", out var sk) && sk != null ? Convert.ToString(sk) ?? "" : "",
+                r.TryGetValue("document_no", out var dn) && dn != null ? Convert.ToString(dn) ?? "" : "",
+                r.TryGetValue("quantity", out var q) && q != null ? Convert.ToDecimal(q) : 0m,
+                r.TryGetValue("total_cost", out var tc2) && tc2 != null ? Convert.ToDecimal(tc2) : 0m,
+                r.TryGetValue("total_price", out var tp) && tp != null ? Convert.ToDecimal(tp) : 0m,
+                r.TryGetValue("billable", out var b) && b != null && Convert.ToBoolean(b),
+                r.TryGetValue("invoiced", out var inv) && inv != null && Convert.ToBoolean(inv))).ToList();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SavePostingGroupAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null || string.IsNullOrWhiteSpace(_pgCode)) return;
+        try
+        {
+            await PgSvc.UpsertAsync(caller, new UpsertProjectPostingGroupRequest(
+                _pgCode, _pgDesc, _pgWipCost, null, _pgWipSales, null, _pgItemApplied, _pgResApplied, null, null, null, null));
+            _pgCode = ""; _pgDesc = ""; _pgWipCost = null; _pgWipSales = null; _pgItemApplied = null; _pgResApplied = null;
+            await LoadAsync();
+            Snackbar.Add("Project posting group saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

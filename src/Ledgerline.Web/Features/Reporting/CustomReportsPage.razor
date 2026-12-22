@@ -1,0 +1,385 @@
+@page "/reporting/custom"
+@using System.Text.Json
+@using Ledgerline.Modules.Gl
+@using Ledgerline.Modules.Reporting
+@inject SessionState Session
+@inject GlAnalysisService AnalysisSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Custom Financial Report Designer")</PageTitle>
+<ReportPaperShell Title="@L.T("Custom Financial Report Designer")" OnRun="PreviewAsync" RunLabel="@L.T("Evaluate & Preview")" Busy="_busy">
+    <Actions>
+        <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="SaveAsync" disabled="@(_busy || (Session.Caller?.ReadOnly ?? true))">
+            <MudIcon Icon="@Icons.Material.Outlined.Save" Size="Size.Small" />
+            <span>@L.T("Save Definition")</span>
+        </button>
+        <button type="button" class="ll-cmd-btn" @onclick="NewReport">
+            <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" />
+            <span>@L.T("New")</span>
+        </button>
+        <button type="button" class="ll-cmd-btn" @onclick="ExportJson">
+            <MudIcon Icon="@Icons.Material.Outlined.Code" Size="Size.Small" />
+            <span>@L.T("Export JSON")</span>
+        </button>
+        <button type="button" class="ll-cmd-btn" @onclick="@(() => _showJsonPanel = !_showJsonPanel)">
+            <MudIcon Icon="@Icons.Material.Outlined.UploadFile" Size="Size.Small" />
+            <span>@L.T("Import / Edit JSON")</span>
+        </button>
+    </Actions>
+    <FilterContent>
+        <MudSelect T="string" Value="_selectedCode" ValueChanged="OnSelectReport" Label="@L.T("Saved Report")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="ll-rep-select-wide">
+            @foreach (var d in _defs)
+            {
+                <MudSelectItem Value="@d.Code">@d.Code · @d.Name</MudSelectItem>
+            }
+        </MudSelect>
+        <DateField Value="_from" ValueChanged="@(d => _from = d)" Label="@L.T("From Date")" Width="150px" />
+        <DateField Value="_to" ValueChanged="@(d => _to = d)" Label="@L.T("To Date")" Width="150px" />
+    </FilterContent>
+    <ChildContent>
+        <div class="ll-rep-designer-grid ll-no-print">
+            <section class="ll-rep-designer-panel">
+                <div class="ll-rep-designer-hdr">
+                    <span>@L.T("Report Metadata")</span>
+                </div>
+                <div class="ll-rep-designer-meta-row">
+                    <MudTextField @bind-Value="_code" Label="@L.T("Report Code")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField @bind-Value="_name" Label="@L.T("Report Name")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField @bind-Value="_description" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </div>
+
+                <div class="ll-rep-designer-hdr">
+                    <span>@L.T("Row Definitions (RowType · Totaling / Formula)")</span>
+                    <button type="button" class="ll-cmd-btn" @onclick="AddRow">@L.T("+ Add Row")</button>
+                </div>
+                <table class="ll-rep-designer-table">
+                    <thead>
+                        <tr>
+                            <th>@L.T("Row No.")</th>
+                            <th>@L.T("Description")</th>
+                            <th>@L.T("RowType")</th>
+                            <th>@L.T("Totaling / Formula")</th>
+                            <th>@L.T("Bold")</th>
+                            <th>@L.T("Invert")</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (int i = 0; i < _rows.Count; i++)
+                        {
+                            var idx = i;
+                            var row = _rows[idx];
+                            <tr>
+                                <td><input class="ll-input ll-input-xs" @bind="row.RowNo" /></td>
+                                <td><input class="ll-input" @bind="row.Description" /></td>
+                                <td>
+                                    <select class="ll-input" @bind="row.RowType">
+                                        @foreach (var rt in Enum.GetValues<FinReportRowType>())
+                                        {
+                                            <option value="@rt">@rt</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td><input class="ll-input" placeholder="4000..4999 or R10-R20" @bind="row.Totaling" /></td>
+                                <td class="c"><input type="checkbox" @bind="row.Bold" /></td>
+                                <td class="c"><input type="checkbox" @bind="row.InvertSign" /></td>
+                                <td class="c">
+                                    <button type="button" class="ll-cmd-btn" @onclick="@(() => RemoveRow(idx))" title="@L.T("Remove")">×</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+
+                <div class="ll-rep-designer-hdr">
+                    <span>@L.T("Column Definitions (ColType · Period Offset)")</span>
+                    <button type="button" class="ll-cmd-btn" @onclick="AddCol">@L.T("+ Add Column")</button>
+                </div>
+                <table class="ll-rep-designer-table">
+                    <thead>
+                        <tr>
+                            <th>@L.T("Header")</th>
+                            <th>@L.T("ColType")</th>
+                            <th>@L.T("Offset (Months)")</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (int i = 0; i < _cols.Count; i++)
+                        {
+                            var idx = i;
+                            var col = _cols[idx];
+                            <tr>
+                                <td><input class="ll-input" @bind="col.Header" /></td>
+                                <td>
+                                    <select class="ll-input" @bind="col.ColType">
+                                        @foreach (var ct in Enum.GetValues<FinReportColType>())
+                                        {
+                                            <option value="@ct">@ct</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td><input class="ll-input ll-input-xs" type="number" @bind="col.PeriodOffsetMonths" /></td>
+                                <td class="c">
+                                    <button type="button" class="ll-cmd-btn" @onclick="@(() => RemoveCol(idx))" title="@L.T("Remove")">×</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+
+                @if (_showJsonPanel)
+                {
+                    <div class="ll-rep-designer-hdr">
+                        <span>@L.T("Report Definition JSON (Version Control / AI Authoring)")</span>
+                        <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="ImportJson">@L.T("Apply JSON")</button>
+                    </div>
+                    <textarea class="ll-rep-json-box" rows="10" @bind="_jsonBuffer" placeholder="{ &quot;code&quot;: &quot;MGMT_PNL&quot;, ... }"></textarea>
+                }
+            </section>
+        </div>
+
+        @if (_previewDoc != null)
+        {
+            <PaperReportRenderer Document="_previewDoc" />
+        }
+    </ChildContent>
+</ReportPaperShell>
+
+@code {
+    sealed class EditableRow
+    {
+        public string RowNo { get; set; } = "";
+        public string Description { get; set; } = "";
+        public FinReportRowType RowType { get; set; } = FinReportRowType.Posting;
+        public string Totaling { get; set; } = "";
+        public bool Bold { get; set; }
+        public bool InvertSign { get; set; }
+    }
+
+    sealed class EditableCol
+    {
+        public string Header { get; set; } = "";
+        public FinReportColType ColType { get; set; } = FinReportColType.NetChange;
+        public int PeriodOffsetMonths { get; set; }
+    }
+
+    static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    bool _busy;
+    bool _showJsonPanel;
+    string _jsonBuffer = "";
+    string _selectedCode = "";
+    string _code = "MGMT_PNL";
+    string _name = "Management Income Statement";
+    string _description = "Structured BC-style financial report definition";
+    DateTime? _from = new DateTime(DateTime.Today.Year, 1, 1);
+    DateTime? _to = DateTime.Today;
+
+    List<FinReportDefinition> _defs = [];
+    List<EditableRow> _rows = [];
+    List<EditableCol> _cols = [];
+    PaperReportDocument? _previewDoc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Caller == null) return;
+        await ReloadDefsAsync();
+        if (_defs.Count > 0)
+        {
+            LoadDefinition(_defs[0]);
+            await PreviewAsync();
+        }
+        else
+        {
+            SeedStarterTemplate();
+        }
+    }
+
+    async Task ReloadDefsAsync()
+    {
+        if (Session.Caller == null) return;
+        _defs = await AnalysisSvc.ListFinReportsAsync(Session.Caller);
+    }
+
+    void SeedStarterTemplate()
+    {
+        _selectedCode = "";
+        _code = "MGMT_PNL";
+        _name = "Management Income Statement";
+        _description = "Revenue, COGS, Gross Margin and Net Operating Result";
+        _rows =
+        [
+            new() { RowNo = "H1", Description = "REVENUE & DIRECT COSTS", RowType = FinReportRowType.Heading, Bold = true },
+            new() { RowNo = "R10", Description = "Operating Revenue", RowType = FinReportRowType.Posting, Totaling = "4000..4999", InvertSign = true },
+            new() { RowNo = "R20", Description = "Cost of Goods Sold", RowType = FinReportRowType.Posting, Totaling = "5000..5999" },
+            new() { RowNo = "R30", Description = "Gross Profit", RowType = FinReportRowType.Formula, Totaling = "R10-R20", Bold = true },
+            new() { RowNo = "R40", Description = "Operating Expenses", RowType = FinReportRowType.Posting, Totaling = "6000..6999" },
+            new() { RowNo = "R50", Description = "Net Operating Income", RowType = FinReportRowType.Formula, Totaling = "R30-R40", Bold = true },
+        ];
+        _cols =
+        [
+            new() { Header = "Current Period", ColType = FinReportColType.NetChange, PeriodOffsetMonths = 0 },
+            new() { Header = "Prior Year", ColType = FinReportColType.NetChange, PeriodOffsetMonths = -12 },
+        ];
+        _previewDoc = null;
+    }
+
+    void NewReport()
+    {
+        SeedStarterTemplate();
+        _code = $"RPT_{DateTime.UtcNow:MMddHHmm}";
+        _name = "New Custom Report";
+    }
+
+    void LoadDefinition(FinReportDefinition def)
+    {
+        _selectedCode = def.Code;
+        _code = def.Code;
+        _name = def.Name;
+        _description = def.Description;
+        _rows = def.Rows.OrderBy(r => r.LineNo).Select(r => new EditableRow
+        {
+            RowNo = r.RowNo,
+            Description = r.Description,
+            RowType = r.RowType,
+            Totaling = r.Totaling,
+            Bold = r.Bold,
+            InvertSign = r.InvertSign
+        }).ToList();
+        _cols = def.Columns.OrderBy(c => c.ColNo).Select(c => new EditableCol
+        {
+            Header = c.Header,
+            ColType = c.ColType,
+            PeriodOffsetMonths = c.PeriodOffsetMonths
+        }).ToList();
+    }
+
+    async Task OnSelectReport(string code)
+    {
+        var def = _defs.FirstOrDefault(x => x.Code == code);
+        if (def != null)
+        {
+            LoadDefinition(def);
+            await PreviewAsync();
+        }
+    }
+
+    void AddRow() => _rows.Add(new EditableRow { RowNo = $"R{(_rows.Count + 1) * 10}", Description = "New Line" });
+    void RemoveRow(int idx) { if (idx >= 0 && idx < _rows.Count) _rows.RemoveAt(idx); }
+    void AddCol() => _cols.Add(new EditableCol { Header = $"Column {_cols.Count + 1}" });
+    void RemoveCol(int idx) { if (idx >= 0 && idx < _cols.Count && _cols.Count > 1) _cols.RemoveAt(idx); }
+
+    UpsertFinReportRequest BuildRequest() => new(
+        Code: _code,
+        Name: _name,
+        Description: _description,
+        Rows: _rows.Select(r => new FinReportRowInput(r.RowNo, r.Description, r.RowType, r.Totaling, r.Bold, r.InvertSign)).ToList(),
+        Columns: _cols.Select(c => new FinReportColInput(c.Header, c.ColType, c.PeriodOffsetMonths)).ToList());
+
+    void ExportJson()
+    {
+        _jsonBuffer = JsonSerializer.Serialize(BuildRequest(), JsonOpts);
+        _showJsonPanel = true;
+    }
+
+    void ImportJson()
+    {
+        try
+        {
+            var req = JsonSerializer.Deserialize<UpsertFinReportRequest>(_jsonBuffer, JsonOpts);
+            if (req == null) throw new InvalidOperationException("Invalid JSON payload.");
+            _code = req.Code;
+            _name = req.Name;
+            _description = req.Description;
+            _rows = req.Rows.Select(r => new EditableRow
+            {
+                RowNo = r.RowNo,
+                Description = r.Description,
+                RowType = r.RowType,
+                Totaling = r.Totaling,
+                Bold = r.Bold,
+                InvertSign = r.InvertSign
+            }).ToList();
+            _cols = req.Columns.Select(c => new EditableCol
+            {
+                Header = c.Header,
+                ColType = c.ColType,
+                PeriodOffsetMonths = c.PeriodOffsetMonths
+            }).ToList();
+            Snackbar.Add(L.T("JSON definition loaded into designer."), Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"JSON parse error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        _busy = true;
+        try
+        {
+            var saved = await AnalysisSvc.UpsertFinReportAsync(Session.Caller, BuildRequest());
+            await ReloadDefsAsync();
+            LoadDefinition(saved);
+            Snackbar.Add(L.T("Financial report definition saved."), Severity.Success);
+            await PreviewAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    async Task PreviewAsync()
+    {
+        if (Session.Caller == null) return;
+        _busy = true;
+        try
+        {
+            var f = DateOnly.FromDateTime(_from ?? new DateTime(DateTime.Today.Year, 1, 1));
+            var t = DateOnly.FromDateTime(_to ?? DateTime.Today);
+            var targetCode = string.IsNullOrWhiteSpace(_selectedCode) ? _code : _selectedCode;
+            var def = _defs.FirstOrDefault(x => string.Equals(x.Code, targetCode, StringComparison.OrdinalIgnoreCase));
+            if (def == null)
+            {
+                if (!Session.Caller.ReadOnly)
+                {
+                    def = await AnalysisSvc.UpsertFinReportAsync(Session.Caller, BuildRequest());
+                    await ReloadDefsAsync();
+                    _selectedCode = def.Code;
+                }
+                else
+                {
+                    Snackbar.Add(L.T("Save or select an existing report definition to evaluate."), Severity.Info);
+                    return;
+                }
+            }
+
+            var eval = await AnalysisSvc.EvaluateFinReportAsync(Session.Caller, def.Code, f, t);
+            _previewDoc = PaperReportBuilder.FromEvaluatedFinReport(
+                eval,
+                def,
+                Session.Caller.BookName,
+                Session.Caller.BaseCurrency);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

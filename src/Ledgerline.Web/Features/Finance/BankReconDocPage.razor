@@ -1,0 +1,92 @@
+@page "/finance/bank/reconciliations/{Id:int}"
+@inject SessionState Session
+@inject BankService BankSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@(_doc?.StatementNo ?? L.T("Bank Reconciliation"))</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading bank reconciliation…")</div>
+}
+else if (_doc == null)
+{
+    <div class="ll-mc-loading">@L.T("Bank reconciliation not found.")</div>
+}
+else
+{
+    <PostedDocShell HeaderTitle="@($"{L.T("Bank Reconciliation")} · {_doc.StatementNo}")"
+                    BackHref="/finance/bank"
+                    StatusText="@_doc.Status.ToString()"
+                    LineCount="@_doc.Lines.Count"
+                    TotalDisplay="@_doc.StatementEndingBalance.ToString("N2")"
+                    LedgerHref="/finance/bank/ledger"
+                    LedgerLabel="@L.T("Bank Ledger →")"
+                    EntityType="BANK_RECONCILIATION"
+                    RecordSystemId="@_doc.SystemId">
+        <PaperContent>
+            <div class="ll-paper-hdr">
+                <div>
+                    <div class="ll-paper-title">@L.T("BANK STATEMENT RECONCILIATION")</div>
+                    <span class="ll-count-tag st-posted">@L.T("Posted")</span>
+                    <div class="ll-paper-sub mono">@_doc.StatementNo</div>
+                </div>
+                <div class="ll-paper-meta">
+                    <div><span>@L.T("Transaction #"):</span> <a href="/gl/entries?txNo=@_doc.Id" class="mono">#@_doc.Id</a></div>
+                    <div><span>@L.T("Statement Date"):</span> <strong class="mono">@_doc.StatementDate.ToString("yyyy-MM-dd")</strong></div>
+                    <div><span>@L.T("Opening Balance"):</span> <strong class="mono">@_doc.BalanceLastStatement.ToString("N2")</strong></div>
+                    <div><span>@L.T("Ending Balance"):</span> <strong class="mono">@_doc.StatementEndingBalance.ToString("N2")</strong></div>
+                </div>
+            </div>
+            <table class="ll-tbl">
+                <thead>
+                    <tr>
+                        <th>@L.T("Date")</th>
+                        <th>@L.T("Description")</th>
+                        <th>@L.T("Reference")</th>
+                        <th class="num">@L.T("Statement Amt")</th>
+                        <th class="num">@L.T("Applied Amt")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ln in _doc.Lines)
+                    {
+                        <tr>
+                            <td class="mono">@ln.TransactionDate.ToString("yyyy-MM-dd")</td>
+                            <td>@ln.Description</td>
+                            <td class="mono">@ln.Reference</td>
+                            <td class="num mono">@ln.StatementAmount.ToString("N2")</td>
+                            <td class="num mono">@ln.AppliedAmount.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr style="border-top:2px solid #212121;border-bottom:3px double #212121;font-weight:700">
+                        <td colspan="3">@L.T("Total Statement Movement")</td>
+                        <td class="num" style="font-variant-numeric:tabular-nums;font-family:var(--ll-font-mono)">@_doc.Lines.Sum(x => x.StatementAmount).ToString("N2")</td>
+                        <td class="num mono">@_doc.Lines.Sum(x => x.AppliedAmount).ToString("N2")</td>
+                    </tr>
+                </tfoot>
+            </table>
+            <div class="ll-paper-foot">
+                <span>@L.T("Created by"): @_doc.CreatedBy</span>
+                <span>@L.T("Posted by"): @(_doc.PostedBy ?? _doc.CreatedBy)</span>
+            </div>
+        </PaperContent>
+    </PostedDocShell>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    bool _loading = true;
+    BankReconciliation? _doc;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try { _doc = await BankSvc.GetReconciliationAsync(Session.Caller, Id); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+}

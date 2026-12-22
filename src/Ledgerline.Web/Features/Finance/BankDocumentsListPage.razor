@@ -1,0 +1,169 @@
+@page "/finance/bank/receipts"
+@page "/finance/bank/payments"
+@using System.Text.Json
+@using Ledgerline.Modules.Reporting
+@inject SessionState Session
+@inject ReportingService DatasetSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+<ActionBar Title="@PageTitleText">
+    <a href="@NewDocHref" class="ll-cmd-btn ll-cmd-primary">
+        <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("New")</span>
+    </a>
+    <span class="ll-cmd-sep" aria-hidden="true"></span>
+    <a href="/finance/bank/accounts" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.AccountBalance" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Bank Accounts")</span>
+    </a>
+    <a href="/finance/bank/entries" class="ll-cmd-btn">
+        <MudIcon Icon="@Icons.Material.Outlined.ListAlt" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Bank Ledger")</span>
+    </a>
+    <span class="ll-cmd-sep" aria-hidden="true"></span>
+    <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+</ActionBar>
+
+<DataTable T="BankDocRow"
+           Items="_rows"
+           Columns="DocCols"
+           PageKey="@PageKeyStr"
+           Totals="true"
+           OnRowClick="OpenDoc"
+           Toolbar="ListBar"
+           Empty="@EmptyText" />
+
+@code {
+    sealed record BankDocRow(
+        int Id,
+        string DocumentNo,
+        string DocumentType,
+        DateOnly PostingDate,
+        string BankCode,
+        string BankName,
+        string CurrencyCode,
+        decimal TotalBankAmount,
+        string Status,
+        string Description,
+        int? TransactionNo);
+
+    DatasetSchemaInfo? _schema;
+    List<BankDocRow> _rows = [];
+    DateOnly? _fromDate, _toDate;
+    List<SqlFilterPopover.SqlFilterRule> _sqlRules = [];
+    string? _groupByField;
+    decimal _sqlTotalAmt;
+
+    static readonly List<SqlFilterPopover.SqlQuickView> QuickViews =
+    [
+        new("Drafts Only", [new() { Field = "status", Op = "eq", Value = "Draft" }]),
+        new("Posted Only", [new() { Field = "status", Op = "eq", Value = "Posted" }]),
+    ];
+
+    bool IsReceipt => ("/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/'))
+        .Equals("/finance/bank/receipts", StringComparison.OrdinalIgnoreCase);
+
+    string PageTitleText => IsReceipt ? L.T("Bank Receipts") : L.T("Bank Payments");
+    string NewDocHref => IsReceipt ? "/finance/bank/documents/new?type=Receipt" : "/finance/bank/documents/new?type=Payment";
+    string PageKeyStr => IsReceipt ? "fin-bank-receipts" : "fin-bank-payments";
+    string EmptyText => IsReceipt ? L.T("No bank receipts match the current SQL filter") : L.T("No bank payments match the current SQL filter");
+
+    List<DataCol<BankDocRow>> DocCols => _cols ??=
+    [
+        DataCol<BankDocRow>.Text("no", L.T("No."), r => r.DocumentNo, MinWidth: 120, Href: r => $"/finance/bank/documents/{r.Id}"),
+        DataCol<BankDocRow>.Text("bank", L.T("Bank Account"), r => string.IsNullOrEmpty(r.BankCode) ? r.BankName : $"{r.BankCode} · {r.BankName}", MinWidth: 185),
+        DataCol<BankDocRow>.Text("type", L.T("Type"), r => r.DocumentType, MinWidth: 90),
+        DataCol<BankDocRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 100),
+        DataCol<BankDocRow>.Text("status", L.T("Status"), r => r.Status, MinWidth: 85, Cell: StatusCell),
+        DataCol<BankDocRow>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 180, MaxWidth: 280),
+        DataCol<BankDocRow>.Text("ccy", L.T("CCY"), r => r.CurrencyCode, MinWidth: 64),
+        DataCol<BankDocRow>.Money("amt", L.T("Bank Amount"), r => r.TotalBankAmount, Sum: true, MinWidth: 115),
+    ];
+    List<DataCol<BankDocRow>>? _cols;
+
+    RenderFragment StatusCell(BankDocRow d) => __builder =>
+    {
+        <span class="ll-count-tag @(d.Status switch { "Draft" => "st-draft", "Posted" => "st-posted", "Reversed" => "st-reversed", _ => "st-info" })">@d.Status</span>
+    };
+
+    RenderFragment ListBar => __builder =>
+    {
+        <SqlFilterPopover Schema="_schema"
+                          FromDate="_fromDate"
+                          ToDate="_toDate"
+                          AppliedRules="_sqlRules"
+                          GroupByField="@_groupByField"
+                          QuickViews="QuickViews"
+                          OnApply="OnSqlFilterAppliedAsync" />
+        <span>@L.T("Total") <b class="ll-num">@_sqlTotalAmt.ToString("N2")</b></span>
+    };
+
+    async Task OnSqlFilterAppliedAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _fromDate = args.From;
+        _toDate = args.To;
+        _sqlRules = args.Rules;
+        _groupByField = args.GroupBy;
+        await LoadAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _schema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "bank_documents");
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            var filters = SqlFilterPopover.ToDatasetFilters(_sqlRules, _schema);
+            string[] allowedTypes = IsReceipt
+                ? ["Receipt", "Interest"]
+                : ["Payment", "Charge", "Transfer", "Adjustment"];
+            filters.Add(new DatasetFilter("document_type", "in", JsonSerializer.SerializeToElement(allowedTypes)));
+            var page = await DatasetSvc.QueryDatasetAsync(caller, "bank_documents", new DatasetQuery(
+                FromDate: _fromDate,
+                ToDate: _toDate,
+                Filters: filters,
+                Page: 1,
+                PageSize: 200));
+
+            _sqlTotalAmt = page.Summary.GetValueOrDefault("total_bank_amount");
+            _rows = page.Items.Select(r => new BankDocRow(
+                Int(r, "id"),
+                Str(r, "document_no"),
+                Str(r, "document_type"),
+                Date(r, "posting_date"),
+                Str(r, "bank_code"),
+                Str(r, "bank_name"),
+                Str(r, "currency_code"),
+                Dec(r, "total_bank_amount"),
+                Str(r, "status"),
+                Str(r, "description"),
+                NullableInt(r, "transaction_no"))).ToList();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void OpenDoc(BankDocRow d) => Nav.NavigateTo($"/finance/bank/documents/{d.Id}");
+
+    static string Str(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToString(v) ?? "" : "";
+    static int Int(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToInt32(v) : 0;
+    static int? NullableInt(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToInt32(v) : null;
+    static decimal Dec(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToDecimal(v) : 0m;
+    static DateOnly Date(Dictionary<string, object?> r, string k)
+    {
+        if (!r.TryGetValue(k, out var v) || v == null) return DateOnly.MinValue;
+        if (v is DateOnly d) return d;
+        if (v is DateTime dt) return DateOnly.FromDateTime(dt);
+        return DateOnly.TryParse(v.ToString(), out var p) ? p : DateOnly.MinValue;
+    }
+}
