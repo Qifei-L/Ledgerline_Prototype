@@ -166,7 +166,7 @@ public sealed class PostgresBookContextFactory : IBookContextFactory, IAsyncDisp
     private static readonly Regex CreateUniqueIndexRegex = new(@"(?m)^CREATE UNIQUE INDEX (?!IF NOT EXISTS )", RegexOptions.Compiled);
     private static readonly Regex CreateIndexRegex = new(@"(?m)^CREATE INDEX (?!IF NOT EXISTS )", RegexOptions.Compiled);
     private static readonly Regex CreateSequenceRegex = new(@"(?m)^CREATE SEQUENCE (?!IF NOT EXISTS )", RegexOptions.Compiled);
-    private static readonly Regex StatementSplitRegex = new(@";\s*(?:\r?\n)+", RegexOptions.Compiled);
+
 
     private static async Task ExecuteSchemaAndDdlAsync(DbContext db, string schema, CancellationToken ct)
     {
@@ -208,11 +208,7 @@ public sealed class PostgresBookContextFactory : IBookContextFactory, IAsyncDisp
         idempotentScript = CreateIndexRegex.Replace(idempotentScript, "CREATE INDEX IF NOT EXISTS ");
         idempotentScript = CreateSequenceRegex.Replace(idempotentScript, "CREATE SEQUENCE IF NOT EXISTS ");
 
-        var statements = StatementSplitRegex
-            .Split(idempotentScript)
-            .Select(s => s.Trim())
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .ToList();
+        var statements = SplitPostgresStatements(idempotentScript);
 
         var deferredIndexStatements = new List<string>();
         foreach (var stmt in statements)
@@ -232,6 +228,86 @@ public sealed class PostgresBookContextFactory : IBookContextFactory, IAsyncDisp
         {
             await ExecuteIdempotentStatementAsync(conn, idxStmt, ct);
         }
+    }
+
+    private static List<string> SplitPostgresStatements(string sql)
+    {
+        var list = new List<string>();
+        var sb = new System.Text.StringBuilder();
+        var inSingleQuote = false;
+        string? dollarTag = null;
+
+        for (int i = 0; i < sql.Length; i++)
+        {
+            var c = sql[i];
+            if (dollarTag != null)
+            {
+                if (c == '$' && sql.AsSpan(i).StartsWith(dollarTag.AsSpan()))
+                {
+                    sb.Append(dollarTag);
+                    i += dollarTag.Length - 1;
+                    dollarTag = null;
+                    continue;
+                }
+                sb.Append(c);
+                continue;
+            }
+
+            if (inSingleQuote)
+            {
+                sb.Append(c);
+                if (c == '\'')
+                {
+                    if (i + 1 < sql.Length && sql[i + 1] == '\'')
+                    {
+                        sb.Append('\'');
+                        i++;
+                    }
+                    else
+                    {
+                        inSingleQuote = false;
+                    }
+                }
+                continue;
+            }
+
+            if (c == '\'')
+            {
+                inSingleQuote = true;
+                sb.Append(c);
+                continue;
+            }
+
+            if (c == '$')
+            {
+                int end = i + 1;
+                while (end < sql.Length && (char.IsLetterOrDigit(sql[end]) || sql[end] == '_'))
+                    end++;
+                if (end < sql.Length && sql[end] == '$')
+                {
+                    dollarTag = sql.Substring(i, end - i + 1);
+                    sb.Append(dollarTag);
+                    i = end;
+                    continue;
+                }
+            }
+
+            if (c == ';')
+            {
+                var stmt = sb.ToString().Trim();
+                if (!string.IsNullOrWhiteSpace(stmt))
+                    list.Add(stmt);
+                sb.Clear();
+                continue;
+            }
+
+            sb.Append(c);
+        }
+
+        var tail = sb.ToString().Trim();
+        if (!string.IsNullOrWhiteSpace(tail))
+            list.Add(tail);
+        return list;
     }
 
     private static async Task ExecuteIdempotentStatementAsync(System.Data.Common.DbConnection conn, string statement, CancellationToken ct)
