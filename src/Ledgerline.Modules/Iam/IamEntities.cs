@@ -1,17 +1,23 @@
+using Ledgerline.Core.Primitives;
+
 namespace Ledgerline.Modules.Iam;
 
-public sealed class IamRole
+public sealed class IamRole : IHasSystemId
 {
     public int Id { get; set; }
+    public Guid SystemId { get; set; }
     public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public bool IsOrgAdmin { get; set; }
     public string PermissionsCsv { get; set; } = string.Empty;
 }
 
-public sealed class IamUser
+public sealed class IamUser : IHasSystemId
 {
     public int Id { get; set; }
+    public Guid SystemId { get; set; }
+    /// <summary>Human-readable user number (e.g., USR-0001), distinct from immutable SystemId.</summary>
+    public string UserNo { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
@@ -23,9 +29,10 @@ public sealed class IamUser
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class IamBook
+public sealed class IamBook : IHasSystemId
 {
     public int Id { get; set; }
+    public Guid SystemId { get; set; }
     public string Slug { get; set; } = string.Empty;
     public string SchemaName { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;

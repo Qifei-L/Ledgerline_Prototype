@@ -1,0 +1,175 @@
+@page "/finance/tax/types/new"
+@page "/finance/tax/types/{Code}"
+@inject SessionState Session
+@inject TaxService TaxSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading tax type card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/finance/tax"
+                     StatusLabel="@(_fBlocked ? L.T("Blocked") : $"{_fRatePct:N2}%")"
+                     StatusClass="@(_fBlocked ? "st-bad" : "st-ok")"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="TAX_TYPE"
+                     RecordSystemId="@(_tax?.SystemId ?? Guid.Empty)"
+                     Version="@(_tax?.Version ?? 0)"
+                     OnStartEdit="@(() => _editing = true)"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Expanded="true" Summary="@($"{_fCode} · {_fKind} · {_fRatePct:N2}%")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Tax Code") *</label>
+                    @if (_editing && IsNew) { <input class="ll-input ll-mc-mono" @bind="_fCode" placeholder="VAT10, WHT14" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fCode</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Description") *</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fDescription" /> }
+                    else { <span class="ll-mc-val">@_fDescription</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Tax Kind")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fKind">
+                            @foreach (var k in Enum.GetValues<TaxKind>()) { <option value="@k">@k</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fKind</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Rate %") *</label>
+                    @if (_editing) { <input type="number" step="0.01" class="ll-input ll-mc-mono" @bind="_fRatePct" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fRatePct.ToString("N2")%</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Calculation Type")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fCalcType">
+                            @foreach (var c in Enum.GetValues<TaxCalcType>()) { <option value="@c">@c</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fCalcType</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Statutory Filing & Realization")" Expanded="true">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Unrealized (Cash Basis)")</label>
+                    @if (_editing) { <label class="ll-mc-check"><input type="checkbox" @bind="_fUnrealized" /> @(_fUnrealized ? L.T("Realize on payment") : L.T("Realize on invoice"))</label> }
+                    else { <span class="ll-mc-val">@(_fUnrealized ? L.T("Unrealized") : L.T("Standard"))</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Include in Tax Register")</label>
+                    @if (_editing) { <label class="ll-mc-check"><input type="checkbox" @bind="_fInRegister" /> @L.T("Report on statutory return")</label> }
+                    else { <span class="ll-mc-val">@(_fInRegister ? L.T("Yes") : L.T("No"))</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Blocked")</label>
+                    @if (_editing) { <label class="ll-mc-check"><input type="checkbox" @bind="_fBlocked" /> @(_fBlocked ? L.T("Blocked") : L.T("Active"))</label> }
+                    else { <span class="ll-mc-val">@(_fBlocked ? L.T("Blocked") : L.T("Active"))</span> }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Tax Rules")</div>
+                <div class="ll-mc-fb-kpi">
+                    <div class="ll-mc-fb-kpi-lbl">@L.T("Statutory Rate")</div>
+                    <div class="ll-mc-fb-kpi-val">@_fRatePct.ToString("N2")%</div>
+                </div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("Kind")</span><span class="ll-mc-mono">@_fKind</span>
+                    <span>@L.T("Allocations")</span><span class="ll-mc-mono">@(_tax?.Allocations?.Count ?? 0)</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public string? Code { get; set; }
+    bool IsNew => string.IsNullOrWhiteSpace(Code);
+    bool _loading = true, _editing, _saving;
+    TaxType? _tax;
+
+    string _fCode = "", _fDescription = "";
+    TaxKind _fKind = TaxKind.Vat;
+    decimal _fRatePct = 10m;
+    TaxCalcType _fCalcType = TaxCalcType.Normal;
+    bool _fUnrealized, _fInRegister = true, _fBlocked;
+
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New Tax Type") : $"{_tax?.Code} · {_tax?.Description}";
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            if (!IsNew)
+            {
+                var list = await TaxSvc.ListTaxTypesAsync(Session.Caller);
+                _tax = list.FirstOrDefault(x => string.Equals(x.Code, Code, StringComparison.OrdinalIgnoreCase));
+                if (_tax != null) PopulateFrom(_tax);
+                _editing = false;
+            }
+            else
+            {
+                _tax = null; _fCode = ""; _fDescription = ""; _fKind = TaxKind.Vat;
+                _fRatePct = 10m; _fCalcType = TaxCalcType.Normal; _fUnrealized = false; _fInRegister = true; _fBlocked = false;
+                _editing = true;
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    void PopulateFrom(TaxType t)
+    {
+        _fCode = t.Code; _fDescription = t.Description; _fKind = t.Kind;
+        _fRatePct = t.RatePct; _fCalcType = t.CalcType;
+        _fUnrealized = t.Unrealized; _fInRegister = t.InRegister; _fBlocked = t.Blocked;
+    }
+
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/finance/tax"); return; }
+        if (_tax != null) PopulateFrom(_tax);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_fCode) || string.IsNullOrWhiteSpace(_fDescription)) { Snackbar.Add(L.T("Tax Code and Description are required."), Severity.Warning); return; }
+        _saving = true;
+        try
+        {
+            var saved = await TaxSvc.UpsertTaxTypeAsync(Session.Caller, new UpsertTaxTypeRequest(
+                _fCode.Trim().ToUpperInvariant(), _fDescription.Trim(), _fKind, _fRatePct, _fCalcType, _fUnrealized, _fInRegister, _fBlocked));
+            Snackbar.Add(L.T("Tax Type {0} saved.", saved.Code), Severity.Success);
+            if (IsNew) Nav.NavigateTo($"/finance/tax/types/{saved.Code}");
+            else { _tax = saved; PopulateFrom(saved); _editing = false; }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

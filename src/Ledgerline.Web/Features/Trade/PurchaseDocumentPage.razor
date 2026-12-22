@@ -1,0 +1,1297 @@
+@page "/trade/purchases/documents/new"
+@page "/trade/purchases/documents/{Id:int}"
+@using System.Text.Json
+@using Ledgerline.Modules.Assets
+@using Ledgerline.Modules.Tax
+@inject SessionState Session
+@inject PurchasesService PurchSvc
+@inject GlAccountService AccountSvc
+@inject InventoryService InvSvc
+@inject InventoryCatalogAndAnalyticsService InvCatalogSvc
+@inject AssetsService AssetsSvc
+@inject TaxService TaxSvc
+@inject FoundationService Foundation
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+@if (_loading)
+{
+    <div class="ll-doc-loading"><MudProgressCircular Indeterminate="true" Size="Size.Small" /></div>
+}
+else if (_doc != null && _doc.Status != PurchaseDocStatus.Draft)
+{
+    var docTitle = _doc.DocumentType switch
+    {
+        PurchaseDocType.Order => "PURCHASE ORDER",
+        PurchaseDocType.CreditMemo => "PURCHASE CREDIT MEMO",
+        _ => "PURCHASE BILL"
+    };
+    var vend = _vendors.FirstOrDefault(v => v.Id == _doc.VendorId);
+    var ccy = string.IsNullOrWhiteSpace(_doc.CurrencyCode) ? Session.Caller?.BaseCurrency : _doc.CurrencyCode;
+
+    <PageTitle>@L.T("{0} {1}", docTitle, _doc.DocumentNo)</PageTitle>
+    <PostedDocShell BackHref="@BackHref"
+                    BackTitle="@L.T("Back to Purchase Documents")"
+                    HeaderTitle="@_doc.DocumentNo"
+                    NewHref="@($"/trade/purchases/documents/new?type={_doc.DocumentType}")"
+                    CanReverse="@(_doc.Status == PurchaseDocStatus.Posted)"
+                    ReverseBusy="@_busy"
+                    OnReverse="@(() => ReverseAsync(negative: false))"
+                    OnVoid="@(() => ReverseAsync(negative: true))"
+                    TransactionNo="@_doc.TransactionNo"
+                    StatusText="@_doc.Status.ToString()"
+                    IsReversed="@(_doc.Status == PurchaseDocStatus.Reversed)"
+                    LineCount="@_doc.Lines.Count"
+                    TotalDisplay="@($"{ccy} {_doc.GrossAmount:N2}")"
+                    LedgerHref="/trade/purchases/ledger"
+                    LedgerLabel="@L.T("Vendor Ledger")"
+                    EntityType="PURCHASE_DOC"
+                    RecordSystemId="@_doc.SystemId">
+        <ExtraRelated>
+            <a href="/trade/purchases/ledger" class="ll-cmd-btn">
+                <MudIcon Icon="@Icons.Material.Outlined.ListAlt" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Vendor Ledger")</span>
+            </a>
+        </ExtraRelated>
+        <PaperContent>
+            <div class="ll-doc-hdr">
+                <div class="ll-doc-minw0">
+                    <div class="ll-doc-title-row">
+                        <span class="ll-doc-title">@docTitle</span>
+                        <span class="ll-count-tag ll-doc-badge @(_doc.Status == PurchaseDocStatus.Reversed ? "st-reversed" : "st-posted")">
+                            @_doc.Status.ToString().ToUpperInvariant()
+                        </span>
+                    </div>
+                    <div class="ll-doc-sub">
+                        <div class="ll-doc-strong">
+                            Vendor: <a href="/trade/purchases/vendors" class="ll-doc-link">@(vend != null ? $"{vend.VendorNo} · {vend.Name}" : $"Vendor #{_doc.VendorId}")</a>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(vend?.TaxId)) { <div class="ll-doc-muted-xs">VAT TIN: @vend.TaxId</div> }
+                        @if (!string.IsNullOrWhiteSpace(vend?.Address)) { <div class="ll-doc-muted-xs">@vend.Address</div> }
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_doc.Description))
+                    {
+                        <div class="ll-doc-sub-muted">@_doc.Description</div>
+                    }
+                </div>
+                <div class="ll-doc-meta-right">
+                    <div class="ll-doc-no">@(_company?.Name ?? Session.Caller?.BookName)</div>
+                    @if (!string.IsNullOrWhiteSpace(_company?.LocalName)) { <div class="ll-doc-muted">@_company.LocalName</div> }
+                    <div class="ll-doc-mt6-dark"><b>No.:</b> <span class="ll-doc-mono-b">@_doc.DocumentNo</span></div>
+                    <div class="ll-doc-text"><b>Posting Date:</b> @_doc.PostingDate.ToString("yyyy-MM-dd")</div>
+                    @if (_doc.DueDate.HasValue) { <div class="ll-doc-text"><b>Due Date:</b> @_doc.DueDate.Value.ToString("yyyy-MM-dd")</div> }
+                    @if (!string.IsNullOrWhiteSpace(_doc.VendorInvoiceNo)) { <div class="ll-doc-text"><b>Vendor Inv. No.:</b> @_doc.VendorInvoiceNo</div> }
+                    @if (_doc.TransactionNo.HasValue) { <div><b>Transaction #:</b> <a href="@($"/gl/entries?txNo={_doc.TransactionNo}")" class="ll-doc-mono-link">@_doc.TransactionNo</a></div> }
+                    @if (_doc.ReversalTransactionNo.HasValue) { <div class="ll-doc-danger"><b>Reversed by Tx #:</b> <a href="@($"/gl/entries?txNo={_doc.ReversalTransactionNo}")" class="ll-doc-danger-link">@_doc.ReversalTransactionNo</a></div> }
+                </div>
+            </div>
+
+            <div class="ll-doc-xscroll">
+                <table class="ll-doc-tbl">
+                    <thead>
+                        <tr class="ll-doc-thead-tr">
+                            <th class="ll-doc-th-idx">#</th>
+                            <th class="ll-doc-th">Account / Item / FA / Charge</th>
+                            <th class="ll-doc-th">Description</th>
+                            <th class="ll-doc-th-r">Qty</th>
+                            <th class="ll-doc-th-r">Unit Cost</th>
+                            <th class="ll-doc-th-r">Amount (@ccy)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var ln in _doc.Lines.OrderBy(l => l.LineNo))
+                        {
+                            var isItem = ln.LineType == PurchaseLineType.Item;
+                            var isFa = ln.LineType == PurchaseLineType.FixedAsset;
+                            var isCharge = ln.LineType == PurchaseLineType.ItemCharge;
+                            var itemObj = isItem ? _items.FirstOrDefault(i => i.Id == ln.ItemId) : null;
+                            var faObj = isFa ? _assets.FirstOrDefault(a => a.Id == ln.FixedAssetId) : null;
+                            var acctObj = !isItem && !isFa && !isCharge ? _accounts.FirstOrDefault(a => a.Id == ln.GlAccountId) : null;
+                            var chargeObj = isCharge ? _chargeTypes.FirstOrDefault(c => c.Code == ln.ItemChargeCode) : null;
+                            var chargeCode = string.IsNullOrWhiteSpace(ln.ItemChargeCode) ? "CHARGE" : ln.ItemChargeCode;
+                            var chargeDesc = chargeObj?.Description ?? FallbackChargeOptions.FirstOrDefault(x => x.Code == chargeCode).Description ?? "";
+                            var chargeTargetIds = isCharge ? ParseEntryIds(ln.ChargeTargetEntryIdsJson) : [];
+                            var metaParts = new List<string>();
+                            if (isItem && !string.IsNullOrWhiteSpace(ln.LocationCode)) metaParts.Add($"Location: {ln.LocationCode}");
+                            if (isItem && !string.IsNullOrWhiteSpace(ln.LotNo)) metaParts.Add($"Lot: {ln.LotNo}");
+                            if (isItem && !string.IsNullOrWhiteSpace(ln.SerialNo)) metaParts.Add($"SN: {ln.SerialNo}");
+                            if (isFa && !string.IsNullOrWhiteSpace(ln.FaBookCode)) metaParts.Add($"Book: {ln.FaBookCode}");
+                            if (!string.IsNullOrWhiteSpace(ln.VatProdGroupCode)) metaParts.Add($"VAT: {ln.VatProdGroupCode}");
+                            <tr class="ll-doc-tr">
+                                <td class="ll-doc-td-muted">@ln.LineNo</td>
+                                <td class="ll-doc-th">
+                                    @if (isItem)
+                                    {
+                                        <div class="ll-flex-nowrap6">
+                                            <span class="ll-count-tag st-info ll-tag-xs">ITEM</span>
+                                            <a href="/supply/inventory/entries" class="ll-doc-mono-link">@(itemObj?.ItemNo ?? $"Item #{ln.ItemId}")</a>
+                                            @if (!string.IsNullOrEmpty(itemObj?.Name)) { <span class="ll-doc-text">@itemObj.Name</span> }
+                                        </div>
+                                    }
+                                    else if (isFa)
+                                    {
+                                        <div class="ll-flex-nowrap6">
+                                            <span class="ll-count-tag st-info ll-tag-xs">FA</span>
+                                            <a href="/finance/assets" class="ll-doc-mono-link">@(faObj?.AssetNo ?? $"FA #{ln.FixedAssetId}")</a>
+                                            @if (!string.IsNullOrEmpty(faObj?.Description)) { <span class="ll-doc-text">@faObj.Description</span> }
+                                        </div>
+                                    }
+                                    else if (isCharge)
+                                    {
+                                        <div class="ll-flex-nowrap6">
+                                            <span class="ll-count-tag st-info ll-tag-xs">CHG</span>
+                                            <a href="/supply/inventory/entries" class="ll-doc-mono-link">@chargeCode</a>
+                                            @if (!string.IsNullOrEmpty(chargeDesc)) { <span class="ll-doc-text">@chargeDesc</span> }
+                                        </div>
+                                        @if (chargeTargetIds.Count > 0)
+                                        {
+                                            <div class="ll-sub-meta">
+                                                Allocated by @ln.ChargeAllocationMethod to @chargeTargetIds.Count inbound @(chargeTargetIds.Count == 1 ? "entry" : "entries") (@FormatEntryRefs(chargeTargetIds))
+                                            </div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <div class="ll-nowrap">
+                                            <a href="@($"/gl/entries?q={acctObj?.Code}")" class="ll-doc-mono-link">@(acctObj?.Code ?? $"G/L #{ln.GlAccountId}")</a>
+                                            @if (!string.IsNullOrEmpty(acctObj?.Name)) { <span class="ll-doc-acct-lbl">@acctObj.Name</span> }
+                                        </div>
+                                    }
+                                    @if (metaParts.Count > 0)
+                                    {
+                                        <div class="ll-sub-meta">@string.Join(" · ", metaParts)</div>
+                                    }
+                                </td>
+                                <td class="ll-doc-td-text">@ln.Description</td>
+                                <td class="ll-doc-td-num">@ln.Quantity.ToString("N2")</td>
+                                <td class="ll-doc-td-num">@ln.UnitCost.ToString("N2")</td>
+                                <td class="ll-doc-td-num">@ln.LineGrossAmount.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="ll-doc-tfoot-sub">
+                            <td colspan="5" class="ll-doc-tfoot-lbl6">Subtotal</td>
+                            <td class="ll-doc-tfoot-num6">@_doc.NetAmount.ToString("N2")</td>
+                        </tr>
+                        @if (_doc.TaxAmount != 0m)
+                        {
+                            <tr>
+                                <td colspan="5" class="ll-doc-tfoot-lbl4">Tax</td>
+                                <td class="ll-doc-tfoot-num4">@_doc.TaxAmount.ToString("N2")</td>
+                            </tr>
+                        }
+                        <tr class="ll-doc-tfoot-tot" style="border-top:2px solid #1C1917;border-bottom:3px double #1C1917;font-weight:700">
+                            <td colspan="5" class="ll-doc-tfoot-tot-lbl">TOTAL (@ccy)</td>
+                            <td class="ll-doc-tfoot-tot-num" style="padding:9px 8px;text-align:right;font-variant-numeric:tabular-nums;font-family:var(--ll-font-mono)">@_doc.GrossAmount.ToString("N2")</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+
+            <div class="ll-doc-foot">
+                <span>Created by @_doc.CreatedBy · @_doc.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span>
+                @if (_doc.PostedAt.HasValue) { <span>Posted by @_doc.PostedBy · @_doc.PostedAt.Value.ToString("yyyy-MM-dd HH:mm") UTC</span> }
+            </div>
+        </PaperContent>
+    </PostedDocShell>
+}
+else
+{
+    var title = _doc == null ? L.T("New Purchase Document") : L.T("Draft Purchase {0}", _doc.DocumentNo);
+    var ccy = _vendors.FirstOrDefault(v => v.Id == _vendorId)?.CurrencyCode;
+    if (string.IsNullOrWhiteSpace(ccy)) ccy = Session.Caller?.BaseCurrency ?? "USD";
+    var typed = TypedLines().ToList();
+    var basePreview = typed.Where(l => l.LineType != PurchaseLineType.ItemCharge).Sum(l => Math.Round(l.Quantity * l.UnitCost, 2));
+    var chargePreview = typed.Where(l => l.LineType == PurchaseLineType.ItemCharge).Sum(l => Math.Round(l.Quantity * l.UnitCost, 2));
+    var totalPreview = basePreview + chargePreview;
+
+    <PageTitle>@title</PageTitle>
+    <CardPage Title="@title" BackHref="@BackHref">
+        <Actions>
+            <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="SaveAndPostAsync" disabled="@(_busy || _vendorId == 0 || !typed.Any())">
+                <MudIcon Icon="@Icons.Material.Outlined.PlayArrow" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Preview & Post")</span>
+            </button>
+            <button type="button" class="ll-cmd-btn" @onclick="SaveDraftAsync" disabled="@(_busy || _vendorId == 0 || !typed.Any())">
+                <MudIcon Icon="@Icons.Material.Outlined.Save" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Save Draft")</span>
+            </button>
+            @if (_doc != null)
+            {
+                <span class="ll-cmd-sep" aria-hidden="true"></span>
+                <button type="button" class="ll-cmd-btn ll-cmd-danger" @onclick="DeleteDraftAsync" disabled="@_busy">
+                    <MudIcon Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Delete Draft")</span>
+                </button>
+            }
+        </Actions>
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Wide="true">
+                <div class="ll-form-grid ll-rows">
+                    <MudSelect T="PurchaseDocType" @bind-Value="_docType" Label="@L.T("Document Type")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem Value="PurchaseDocType.Invoice">@L.T("Purchase Bill / Invoice")</MudSelectItem>
+                        <MudSelectItem Value="PurchaseDocType.Order">@L.T("Purchase Order")</MudSelectItem>
+                        <MudSelectItem Value="PurchaseDocType.CreditMemo">@L.T("Purchase Credit Memo")</MudSelectItem>
+                    </MudSelect>
+                    <SearchSelect TItem="Vendor"
+                                  Items="_vendors"
+                                  Value="@(_vendors.FirstOrDefault(v => v.Id == _vendorId))"
+                                  ValueChanged="@(v => OnVendorChanged(v?.Id ?? 0))"
+                                  CodeFunc="@(v => v.VendorNo)"
+                                  NameFunc="@(v => v.Name)"
+                                  SecondaryFunc="@(v => v.CurrencyCode)"
+                                  Label="@L.T("Vendor")"
+                                  Placeholder="@L.T("Search vendor code or name...")" />
+                    <DateField Value="@(_postingDate.ToDateTime(TimeOnly.MinValue))" ValueChanged="@(d => _postingDate = d.HasValue ? DateOnly.FromDateTime(d.Value) : DateOnly.FromDateTime(DateTime.Today))" Label="@L.T("Posting Date")" Required="true" Width="100%" />
+                    <DateField Value="@(_dueDate?.ToDateTime(TimeOnly.MinValue))" ValueChanged="@(d => _dueDate = d.HasValue ? DateOnly.FromDateTime(d.Value) : null)" Label="@L.T("Due Date")" Width="100%" />
+                    <MudTextField @bind-Value="_vendorInvNo" Label="@L.T("Vendor Invoice No.")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField @bind-Value="_description" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Class="ll-span-2 ll-jump-lines" />
+                </div>
+            </FastTab>
+            @{ var activeVend = _vendors.FirstOrDefault(v => v.Id == _vendorId); }
+            <FastTab Title="@L.T("Invoice Details")" Wide="true" Expanded="false">
+                <div class="ll-form-grid ll-rows">
+                    <DateField Value="@(_documentDate?.ToDateTime(TimeOnly.MinValue))" ValueChanged="@(d => _documentDate = d.HasValue ? DateOnly.FromDateTime(d.Value) : null)" Label="@L.T("Document Date")" Width="100%" />
+                    <MudTextField Value="@ccy" Label="@L.T("Currency Code")" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField Value="@(activeVend?.VatBusGroupCode ?? "DOMESTIC")" Label="@L.T("VAT Bus. Posting Group")" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField Value="@(string.IsNullOrWhiteSpace(activeVend?.PostingGroupCode) ? "DEFAULT" : activeVend.PostingGroupCode)" Label="@L.T("Vendor Posting Group")" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField Value="@(string.IsNullOrWhiteSpace(activeVend?.TaxId) ? "—" : activeVend.TaxId)" Label="@L.T("Vendor Tax ID (TIN)")" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <div style="display:flex;align-items:center;padding-top:4px">
+                        <MudCheckBox T="bool" @bind-Value="_pricesIncludeTax" Label="@L.T("Prices Include Tax")" Dense="true" Color="Color.Primary" />
+                    </div>
+                </div>
+            </FastTab>
+        </ChildContent>
+        <FactBoxes>
+            <CardFactBox Title="@L.T("Document Summary")"
+                         Icon="@Icons.Material.Outlined.FactCheck"
+                         BadgeText="@(_doc?.Status.ToString() ?? L.T("Draft"))"
+                         BadgeClass="st-draft">
+                <FactRow Label="@L.T("Currency")" Value="@ccy" />
+                <FactRow Label="@L.T("Active Lines")" Value="@typed.Count.ToString()" />
+                <FactRow Label="@L.T("Items / G/L")" Value="@basePreview.ToString("N2")" />
+                <FactRow Label="@L.T("Item Charges")" Value="@chargePreview.ToString("N2")" />
+                <FactRow Label="@L.T("Total")" Value="@($"{ccy} {totalPreview:N2}")" Strong="true" />
+            </CardFactBox>
+            @{ var landedImpact = ComputeLandedCostImpact(); }
+            @if (landedImpact.Count > 0)
+            {
+                <CardFactBox Title="@L.T("Landed Cost Impact")"
+                             Icon="@Icons.Material.Outlined.AccountTree"
+                             BadgeText="@landedImpact.Count.ToString()"
+                             BadgeClass="st-info">
+                    @foreach (var imp in landedImpact)
+                    {
+                        <div style="padding:6px 0;border-bottom:1px solid var(--ll-border-subtle)">
+                            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                                <span style="font-family:var(--ll-font-mono);font-size:11.5px;font-weight:700;color:var(--ll-text)">@imp.ItemNo</span>
+                                <span class="ll-count-tag st-info ll-tag-xs">@imp.SourceLabel</span>
+                            </div>
+                            <div style="display:flex;justify-content:space-between;font-size:11px;font-family:var(--ll-font-mono);color:var(--ll-muted);margin-top:3px">
+                                <span>@imp.DirectUnit.ToString("N2") <span style="color:var(--ll-accent)">+@imp.ChargeUnit.ToString("N2")</span></span>
+                                <strong style="color:var(--ll-text)">@imp.LandedUnit.ToString("N2")</strong>
+                            </div>
+                        </div>
+                    }
+                </CardFactBox>
+            }
+        </FactBoxes>
+    </CardPage>
+
+    <div class="ll-count-head">
+        <div class="ll-form-sec ll-m0">@L.T("Document lines ({0})", typed.Count)</div>
+    </div>
+
+    <DocLines @ref="_docLines" TLine="DraftLine" Lines="_lines" Columns="LineCols" IsTyped="IsTyped" NewLine="NewLine" Appended="StateHasChanged" />
+
+    @if (_doc != null && _doc.SystemId != Guid.Empty)
+    {
+        <RecordAccessoriesPanel EntityType="PURCHASE_DOC" RecordSystemId="@_doc.SystemId" />
+    }
+
+    <DocFooter HideNotes="true">
+        <dl class="ll-doc-totals">
+            <dt>@L.T("Items / G/L")</dt><dd>@basePreview.ToString("N2")</dd>
+            <dt>@L.T("Item Charges")</dt><dd>@chargePreview.ToString("N2")</dd>
+            <dt class="grand">@L.T("Total ({0})", ccy)</dt>
+            <dd class="grand">@totalPreview.ToString("N2")</dd>
+        </dl>
+    </DocFooter>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "type")] public string? InitialType { get; set; }
+
+    sealed class DraftLine
+    {
+        public PurchaseLineType LineType { get; set; } = PurchaseLineType.Item;
+        public int? GlAccountId { get; set; }
+        public int? ItemId { get; set; }
+        public int? FixedAssetId { get; set; }
+        public string LocationCode { get; set; } = "";
+        public string LotNo { get; set; } = "";
+        public string SerialNo { get; set; } = "";
+        public string FaBookCode { get; set; } = "COMPANY";
+        public string VatProdGroupCode { get; set; } = "";
+        public string ItemChargeCode { get; set; } = "";
+        public LandedCostAllocationMethod ChargeAllocationMethod { get; set; } = LandedCostAllocationMethod.Amount;
+        public List<int> ChargeTargetEntryIds { get; set; } = [];
+        public List<int> ChargeTargetDocLineNos { get; set; } = [];
+        public bool ChargeRunAdjustCost { get; set; } = true;
+        public string Description { get; set; } = "";
+        public decimal Quantity { get; set; } = 1m;
+        public decimal QuantityReceived { get; set; }
+        public decimal QuantityInvoiced { get; set; }
+        public decimal UnitCost { get; set; }
+    }
+
+    bool _loading = true;
+    bool _busy;
+    PurchaseDocument? _doc;
+    CompanyInfo? _company;
+    List<Vendor> _vendors = [];
+    List<GlAccount> _accounts = [];
+    List<Item> _items = [];
+    List<FixedAsset> _assets = [];
+    List<DepreciationBook> _books = [];
+    List<VatProdGroup> _vatProdGroups = [];
+    List<Location> _locations = [];
+    List<ItemChargeType> _chargeTypes = [];
+    List<ItemLedgerEntry> _inboundEntries = [];
+
+    static readonly (string Code, string Description)[] FallbackChargeOptions =
+    [
+        ("FREIGHT", "Ocean / Air Freight"),
+        ("CUSTOMS", "Customs Duty & Clearance"),
+        ("INSURANCE", "Cargo Insurance"),
+        ("HANDLING", "Port & Handling Fee")
+    ];
+
+    IEnumerable<(string Code, string Description)> AvailableChargeOptions =>
+        _chargeTypes.Count > 0
+            ? _chargeTypes.Select(c => (c.Code, string.IsNullOrWhiteSpace(c.Description) ? c.Code : c.Description))
+            : FallbackChargeOptions;
+
+    PurchaseDocType _docType = PurchaseDocType.Invoice;
+    string BackHref => (_doc?.DocumentType ?? _docType) switch
+    {
+        PurchaseDocType.Order => "/purchases/orders",
+        PurchaseDocType.CreditMemo => "/purchases/credit-memos",
+        _ => "/purchases/bills"
+    };
+    int _vendorId;
+    DateOnly _postingDate = DateOnly.FromDateTime(DateTime.Today);
+    DateOnly? _documentDate;
+    DateOnly? _dueDate;
+    bool _pricesIncludeTax;
+    string _vendorInvNo = "";
+    string _description = "";
+    List<DraftLine> _lines = [new DraftLine()];
+    DocLines<DraftLine>? _docLines;
+
+    static bool IsTyped(DraftLine l) =>
+        (l.LineType == PurchaseLineType.GlAccount && l.GlAccountId.HasValue)
+        || (l.LineType == PurchaseLineType.Item && l.ItemId.HasValue)
+        || (l.LineType == PurchaseLineType.FixedAsset && l.FixedAssetId.HasValue)
+        || (l.LineType == PurchaseLineType.ItemCharge && !string.IsNullOrWhiteSpace(l.ItemChargeCode))
+        || !string.IsNullOrWhiteSpace(l.Description)
+        || l.UnitCost != 0m;
+
+    IEnumerable<DraftLine> TypedLines() => _lines.Where(IsTyped);
+
+    DraftLine NewLine(DraftLine? prev) => new()
+    {
+        LineType = prev?.LineType == PurchaseLineType.GlAccount ? PurchaseLineType.GlAccount : PurchaseLineType.Item,
+        LocationCode = _locations.FirstOrDefault()?.Code ?? "",
+        FaBookCode = _books.FirstOrDefault()?.Code ?? "COMPANY"
+    };
+
+    (bool Required, bool Missing, string Tooltip) GetTrackingStatus(DraftLine l)
+    {
+        if (l.LineType == PurchaseLineType.Item && l.ItemId.HasValue)
+        {
+            var it = _items.FirstOrDefault(i => i.Id == l.ItemId.Value);
+            if (it?.TrackingPolicy == TrackingPolicy.Serial)
+            {
+                var missing = string.IsNullOrWhiteSpace(l.SerialNo);
+                return (true, missing, missing ? L.T("Required: Enter Serial No. / VIN") : $"SN: {l.SerialNo}");
+            }
+            if (it?.TrackingPolicy == TrackingPolicy.Lot)
+            {
+                var missing = string.IsNullOrWhiteSpace(l.LotNo);
+                return (true, missing, missing ? L.T("Required: Enter Lot No.") : $"Lot: {l.LotNo}");
+            }
+            var hasAny = !string.IsNullOrWhiteSpace(l.SerialNo) || !string.IsNullOrWhiteSpace(l.LotNo);
+            var tip = hasAny
+                ? string.Join(" · ", new[] { !string.IsNullOrWhiteSpace(l.LotNo) ? $"Lot: {l.LotNo}" : "", !string.IsNullOrWhiteSpace(l.SerialNo) ? $"SN: {l.SerialNo}" : "" }.Where(s => s.Length > 0))
+                : L.T("Item Tracking (Lot / Serial No.)");
+            return (false, false, tip);
+        }
+        if (l.LineType == PurchaseLineType.FixedAsset && l.FixedAssetId.HasValue)
+        {
+            var missing = string.IsNullOrWhiteSpace(l.FaBookCode);
+            return (true, missing, missing ? L.T("Required: Select Depreciation Book") : $"Book: {l.FaBookCode}");
+        }
+        return (false, false, L.T("Line Details"));
+    }
+
+    static string LineTypeShort(PurchaseLineType t) => t switch
+    {
+        PurchaseLineType.Item => "ITEM",
+        PurchaseLineType.FixedAsset => "FA",
+        PurchaseLineType.ItemCharge => "CHG",
+        _ => "G/L"
+    };
+
+    static string LineTypeLabel(PurchaseLineType t) => t switch
+    {
+        PurchaseLineType.Item => "Item",
+        PurchaseLineType.FixedAsset => "Fixed Asset",
+        PurchaseLineType.ItemCharge => "Charge (Item)",
+        _ => "G/L Account"
+    };
+
+    string TargetText(DraftLine l)
+    {
+        if (l.LineType == PurchaseLineType.Item)
+        {
+            if (!l.ItemId.HasValue) return "";
+            var it = _items.FirstOrDefault(i => i.Id == l.ItemId.Value);
+            return it != null ? $"{it.ItemNo} · {it.Description}" : $"Item #{l.ItemId}";
+        }
+        if (l.LineType == PurchaseLineType.FixedAsset)
+        {
+            if (!l.FixedAssetId.HasValue) return "";
+            var fa = _assets.FirstOrDefault(a => a.Id == l.FixedAssetId.Value);
+            return fa != null ? $"{fa.AssetNo} · {fa.Description}" : $"FA #{l.FixedAssetId}";
+        }
+        if (l.LineType == PurchaseLineType.ItemCharge)
+        {
+            if (string.IsNullOrWhiteSpace(l.ItemChargeCode)) return "";
+            var ch = AvailableChargeOptions.FirstOrDefault(c => c.Code == l.ItemChargeCode);
+            return !string.IsNullOrEmpty(ch.Code) ? $"{ch.Code} · {ch.Description}" : l.ItemChargeCode;
+        }
+        if (!l.GlAccountId.HasValue) return "";
+        var acct = _accounts.FirstOrDefault(a => a.Id == l.GlAccountId.Value);
+        return acct != null ? $"{acct.Code} · {acct.Name}" : $"G/L #{l.GlAccountId}";
+    }
+
+    IReadOnlyList<DocColumn<DraftLine>> LineCols =>
+    [
+        new() { Header = "#", HeaderClass = "ll-lc-num", CellClass = "ll-lc-num", Display = IndexCell },
+        new() { Header = L.T("Type"), HeaderClass = "ll-lc-type", CellClass = "ll-lc-type", Display = TypeCell, Edit = TypeEdit },
+        new() { Header = L.T("No. / Item"), HeaderClass = "ll-lc-acct", CellClass = "ll-lc-acct", Display = TargetCell, Edit = TargetEdit },
+        new() { Header = L.T("Location / Alloc."), HeaderClass = "ll-lc-dim", CellClass = "ll-lc-dim", Display = AllocCell, Edit = AllocEdit },
+        new() { Header = L.T("Description"), HeaderClass = "ll-lc-desc", CellClass = "ll-lc-desc", Display = DescCell, Edit = DescEdit },
+        new() { Header = L.T("VAT"), HeaderClass = "ll-lc-vat", CellClass = "ll-lc-vat", Display = VatCell, Edit = VatEdit },
+        new() { Header = L.T("Qty"), HeaderClass = "ll-lc-qty ll-dt-num", CellClass = "ll-lc-qty ll-dt-num", Display = QtyCell, Edit = QtyEdit },
+        new() { Header = L.T("Unit Cost"), HeaderClass = "ll-lc-amt ll-dt-num", CellClass = "ll-lc-amt ll-dt-num", Display = CostCell, Edit = CostEdit },
+        new() { Header = L.T("Amount"), HeaderClass = "ll-lc-amt ll-dt-num", CellClass = "ll-lc-amt ll-dt-num", Display = AmountCell },
+        new() { Header = "", HeaderClass = "ll-lc-del", CellClass = "ll-lc-del", Display = ActionCell, Edit = ActionCell },
+    ];
+
+    RenderFragment IndexCell(DraftLine l) => __builder => { @(_lines.IndexOf(l) + 1) };
+
+    RenderFragment TypeCell(DraftLine l) => __builder =>
+    {
+        <span class="ll-count-tag @(l.LineType == PurchaseLineType.GlAccount ? "" : "st-info") ll-tag-xs">@LineTypeShort(l.LineType)</span>
+    };
+
+    RenderFragment TypeEdit(DraftLine l) => __builder =>
+    {
+        <MudSelect T="PurchaseLineType" Value="l.LineType"
+                   ValueChanged="@(t => OnLineTypeChanged(l, t))"
+                   Dense="true" Variant="Variant.Text" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive">
+            <MudSelectItem T="PurchaseLineType" Value="PurchaseLineType.GlAccount">G/L Acct</MudSelectItem>
+            <MudSelectItem T="PurchaseLineType" Value="PurchaseLineType.Item">Item</MudSelectItem>
+            <MudSelectItem T="PurchaseLineType" Value="PurchaseLineType.FixedAsset">Asset</MudSelectItem>
+            @if (_docType != PurchaseDocType.Order)
+            {
+                <MudSelectItem T="PurchaseLineType" Value="PurchaseLineType.ItemCharge">Charge</MudSelectItem>
+            }
+        </MudSelect>
+    };
+
+    void OnLineTypeChanged(DraftLine l, PurchaseLineType t)
+    {
+        l.LineType = t;
+        l.GlAccountId = null;
+        l.ItemId = null;
+        l.FixedAssetId = null;
+        l.ItemChargeCode = t == PurchaseLineType.ItemCharge ? "FREIGHT" : "";
+        l.ChargeTargetEntryIds = [];
+        l.ChargeTargetDocLineNos = [];
+        if (t == PurchaseLineType.Item && string.IsNullOrWhiteSpace(l.LocationCode))
+            l.LocationCode = _locations.FirstOrDefault()?.Code ?? "";
+        if (t == PurchaseLineType.FixedAsset && string.IsNullOrWhiteSpace(l.FaBookCode))
+            l.FaBookCode = _books.FirstOrDefault()?.Code ?? "COMPANY";
+        StateHasChanged();
+    }
+
+    RenderFragment TargetCell(DraftLine l) => __builder =>
+    {
+        var text = TargetText(l);
+        <div class="ll-line-cut @(text.Length == 0 ? "ll-line-placeholder" : "")" title="@text">@(text.Length > 0 ? text : L.T("Type to search {0}...", LineTypeLabel(l.LineType).ToLowerInvariant()))</div>
+    };
+
+    RenderFragment TargetEdit(DraftLine l) => __builder =>
+    {
+        @if (l.LineType == PurchaseLineType.Item)
+        {
+            <SearchSelect TItem="Item"
+                          Inline="true"
+                          Items="_items"
+                          Value="@(_items.FirstOrDefault(i => i.Id == l.ItemId))"
+                          ValueChanged="@(it => OnItemSelected(l, it?.Id))"
+                          CodeFunc="@(it => it.ItemNo)"
+                          NameFunc="@(it => it.Description)"
+                          SecondaryFunc="@(it => it.BaseUnitOfMeasure)"
+                          Placeholder="@L.T("Search item...")" />
+        }
+        else if (l.LineType == PurchaseLineType.FixedAsset)
+        {
+            <SearchSelect TItem="FixedAsset"
+                          Inline="true"
+                          Items="_assets"
+                          Value="@(_assets.FirstOrDefault(a => a.Id == l.FixedAssetId))"
+                          ValueChanged="@(fa => OnFixedAssetSelected(l, fa?.Id))"
+                          CodeFunc="@(fa => fa.AssetNo)"
+                          NameFunc="@(fa => fa.Description)"
+                          Placeholder="@L.T("Search asset...")" />
+        }
+        else if (l.LineType == PurchaseLineType.ItemCharge)
+        {
+            <SearchSelect TItem="string"
+                          Inline="true"
+                          Items="@(AvailableChargeOptions.Select(c => c.Code))"
+                          Value="@l.ItemChargeCode"
+                          ValueChanged="@(c => OnChargeSelected(l, c))"
+                          CodeFunc="@(c => c)"
+                          NameFunc="@(c => AvailableChargeOptions.FirstOrDefault(x => x.Code == c).Description)"
+                          Placeholder="@L.T("Search charge...")" />
+        }
+        else
+        {
+            <SearchSelect TItem="GlAccount"
+                          Inline="true"
+                          Items="_accounts"
+                          Value="@(_accounts.FirstOrDefault(a => a.Id == l.GlAccountId))"
+                          ValueChanged="@(a => { l.GlAccountId = a?.Id; StateHasChanged(); })"
+                          CodeFunc="@(a => a.Code)"
+                          NameFunc="@(a => a.Name)"
+                          SecondaryFunc="@(a => a.Category.ToString())"
+                          Placeholder="@L.T("Search G/L account...")" />
+        }
+    };
+
+    void OnItemSelected(DraftLine l, int? itemId)
+    {
+        l.ItemId = itemId;
+        if (itemId.HasValue)
+        {
+            var it = _items.FirstOrDefault(i => i.Id == itemId.Value);
+            if (it != null)
+            {
+                if (string.IsNullOrWhiteSpace(l.Description)) l.Description = it.Description;
+                if (l.UnitCost == 0m && it.UnitCost > 0m) l.UnitCost = it.UnitCost;
+                if (string.IsNullOrWhiteSpace(l.VatProdGroupCode) && !string.IsNullOrWhiteSpace(it.VatProdGroupCode))
+                    l.VatProdGroupCode = it.VatProdGroupCode;
+            }
+            if (string.IsNullOrWhiteSpace(l.LocationCode))
+                l.LocationCode = _locations.FirstOrDefault()?.Code ?? "";
+        }
+        StateHasChanged();
+    }
+
+    void OnFixedAssetSelected(DraftLine l, int? faId)
+    {
+        l.FixedAssetId = faId;
+        if (faId.HasValue)
+        {
+            var fa = _assets.FirstOrDefault(a => a.Id == faId.Value);
+            if (fa != null && string.IsNullOrWhiteSpace(l.Description))
+                l.Description = fa.Description;
+            if (string.IsNullOrWhiteSpace(l.FaBookCode))
+                l.FaBookCode = _books.FirstOrDefault()?.Code ?? "COMPANY";
+        }
+        StateHasChanged();
+    }
+
+    void OnChargeSelected(DraftLine l, string code)
+    {
+        l.ItemChargeCode = code ?? "";
+        if (!string.IsNullOrWhiteSpace(l.ItemChargeCode) && string.IsNullOrWhiteSpace(l.Description))
+        {
+            var ct = AvailableChargeOptions.FirstOrDefault(c => c.Code == l.ItemChargeCode);
+            if (!string.IsNullOrWhiteSpace(ct.Description)) l.Description = ct.Description;
+        }
+        StateHasChanged();
+    }
+
+    RenderFragment RenderDetailIconBtn(DraftLine l, string icon) => __builder =>
+    {
+        var (req, missing, tip) = GetTrackingStatus(l);
+        var hasVal = (l.LineType == PurchaseLineType.Item && (!string.IsNullOrWhiteSpace(l.SerialNo) || !string.IsNullOrWhiteSpace(l.LotNo)))
+                     || (l.LineType == PurchaseLineType.FixedAsset && !string.IsNullOrWhiteSpace(l.FaBookCode));
+        var btnStyle = missing
+            ? "position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;border:1px solid #D97706;background:#FFFBEB;color:#B45309;cursor:pointer;flex:none;"
+            : hasVal
+                ? "position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;border:1px solid var(--ll-accent-border);background:var(--ll-accent-soft);color:var(--ll-accent);cursor:pointer;flex:none;"
+                : "position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;border:1px solid var(--ll-border);background:var(--ll-surface);color:var(--ll-muted);cursor:pointer;flex:none;";
+        <span @onclick:stopPropagation="true">
+            <button type="button" tabindex="@(missing ? 0 : -1)" style="@btnStyle" title="@tip" aria-label="@tip" @onclick="@(() => OpenLineDetailsAsync(l))">
+                <MudIcon Icon="@icon" Style="font-size:14px;width:14px;height:14px;" />
+                @if (missing)
+                {
+                    <span style="position:absolute;top:-3px;right:-3px;width:7px;height:7px;border-radius:999px;background:#DC2626;border:1.5px solid #FFFFFF;" aria-hidden="true"></span>
+                }
+            </button>
+        </span>
+    };
+
+    RenderFragment AllocCell(DraftLine l) => __builder =>
+    {
+        @if (l.LineType == PurchaseLineType.Item)
+        {
+            <div style="display:flex;align-items:center;gap:5px">
+                @if (!string.IsNullOrWhiteSpace(l.LocationCode))
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ll-tag">@l.LocationCode</MudChip>
+                }
+                @if (l.ItemId.HasValue)
+                {
+                    @RenderDetailIconBtn(l, Icons.Material.Outlined.QrCode2)
+                }
+            </div>
+            @if (!string.IsNullOrWhiteSpace(l.SerialNo) || !string.IsNullOrWhiteSpace(l.LotNo))
+            {
+                var metaTxt = !string.IsNullOrWhiteSpace(l.SerialNo) ? $"SN: {l.SerialNo}" : $"Lot: {l.LotNo}";
+                <div class="ll-sub-meta" title="@metaTxt" style="margin-top:2px;font-family:var(--ll-font-mono);font-size:10.5px">
+                    @metaTxt
+                </div>
+            }
+        }
+        else if (l.LineType == PurchaseLineType.FixedAsset)
+        {
+            <div style="display:flex;align-items:center;gap:5px">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ll-tag">@(string.IsNullOrWhiteSpace(l.FaBookCode) ? "COMPANY" : l.FaBookCode)</MudChip>
+                @if (l.FixedAssetId.HasValue)
+                {
+                    @RenderDetailIconBtn(l, Icons.Material.Outlined.MenuBook)
+                }
+            </div>
+        }
+        else if (l.LineType == PurchaseLineType.ItemCharge && !string.IsNullOrWhiteSpace(l.ItemChargeCode))
+        {
+            var assignedCount = l.ChargeTargetEntryIds.Count + l.ChargeTargetDocLineNos.Count;
+            var tip = assignedCount == 0 ? L.T("Required: Assign inbound items for Item Charge") : $"{assignedCount} · {l.ChargeAllocationMethod}";
+            <span @onclick:stopPropagation="true">
+                <button type="button"
+                        tabindex="@(assignedCount == 0 ? 0 : -1)"
+                        class="ll-cmd-btn"
+                        title="@tip"
+                        style="@(assignedCount == 0 ? "position:relative;height:24px;padding:0 8px;font-size:11px;border-color:#D97706;color:#B45309;background:#FFFBEB;gap:4px" : "position:relative;height:24px;padding:0 8px;font-size:11px;border-color:var(--ll-accent-border);color:var(--ll-accent);background:var(--ll-accent-soft);gap:4px")"
+                        @onclick="@(() => OpenChargeAssignmentAsync(l))">
+                    <MudIcon Icon="@(assignedCount == 0 ? Icons.Material.Outlined.WarningAmber : Icons.Material.Outlined.AccountTree)" Style="font-size:13px;width:13px;height:13px;" />
+                    <span>@(assignedCount == 0 ? L.T("Assign (0)") : $"{assignedCount} · {l.ChargeAllocationMethod}")</span>
+                    @if (assignedCount == 0)
+                    {
+                        <span style="position:absolute;top:-3px;right:-3px;width:7px;height:7px;border-radius:999px;background:#DC2626;border:1.5px solid #FFFFFF;" aria-hidden="true"></span>
+                    }
+                </button>
+            </span>
+        }
+    };
+
+    RenderFragment AllocEdit(DraftLine l) => __builder =>
+    {
+        @if (l.LineType == PurchaseLineType.Item)
+        {
+            <div style="display:flex;align-items:center;gap:4px">
+                <div style="flex:1;min-width:0">
+                    <MudSelect T="string" @bind-Value="l.LocationCode" Placeholder="@L.T("Location")" Dense="true" Variant="Variant.Text" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive">
+                        @foreach (var loc in _locations)
+                        {
+                            <MudSelectItem T="string" Value="@loc.Code">@loc.Code</MudSelectItem>
+                        }
+                    </MudSelect>
+                </div>
+                @if (l.ItemId.HasValue)
+                {
+                    @RenderDetailIconBtn(l, Icons.Material.Outlined.QrCode2)
+                }
+            </div>
+        }
+        else if (l.LineType == PurchaseLineType.FixedAsset)
+        {
+            <div style="display:flex;align-items:center;gap:4px">
+                <div style="flex:1;min-width:0">
+                    <MudSelect T="string" @bind-Value="l.FaBookCode" Placeholder="@L.T("Book")" Dense="true" Variant="Variant.Text" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive">
+                        @if (_books.Count > 0)
+                        {
+                            @foreach (var b in _books)
+                            {
+                                <MudSelectItem T="string" Value="@b.Code">@b.Code</MudSelectItem>
+                            }
+                        }
+                        else
+                        {
+                            <MudSelectItem T="string" Value="@("COMPANY")">COMPANY</MudSelectItem>
+                        }
+                    </MudSelect>
+                </div>
+                @if (l.FixedAssetId.HasValue)
+                {
+                    @RenderDetailIconBtn(l, Icons.Material.Outlined.MenuBook)
+                }
+            </div>
+        }
+        else if (l.LineType == PurchaseLineType.ItemCharge && !string.IsNullOrWhiteSpace(l.ItemChargeCode))
+        {
+            @AllocCell(l)
+        }
+    };
+
+    RenderFragment VatCell(DraftLine l) => __builder =>
+    {
+        @if (!string.IsNullOrWhiteSpace(l.VatProdGroupCode))
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ll-tag">@l.VatProdGroupCode</MudChip>
+        }
+    };
+
+    RenderFragment VatEdit(DraftLine l) => __builder =>
+    {
+        <MudSelect T="string" @bind-Value="l.VatProdGroupCode" Placeholder="—" Clearable="true" Dense="true" Variant="Variant.Text" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive">
+            @foreach (var vp in _vatProdGroups)
+            {
+                <MudSelectItem T="string" Value="@vp.Code">@vp.Code</MudSelectItem>
+            }
+        </MudSelect>
+    };
+
+    RenderFragment DescCell(DraftLine l) => __builder => { <div class="ll-line-wrap">@l.Description</div> };
+    RenderFragment DescEdit(DraftLine l) => __builder =>
+    {
+        <MudTextField T="string" @bind-Value="l.Description" Variant="Variant.Text" Margin="Margin.Dense" Placeholder="@_description" />
+    };
+
+    RenderFragment QtyCell(DraftLine l) => __builder => { @(IsTyped(l) ? l.Quantity.ToString("N2") : "") };
+    RenderFragment QtyEdit(DraftLine l) => __builder =>
+    {
+        <MudNumericField T="decimal" @bind-Value="l.Quantity" Min="0" HideSpinButtons="true" Immediate="true" Variant="Variant.Text" Margin="Margin.Dense" Class="ll-qty-field ll-clear-default" />
+    };
+
+    RenderFragment CostCell(DraftLine l) => __builder => { @(IsTyped(l) && l.UnitCost != 0m ? l.UnitCost.ToString("N2") : "") };
+    RenderFragment CostEdit(DraftLine l) => __builder =>
+    {
+        <MudNumericField T="decimal" @bind-Value="l.UnitCost" Min="0" HideSpinButtons="true" Immediate="true" Variant="Variant.Text" Margin="Margin.Dense" Class="ll-clear-default" />
+    };
+
+    RenderFragment AmountCell(DraftLine l) => __builder =>
+    {
+        var amt = Math.Round(l.Quantity * l.UnitCost, 2);
+        @(IsTyped(l) && amt != 0m ? amt.ToString("N2") : "")
+    };
+
+    RenderFragment ActionCell(DraftLine l) => __builder =>
+    {
+        @if (IsTyped(l))
+        {
+            <span @onclick:stopPropagation="true">
+                <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small"
+                               tabindex="-1"
+                               OnClick="@(() => RemoveLine(l))" title="@L.T("Remove line")" />
+            </span>
+        }
+    };
+
+    sealed record LandedImpactRow(string ItemNo, string SourceLabel, decimal DirectUnit, decimal ChargeUnit, decimal LandedUnit);
+
+    void OnVendorChanged(int vendorId)
+    {
+        _vendorId = vendorId;
+        var v = _vendors.FirstOrDefault(x => x.Id == vendorId);
+        if (v != null)
+        {
+            _dueDate ??= _postingDate.AddDays(v.PaymentTermsDays > 0 ? v.PaymentTermsDays : 30);
+            _pricesIncludeTax = v.PricesIncludingVat;
+        }
+    }
+
+    async Task OpenLineDetailsAsync(DraftLine line)
+    {
+        var idx = _lines.IndexOf(line) + 1;
+        var parameters = new DialogParameters<PurchaseLineDetailsDialog>
+        {
+            { x => x.LineIndex, idx },
+            { x => x.LineType, line.LineType },
+            { x => x.TargetSummary, TargetText(line) },
+            { x => x.Quantity, line.Quantity },
+            { x => x.UnitCost, line.UnitCost },
+            { x => x.VatProdGroupCode, line.VatProdGroupCode },
+            { x => x.LotNo, line.LotNo },
+            { x => x.SerialNo, line.SerialNo },
+            { x => x.FaBookCode, line.FaBookCode },
+            { x => x.VatProdGroups, _vatProdGroups },
+            { x => x.Books, _books }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true
+        };
+        var dlg = await Dialogs.ShowAsync<PurchaseLineDetailsDialog>(L.T("Line Details"), parameters, options);
+        var res = await dlg.Result;
+        if (res is { Canceled: false, Data: PurchaseLineDetailsDialog.Result updated })
+        {
+            line.VatProdGroupCode = updated.VatProdGroupCode;
+            line.LotNo = updated.LotNo;
+            line.SerialNo = updated.SerialNo;
+            line.FaBookCode = updated.FaBookCode;
+            StateHasChanged();
+            if (_docLines != null) await _docLines.FocusRowAsync(_lines.IndexOf(line), 6);
+        }
+    }
+
+    List<LandedImpactRow> ComputeLandedCostImpact()
+    {
+        var chargeLines = _lines.Where(l => l.LineType == PurchaseLineType.ItemCharge
+            && !string.IsNullOrWhiteSpace(l.ItemChargeCode)
+            && l.Quantity > 0m && l.UnitCost != 0m
+            && (l.ChargeTargetDocLineNos.Count > 0 || l.ChargeTargetEntryIds.Count > 0)).ToList();
+        if (chargeLines.Count == 0) return [];
+
+        var validLines = _lines.Where(l => l.Quantity > 0 && (
+                (l.LineType == PurchaseLineType.GlAccount && l.GlAccountId.HasValue)
+                || (l.LineType == PurchaseLineType.Item && l.ItemId.HasValue)
+                || (l.LineType == PurchaseLineType.FixedAsset && l.FixedAssetId.HasValue)
+                || (l.LineType == PurchaseLineType.ItemCharge && !string.IsNullOrWhiteSpace(l.ItemChargeCode))))
+            .ToList();
+
+        var docTargets = new Dictionary<int, (string ItemNo, decimal Qty, decimal DirectTotal)>();
+        int seq = 10;
+        foreach (var vl in validLines)
+        {
+            if (vl.LineType == PurchaseLineType.Item && vl.ItemId.HasValue)
+            {
+                var it = _items.FirstOrDefault(i => i.Id == vl.ItemId.Value);
+                docTargets[seq] = (it?.ItemNo ?? $"Item #{vl.ItemId}", vl.Quantity, Math.Round(vl.Quantity * vl.UnitCost, 2, MidpointRounding.ToEven));
+            }
+            seq += 10;
+        }
+        var ileMap = _inboundEntries.ToDictionary(e => e.Id);
+        var itemMap = _items.ToDictionary(i => i.Id);
+        var acc = new Dictionary<string, (string ItemNo, string Source, decimal Qty, decimal DirectTotal, decimal ChargeTotal)>();
+
+        foreach (var ch in chargeLines)
+        {
+            var amount = Math.Round(ch.Quantity * ch.UnitCost, 2, MidpointRounding.ToEven);
+            var targets = new List<(string Key, string ItemNo, string Source, decimal Qty, decimal DirectTotal)>();
+            foreach (var lnNo in ch.ChargeTargetDocLineNos)
+            {
+                if (docTargets.TryGetValue(lnNo, out var dt))
+                    targets.Add(($"L:{lnNo}", dt.ItemNo, $"Line {lnNo}", dt.Qty, dt.DirectTotal));
+            }
+            foreach (var eid in ch.ChargeTargetEntryIds)
+            {
+                if (ileMap.TryGetValue(eid, out var e))
+                {
+                    var no = itemMap.TryGetValue(e.ItemId, out var it) ? it.ItemNo : $"Item #{e.ItemId}";
+                    targets.Add(($"E:{eid}", no, $"#{e.EntryNo}", e.Quantity, Math.Round(e.Quantity * e.UnitCost, 2, MidpointRounding.ToEven)));
+                }
+            }
+            if (targets.Count == 0) continue;
+
+            var weights = targets.Select(t => ch.ChargeAllocationMethod switch
+            {
+                LandedCostAllocationMethod.Amount => Math.Abs(t.DirectTotal),
+                LandedCostAllocationMethod.Quantity => Math.Abs(t.Qty),
+                _ => 1m
+            }).ToArray();
+            var sumW = weights.Sum();
+            if (sumW <= 0m) { for (int i = 0; i < weights.Length; i++) weights[i] = 1m; sumW = weights.Length; }
+
+            decimal assigned = 0m;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var share = i == targets.Count - 1
+                    ? Math.Round(amount - assigned, 2, MidpointRounding.ToEven)
+                    : Math.Round(amount * weights[i] / sumW, 2, MidpointRounding.ToEven);
+                assigned += share;
+                var t = targets[i];
+                if (acc.TryGetValue(t.Key, out var cur))
+                    acc[t.Key] = cur with { ChargeTotal = cur.ChargeTotal + share };
+                else
+                    acc[t.Key] = (t.ItemNo, t.Source, t.Qty, t.DirectTotal, share);
+            }
+        }
+
+        return acc.Values.Select(x =>
+        {
+            var q = x.Qty > 0m ? x.Qty : 1m;
+            var dUnit = Math.Round(x.DirectTotal / q, 2, MidpointRounding.ToEven);
+            var cUnit = Math.Round(x.ChargeTotal / q, 2, MidpointRounding.ToEven);
+            return new LandedImpactRow(x.ItemNo, x.Source, dUnit, cUnit, dUnit + cUnit);
+        }).ToList();
+    }
+
+    void RemoveLine(DraftLine line)
+    {
+        _lines.Remove(line);
+        if (_lines.Count == 0) _lines.Add(NewLine(null));
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        _company = await Foundation.GetCompanyInfoAsync(Session.Caller);
+        _vendors = await PurchSvc.ListVendorsAsync(Session.Caller);
+        _accounts = (await AccountSvc.ListAccountsAsync(Session.Caller)).Where(a => a.AccountType == AccountType.Posting).ToList();
+        _items = await InvSvc.ListItemsAsync(Session.Caller);
+        _assets = await AssetsSvc.ListAssetsAsync(Session.Caller);
+        _books = await AssetsSvc.ListBooksAsync(Session.Caller);
+        _vatProdGroups = await TaxSvc.ListProdGroupsAsync(Session.Caller);
+        _locations = await InvSvc.ListLocationsAsync(Session.Caller);
+        _chargeTypes = await InvCatalogSvc.ListChargeTypesAsync(Session.Caller);
+        _inboundEntries = (await InvSvc.ListEntriesAsync(Session.Caller))
+            .Where(e => e.Quantity > 0m && !e.Reversed)
+            .OrderByDescending(e => e.PostingDate)
+            .ThenByDescending(e => e.EntryNo)
+            .ToList();
+
+        if (Id.HasValue && Id.Value > 0)
+        {
+            _doc = await PurchSvc.GetDocumentAsync(Session.Caller, Id.Value);
+            _docType = _doc.DocumentType;
+            _vendorId = _doc.VendorId;
+            _postingDate = _doc.PostingDate;
+            _documentDate = _doc.DocumentDate;
+            _dueDate = _doc.DueDate;
+            _pricesIncludeTax = _doc.PricesIncludeTax;
+            _vendorInvNo = _doc.VendorInvoiceNo;
+            _description = _doc.Description;
+            _lines = _doc.Lines.OrderBy(l => l.LineNo).Select(l => new DraftLine
+            {
+                LineType = l.LineType,
+                GlAccountId = l.GlAccountId,
+                ItemId = l.ItemId,
+                FixedAssetId = l.FixedAssetId,
+                LocationCode = l.LocationCode,
+                LotNo = l.LotNo,
+                SerialNo = l.SerialNo,
+                FaBookCode = string.IsNullOrWhiteSpace(l.FaBookCode) ? "COMPANY" : l.FaBookCode,
+                VatProdGroupCode = l.VatProdGroupCode,
+                ItemChargeCode = string.IsNullOrWhiteSpace(l.ItemChargeCode) ? "FREIGHT" : l.ItemChargeCode,
+                ChargeAllocationMethod = l.ChargeAllocationMethod,
+                ChargeTargetEntryIds = ParseEntryIds(l.ChargeTargetEntryIdsJson),
+                ChargeTargetDocLineNos = ParseEntryIds(l.ChargeTargetDocLineNosJson),
+                ChargeRunAdjustCost = l.ChargeRunAdjustCost,
+                Description = l.Description,
+                Quantity = l.Quantity,
+                QuantityReceived = l.QuantityReceived,
+                QuantityInvoiced = l.QuantityInvoiced,
+                UnitCost = l.UnitCost
+            }).Append(NewLine(null)).ToList();
+        }
+        else
+        {
+            _doc = null;
+            if (!string.IsNullOrWhiteSpace(InitialType) && Enum.TryParse<PurchaseDocType>(InitialType, true, out var parsedType))
+                _docType = parsedType;
+            if (_vendorId == 0 && _vendors.Count > 0)
+                OnVendorChanged(_vendors[0].Id);
+            _lines = [NewLine(null)];
+        }
+        _loading = false;
+    }
+
+    static List<int> ParseEntryIds(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try { return JsonSerializer.Deserialize<List<int>>(json) ?? []; }
+        catch { return []; }
+    }
+
+    string FormatEntryRefs(List<int> entryIds)
+    {
+        var map = _inboundEntries.ToDictionary(e => e.Id, e => e.EntryNo);
+        return string.Join(", ", entryIds.Select(id => map.TryGetValue(id, out var no) ? $"#{no}" : $"ID:{id}"));
+    }
+
+    async Task OpenChargeAssignmentAsync(DraftLine line)
+    {
+        var ccy = _vendors.FirstOrDefault(v => v.Id == _vendorId)?.CurrencyCode;
+        if (string.IsNullOrWhiteSpace(ccy)) ccy = Session.Caller?.BaseCurrency ?? "USD";
+
+        var currentDocLines = new List<ItemChargeAssignmentDialog.CurrentDocItemLine>();
+        if (_docType == PurchaseDocType.Invoice)
+        {
+            var validLines = _lines.Where(l => l.Quantity > 0 && (
+                    (l.LineType == PurchaseLineType.GlAccount && l.GlAccountId.HasValue)
+                    || (l.LineType == PurchaseLineType.Item && l.ItemId.HasValue)
+                    || (l.LineType == PurchaseLineType.FixedAsset && l.FixedAssetId.HasValue)
+                    || (l.LineType == PurchaseLineType.ItemCharge && !string.IsNullOrWhiteSpace(l.ItemChargeCode))))
+                .ToList();
+            int seqLineNo = 10;
+            foreach (var vl in validLines)
+            {
+                if (vl.LineType == PurchaseLineType.Item && vl.ItemId.HasValue)
+                {
+                    var it = _items.FirstOrDefault(i => i.Id == vl.ItemId.Value);
+                    if (it == null || it.Type == ItemType.Inventory)
+                    {
+                        var loc = string.IsNullOrWhiteSpace(vl.LocationCode) ? (_locations.FirstOrDefault()?.Code ?? "") : vl.LocationCode;
+                        currentDocLines.Add(new ItemChargeAssignmentDialog.CurrentDocItemLine(
+                            seqLineNo,
+                            vl.ItemId.Value,
+                            it?.ItemNo ?? $"Item #{vl.ItemId.Value}",
+                            string.IsNullOrWhiteSpace(vl.Description) ? (it?.Description ?? "") : vl.Description,
+                            loc,
+                            vl.Quantity,
+                            vl.UnitCost));
+                    }
+                }
+                seqLineNo += 10;
+            }
+        }
+
+        var parameters = new DialogParameters<ItemChargeAssignmentDialog>
+        {
+            { x => x.ChargeCode, line.ItemChargeCode },
+            { x => x.ChargeDescription, line.Description },
+            { x => x.ChargeAmount, Math.Round(line.Quantity * line.UnitCost, 2, MidpointRounding.ToEven) },
+            { x => x.CurrencyCode, ccy },
+            { x => x.AllocationMethod, line.ChargeAllocationMethod },
+            { x => x.RunAdjustCost, line.ChargeRunAdjustCost },
+            { x => x.SelectedEntryIds, line.ChargeTargetEntryIds.ToList() },
+            { x => x.SelectedDocLineNos, line.ChargeTargetDocLineNos.ToList() },
+            { x => x.CurrentDocLines, currentDocLines },
+            { x => x.InboundEntries, _inboundEntries },
+            { x => x.Items, _items }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.ExtraLarge,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true
+        };
+        var dlg = await Dialogs.ShowAsync<ItemChargeAssignmentDialog>(L.T("Item Charge Assignment"), parameters, options);
+        var res = await dlg.Result;
+        if (res is { Canceled: false, Data: ItemChargeAssignmentDialog.Result assigned })
+        {
+            line.ChargeAllocationMethod = assigned.Method;
+            line.ChargeRunAdjustCost = assigned.RunAdjustCost;
+            line.ChargeTargetEntryIds = assigned.EntryIds;
+            line.ChargeTargetDocLineNos = assigned.DocLineNos;
+            StateHasChanged();
+            if (_docLines != null) await _docLines.FocusRowAsync(_lines.IndexOf(line), 6);
+        }
+    }
+
+    CreatePurchaseDocumentRequest BuildRequest() => new(
+        _docType,
+        _vendorId,
+        _postingDate,
+        _lines.Where(l => l.Quantity > 0 && (
+                (l.LineType == PurchaseLineType.GlAccount && l.GlAccountId.HasValue)
+                || (l.LineType == PurchaseLineType.Item && l.ItemId.HasValue)
+                || (l.LineType == PurchaseLineType.FixedAsset && l.FixedAssetId.HasValue)
+                || (l.LineType == PurchaseLineType.ItemCharge && !string.IsNullOrWhiteSpace(l.ItemChargeCode))))
+            .Select(l => new PurchaseLineInput(
+                l.LineType,
+                l.Quantity,
+                l.UnitCost,
+                l.LineType == PurchaseLineType.GlAccount ? l.GlAccountId : null,
+                l.LineType == PurchaseLineType.Item ? l.ItemId : null,
+                l.LineType == PurchaseLineType.FixedAsset ? l.FixedAssetId : null,
+                LocationCode: l.LineType == PurchaseLineType.Item ? (string.IsNullOrWhiteSpace(l.LocationCode) ? (_locations.FirstOrDefault()?.Code ?? "") : l.LocationCode) : "",
+                Description: l.Description,
+                VatProdGroupCode: l.VatProdGroupCode ?? "",
+                LotNo: l.LineType == PurchaseLineType.Item ? (l.LotNo ?? "") : "",
+                SerialNo: l.LineType == PurchaseLineType.Item ? (l.SerialNo ?? "") : "",
+                FaBookCode: l.LineType == PurchaseLineType.FixedAsset ? (string.IsNullOrWhiteSpace(l.FaBookCode) ? "COMPANY" : l.FaBookCode) : "COMPANY",
+                ItemChargeCode: l.LineType == PurchaseLineType.ItemCharge ? l.ItemChargeCode : null,
+                ChargeAllocationMethod: l.ChargeAllocationMethod,
+                ChargeTargetEntryIds: l.LineType == PurchaseLineType.ItemCharge ? l.ChargeTargetEntryIds : null,
+                ChargeRunAdjustCost: l.ChargeRunAdjustCost,
+                ChargeTargetDocLineNos: l.LineType == PurchaseLineType.ItemCharge ? l.ChargeTargetDocLineNos : null))
+            .ToList(),
+        PricesIncludeTax: _pricesIncludeTax,
+        Description: _description,
+        VendorInvoiceNo: _vendorInvNo,
+        DocumentDate: _documentDate,
+        DueDate: _dueDate);
+
+    async Task<PurchaseDocument?> PersistDraftAsync()
+    {
+        if (Session.Caller == null) return null;
+        if (_doc != null)
+            await PurchSvc.DeleteDraftDocumentAsync(Session.Caller, _doc.Id);
+        var created = await PurchSvc.CreateDocumentAsync(Session.Caller, BuildRequest());
+        _doc = created;
+        return created;
+    }
+
+    async Task SaveDraftAsync()
+    {
+        _busy = true;
+        try
+        {
+            var saved = await PersistDraftAsync();
+            if (saved != null)
+            {
+                Snackbar.Add($"Saved draft {saved.DocumentNo}.", Severity.Success);
+                Nav.NavigateTo($"/trade/purchases/documents/{saved.Id}");
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task SaveAndPostAsync()
+    {
+        if (Session.Caller == null) return;
+        foreach (var l in TypedLines())
+        {
+            var (_, missing, tip) = GetTrackingStatus(l);
+            if (missing)
+            {
+                Snackbar.Add($"{TargetText(l)}: {tip}", Severity.Warning);
+                return;
+            }
+        }
+        var unassigned = _lines.FirstOrDefault(l => l.LineType == PurchaseLineType.ItemCharge && !string.IsNullOrWhiteSpace(l.ItemChargeCode) && l.Quantity > 0 && l.ChargeTargetEntryIds.Count == 0 && l.ChargeTargetDocLineNos.Count == 0);
+        if (unassigned != null)
+        {
+            Snackbar.Add(L.T("Assign inbound item ledger entries for Charge (Item) '{0}' before posting.", unassigned.ItemChargeCode), Severity.Warning);
+            return;
+        }
+        PurchaseDocument? saved;
+        PostedBatchResult preview;
+        _busy = true;
+        try
+        {
+            saved = await PersistDraftAsync();
+            if (saved == null) return;
+            preview = await PurchSvc.PreviewPostDocumentAsync(Session.Caller, saved.Id);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }
+        finally { _busy = false; }
+
+        var acctMap = _accounts.ToDictionary(a => a.Id);
+        var audit = FindEntriesPreviewMapper.FromBatch(
+            preview, acctMap, Session.Caller.BaseCurrency, "Preview",
+            saved.DocumentNo, saved.PostingDate, "PURCH");
+        var parameters = new DialogParameters<FindEntriesDialog>
+        {
+            { x => x.PreviewResult, audit },
+            { x => x.DialogTitle, L.T("Posting Preview") },
+            { x => x.ModeBadgeText, L.T("Preview") },
+            { x => x.ModeBadgeClass, "st-info" },
+            { x => x.ConfirmButtonText, L.T("Confirm & Post") },
+            { x => x.ConfirmDanger, false }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.ExtraLarge,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true
+        };
+        var dialogRef = await Dialogs.ShowAsync<FindEntriesDialog>(L.T("Posting Preview"), parameters, options);
+        var dialogResult = await dialogRef.Result;
+        if (dialogResult is { Canceled: false })
+        {
+            _busy = true;
+            try
+            {
+                _doc = await PurchSvc.PostDocumentAsync(Session.Caller, saved.Id);
+                _inboundEntries = (await InvSvc.ListEntriesAsync(Session.Caller))
+                    .Where(e => e.Quantity > 0m && !e.Reversed)
+                    .OrderByDescending(e => e.PostingDate)
+                    .ThenByDescending(e => e.EntryNo)
+                    .ToList();
+                Snackbar.Add($"Posted {_doc.DocumentNo}.", Severity.Success);
+                Nav.NavigateTo($"/trade/purchases/documents/{_doc.Id}");
+            }
+            catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+            finally { _busy = false; }
+        }
+    }
+
+    async Task DeleteDraftAsync()
+    {
+        if (Session.Caller == null || _doc == null) return;
+        _busy = true;
+        try
+        {
+            await PurchSvc.DeleteDraftDocumentAsync(Session.Caller, _doc.Id);
+            Snackbar.Add("Draft deleted.", Severity.Info);
+            Nav.NavigateTo(BackHref);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task ReverseAsync(bool negative)
+    {
+        if (Session.Caller == null || _doc == null) return;
+        var req = new ReversePurchaseDocumentRequest(NegativeReversal: negative);
+        PostedBatchResult preview;
+        _busy = true;
+        try
+        {
+            preview = await PurchSvc.PreviewReverseDocumentAsync(Session.Caller, _doc.Id, req);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }
+        finally { _busy = false; }
+
+        var statusLabel = negative ? "Void" : "Reversal";
+        var title = negative
+            ? L.T("Void Preview — Negative Red-Storno")
+            : L.T("Reverse Preview — Opposite-Side Positive");
+        var confirmText = negative ? L.T("Confirm Void") : L.T("Confirm Reversal");
+
+        var acctMap = _accounts.ToDictionary(a => a.Id);
+        var audit = FindEntriesPreviewMapper.FromBatch(
+            preview, acctMap, Session.Caller.BaseCurrency, statusLabel,
+            _doc.DocumentNo, _doc.PostingDate, "PURCH");
+        var parameters = new DialogParameters<FindEntriesDialog>
+        {
+            { x => x.PreviewResult, audit },
+            { x => x.DialogTitle, title },
+            { x => x.ModeBadgeText, statusLabel },
+            { x => x.ModeBadgeClass, "st-reversed" },
+            { x => x.ConfirmButtonText, confirmText },
+            { x => x.ConfirmDanger, negative }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.ExtraLarge,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true
+        };
+        var dialogRef = await Dialogs.ShowAsync<FindEntriesDialog>(title, parameters, options);
+        var dialogResult = await dialogRef.Result;
+        if (dialogResult is { Canceled: false })
+        {
+            _busy = true;
+            try
+            {
+                _doc = await PurchSvc.ReverseDocumentAsync(Session.Caller, _doc.Id, req);
+                Snackbar.Add($"{(negative ? "Voided" : "Reversed")} {_doc.DocumentNo}.", Severity.Success);
+            }
+            catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+            finally { _busy = false; }
+        }
+    }
+}

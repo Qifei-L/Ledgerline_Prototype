@@ -1,0 +1,189 @@
+@* Master Data Card Shell (Locked Template #4):
+   BC-style flat zero-card Master Data Card with default Read-Only audit mode + instant Edit/Save/Cancel toggle,
+   Scheme A status badge, restrained left-aligned ActionBar, FastTabs on the left, and collapsible FactBox pane on the right. *@
+
+<div class="ll-cmdbar">
+    @if (!string.IsNullOrEmpty(BackHref))
+    {
+        <a href="@BackHref" class="ll-cmd-back" title="@L.T("Back")" aria-label="@L.T("Back")">
+            <MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" />
+        </a>
+    }
+    <span class="ll-cmd-title">@Title</span>
+    @if (!IsMissingRecord && !string.IsNullOrEmpty(StatusLabel))
+    {
+        <span class="ll-count-tag @StatusClass ll-mc-status-tag">@StatusLabel</span>
+    }
+    else if (IsMissingRecord)
+    {
+        <span class="ll-count-tag st-reversed ll-mc-status-tag">@L.T("Not Found")</span>
+    }
+
+    <span class="ll-cmd-divider" aria-hidden="true"></span>
+    <div class="ll-cmd-actions">
+        @if (IsMissingRecord)
+        {
+            @if (!string.IsNullOrEmpty(BackHref))
+            {
+                <a href="@BackHref" class="ll-cmd-btn ll-cmd-primary">
+                    <MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Back to List")</span>
+                </a>
+            }
+        }
+        else if (IsEditing)
+        {
+            @if (OnSave.HasDelegate)
+            {
+                <button type="button" class="ll-cmd-btn ll-cmd-primary" disabled="@Saving" @onclick="OnSave">
+                    <MudIcon Icon="@Icons.Material.Outlined.Check" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@(Saving ? L.T("Saving…") : L.T("Save"))</span>
+                </button>
+            }
+            @if (OnCancelEdit.HasDelegate && !IsNew)
+            {
+                <button type="button" class="ll-cmd-btn" disabled="@Saving" @onclick="OnCancelEdit">
+                    <MudIcon Icon="@Icons.Material.Outlined.Close" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Cancel")</span>
+                </button>
+            }
+        }
+        else
+        {
+            @if (AllowEdit && OnStartEdit.HasDelegate)
+            {
+                <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="OnStartEdit">
+                    <MudIcon Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Edit")</span>
+                </button>
+            }
+            @ExtraActions
+        }
+    </div>
+
+    <div class="ll-cmd-right">
+        @if (!IsNew && ShowFactBoxToggle)
+        {
+            <button type="button"
+                    class="ll-cmd-btn ll-cmd-icon-btn @(_showFactBox ? "ll-cmd-active" : "")"
+                    title="@(_showFactBox ? L.T("Hide FactBox") : L.T("Show FactBox"))"
+                    aria-label="@(_showFactBox ? L.T("Hide FactBox") : L.T("Show FactBox"))"
+                    @onclick="@(() => _showFactBox = !_showFactBox)">
+                <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" />
+            </button>
+        }
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage) && !IsMissingRecord)
+{
+    <div class="ll-mc-banner-wrap">
+        <StatusPanel Variant="error" Compact="true" Title="@L.T("Operation Error")" Description="@ErrorMessage" />
+    </div>
+}
+
+@if (IsMissingRecord)
+{
+    <div class="ll-notfound-stage">
+        <StatusPanel Variant="notfound"
+                     Code="404"
+                     Title="@(string.IsNullOrWhiteSpace(NotFoundTitle) ? L.T("Record Not Found") : NotFoundTitle)"
+                     Description="@(string.IsNullOrWhiteSpace(NotFoundDescription) ? L.T("This master record does not exist in the active book or may have been removed.") : NotFoundDescription)"
+                     PrimaryText="@L.T("Return to List")"
+                     PrimaryHref="@(string.IsNullOrWhiteSpace(BackHref) ? "/" : BackHref)"
+                     SecondaryText="@L.T("Open Site Map")"
+                     SecondaryHref="/sitemap" />
+    </div>
+}
+else
+{
+<div class="@(HasVisibleFactBox ? "ll-cardpage ll-mc-page" : "ll-cardpage ll-mc-page nofb")">
+    <div class="ll-cardmain">
+        <MudExpansionPanels MultiExpansion="true" Elevation="0" Outlined="true" Class="ll-ft-panels ll-mc-panels">
+            @ChildContent
+        </MudExpansionPanels>
+    </div>
+
+    @if (HasVisibleFactBox)
+    {
+        <aside class="ll-fbpane">
+            @FactBoxContent
+
+            @if (!string.IsNullOrWhiteSpace(CreatedBy) || CreatedAt.HasValue || UpdatedAt.HasValue)
+            {
+                <section class="ll-fb ll-fb-audit-card">
+                    <div class="ll-fb-audit-title">
+                        @L.T("Record Audit")
+                    </div>
+                    <div class="ll-fb-audit-grid">
+                        @if (!string.IsNullOrWhiteSpace(CreatedBy))
+                        {
+                            <span class="ll-fb-audit-lbl">@L.T("Created By")</span>
+                            <span class="ll-fb-audit-val">@CreatedBy</span>
+                        }
+                        @if (CreatedAt.HasValue)
+                        {
+                            <span class="ll-fb-audit-lbl">@L.T("Created")</span>
+                            <span class="ll-fb-audit-mono">@CreatedAt.Value.ToString("yyyy-MM-dd HH:mm")</span>
+                        }
+                        @if (UpdatedAt.HasValue)
+                        {
+                            <span class="ll-fb-audit-lbl">@L.T("Updated")</span>
+                            <span class="ll-fb-audit-mono">@UpdatedAt.Value.ToString("yyyy-MM-dd HH:mm")</span>
+                        }
+                        @if (Version > 0)
+                        {
+                            <span class="ll-fb-audit-lbl">@L.T("Version")</span>
+                            <span class="ll-fb-audit-mono">v@(Version)</span>
+                        }
+                    </div>
+                </section>
+            }
+
+            @if (!IsNew && RecordSystemId != Guid.Empty && !string.IsNullOrWhiteSpace(EntityType))
+            {
+                <RecordAccessoriesPanel EntityType="@EntityType" RecordSystemId="@RecordSystemId" Compact="true" ReadOnly="@(!AllowEdit)" />
+            }
+        </aside>
+    }
+</div>
+}
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? BackHref { get; set; }
+    [Parameter] public string? StatusLabel { get; set; }
+    [Parameter] public string StatusClass { get; set; } = "st-posted";
+    [Parameter] public bool IsNew { get; set; }
+    [Parameter] public bool NotFound { get; set; }
+    [Parameter] public string? NotFoundTitle { get; set; }
+    [Parameter] public string? NotFoundDescription { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+    bool IsMissingRecord => NotFound || (!IsNew && RecordSystemId == Guid.Empty);
+    [Parameter] public bool IsEditing { get; set; }
+    [Parameter] public bool AllowEdit { get; set; } = true;
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public bool ShowFactBoxToggle { get; set; } = true;
+
+    [Parameter] public string? EntityType { get; set; }
+    [Parameter] public Guid RecordSystemId { get; set; }
+    [Parameter] public string? CreatedBy { get; set; }
+    [Parameter] public DateTimeOffset? CreatedAt { get; set; }
+    [Parameter] public DateTimeOffset? UpdatedAt { get; set; }
+    [Parameter] public int Version { get; set; }
+
+    [Parameter] public EventCallback OnStartEdit { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnCancelEdit { get; set; }
+
+    [Parameter] public RenderFragment? ExtraActions { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? FactBoxContent { get; set; }
+
+    bool _showFactBox = true;
+
+    bool HasVisibleFactBox =>
+        !IsNew
+        && _showFactBox
+        && (FactBoxContent != null || RecordSystemId != Guid.Empty || CreatedAt.HasValue);
+}

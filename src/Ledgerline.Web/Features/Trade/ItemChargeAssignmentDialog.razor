@@ -1,0 +1,311 @@
+@using Ledgerline.Modules.Inventory
+
+<MudDialog Class="ll-lookup-dlg" ContentClass="pa-0">
+    <TitleContent>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#F6F7F8;border-bottom:1px solid var(--ll-border)">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+                <MudIcon Icon="@Icons.Material.Outlined.CallSplit" Size="Size.Small" Style="color:var(--ll-accent)" />
+                <span style="font-size:var(--ll-fs-md);font-weight:700;color:var(--ll-text)">@L.T("Item Charge Assignment")</span>
+                <span class="ll-count-tag st-info" style="font-family:var(--ll-font-mono)">@(string.IsNullOrWhiteSpace(ChargeCode) ? "CHARGE" : ChargeCode)</span>
+                <span style="font-size:var(--ll-fs-sm);color:var(--ll-text-muted);font-family:var(--ll-font-mono)">@CurrencyCode @ChargeAmount.ToString("N2")</span>
+            </div>
+            <button type="button" class="ll-cmd-btn ll-cmd-icon-btn" style="height:26px;width:26px" @onclick="Cancel" aria-label="@L.T("Close")">
+                <MudIcon Icon="@Icons.Material.Outlined.Close" Size="Size.Small" />
+            </button>
+        </div>
+    </TitleContent>
+
+    <DialogContent>
+        <div style="padding:14px 18px;display:flex;flex-direction:column;gap:12px">
+            @* Top Allocation Controls *@
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;background:#FAFAFA;border:1px solid var(--ll-border)">
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+                    <div style="display:flex;align-items:center;gap:6px">
+                        <span style="font-size:var(--ll-fs-xs);font-weight:600;color:var(--ll-text-muted);text-transform:uppercase">@L.T("Method")</span>
+                        <select @bind="_method" class="ll-ed-sel" style="width:150px">
+                            <option value="@LandedCostAllocationMethod.Amount">@L.T("By Amount")</option>
+                            <option value="@LandedCostAllocationMethod.Quantity">@L.T("By Quantity")</option>
+                            <option value="@LandedCostAllocationMethod.Equal">@L.T("Equally")</option>
+                        </select>
+                    </div>
+                    <label style="display:flex;align-items:center;gap:6px;font-size:var(--ll-fs-xs);color:var(--ll-text);cursor:pointer">
+                        <input type="checkbox" @bind="_runAdjustCost" />
+                        <span>@L.T("Auto-adjust COGS for sold items")</span>
+                    </label>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <input type="text" @bind="_search" @bind:event="oninput" placeholder="@L.T("Filter by doc #, item, location...")" class="ll-ed-inp" style="width:220px" />
+                    <button type="button" class="ll-cmd-btn" @onclick="SelectAllFiltered">@L.T("Select All")</button>
+                    <button type="button" class="ll-cmd-btn" @onclick="ClearSelection">@L.T("Clear")</button>
+                </div>
+            </div>
+
+            @* Current-Invoice Item Lines + Posted Inbound Entries Table with Live Allocation Preview *@
+            <div class="ll-doc-xscroll" style="max-height:380px;overflow-y:auto;border:1px solid var(--ll-border)">
+                @if (FilteredDocLines.Count == 0 && FilteredEntries.Count == 0)
+                {
+                    <div style="padding:28px;text-align:center;color:var(--ll-text-muted);font-size:var(--ll-fs-sm)">
+                        @L.T("No assignable item lines or posted inbound item ledger entries found. Add an Item line to this invoice or post a purchase receipt first.")
+                    </div>
+                }
+                else
+                {
+                    var preview = ComputePreview();
+                    <table class="ll-doc-tbl">
+                        <thead>
+                            <tr class="ll-ed-thead-tr">
+                                <th class="ll-ed-th-w40" style="text-align:center">✓</th>
+                                <th class="ll-doc-th">Source</th>
+                                <th class="ll-doc-th">Date</th>
+                                <th class="ll-doc-th">Document / Line</th>
+                                <th class="ll-doc-th">Item</th>
+                                <th class="ll-doc-th">Location</th>
+                                <th class="ll-doc-th-r">Qty</th>
+                                <th class="ll-doc-th-r">Current Cost</th>
+                                <th class="ll-doc-th-r">Allocated (@CurrencyCode)</th>
+                                <th class="ll-doc-th-r">New Unit Cost</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var dl in FilteredDocLines)
+                            {
+                                var key = $"L:{dl.LineNo}";
+                                var isSel = _selectedDocLines.Contains(dl.LineNo);
+                                var hasAlloc = preview.TryGetValue(key, out var alloc);
+                                var curTotal = Math.Round(dl.Quantity * dl.UnitCost, 2, MidpointRounding.ToEven);
+                                var newUnit = hasAlloc && dl.Quantity > 0m
+                                    ? Math.Round((curTotal + alloc) / dl.Quantity, 2, MidpointRounding.ToEven)
+                                    : dl.UnitCost;
+                                <tr class="ll-ed-tr" style="@(isSel ? "background:#F0F7FF;cursor:pointer" : "cursor:pointer")" @onclick="@(() => ToggleDocLine(dl.LineNo))">
+                                    <td class="ll-ed-td-c">
+                                        <input type="checkbox" checked="@isSel" @onclick:stopPropagation="true" @onchange="@(() => ToggleDocLine(dl.LineNo))" />
+                                    </td>
+                                    <td class="ll-doc-td-nowrap">
+                                        <span class="ll-count-tag st-info" style="font-family:var(--ll-font-mono)">THIS DOC</span>
+                                    </td>
+                                    <td class="ll-doc-td-muted">Current</td>
+                                    <td class="ll-doc-td-nowrap" style="font-family:var(--ll-font-mono)">Line @dl.LineNo</td>
+                                    <td class="ll-doc-td-nowrap">
+                                        <span style="font-family:var(--ll-font-mono);font-weight:600">@dl.ItemNo</span>
+                                        @if (!string.IsNullOrWhiteSpace(dl.Description))
+                                        {
+                                            <span class="ll-doc-acct-lbl">@dl.Description</span>
+                                        }
+                                    </td>
+                                    <td class="ll-doc-td-nowrap">@dl.LocationCode</td>
+                                    <td class="ll-doc-td-num">@dl.Quantity.ToString("N2")</td>
+                                    <td class="ll-doc-td-num">@curTotal.ToString("N2")</td>
+                                    <td class="ll-doc-td-num" style="@(hasAlloc ? "font-weight:700;color:var(--ll-accent)" : "color:var(--ll-text-muted)")">
+                                        @(hasAlloc ? alloc.ToString("N2") : "—")
+                                    </td>
+                                    <td class="ll-doc-td-num" style="@(hasAlloc ? "font-weight:600" : "color:var(--ll-text-muted)")">
+                                        @newUnit.ToString("N2")
+                                    </td>
+                                </tr>
+                            }
+                            @foreach (var e in FilteredEntries)
+                            {
+                                var key = $"E:{e.Id}";
+                                var isSel = _selected.Contains(e.Id);
+                                var item = _itemMap.GetValueOrDefault(e.ItemId);
+                                var hasAlloc = preview.TryGetValue(key, out var alloc);
+                                var curTotal = Math.Round(e.Quantity * e.UnitCost, 2, MidpointRounding.ToEven);
+                                var newUnit = hasAlloc && e.Quantity > 0m
+                                    ? Math.Round((curTotal + alloc) / e.Quantity, 2, MidpointRounding.ToEven)
+                                    : e.UnitCost;
+                                <tr class="ll-ed-tr" style="@(isSel ? "background:#F0F7FF;cursor:pointer" : "cursor:pointer")" @onclick="@(() => Toggle(e.Id))">
+                                    <td class="ll-ed-td-c">
+                                        <input type="checkbox" checked="@isSel" @onclick:stopPropagation="true" @onchange="@(() => Toggle(e.Id))" />
+                                    </td>
+                                    <td class="ll-doc-td-muted" style="font-family:var(--ll-font-mono)">#@e.EntryNo</td>
+                                    <td class="ll-doc-td-nowrap">@e.PostingDate.ToString("yyyy-MM-dd")</td>
+                                    <td class="ll-doc-td-nowrap" style="font-family:var(--ll-font-mono)">@e.DocumentNo</td>
+                                    <td class="ll-doc-td-nowrap">
+                                        <span style="font-family:var(--ll-font-mono);font-weight:600">@(item?.ItemNo ?? $"Item #{e.ItemId}")</span>
+                                        @if (!string.IsNullOrWhiteSpace(item?.Description))
+                                        {
+                                            <span class="ll-doc-acct-lbl">@item.Description</span>
+                                        }
+                                    </td>
+                                    <td class="ll-doc-td-nowrap">@e.LocationCode</td>
+                                    <td class="ll-doc-td-num">@e.Quantity.ToString("N2")</td>
+                                    <td class="ll-doc-td-num">@curTotal.ToString("N2")</td>
+                                    <td class="ll-doc-td-num" style="@(hasAlloc ? "font-weight:700;color:var(--ll-accent)" : "color:var(--ll-text-muted)")">
+                                        @(hasAlloc ? alloc.ToString("N2") : "—")
+                                    </td>
+                                    <td class="ll-doc-td-num" style="@(hasAlloc ? "font-weight:600" : "color:var(--ll-text-muted)")">
+                                        @newUnit.ToString("N2")
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    </DialogContent>
+
+    <DialogActions>
+        @{ var totalSelected = _selected.Count + _selectedDocLines.Count; }
+        <div style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 18px;background:#F6F7F8;border-top:1px solid var(--ll-border)">
+            <div style="font-size:var(--ll-fs-xs);color:var(--ll-text-muted);font-family:var(--ll-font-mono)">
+                @L.T("Selected"): <strong>@totalSelected</strong> · @L.T("Allocated"): <strong>@CurrencyCode @(totalSelected > 0 ? ChargeAmount.ToString("N2") : "0.00")</strong> / @ChargeAmount.ToString("N2")
+            </div>
+            <div style="display:flex;align-items:center;gap:8px">
+                <button type="button" class="ll-cmd-btn" @onclick="Cancel">
+                    <span>@L.T("Cancel")</span>
+                </button>
+                <button type="button" class="ll-cmd-btn ll-cmd-primary" disabled="@(totalSelected == 0)" @onclick="Apply">
+                    <MudIcon Icon="@Icons.Material.Outlined.Check" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Apply Assignment")</span>
+                </button>
+            </div>
+        </div>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+
+    public sealed record CurrentDocItemLine(
+        int LineNo,
+        int ItemId,
+        string ItemNo,
+        string Description,
+        string LocationCode,
+        decimal Quantity,
+        decimal UnitCost);
+
+    public sealed record Result(
+        LandedCostAllocationMethod Method,
+        bool RunAdjustCost,
+        List<int> EntryIds,
+        List<int> DocLineNos);
+
+    [Parameter] public string ChargeCode { get; set; } = "";
+    [Parameter] public string ChargeDescription { get; set; } = "";
+    [Parameter] public decimal ChargeAmount { get; set; }
+    [Parameter] public string CurrencyCode { get; set; } = "USD";
+    [Parameter] public LandedCostAllocationMethod AllocationMethod { get; set; } = LandedCostAllocationMethod.Amount;
+    [Parameter] public bool RunAdjustCost { get; set; } = true;
+    [Parameter] public List<int> SelectedEntryIds { get; set; } = [];
+    [Parameter] public List<int> SelectedDocLineNos { get; set; } = [];
+    [Parameter] public List<CurrentDocItemLine> CurrentDocLines { get; set; } = [];
+    [Parameter] public List<ItemLedgerEntry> InboundEntries { get; set; } = [];
+    [Parameter] public List<Item> Items { get; set; } = [];
+
+    LandedCostAllocationMethod _method;
+    bool _runAdjustCost;
+    HashSet<int> _selected = [];
+    HashSet<int> _selectedDocLines = [];
+    Dictionary<int, Item> _itemMap = [];
+    string _search = "";
+
+    protected override void OnInitialized()
+    {
+        _method = AllocationMethod;
+        _runAdjustCost = RunAdjustCost;
+        _selected = SelectedEntryIds?.ToHashSet() ?? [];
+        _selectedDocLines = SelectedDocLineNos?.ToHashSet() ?? [];
+        _itemMap = Items.ToDictionary(i => i.Id);
+    }
+
+    List<CurrentDocItemLine> FilteredDocLines
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_search)) return CurrentDocLines;
+            var q = _search.Trim();
+            return CurrentDocLines.Where(l =>
+                l.ItemNo.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || l.Description.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || l.LocationCode.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || $"Line {l.LineNo}".Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+    }
+
+    List<ItemLedgerEntry> FilteredEntries
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_search)) return InboundEntries;
+            var q = _search.Trim();
+            return InboundEntries.Where(e =>
+            {
+                var item = _itemMap.GetValueOrDefault(e.ItemId);
+                return e.DocumentNo.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || e.LocationCode.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || e.EntryNo.ToString().Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || (item?.ItemNo.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (item?.Description.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false);
+            }).ToList();
+        }
+    }
+
+    void Toggle(int id)
+    {
+        if (!_selected.Remove(id))
+            _selected.Add(id);
+    }
+
+    void ToggleDocLine(int lineNo)
+    {
+        if (!_selectedDocLines.Remove(lineNo))
+            _selectedDocLines.Add(lineNo);
+    }
+
+    void SelectAllFiltered()
+    {
+        foreach (var l in FilteredDocLines) _selectedDocLines.Add(l.LineNo);
+        foreach (var e in FilteredEntries) _selected.Add(e.Id);
+    }
+
+    void ClearSelection()
+    {
+        _selected.Clear();
+        _selectedDocLines.Clear();
+    }
+
+    Dictionary<string, decimal> ComputePreview()
+    {
+        var result = new Dictionary<string, decimal>();
+        var items = new List<(string Key, decimal Qty, decimal Cost)>();
+        foreach (var dl in CurrentDocLines.Where(l => _selectedDocLines.Contains(l.LineNo)).OrderBy(l => l.LineNo))
+            items.Add(($"L:{dl.LineNo}", dl.Quantity, dl.Quantity * dl.UnitCost));
+        foreach (var e in InboundEntries.Where(e => _selected.Contains(e.Id)).OrderBy(e => e.EntryNo))
+            items.Add(($"E:{e.Id}", e.Quantity, e.Quantity * e.UnitCost));
+
+        if (items.Count == 0 || ChargeAmount == 0m) return result;
+
+        var weights = items.Select(t => _method switch
+        {
+            LandedCostAllocationMethod.Quantity => t.Qty,
+            LandedCostAllocationMethod.Amount => Math.Max(0m, t.Cost),
+            LandedCostAllocationMethod.Equal => 1m,
+            _ => t.Qty
+        }).ToList();
+
+        var sum = weights.Sum();
+        if (sum <= 0m) return result;
+
+        decimal running = 0m;
+        for (int i = 0; i < items.Count; i++)
+        {
+            var alloc = i == items.Count - 1
+                ? Math.Round(ChargeAmount - running, 2, MidpointRounding.ToEven)
+                : Math.Round(ChargeAmount * (weights[i] / sum), 2, MidpointRounding.ToEven);
+            if (i < items.Count - 1) running += alloc;
+            result[items[i].Key] = alloc;
+        }
+        return result;
+    }
+
+    void Cancel() => MudDialog.Cancel();
+
+    void Apply()
+    {
+        var orderedEntries = InboundEntries.Where(e => _selected.Contains(e.Id)).OrderBy(e => e.EntryNo).Select(e => e.Id).ToList();
+        var orderedDocLines = CurrentDocLines.Where(l => _selectedDocLines.Contains(l.LineNo)).OrderBy(l => l.LineNo).Select(l => l.LineNo).ToList();
+        MudDialog.Close(DialogResult.Ok(new Result(_method, _runAdjustCost, orderedEntries, orderedDocLines)));
+    }
+}

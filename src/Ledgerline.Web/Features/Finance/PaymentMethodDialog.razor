@@ -1,0 +1,89 @@
+@inject SessionState Session
+@inject BankService BankSvc
+@inject ISnackbar Snackbar
+
+<LookupDialogShell Title="@(IsEdit ? L.T("Edit Payment Method") : L.T("New Payment Method"))"
+                   BadgeText="@(IsEdit ? _code : "PAY")"
+                   Icon="@Icons.Material.Outlined.Payments"
+                   Saving="@_saving"
+                   OnSave="@(() => SaveAsync(keepOpen: false))"
+                   OnSaveAndNew="@(IsEdit ? default : EventCallback.Factory.Create(this, () => SaveAsync(keepOpen: true)))"
+                   OnCancel="@(() => MudDialog.Cancel())">
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Code") *</span>
+        <input type="text" value="@_code" @oninput="@(e => _code = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. BANK, CASH, ABA, CARD"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Description") *</span>
+        <input type="text" value="@_description" @oninput="@(e => _description = e.Value?.ToString() ?? "")"
+               placeholder="e.g. Wire / Bank Transfer"
+               class="ll-dlg-input" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Usage")</span>
+        <div class="ll-flex ll-gap-12">
+            <label class="ll-mc-check"><input type="checkbox" @bind="_useForReceipts" /><span>@L.T("Receipts")</span></label>
+            <label class="ll-mc-check"><input type="checkbox" @bind="_useForPayments" /><span>@L.T("Payments")</span></label>
+            <label class="ll-mc-check"><input type="checkbox" @bind="_blocked" /><span>@L.T("Blocked")</span></label>
+        </div>
+    </div>
+</LookupDialogShell>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public PaymentMethod? Existing { get; set; }
+
+    bool IsEdit => Existing != null;
+    bool _saving;
+    string _code = "", _description = "";
+    int? _balAccountId;
+    bool _useForReceipts = true, _useForPayments = true, _blocked;
+
+    protected override void OnInitialized()
+    {
+        if (Existing != null)
+        {
+            _code = Existing.Code;
+            _description = Existing.Description;
+            _balAccountId = Existing.BalAccountId;
+            _useForReceipts = Existing.UseForReceipts;
+            _useForPayments = Existing.UseForPayments;
+            _blocked = Existing.Blocked;
+        }
+    }
+
+    async Task SaveAsync(bool keepOpen)
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_description))
+        {
+            Snackbar.Add(L.T("Code and Description are required."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await BankSvc.UpsertPaymentMethodAsync(Session.Caller, new UpsertPaymentMethodRequest(_code.Trim(), _description.Trim(), _balAccountId, _useForReceipts, _useForPayments, _blocked));
+            Snackbar.Add(L.T("Payment method {0} saved.", _code.Trim()), Severity.Success);
+            if (keepOpen)
+            {
+                _code = "";
+                _description = "";
+                _useForReceipts = true;
+                _useForPayments = true;
+                _blocked = false;
+            }
+            else
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

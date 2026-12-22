@@ -1,0 +1,110 @@
+@using Ledgerline.Modules.Assets
+@using Ledgerline.Modules.Purchases
+@using Ledgerline.Modules.Tax
+
+<MudDialog Class="ll-lookup-dlg">
+    <TitleContent>
+        <div style="display:flex;align-items:center;gap:10px;padding:2px 0">
+            <MudIcon Icon="@Icons.Material.Outlined.Tune" Size="Size.Small" Style="color:var(--ll-accent)" />
+            <span style="font-size:15px;font-weight:700;color:var(--ll-text)">@L.T("Line Details")</span>
+            <span class="ll-count-tag st-info ll-tag-xs">@LineTypeLabel</span>
+            <span style="font-family:var(--ll-font-mono);font-size:12px;color:var(--ll-text-muted)">#@LineIndex · @TargetSummary</span>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:6px 2px 12px">
+            <MudSelect T="string" @bind-Value="_vatProdGroup" Label="@L.T("VAT Prod. Posting Group")" Clearable="true"
+                       Placeholder="@L.T("None / Exempt")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var vp in VatProdGroups)
+                {
+                    <MudSelectItem T="string" Value="@vp.Code">@vp.Code@(string.IsNullOrWhiteSpace(vp.Description) ? "" : $" · {vp.Description}")</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (LineType == PurchaseLineType.FixedAsset)
+            {
+                <MudSelect T="string" @bind-Value="_faBookCode" Label="@L.T("Depreciation Book")"
+                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @if (Books.Count > 0)
+                    {
+                        @foreach (var b in Books)
+                        {
+                            <MudSelectItem T="string" Value="@b.Code">@b.Code@(string.IsNullOrWhiteSpace(b.Description) ? "" : $" · {b.Description}")</MudSelectItem>
+                        }
+                    }
+                    else
+                    {
+                        <MudSelectItem T="string" Value="@("COMPANY")">COMPANY</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+            else
+            {
+                <MudTextField Value="@($"{Quantity:N2} × {UnitCost:N2} = {Math.Round(Quantity * UnitCost, 2):N2}")"
+                              Label="@L.T("Line Amount Preview")" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            }
+
+            @if (LineType == PurchaseLineType.Item)
+            {
+                <MudTextField @bind-Value="_lotNo" Label="@L.T("Lot No.")" Placeholder="@L.T("e.g. LOT-2026-06")"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudTextField @bind-Value="_serialNo" Label="@L.T("Serial No. / VIN")" Placeholder="@L.T("e.g. MROHA3CD401234567")"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <button type="button" class="ll-cmd-btn" @onclick="Cancel">@L.T("Cancel")</button>
+        <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="Apply">
+            <MudIcon Icon="@Icons.Material.Outlined.Check" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("Apply Details")</span>
+        </button>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    public sealed record Result(string VatProdGroupCode, string LotNo, string SerialNo, string FaBookCode);
+
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public int LineIndex { get; set; }
+    [Parameter] public PurchaseLineType LineType { get; set; }
+    [Parameter] public string TargetSummary { get; set; } = "";
+    [Parameter] public decimal Quantity { get; set; }
+    [Parameter] public decimal UnitCost { get; set; }
+    [Parameter] public string VatProdGroupCode { get; set; } = "";
+    [Parameter] public string LotNo { get; set; } = "";
+    [Parameter] public string SerialNo { get; set; } = "";
+    [Parameter] public string FaBookCode { get; set; } = "COMPANY";
+    [Parameter] public IReadOnlyList<VatProdGroup> VatProdGroups { get; set; } = [];
+    [Parameter] public IReadOnlyList<DepreciationBook> Books { get; set; } = [];
+
+    string _vatProdGroup = "";
+    string _lotNo = "";
+    string _serialNo = "";
+    string _faBookCode = "COMPANY";
+
+    string LineTypeLabel => LineType switch
+    {
+        PurchaseLineType.Item => "ITEM",
+        PurchaseLineType.FixedAsset => "FA",
+        PurchaseLineType.ItemCharge => "CHG",
+        _ => "G/L"
+    };
+
+    protected override void OnInitialized()
+    {
+        _vatProdGroup = VatProdGroupCode ?? "";
+        _lotNo = LotNo ?? "";
+        _serialNo = SerialNo ?? "";
+        _faBookCode = string.IsNullOrWhiteSpace(FaBookCode) ? (Books.FirstOrDefault()?.Code ?? "COMPANY") : FaBookCode;
+    }
+
+    void Cancel() => MudDialog.Cancel();
+
+    void Apply() => MudDialog.Close(DialogResult.Ok(new Result(
+        (_vatProdGroup ?? "").Trim(),
+        (_lotNo ?? "").Trim(),
+        (_serialNo ?? "").Trim(),
+        string.IsNullOrWhiteSpace(_faBookCode) ? "COMPANY" : _faBookCode.Trim())));
+}

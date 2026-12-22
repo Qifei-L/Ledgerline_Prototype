@@ -23,35 +23,26 @@ public sealed class ArchitectureBoundariesTests
         // L2 Core General Ledger
         ["Gl"] = ["Foundation"],
 
-        // L3 Subledger Base
+        // L3 Subledger & Warehouse Base
         ["Bank"] = ["Foundation", "Gl"],
         ["Tax"] = ["Foundation", "Gl"],
         ["Assets"] = ["Foundation", "Gl"],
         ["Inventory"] = ["Foundation", "Gl", "Tax"],
         ["Pricing"] = ["Foundation", "Inventory"],
+        ["Wms"] = ["Foundation", "Gl", "Inventory"],
 
-        // L4 Receivables / Payables / Operations
-        ["Receivables"] = ["Foundation", "Gl", "Tax"],
-        ["Payables"] = ["Foundation", "Gl", "Tax"],
-        ["PaymentRecon"] = ["Foundation", "Gl", "Bank", "Tax", "Receivables", "Payables"],
-        ["Resources"] = ["Foundation", "Gl", "Receivables"],
-        ["Mfg"] = ["Foundation", "Gl", "Inventory", "Payables", "Resources", "Tax"],
-        ["Projects"] = ["Foundation", "Gl", "Inventory", "Receivables", "Resources"],
+        // L4 Trade, Operations, Subledger Reconciliation & Journals (Sales/Purchases host AR/AP)
+        ["Resources"] = ["Foundation", "Gl"],
+        ["Purchases"] = ["Foundation", "Gl", "Assets", "Bank", "Inventory", "Pricing", "Resources", "Tax"],
+        ["Sales"] = ["Foundation", "Gl", "Assets", "Bank", "Inventory", "Pricing", "Purchases", "Resources", "Tax"],
+        ["Mfg"] = ["Foundation", "Gl", "Inventory", "Purchases", "Resources", "Tax"],
+        ["Projects"] = ["Foundation", "Gl", "Inventory", "Sales", "Resources"],
+        ["PaymentRecon"] = ["Foundation", "Gl", "Bank", "Tax", "Sales", "Purchases"],
+        ["Service"] = ["Foundation", "Gl", "Inventory", "Resources", "Sales", "Tax"],
+        ["Journals"] = ["Foundation", "Gl", "Bank", "Tax", "Assets", "Purchases", "Sales"],
 
-        // L5 Trade Documents, Journals & Reporting
-        ["Purchases"] = ["Foundation", "Gl", "Assets", "Bank", "Inventory", "Mfg", "Payables", "Pricing", "Resources", "Tax"],
-        ["Sales"] = ["Foundation", "Gl", "Assets", "Bank", "Inventory", "Mfg", "Payables", "Pricing", "Purchases", "Receivables", "Resources", "Tax"],
-        ["Service"] = ["Foundation", "Gl", "Inventory", "Receivables", "Resources", "Sales", "Tax"],
-        ["Journals"] = ["Foundation", "Gl", "Bank", "Tax", "Assets", "Payables", "Receivables"],
-        ["Reporting"] = ["Foundation", "Gl", "Bank", "Tax", "Assets", "Inventory", "Receivables", "Payables"],
-
-        // L6 Cross-Module Orchestration
-        ["Flows"] =
-        [
-            "Foundation", "Gl", "Bank", "Tax", "Assets", "Inventory", "Pricing",
-            "Receivables", "Payables", "PaymentRecon", "Resources", "Mfg", "Projects",
-            "Purchases", "Sales", "Service"
-        ],
+        // L5 Reporting (Pure SQL Read-Only)
+        ["Reporting"] = ["Foundation", "Gl", "Bank", "Tax", "Assets", "Inventory", "Sales", "Purchases"],
     };
 
     private static readonly Regex ModuleUsingRx = new(
@@ -75,7 +66,7 @@ public sealed class ArchitectureBoundariesTests
         var modulesRoot = Path.Combine(FindRepoRoot(), "src", "Ledgerline.Modules");
         modules = Directory.GetDirectories(modulesRoot)
             .Select(Path.GetFileName)
-            .Where(n => !string.IsNullOrEmpty(n) && n is not ("bin" or "obj" or "Assets"))
+            .Where(n => !string.IsNullOrEmpty(n) && n is not ("bin" or "obj"))
             .Cast<string>()
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();

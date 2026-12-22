@@ -1,0 +1,127 @@
+@page "/supply/mfg"
+@page "/supply/mfg/{Tab}"
+@inject SessionState Session
+@inject MfgService MfgSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Manufacturing & MRP")</PageTitle>
+<ActionBar Title="@L.T("Manufacturing — BOM, Routings, Production & MRP")">
+    <a href="/supply/mfg/orders" class="ll-cmd-btn @(_tab == "orders" ? "ll-cmd-active" : "")"><span>@L.T("Production Orders")</span></a>
+    <a href="/supply/mfg/boms" class="ll-cmd-btn @(_tab == "boms" ? "ll-cmd-active" : "")"><span>@L.T("BOMs")</span></a>
+    <a href="/supply/mfg/workcenters" class="ll-cmd-btn @(_tab == "workcenters" ? "ll-cmd-active" : "")"><span>@L.T("Work Centers")</span></a>
+    <a href="/supply/mfg/routings" class="ll-cmd-btn @(_tab == "routings" ? "ll-cmd-active" : "")"><span>@L.T("Routings")</span></a>
+    <a href="/supply/mfg/subcontracts" class="ll-cmd-btn @(_tab == "subcontracts" ? "ll-cmd-active" : "")"><span>@L.T("Subcontracts")</span></a>
+    <a href="/supply/mfg/mrp" class="ll-cmd-btn @(_tab == "mrp" ? "ll-cmd-active" : "")"><span>@L.T("MRP Shortages")</span></a>
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "boms":
+        <DataTable T="ProductionBom" Items="_boms" Columns="BomCols" PageKey="sc-mfg-boms" Empty="@L.T("No BOMs")" />
+        break;
+    case "workcenters":
+        <DataTable T="WorkCenter" Items="_wcs" Columns="WcCols" PageKey="sc-mfg-wcs" Empty="@L.T("No work centers")" />
+        break;
+    case "routings":
+        <DataTable T="Routing" Items="_routings" Columns="RoutingCols" PageKey="sc-mfg-routings" Empty="@L.T("No routings")" />
+        break;
+    case "subcontracts":
+        <DataTable T="SubcontractOrder" Items="_subs" Columns="SubCols" PageKey="sc-mfg-subs" Empty="@L.T("No subcontract orders")" />
+        break;
+    case "mrp":
+        <DataTable T="MrpSuggestion" Items="_mrp" Columns="MrpCols" PageKey="sc-mfg-mrp" Empty="@L.T("No net material shortages")" />
+        break;
+    default:
+        <DataTable T="ProductionOrder" Items="_orders" Columns="OrderCols" PageKey="sc-mfg-orders" Empty="@L.T("No production orders")" />
+        break;
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "orders";
+    List<ProductionOrder> _orders = [];
+    List<ProductionBom> _boms = [];
+    List<WorkCenter> _wcs = [];
+    List<Routing> _routings = [];
+    List<SubcontractOrder> _subs = [];
+    List<MrpSuggestion> _mrp = [];
+
+    static readonly List<DataCol<ProductionOrder>> OrderCols =
+    [
+        DataCol<ProductionOrder>.Text("no", L.T("Order No."), r => r.OrderNo, MinWidth: 110),
+        DataCol<ProductionOrder>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 100, Cell: r => UiBadges.Status(r.Status.ToString())),
+        DataCol<ProductionOrder>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 90),
+        DataCol<ProductionOrder>.Money("qty", L.T("Qty"), r => r.Quantity),
+        DataCol<ProductionOrder>.Money("done", L.T("Completed"), r => r.QtyCompleted),
+        DataCol<ProductionOrder>.Money("var", L.T("Variance"), r => r.TotalVariance),
+        DataCol<ProductionOrder>.Text("due", L.T("Due Date"), r => r.DueDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+    ];
+
+    static readonly List<DataCol<ProductionBom>> BomCols =
+    [
+        DataCol<ProductionBom>.Text("code", L.T("BOM Code"), r => r.Code, MinWidth: 110),
+        DataCol<ProductionBom>.Text("ver", L.T("Version"), r => r.VersionCode, MinWidth: 80),
+        DataCol<ProductionBom>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 95, Cell: r => UiBadges.Status(r.Status.ToString())),
+        DataCol<ProductionBom>.Text("eff", L.T("Effective"), r => r.EffectiveFrom.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<ProductionBom>.Text("lines", L.T("Components"), r => r.Lines.Count.ToString(), MinWidth: 90),
+    ];
+
+    static readonly List<DataCol<WorkCenter>> WcCols =
+    [
+        DataCol<WorkCenter>.Text("code", L.T("Code"), r => r.Code, MinWidth: 95),
+        DataCol<WorkCenter>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<WorkCenter>.Money("cap", L.T("Min/Day"), r => r.CapacityMinutesPerDay),
+        DataCol<WorkCenter>.Money("rate", L.T("Cost/Min"), r => r.DirectCostPerMinute),
+        DataCol<WorkCenter>.Money("oh", L.T("Overhead %"), r => r.OverheadRatePct),
+    ];
+
+    static readonly List<DataCol<Routing>> RoutingCols =
+    [
+        DataCol<Routing>.Text("code", L.T("Routing Code"), r => r.Code, MinWidth: 110),
+        DataCol<Routing>.Text("ver", L.T("Version"), r => r.VersionCode, MinWidth: 80),
+        DataCol<Routing>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 95, Cell: r => UiBadges.Status(r.Status.ToString())),
+        DataCol<Routing>.Text("ops", L.T("Operations"), r => r.Operations.Count.ToString(), MinWidth: 90),
+    ];
+
+    static readonly List<DataCol<SubcontractOrder>> SubCols =
+    [
+        DataCol<SubcontractOrder>.Text("no", L.T("Subcontract No."), r => r.OrderNo, MinWidth: 110),
+        DataCol<SubcontractOrder>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 95, Cell: r => UiBadges.Status(r.Status.ToString())),
+        DataCol<SubcontractOrder>.Money("sent", L.T("Sent"), r => r.QtySent),
+        DataCol<SubcontractOrder>.Money("recv", L.T("Received"), r => r.QtyReceived),
+        DataCol<SubcontractOrder>.Money("fee", L.T("Total Fee"), r => r.TotalFee),
+    ];
+
+    static readonly List<DataCol<MrpSuggestion>> MrpCols =
+    [
+        DataCol<MrpSuggestion>.Text("item", L.T("Item No."), r => r.ItemNo, MinWidth: 100),
+        DataCol<MrpSuggestion>.Text("act", L.T("Action"), r => r.Action.ToString(), MinWidth: 90),
+        DataCol<MrpSuggestion>.Money("oh", L.T("On Hand"), r => r.OnHandQty),
+        DataCol<MrpSuggestion>.Money("dem", L.T("Gross Demand"), r => r.GrossDemandQty),
+        DataCol<MrpSuggestion>.Money("short", L.T("Net Shortage"), r => r.NetShortageQty),
+        DataCol<MrpSuggestion>.Text("due", L.T("Due Date"), r => r.DueDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "orders" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _orders = await MfgSvc.ListProductionOrdersAsync(caller);
+            _boms = await MfgSvc.ListBomsAsync(caller);
+            _wcs = await MfgSvc.ListWorkCentersAsync(caller);
+            _routings = await MfgSvc.ListRoutingsAsync(caller);
+            _subs = await MfgSvc.ListSubcontractOrdersAsync(caller);
+            _mrp = await MfgSvc.RunMrpAsync(caller);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

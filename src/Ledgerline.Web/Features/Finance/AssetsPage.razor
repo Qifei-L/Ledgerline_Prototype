@@ -1,0 +1,167 @@
+@page "/finance/assets"
+@page "/finance/assets/{Tab}"
+@inject SessionState Session
+@inject IDialogService Dialogs
+@using Ledgerline.Modules.Reporting
+@inject AssetsService AssetsSvc
+@inject ReportingService DatasetSvc
+@inject GlAccountService GlAcctSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Fixed Assets")</PageTitle>
+<ActionBar Title="@(_tab switch { "books" => L.T("Depreciation Books"), "entries" => L.T("Fixed Asset Ledger"), "posting-groups" => L.T("FA Posting Groups"), _ => L.T("Fixed Assets") })">
+    <button class="ll-cmd-btn" @onclick="LoadAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "books":
+        <DataTable T="DepreciationBook" Items="_books" Columns="BookCols" PageKey="fin-fa-books" Empty="@L.T("No depreciation books")" />
+        break;
+    case "entries":
+        <DataTable T="FaLedgerRow" Items="_entryRows" Columns="EntryCols" PageKey="fin-fa-entries" Totals="true" Toolbar="FaLedgerToolbar" Empty="@L.T("No FA ledger entries match the current SQL filter")" />
+        break;
+    case "posting-groups":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_pgCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:110px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_pgDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:160px;background:#FFFFFF" />
+            <MudSelect T="int" @bind-Value="_acqAcct" Label="@L.T("Acquisition Acct")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:170px;background:#FFFFFF">
+                @foreach (var a in _glAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int" @bind-Value="_accDeprAcct" Label="@L.T("Accum. Depr. Acct")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:170px;background:#FFFFFF">
+                @foreach (var a in _glAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int" @bind-Value="_deprExpAcct" Label="@L.T("Depr. Expense Acct")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:170px;background:#FFFFFF">
+                @foreach (var a in _glAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SavePostingGroupAsync">@L.T("Save Group")</MudButton>
+        </div>
+        <DataTable T="FaPostingGroup" Items="_postingGroups" Columns="PgCols" PageKey="fin-fa-pg" Empty="@L.T("No FA posting groups")" />
+        break;
+    default:
+        <DataTable T="FixedAsset" Items="_assets" Columns="AssetCols" PageKey="fin-fa-list" OnRowClick="OpenAssetAccessoriesAsync" Empty="@L.T("No fixed assets")" />
+        break;
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "list";
+    List<FixedAsset> _assets = [];
+    List<DepreciationBook> _books = [];
+    sealed record FaLedgerRow(int EntryNo, DateOnly PostingDate, string AssetNo, string AssetDescription, string BookCode, string PostingType, string DocumentNo, decimal Amount, bool Reversed);
+    DatasetSchemaInfo? _faSchema;
+    List<FaLedgerRow> _entryRows = [];
+    DateOnly? _faFrom, _faTo;
+    List<SqlFilterPopover.SqlFilterRule> _faRules = [];
+    string? _faGroupBy;
+    List<FaPostingGroup> _postingGroups = [];
+    List<GlAccount> _glAccounts = [];
+    string _pgCode = "", _pgDesc = "";
+    int _acqAcct, _accDeprAcct, _deprExpAcct;
+
+    static readonly List<DataCol<FixedAsset>> AssetCols =
+    [
+        DataCol<FixedAsset>.Text("no", L.T("Asset No."), r => r.AssetNo, MinWidth: 100),
+        DataCol<FixedAsset>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 200),
+        DataCol<FixedAsset>.Text("cls", L.T("Class"), r => r.FaClassCode, MinWidth: 90),
+        DataCol<FixedAsset>.Text("grp", L.T("Posting Group"), r => r.FaSubclassCode, MinWidth: 100),
+        DataCol<FixedAsset>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 90, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<DepreciationBook>> BookCols =
+    [
+        DataCol<DepreciationBook>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<DepreciationBook>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 200),
+        DataCol<DepreciationBook>.Text("gl", L.T("G/L Integration"), r => r.IntegrationWithGl ? "Yes" : "No", MinWidth: 110),
+    ];
+
+    List<DataCol<FaLedgerRow>> EntryCols => _entryCols ??=
+    [
+        DataCol<FaLedgerRow>.Int("no", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 80),
+        DataCol<FaLedgerRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 105),
+        DataCol<FaLedgerRow>.Text("asset", L.T("Asset"), r => $"{r.AssetNo} {r.AssetDescription}".Trim(), MinWidth: 170),
+        DataCol<FaLedgerRow>.Text("book", L.T("Book"), r => r.BookCode, MinWidth: 90),
+        DataCol<FaLedgerRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 120, Cell: FaDocCell),
+        DataCol<FaLedgerRow>.Text("type", L.T("Type"), r => r.PostingType, MinWidth: 110),
+        DataCol<FaLedgerRow>.Money("amt", L.T("Amount"), r => r.Amount, Sum: true),
+    ];
+    List<DataCol<FaLedgerRow>>? _entryCols;
+
+    RenderFragment FaDocCell(FaLedgerRow r) => __builder =>
+    {
+        <a href="javascript:void(0)" class="ll-link-mono" @onclick="@(() => OpenFindEntriesAsync(r.DocumentNo))" @onclick:preventDefault="true">@r.DocumentNo</a>
+    };
+
+    RenderFragment FaLedgerToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_faSchema" FromDate="_faFrom" ToDate="_faTo" AppliedRules="_faRules" GroupByField="@_faGroupBy" OnApply="OnFaFilterAsync" />
+    };
+
+    async Task OnFaFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _faFrom = args.From; _faTo = args.To; _faRules = args.Rules; _faGroupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    Task OpenFindEntriesAsync(string? docNo) => Dialogs.ShowAsync<FindEntriesDialog>(
+        L.T("Find Entries"),
+        new DialogParameters<FindEntriesDialog> { { x => x.DocumentNo, docNo } },
+        new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseOnEscapeKey = true, BackdropClick = true });
+
+    static readonly List<DataCol<FaPostingGroup>> PgCols =
+    [
+        DataCol<FaPostingGroup>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<FaPostingGroup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 180),
+        DataCol<FaPostingGroup>.Int("acq", L.T("Acquisition Acct"), r => r.AcquisitionAccountId, MinWidth: 120),
+        DataCol<FaPostingGroup>.Int("acc", L.T("Accum. Depr. Acct"), r => r.AccumDeprAccountId, MinWidth: 125),
+        DataCol<FaPostingGroup>.Int("exp", L.T("Depr. Expense Acct"), r => r.DeprExpenseAccountId, MinWidth: 130),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "list" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _assets = await AssetsSvc.ListAssetsAsync(caller);
+            _books = await AssetsSvc.ListBooksAsync(caller);
+            _faSchema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "fa_ledger");
+            var faFilters = SqlFilterPopover.ToDatasetFilters(_faRules, _faSchema);
+            var faPage = await DatasetSvc.QueryDatasetAsync(caller, "fa_ledger", new DatasetQuery(
+                FromDate: _faFrom, ToDate: _faTo, Filters: faFilters.Count > 0 ? faFilters : null, Page: 1, PageSize: 200));
+            _entryRows = faPage.Items.Select(r => new FaLedgerRow(
+                r.TryGetValue("entry_no", out var en) && en != null ? Convert.ToInt32(en) : 0,
+                r.TryGetValue("posting_date", out var pd) && pd is DateOnly d ? d : (pd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("asset_no", out var an) && an != null ? Convert.ToString(an) ?? "" : "",
+                r.TryGetValue("asset_description", out var ad) && ad != null ? Convert.ToString(ad) ?? "" : "",
+                r.TryGetValue("book_code", out var bc) && bc != null ? Convert.ToString(bc) ?? "" : "",
+                r.TryGetValue("posting_type", out var pt) && pt != null ? Convert.ToString(pt) ?? "" : "",
+                r.TryGetValue("document_no", out var dn) && dn != null ? Convert.ToString(dn) ?? "" : "",
+                r.TryGetValue("amount", out var am) && am != null ? Convert.ToDecimal(am) : 0m,
+                r.TryGetValue("reversed", out var rv) && rv != null && Convert.ToBoolean(rv))).ToList();
+            _postingGroups = await AssetsSvc.ListPostingGroupsAsync(caller);
+            _glAccounts = await GlAcctSvc.ListAccountsAsync(caller, postingOnly: true);
+            if (_acqAcct == 0 && _glAccounts.Count > 0) _acqAcct = _accDeprAcct = _deprExpAcct = _glAccounts[0].Id;
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SavePostingGroupAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_pgCode) || _acqAcct == 0) return;
+        try { await AssetsSvc.UpsertPostingGroupAsync(Session.Caller, new(_pgCode, _pgDesc, _acqAcct, _accDeprAcct, _deprExpAcct)); _pgCode = ""; _pgDesc = ""; await LoadAsync(); Snackbar.Add("FA posting group saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    Task OpenAssetAccessoriesAsync(FixedAsset a) => Dialogs.ShowAsync<RecordAccessoriesDialog>(
+        $"Asset {a.AssetNo}", new DialogParameters<RecordAccessoriesDialog> { { x => x.Title, $"Asset {a.AssetNo} · {a.Description}" }, { x => x.EntityType, "FIXED_ASSET" }, { x => x.RecordSystemId, a.SystemId } });
+}

@@ -1,0 +1,620 @@
+@page "/supply/inventory"
+@page "/supply/inventory/{Tab}"
+@inject SessionState Session
+@using Ledgerline.Modules.Reporting
+@inject InventoryService InvSvc
+@inject ReportingService DatasetSvc
+@inject IDialogService Dialogs
+@inject InventoryCatalogAndAnalyticsService CatSvc
+@inject InventoryMasterExtService ExtSvc
+@inject GlAccountService GlAcctSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Inventory Management")</PageTitle>
+<ActionBar Title="@(_tab switch { "locations" => L.T("Locations"), "entries" => L.T("Item Ledger"), "values" => L.T("Value Entries"), "posting-groups" => L.T("Inventory Posting Setup"), "categories" => L.T("Categories"), "lots" => L.T("Lots"), _ => L.T("Items") })">
+    @if (_tab == "items")
+    {
+        <button class="ll-cmd-btn ll-cmd-primary" @onclick="@(() => OpenItemDialog(null))">
+            <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("New Item")</span>
+        </button>
+    }
+    <button class="ll-cmd-btn" @onclick="LoadAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "locations":
+        <DataTable T="Location" Items="_locations" Columns="LocCols" PageKey="sc-inv-locs" Empty="@L.T("No locations")" />
+        break;
+    case "entries":
+        <DataTable T="ItemLedgerRow" Items="_entryRows" Columns="EntryCols" PageKey="sc-inv-entries" Totals="true" Toolbar="ItemLedgerToolbar" Empty="@L.T("No item ledger entries match the current SQL filter")" />
+        break;
+    case "values":
+        <DataTable T="ValueEntryRow" Items="_valueRows" Columns="ValueCols" PageKey="sc-inv-values" Totals="true" Toolbar="ValueEntryToolbar" Empty="@L.T("No value entries match the current SQL filter")" />
+        break;
+    case "posting-groups":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_ipgCode" Label="@L.T("Posting Group Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:150px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_ipgDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:220px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveInvPgAsync">@L.T("Save Group")</MudButton>
+        </div>
+        <DataTable T="InventoryPostingGroup" Items="_invPostingGroups" Columns="InvPgCols" PageKey="sc-inv-pg" Empty="@L.T("No inventory posting groups")" />
+        <div class="ll-w1-filterbar mt-4">
+            <MudSelect T="string" @bind-Value="_ipsLoc" Label="@L.T("Location (* = All Locations)")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:190px;background:#FFFFFF">
+                <MudSelectItem Value="@("*")">* · All Locations (Default)</MudSelectItem>
+                @foreach (var loc in _locations.Where(l => l.Code != "*")) { <MudSelectItem Value="@loc.Code">@loc.Code · @loc.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="string" @bind-Value="_ipsPg" Label="@L.T("Posting Group")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:160px;background:#FFFFFF">
+                @foreach (var pg in _invPostingGroups) { <MudSelectItem Value="@pg.Code">@pg.Code · @pg.Description</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int" @bind-Value="_ipsInvAcct" Label="@L.T("Inventory Acct")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:170px;background:#FFFFFF">
+                @foreach (var a in _glAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int" @bind-Value="_ipsCogsAcct" Label="@L.T("COGS Acct")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:170px;background:#FFFFFF">
+                @foreach (var a in _glAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int" @bind-Value="_ipsAdjAcct" Label="@L.T("Adjustment Acct")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:170px;background:#FFFFFF">
+                @foreach (var a in _glAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveInvSetupAsync">@L.T("Save Setup")</MudButton>
+        </div>
+        <DataTable T="InventoryPostingSetup" Items="_invPostingSetups" Columns="InvSetupCols" PageKey="sc-inv-psetup" Empty="@L.T("No inventory posting setups")" />
+        break;
+    case "categories":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_catCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_catDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:220px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_catParent" Label="@L.T("Parent Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveCategoryAsync">@L.T("Save Category")</MudButton>
+        </div>
+        <DataTable T="ItemCategory" Items="_categories" Columns="CatCols" PageKey="sc-inv-cats" Empty="@L.T("No item categories")" />
+        break;
+    case "variants":
+        <div class="ll-w1-filterbar">
+            <div style="min-width:240px;background:#FFFFFF">
+                <SearchSelect TItem="Item" Items="_items" Value="@(_items.FirstOrDefault(i => i.Id == _varItemId))" ValueChanged="@(it => _varItemId = it?.Id ?? 0)" CodeFunc="@(i => i.ItemNo)" NameFunc="@(i => i.Description)" Label="@L.T("Item")" Placeholder="@L.T("Search item...")" />
+            </div>
+            <MudTextField @bind-Value="_varCode" Label="@L.T("Variant Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_varDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:200px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveVariantAsync">@L.T("Save Variant")</MudButton>
+        </div>
+        <DataTable T="ItemVariant" Items="_variants" Columns="VarCols" PageKey="sc-inv-vars" Empty="@L.T("No item variants")" />
+        break;
+    case "attributes":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_attrName" Label="@L.T("Attribute Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:180px;background:#FFFFFF" />
+            <MudSelect T="string" @bind-Value="_attrType" Label="@L.T("Data Type")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF">
+                <MudSelectItem Value="@("Text")">Text</MudSelectItem>
+                <MudSelectItem Value="@("Decimal")">Decimal</MudSelectItem>
+                <MudSelectItem Value="@("Integer")">Integer</MudSelectItem>
+                <MudSelectItem Value="@("Option")">Option</MudSelectItem>
+            </MudSelect>
+            <MudTextField @bind-Value="_attrUom" Label="@L.T("Unit")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:100px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveAttributeAsync">@L.T("Save Attribute")</MudButton>
+        </div>
+        <DataTable T="ItemAttribute" Items="_attributes" Columns="AttrCols" PageKey="sc-inv-attrs" Empty="@L.T("No item attributes")" />
+        break;
+    case "substitutions":
+        <DataTable T="ItemSubstitution" Items="_substitutions" Columns="SubCols" PageKey="sc-inv-subs" Empty="@L.T("No item substitutions")" />
+        break;
+    case "discounts":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_discCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_discDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:240px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveDiscGroupAsync">@L.T("Save Group")</MudButton>
+        </div>
+        <DataTable T="ItemDiscountGroup" Items="_discGroups" Columns="DiscCols" PageKey="sc-inv-disc" Empty="@L.T("No item discount groups")" />
+        break;
+    case "over-receipt":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_orCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_orDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:200px;background:#FFFFFF" />
+            <MudNumericField T="decimal" @bind-Value="_orPct" Label="@L.T("Tolerance %")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveOverReceiptAsync">@L.T("Save Code")</MudButton>
+        </div>
+        <DataTable T="OverReceiptCodeDef" Items="_overReceipts" Columns="OverCols" PageKey="sc-inv-over" Empty="@L.T("No over-receipt codes")" />
+        break;
+    case "counting":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_cpCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_cpDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:200px;background:#FFFFFF" />
+            <MudNumericField T="int" @bind-Value="_cpFreq" Min="1" Max="365" Label="@L.T("Counts / Year")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveCountingAsync">@L.T("Save Period")</MudButton>
+        </div>
+        <DataTable T="CountingPeriodDef" Items="_countingPeriods" Columns="CountCols" PageKey="sc-inv-count" Empty="@L.T("No counting periods")" />
+        break;
+    case "charges":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_chgCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_chgDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:240px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveChargeTypeAsync">@L.T("Save Charge Type")</MudButton>
+        </div>
+        <DataTable T="ItemChargeType" Items="_chargeTypes" Columns="ChgCols" PageKey="sc-inv-charges" Empty="@L.T("No item charge types")" />
+        break;
+    case "lots":
+        <DataTable T="LotInfo" Items="_lots" Columns="LotCols" PageKey="sc-inv-lots" Empty="@L.T("No lot records")" />
+        break;
+    default:
+        <DataTable T="Item" Items="_filteredItems" Columns="ItemCols" PageKey="sc-inv-items" Toolbar="ItemBar" Empty="@L.T("No items")" />
+        break;
+}
+
+<MudDialog Visible="_itemDlg" VisibleChanged="@(v => _itemDlg = v)" Options="new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true }">
+    <TitleContent>@(_iNo == "" ? L.T("New Item Card") : L.T("Item Card — {0}", _iNo))</TitleContent>
+    <DialogContent>
+        <MudTabs Elevation="0" Rounded="true" TabPanelsClass="pt-3">
+            <MudTabPanel Text="@L.T("General")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_iNo" Label="@L.T("Item No.")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_iName" Label="@L.T("Short Name")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_iDesc" Label="@L.T("Description")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4">
+                        <MudSelect T="ItemType" @bind-Value="_iType" Label="@L.T("Type")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var t in Enum.GetValues<ItemType>()) { <MudSelectItem Value="@t">@t</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_iCat" Label="@L.T("Item Category Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_iBaseUom" Label="@L.T("Base UOM")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_iSalesUom" Label="@L.T("Sales UOM")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_iPurchUom" Label="@L.T("Purchasing UOM")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_iPutAwayUom" Label="@L.T("Put-Away UOM")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudCheckBox T="bool" @bind-Value="_iBlocked" Label="@L.T("Blocked")" Dense="true" Color="Color.Error" /></MudItem>
+                    <MudItem xs="12" md="4"><MudCheckBox T="bool" @bind-Value="_iSalesBlocked" Label="@L.T("Sales Blocked")" Dense="true" /></MudItem>
+                    <MudItem xs="12" md="4"><MudCheckBox T="bool" @bind-Value="_iPurchBlocked" Label="@L.T("Purchasing Blocked")" Dense="true" /></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+            <MudTabPanel Text="@L.T("Costs, Prices & Posting")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="4">
+                        <MudSelect T="CostingMethod" @bind-Value="_iCostMethod" Label="@L.T("Costing Method")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var m in Enum.GetValues<CostingMethod>()) { <MudSelectItem Value="@m">@m</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="4">
+                        <MudSelect T="string" @bind-Value="_iInvPg" Label="@L.T("Inventory Posting Group")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var pg in _invPostingGroups) { <MudSelectItem Value="@pg.Code">@pg.Code · @pg.Description</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_iVatProd" Label="@L.T("VAT Prod. Posting Group")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_iStdCost" Label="@L.T("Standard Cost")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_iUnitCost" Label="@L.T("Unit Cost")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_iLastCost" Label="@L.T("Last Direct Cost")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_iUnitPrice" Label="@L.T("Unit Price")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_iIndirectPct" Label="@L.T("Indirect Cost %")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_iOverhead" Label="@L.T("Overhead Rate")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_iProfitPct" Label="@L.T("Profit %")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudTextField @bind-Value="_iDiscGrp" Label="@L.T("Item Disc. Group")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudCheckBox T="bool" @bind-Value="_iPriceIncVat" Label="@L.T("Price Includes VAT")" Dense="true" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" md="4"><MudCheckBox T="bool" @bind-Value="_iAllowInvDisc" Label="@L.T("Allow Invoice Discount")" Dense="true" Color="Color.Primary" /></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+            <MudTabPanel Text="@L.T("Logistics & Tracking")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="4">
+                        <MudSelect T="TrackingPolicy" @bind-Value="_iTrack" Label="@L.T("Tracking Policy")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var p in Enum.GetValues<TrackingPolicy>()) { <MudSelectItem Value="@p">@p</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_iOverReceipt" Label="@L.T("Over-Receipt Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_iCounting" Label="@L.T("Counting Period Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_iReorder" Label="@L.T("Reorder Point")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_iGrossWt" Label="@L.T("Gross Weight")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_iNetWt" Label="@L.T("Net Weight")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_iVol" Label="@L.T("Unit Volume")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_iExpCalc" Label="@L.T("Expiration Calculation")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_iWarranty" Label="@L.T("Warranty Date Formula")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="6"><MudCheckBox T="bool" @bind-Value="_iPreventNeg" Label="@L.T("Prevent Negative Inventory")" Dense="true" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" md="6"><MudCheckBox T="bool" @bind-Value="_iVarMand" Label="@L.T("Variant Mandatory if Exists")" Dense="true" Color="Color.Primary" /></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+        </MudTabs>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _itemDlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveItemAsync">@L.T("Save Item")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "items";
+    ItemType? _typeFilter;
+    List<Item> _items = [];
+    List<Location> _locations = [];
+    sealed record ItemLedgerRow(int EntryNo, DateOnly PostingDate, string ItemNo, string ItemDescription, string LocationCode, string EntryType, string DocumentNo, decimal Quantity, decimal RemainingQuantity, bool Open);
+    sealed record ValueEntryRow(int EntryNo, DateOnly PostingDate, string ItemNo, string LocationCode, string ValueEntryType, string DocumentNo, decimal ValuedQuantity, decimal CostAmountActual, decimal CostAmountExpected, decimal SalesAmountActual);
+    DatasetSchemaInfo? _ileSchema, _veSchema;
+    List<ItemLedgerRow> _entryRows = [];
+    List<ValueEntryRow> _valueRows = [];
+    DateOnly? _ileFrom, _ileTo, _veFrom, _veTo;
+    List<SqlFilterPopover.SqlFilterRule> _ileRules = [], _veRules = [];
+    string? _ileGroupBy, _veGroupBy;
+    List<InventoryPostingGroup> _invPostingGroups = [];
+    List<InventoryPostingSetup> _invPostingSetups = [];
+    List<GlAccount> _glAccounts = [];
+    List<ItemCategory> _categories = [];
+    List<ItemVariant> _variants = [];
+    List<ItemAttribute> _attributes = [];
+    List<ItemSubstitution> _substitutions = [];
+    List<ItemDiscountGroup> _discGroups = [];
+    List<OverReceiptCodeDef> _overReceipts = [];
+    List<CountingPeriodDef> _countingPeriods = [];
+    List<ItemChargeType> _chargeTypes = [];
+    List<LotInfo> _lots = [];
+
+    string _ipgCode = "", _ipgDesc = "", _ipsLoc = "MAIN", _ipsPg = "DEFAULT";
+    int _ipsInvAcct, _ipsCogsAcct, _ipsAdjAcct;
+    string _catCode = "", _catDesc = "", _catParent = "";
+    int _varItemId; string _varCode = "", _varDesc = "";
+    string _attrName = "", _attrType = "Text", _attrUom = "";
+    string _discCode = "", _discDesc = "";
+    string _orCode = "", _orDesc = ""; decimal _orPct = 5m;
+    string _cpCode = "", _cpDesc = ""; int _cpFreq = 4;
+    string _chgCode = "", _chgDesc = "";
+
+    bool _itemDlg;
+    string _iNo = "", _iName = "", _iDesc = "", _iCat = "", _iBaseUom = "PCS", _iSalesUom = "", _iPurchUom = "", _iPutAwayUom = "";
+    ItemType _iType = ItemType.Inventory; CostingMethod _iCostMethod = CostingMethod.Fifo; TrackingPolicy _iTrack = TrackingPolicy.None;
+    string _iInvPg = "DEFAULT", _iVatProd = "", _iDiscGrp = "", _iOverReceipt = "", _iCounting = "", _iExpCalc = "", _iWarranty = "";
+    decimal _iStdCost, _iUnitCost, _iLastCost, _iUnitPrice, _iIndirectPct, _iOverhead, _iProfitPct, _iReorder, _iGrossWt, _iNetWt, _iVol;
+    bool _iBlocked, _iSalesBlocked, _iPurchBlocked, _iPriceIncVat, _iAllowInvDisc = true, _iPreventNeg, _iVarMand;
+
+    IEnumerable<Item> _filteredItems => _items.Where(i => !_typeFilter.HasValue || i.Type == _typeFilter.Value);
+
+    List<(string, Action)> ItemActive()
+    {
+        var l = new List<(string, Action)>();
+        if (_typeFilter.HasValue) l.Add(($"{L.T("Type")}: {_typeFilter}", () => _typeFilter = null));
+        return l;
+    }
+
+    RenderFragment ItemBar => __builder =>
+    {
+        <FilterButton Active="ItemActive()" OnChange="StateHasChanged">
+            <MudSelect T="ItemType?" @bind-Value="_typeFilter" Label="@L.T("Item Type")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var t in Enum.GetValues<ItemType>()) { <MudSelectItem T="ItemType?" Value="@t">@t</MudSelectItem> }
+            </MudSelect>
+        </FilterButton>
+    };
+
+    List<DataCol<Item>> ItemCols => _itemCols ??=
+    [
+        DataCol<Item>.Text("no", L.T("Item No."), r => r.ItemNo, MinWidth: 100),
+        DataCol<Item>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 170),
+        DataCol<Item>.Text("cat", L.T("Category"), r => r.CategoryCode, MinWidth: 90),
+        DataCol<Item>.Text("type", L.T("Type"), r => r.Type.ToString(), MinWidth: 90),
+        DataCol<Item>.Text("costm", L.T("Costing"), r => r.CostingMethod.ToString(), MinWidth: 80),
+        DataCol<Item>.Text("uom", L.T("UOM"), r => r.BaseUnitOfMeasure, MinWidth: 65),
+        DataCol<Item>.Money("cost", L.T("Std. Cost"), r => r.StandardCost),
+        DataCol<Item>.Money("price", L.T("Unit Price"), r => r.UnitPrice),
+        DataCol<Item>.Text("act", "", r => "", MinWidth: 64, Sortable: false, Filterable: false, Cell: ItemEditCell),
+    ];
+    List<DataCol<Item>>? _itemCols;
+
+    RenderFragment ItemEditCell(Item it) => __builder =>
+    {
+        <MudButton Size="Size.Small" Variant="Variant.Text" Style="min-width:0;padding:0 6px;font-size:11.5px" OnClick="@(() => OpenItemDialog(it))">@L.T("Edit")</MudButton>
+    };
+
+    static readonly List<DataCol<InventoryPostingGroup>> InvPgCols =
+    [
+        DataCol<InventoryPostingGroup>.Text("code", L.T("Code"), r => r.Code, MinWidth: 120),
+        DataCol<InventoryPostingGroup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 260),
+    ];
+
+    static readonly List<DataCol<InventoryPostingSetup>> InvSetupCols =
+    [
+        DataCol<InventoryPostingSetup>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 100),
+        DataCol<InventoryPostingSetup>.Text("pg", L.T("Posting Group"), r => r.InventoryPostingGroupCode, MinWidth: 120),
+        DataCol<InventoryPostingSetup>.Int("inv", L.T("Inventory Acct"), r => r.InventoryAccountId, MinWidth: 110),
+        DataCol<InventoryPostingSetup>.Int("cogs", L.T("COGS Acct"), r => r.CogsAccountId, MinWidth: 100),
+        DataCol<InventoryPostingSetup>.Int("adj", L.T("Adjustment Acct"), r => r.AdjustmentAccountId, MinWidth: 115),
+    ];
+
+    static readonly List<DataCol<Location>> LocCols =
+    [
+        DataCol<Location>.Text("code", L.T("Code"), r => r.Code, MinWidth: 95),
+        DataCol<Location>.Text("name", L.T("Name"), r => r.Name, MinWidth: 160),
+        DataCol<Location>.Text("addr", L.T("Address"), r => r.Address, MinWidth: 200),
+        DataCol<Location>.Text("blk", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 80),
+    ];
+
+    List<DataCol<ItemLedgerRow>> EntryCols => _entryCols ??=
+    [
+        DataCol<ItemLedgerRow>.Int("no", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 80),
+        DataCol<ItemLedgerRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 105),
+        DataCol<ItemLedgerRow>.Text("item", L.T("Item"), r => $"{r.ItemNo} {r.ItemDescription}".Trim(), MinWidth: 165),
+        DataCol<ItemLedgerRow>.Text("type", L.T("Type"), r => r.EntryType, MinWidth: 105),
+        DataCol<ItemLedgerRow>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 90),
+        DataCol<ItemLedgerRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 120, Cell: IleDocCell),
+        DataCol<ItemLedgerRow>.Money("qty", L.T("Quantity"), r => r.Quantity, Sum: true),
+        DataCol<ItemLedgerRow>.Money("rem", L.T("Remaining"), r => r.RemainingQuantity, Sum: true),
+    ];
+    List<DataCol<ItemLedgerRow>>? _entryCols;
+
+    List<DataCol<ValueEntryRow>> ValueCols => _valueCols ??=
+    [
+        DataCol<ValueEntryRow>.Int("no", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 80),
+        DataCol<ValueEntryRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 105),
+        DataCol<ValueEntryRow>.Text("item", L.T("Item No."), r => r.ItemNo, MinWidth: 110),
+        DataCol<ValueEntryRow>.Text("type", L.T("Value Type"), r => r.ValueEntryType, MinWidth: 100),
+        DataCol<ValueEntryRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 120, Cell: VeDocCell),
+        DataCol<ValueEntryRow>.Money("cost", L.T("Cost Actual"), r => r.CostAmountActual, Sum: true),
+        DataCol<ValueEntryRow>.Money("sales", L.T("Sales Actual"), r => r.SalesAmountActual, Sum: true),
+    ];
+    List<DataCol<ValueEntryRow>>? _valueCols;
+
+    RenderFragment IleDocCell(ItemLedgerRow r) => __builder =>
+    {
+        <a href="javascript:void(0)" class="ll-link-mono" @onclick="@(() => OpenFindEntriesAsync(r.DocumentNo))" @onclick:preventDefault="true">@r.DocumentNo</a>
+    };
+
+    RenderFragment VeDocCell(ValueEntryRow r) => __builder =>
+    {
+        <a href="javascript:void(0)" class="ll-link-mono" @onclick="@(() => OpenFindEntriesAsync(r.DocumentNo))" @onclick:preventDefault="true">@r.DocumentNo</a>
+    };
+
+    RenderFragment ItemLedgerToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_ileSchema" FromDate="_ileFrom" ToDate="_ileTo" AppliedRules="_ileRules" GroupByField="@_ileGroupBy" OnApply="OnIleFilterAsync" />
+    };
+
+    RenderFragment ValueEntryToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_veSchema" FromDate="_veFrom" ToDate="_veTo" AppliedRules="_veRules" GroupByField="@_veGroupBy" OnApply="OnVeFilterAsync" />
+    };
+
+    async Task OnIleFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _ileFrom = args.From; _ileTo = args.To; _ileRules = args.Rules; _ileGroupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    async Task OnVeFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _veFrom = args.From; _veTo = args.To; _veRules = args.Rules; _veGroupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    Task OpenFindEntriesAsync(string? docNo) => Dialogs.ShowAsync<FindEntriesDialog>(
+        L.T("Find Entries"),
+        new DialogParameters<FindEntriesDialog> { { x => x.DocumentNo, docNo } },
+        new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseOnEscapeKey = true, BackdropClick = true });
+
+    static readonly List<DataCol<ItemCategory>> CatCols =
+    [
+        DataCol<ItemCategory>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<ItemCategory>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 220),
+        DataCol<ItemCategory>.Text("parent", L.T("Parent"), r => r.ParentCategoryCode ?? "", MinWidth: 110),
+    ];
+
+    static readonly List<DataCol<ItemVariant>> VarCols =
+    [
+        DataCol<ItemVariant>.Int("item", L.T("Item ID"), r => r.ItemId, MinWidth: 80),
+        DataCol<ItemVariant>.Text("code", L.T("Variant Code"), r => r.Code, MinWidth: 120),
+        DataCol<ItemVariant>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 220),
+    ];
+
+    static readonly List<DataCol<ItemAttribute>> AttrCols =
+    [
+        DataCol<ItemAttribute>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<ItemAttribute>.Text("type", L.T("Data Type"), r => r.DataType, MinWidth: 100),
+        DataCol<ItemAttribute>.Text("uom", L.T("Unit"), r => r.UnitOfMeasure, MinWidth: 80),
+        DataCol<ItemAttribute>.Text("blk", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 80),
+    ];
+
+    static readonly List<DataCol<ItemSubstitution>> SubCols =
+    [
+        DataCol<ItemSubstitution>.Int("item", L.T("Item ID"), r => r.ItemId, MinWidth: 90),
+        DataCol<ItemSubstitution>.Int("sub", L.T("Substitute Item ID"), r => r.SubstituteItemId, MinWidth: 120),
+        DataCol<ItemSubstitution>.Text("inter", L.T("Interchangeable"), r => r.Interchangeable ? "Yes" : "No", MinWidth: 110),
+        DataCol<ItemSubstitution>.Text("cond", L.T("Condition"), r => r.Condition, MinWidth: 200),
+    ];
+
+    static readonly List<DataCol<ItemDiscountGroup>> DiscCols =
+    [
+        DataCol<ItemDiscountGroup>.Text("code", L.T("Code"), r => r.Code, MinWidth: 120),
+        DataCol<ItemDiscountGroup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 240),
+        DataCol<ItemDiscountGroup>.Text("act", L.T("Status"), r => r.Active ? "Active" : "Inactive", MinWidth: 90),
+    ];
+
+    static readonly List<DataCol<OverReceiptCodeDef>> OverCols =
+    [
+        DataCol<OverReceiptCodeDef>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<OverReceiptCodeDef>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 200),
+        DataCol<OverReceiptCodeDef>.Money("tol", L.T("Tolerance %"), r => r.TolerancePct, MinWidth: 110),
+        DataCol<OverReceiptCodeDef>.Text("def", L.T("Default"), r => r.DefaultCode ? "Yes" : "No", MinWidth: 80),
+        DataCol<OverReceiptCodeDef>.Text("app", L.T("Approval Req."), r => r.ApprovalRequired ? "Yes" : "No", MinWidth: 100),
+    ];
+
+    static readonly List<DataCol<CountingPeriodDef>> CountCols =
+    [
+        DataCol<CountingPeriodDef>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<CountingPeriodDef>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 220),
+        DataCol<CountingPeriodDef>.Int("freq", L.T("Counts / Year"), r => r.CountFrequencyPerYear, MinWidth: 110),
+    ];
+
+    static readonly List<DataCol<ItemChargeType>> ChgCols =
+    [
+        DataCol<ItemChargeType>.Text("code", L.T("Code"), r => r.Code, MinWidth: 120),
+        DataCol<ItemChargeType>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 240),
+        DataCol<ItemChargeType>.Text("acct", L.T("Default G/L"), r => r.DefaultGlAccountId.HasValue ? r.DefaultGlAccountId.Value.ToString() : "", MinWidth: 100),
+    ];
+
+    static readonly List<DataCol<LotInfo>> LotCols =
+    [
+        DataCol<LotInfo>.Int("item", L.T("Item ID"), r => r.ItemId, MinWidth: 80),
+        DataCol<LotInfo>.Text("lot", L.T("Lot No."), r => r.LotNo, MinWidth: 140),
+        DataCol<LotInfo>.Text("mfg", L.T("Mfg. Date"), r => r.ManufactureDate.HasValue ? r.ManufactureDate.Value.ToString("yyyy-MM-dd") : "", MinWidth: 105),
+        DataCol<LotInfo>.Text("exp", L.T("Expiry Date"), r => r.ExpirationDate.HasValue ? r.ExpirationDate.Value.ToString("yyyy-MM-dd") : "", MinWidth: 105),
+        DataCol<LotInfo>.Text("cert", L.T("Certificate"), r => r.CertificateNo, MinWidth: 130),
+        DataCol<LotInfo>.Text("blk", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 80),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "items" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _items = await InvSvc.ListItemsAsync(caller);
+            if (_varItemId == 0 && _items.Count > 0) _varItemId = _items[0].Id;
+            _locations = await InvSvc.ListLocationsAsync(caller);
+            var schemas = DatasetSvc.ListDatasets();
+            _ileSchema ??= schemas.FirstOrDefault(d => d.Code == "item_ledger");
+            _veSchema ??= schemas.FirstOrDefault(d => d.Code == "value_entries");
+            var ileFilters = SqlFilterPopover.ToDatasetFilters(_ileRules, _ileSchema);
+            var ilePage = await DatasetSvc.QueryDatasetAsync(caller, "item_ledger", new DatasetQuery(
+                FromDate: _ileFrom, ToDate: _ileTo, Filters: ileFilters.Count > 0 ? ileFilters : null, Page: 1, PageSize: 200));
+            _entryRows = ilePage.Items.Select(r => new ItemLedgerRow(
+                r.TryGetValue("entry_no", out var en) && en != null ? Convert.ToInt32(en) : 0,
+                r.TryGetValue("posting_date", out var pd) && pd is DateOnly d ? d : (pd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("item_no", out var ino) && ino != null ? Convert.ToString(ino) ?? "" : "",
+                r.TryGetValue("item_description", out var idc) && idc != null ? Convert.ToString(idc) ?? "" : "",
+                r.TryGetValue("location_code", out var lc) && lc != null ? Convert.ToString(lc) ?? "" : "",
+                r.TryGetValue("entry_type", out var et) && et != null ? Convert.ToString(et) ?? "" : "",
+                r.TryGetValue("document_no", out var dn) && dn != null ? Convert.ToString(dn) ?? "" : "",
+                r.TryGetValue("quantity", out var qt) && qt != null ? Convert.ToDecimal(qt) : 0m,
+                r.TryGetValue("remaining_quantity", out var rq) && rq != null ? Convert.ToDecimal(rq) : 0m,
+                r.TryGetValue("open", out var op) && op != null && Convert.ToBoolean(op))).ToList();
+            var veFilters = SqlFilterPopover.ToDatasetFilters(_veRules, _veSchema);
+            var vePage = await DatasetSvc.QueryDatasetAsync(caller, "value_entries", new DatasetQuery(
+                FromDate: _veFrom, ToDate: _veTo, Filters: veFilters.Count > 0 ? veFilters : null, Page: 1, PageSize: 200));
+            _valueRows = vePage.Items.Select(r => new ValueEntryRow(
+                r.TryGetValue("entry_no", out var en) && en != null ? Convert.ToInt32(en) : 0,
+                r.TryGetValue("posting_date", out var pd) && pd is DateOnly d ? d : (pd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("item_no", out var ino) && ino != null ? Convert.ToString(ino) ?? "" : "",
+                r.TryGetValue("location_code", out var lc) && lc != null ? Convert.ToString(lc) ?? "" : "",
+                r.TryGetValue("value_entry_type", out var vt) && vt != null ? Convert.ToString(vt) ?? "" : "",
+                r.TryGetValue("document_no", out var dn) && dn != null ? Convert.ToString(dn) ?? "" : "",
+                r.TryGetValue("valued_quantity", out var vq) && vq != null ? Convert.ToDecimal(vq) : 0m,
+                r.TryGetValue("cost_amount_actual", out var ca) && ca != null ? Convert.ToDecimal(ca) : 0m,
+                r.TryGetValue("cost_amount_expected", out var ce) && ce != null ? Convert.ToDecimal(ce) : 0m,
+                r.TryGetValue("sales_amount_actual", out var sa) && sa != null ? Convert.ToDecimal(sa) : 0m)).ToList();
+            _invPostingGroups = await InvSvc.ListPostingGroupsAsync(caller);
+            _invPostingSetups = await InvSvc.ListPostingSetupsAsync(caller);
+            _glAccounts = await GlAcctSvc.ListAccountsAsync(caller, postingOnly: true);
+            if (_ipsInvAcct == 0 && _glAccounts.Count > 0) _ipsInvAcct = _ipsCogsAcct = _ipsAdjAcct = _glAccounts[0].Id;
+            if (string.IsNullOrWhiteSpace(_ipsLoc)) _ipsLoc = "*";
+            if (string.IsNullOrWhiteSpace(_ipsPg) && _invPostingGroups.Count > 0)
+                _ipsPg = _invPostingGroups.FirstOrDefault(x => x.Code == "STD")?.Code ?? _invPostingGroups[0].Code;
+            _categories = await CatSvc.ListCategoriesAsync(caller);
+            _variants = await CatSvc.ListVariantsAsync(caller);
+            _attributes = await CatSvc.ListAttributesAsync(caller);
+            _substitutions = await CatSvc.ListSubstitutionsAsync(caller);
+            _discGroups = await ExtSvc.ListDiscountGroupsAsync(caller);
+            _overReceipts = await ExtSvc.ListOverReceiptCodesAsync(caller);
+            _countingPeriods = await ExtSvc.ListCountingPeriodsAsync(caller);
+            _chargeTypes = await CatSvc.ListChargeTypesAsync(caller);
+            _lots = await CatSvc.ListLotInfosAsync(caller);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void OpenItemDialog(Item? it)
+    {
+        _iNo = it?.ItemNo ?? ""; _iName = it?.Name ?? ""; _iDesc = it?.Description ?? ""; _iCat = it?.CategoryCode ?? "";
+        _iType = it?.Type ?? ItemType.Inventory; _iCostMethod = it?.CostingMethod ?? CostingMethod.Fifo; _iTrack = it?.TrackingPolicy ?? TrackingPolicy.None;
+        _iBaseUom = it?.BaseUnitOfMeasure ?? "PCS"; _iSalesUom = it?.SalesUomCode ?? ""; _iPurchUom = it?.PurchUomCode ?? ""; _iPutAwayUom = it?.PutAwayUomCode ?? "";
+        _iInvPg = it?.InventoryPostingGroupCode ?? _invPostingGroups.FirstOrDefault(x => x.Code == "STD")?.Code ?? _invPostingGroups.FirstOrDefault()?.Code ?? "STD"; _iVatProd = it?.VatProdGroupCode ?? "";
+        _iStdCost = it?.StandardCost ?? 0m; _iUnitCost = it?.UnitCost ?? 0m; _iLastCost = it?.LastDirectCost ?? 0m; _iUnitPrice = it?.UnitPrice ?? 0m;
+        _iIndirectPct = it?.IndirectCostPct ?? 0m; _iOverhead = it?.OverheadRate ?? 0m; _iProfitPct = it?.ProfitPct ?? 0m; _iDiscGrp = it?.ItemDiscGroupCode ?? "";
+        _iOverReceipt = it?.OverReceiptCode ?? ""; _iCounting = it?.CountingPeriodCode ?? ""; _iReorder = it?.ReorderPoint ?? 0m;
+        _iGrossWt = it?.GrossWeight ?? 0m; _iNetWt = it?.NetWeight ?? 0m; _iVol = it?.UnitVolume ?? 0m;
+        _iExpCalc = it?.ExpirationCalculation ?? ""; _iWarranty = it?.WarrantyDateFormula ?? "";
+        _iBlocked = it?.Blocked ?? false; _iSalesBlocked = it?.SalesBlocked ?? false; _iPurchBlocked = it?.PurchasingBlocked ?? false;
+        _iPriceIncVat = it?.PriceIncludesVat ?? false; _iAllowInvDisc = it?.AllowInvoiceDisc ?? true; _iPreventNeg = it?.PreventNegativeInventory ?? false; _iVarMand = it?.VariantMandatoryIfExists ?? false;
+        _itemDlg = true;
+    }
+
+    async Task SaveItemAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_iNo) || string.IsNullOrWhiteSpace(_iDesc)) return;
+        try
+        {
+            await InvSvc.UpsertItemAsync(Session.Caller, new UpsertItemRequest(
+                _iNo, _iDesc, _iType, _iCostMethod, _iTrack, _iBaseUom, _iInvPg, _iVatProd,
+                _iStdCost, _iUnitPrice, _iBlocked, _iName, _iUnitCost, _iLastCost, _iIndirectPct, _iOverhead,
+                _iCat, _iDiscGrp, _iOverReceipt, _iCounting, _iSalesUom, _iPurchUom, _iPutAwayUom,
+                _iReorder, _iProfitPct, _iPriceIncVat, _iAllowInvDisc, _iPreventNeg, _iVarMand,
+                _iSalesBlocked, _iPurchBlocked, _iGrossWt, _iNetWt, _iVol, _iExpCalc, _iWarranty));
+            _itemDlg = false;
+            await LoadAsync();
+            Snackbar.Add("Item saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveInvPgAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_ipgCode)) return;
+        try { await InvSvc.UpsertPostingGroupAsync(Session.Caller, new(_ipgCode, _ipgDesc)); _ipgCode = ""; _ipgDesc = ""; await LoadAsync(); Snackbar.Add("Inventory posting group saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveInvSetupAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_ipsPg)) return;
+        try { await InvSvc.UpsertPostingSetupAsync(Session.Caller, new(_ipsLoc, _ipsPg, _ipsInvAcct, _ipsCogsAcct, _ipsAdjAcct)); await LoadAsync(); Snackbar.Add("Inventory posting setup saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveCategoryAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_catCode)) return;
+        try { await CatSvc.UpsertCategoryAsync(Session.Caller, new(_catCode, _catDesc, string.IsNullOrWhiteSpace(_catParent) ? null : _catParent)); _catCode = ""; _catDesc = ""; _catParent = ""; await LoadAsync(); Snackbar.Add("Category saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveVariantAsync()
+    {
+        if (Session.Caller == null || _varItemId == 0 || string.IsNullOrWhiteSpace(_varCode)) return;
+        try { await CatSvc.UpsertVariantAsync(Session.Caller, new(_varItemId, _varCode, _varDesc)); _varCode = ""; _varDesc = ""; await LoadAsync(); Snackbar.Add("Variant saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveAttributeAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_attrName)) return;
+        try { await CatSvc.UpsertAttributeAsync(Session.Caller, new(_attrName, _attrType, _attrUom)); _attrName = ""; _attrUom = ""; await LoadAsync(); Snackbar.Add("Attribute saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveDiscGroupAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_discCode)) return;
+        try { await ExtSvc.UpsertDiscountGroupAsync(Session.Caller, new(_discCode, _discDesc)); _discCode = ""; _discDesc = ""; await LoadAsync(); Snackbar.Add("Discount group saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveOverReceiptAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_orCode)) return;
+        try { await ExtSvc.UpsertOverReceiptCodeAsync(Session.Caller, new(_orCode, _orDesc, _orPct)); _orCode = ""; _orDesc = ""; await LoadAsync(); Snackbar.Add("Over-receipt code saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveCountingAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_cpCode)) return;
+        try { await ExtSvc.UpsertCountingPeriodAsync(Session.Caller, new(_cpCode, _cpDesc, _cpFreq)); _cpCode = ""; _cpDesc = ""; await LoadAsync(); Snackbar.Add("Counting period saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveChargeTypeAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_chgCode)) return;
+        try { await CatSvc.UpsertChargeTypeAsync(Session.Caller, new(_chgCode, _chgDesc)); _chgCode = ""; _chgDesc = ""; await LoadAsync(); Snackbar.Add("Item charge type saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

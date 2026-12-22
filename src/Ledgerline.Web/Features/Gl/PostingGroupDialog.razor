@@ -1,0 +1,172 @@
+@inject SessionState Session
+@inject GlAccountService GlAcctSvc
+@inject BankService BankSvc
+@inject SalesService SalesSvc
+@inject PurchasesService PurchSvc
+@inject InventoryService InvSvc
+@inject AssetsService AssetsSvc
+@inject ISnackbar Snackbar
+
+<LookupDialogShell Title="@TitleText"
+                   BadgeText="@GroupKind"
+                   Icon="@Icons.Material.Outlined.AccountTree"
+                   Saving="@_saving"
+                   OnSave="@(() => SaveAsync(keepOpen: false))"
+                   OnSaveAndNew="@(IsEdit ? default : EventCallback.Factory.Create(this, () => SaveAsync(keepOpen: true)))"
+                   OnCancel="@(() => MudDialog.Cancel())">
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Posting Group Type")</span>
+        <select class="ll-dlg-input" disabled="@IsEdit" @bind="_kind">
+            <option value="CUSTOMER">@L.T("Customer Posting Group")</option>
+            <option value="VENDOR">@L.T("Vendor Posting Group")</option>
+            <option value="BANK">@L.T("Bank Account Posting Group")</option>
+            <option value="INVENTORY">@L.T("Inventory Posting Group")</option>
+            <option value="FA">@L.T("Fixed Asset Posting Group")</option>
+        </select>
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Code") *</span>
+        <input type="text" value="@_code" @oninput="@(e => _code = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. DOMESTIC, EXPORT, BANK-USD"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Description") *</span>
+        <input type="text" value="@_description" @oninput="@(e => _description = e.Value?.ToString() ?? "")"
+               placeholder="e.g. Domestic Customers"
+               class="ll-dlg-input" />
+    </div>
+
+    @if (_kind is "CUSTOMER" or "VENDOR" or "BANK" or "FA")
+    {
+        <div class="ll-dlg-row">
+            <span class="ll-dlg-lbl">@PrimaryAccountLabel *</span>
+            <select class="ll-dlg-input mono" @bind="_primaryAccountId">
+                <option value="0">-- @L.T("Select G/L Account") --</option>
+                @foreach (var a in _accounts)
+                {
+                    <option value="@a.Id">@a.Code · @a.Name</option>
+                }
+            </select>
+        </div>
+    }
+
+    @if (_kind == "FA")
+    {
+        <div class="ll-dlg-row">
+            <span class="ll-dlg-lbl">@L.T("Accum. Depr. Account") *</span>
+            <select class="ll-dlg-input mono" @bind="_secondaryAccountId">
+                <option value="0">-- @L.T("Select G/L Account") --</option>
+                @foreach (var a in _accounts)
+                {
+                    <option value="@a.Id">@a.Code · @a.Name</option>
+                }
+            </select>
+        </div>
+        <div class="ll-dlg-row">
+            <span class="ll-dlg-lbl">@L.T("Depr. Expense Account") *</span>
+            <select class="ll-dlg-input mono" @bind="_tertiaryAccountId">
+                <option value="0">-- @L.T("Select G/L Account") --</option>
+                @foreach (var a in _accounts)
+                {
+                    <option value="@a.Id">@a.Code · @a.Name</option>
+                }
+            </select>
+        </div>
+    }
+</LookupDialogShell>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public string GroupKind { get; set; } = "CUSTOMER";
+    [Parameter] public string? ExistingCode { get; set; }
+    [Parameter] public string? ExistingDescription { get; set; }
+    [Parameter] public int ExistingPrimaryAccountId { get; set; }
+    [Parameter] public int ExistingSecondaryAccountId { get; set; }
+    [Parameter] public int ExistingTertiaryAccountId { get; set; }
+
+    bool IsEdit => !string.IsNullOrWhiteSpace(ExistingCode);
+    bool _saving;
+    string _kind = "CUSTOMER", _code = "", _description = "";
+    int _primaryAccountId, _secondaryAccountId, _tertiaryAccountId;
+    List<GlAccount> _accounts = [];
+
+    string TitleText => IsEdit ? L.T("Edit Posting Group") : L.T("New Posting Group");
+
+    string PrimaryAccountLabel => _kind switch
+    {
+        "CUSTOMER" => L.T("Receivables Account"),
+        "VENDOR" => L.T("Payables Account"),
+        "BANK" => L.T("Bank G/L Account"),
+        "FA" => L.T("Acquisition Cost Account"),
+        _ => L.T("G/L Account")
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _kind = string.IsNullOrWhiteSpace(GroupKind) ? "CUSTOMER" : GroupKind.ToUpperInvariant();
+        if (IsEdit)
+        {
+            _code = ExistingCode ?? "";
+            _description = ExistingDescription ?? "";
+            _primaryAccountId = ExistingPrimaryAccountId;
+            _secondaryAccountId = ExistingSecondaryAccountId;
+            _tertiaryAccountId = ExistingTertiaryAccountId;
+        }
+        if (Session.Caller != null)
+            _accounts = await GlAcctSvc.ListAccountsAsync(Session.Caller, postingOnly: true);
+    }
+
+    async Task SaveAsync(bool keepOpen)
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_description))
+        {
+            Snackbar.Add(L.T("Code and Description are required."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            switch (_kind)
+            {
+                case "CUSTOMER":
+                    if (_primaryAccountId <= 0) throw new InvalidOperationException(L.T("Receivables Account is required."));
+                    await SalesSvc.UpsertPostingGroupAsync(Session.Caller, new UpsertCustomerPostingGroupRequest(_code.Trim(), _description.Trim(), _primaryAccountId));
+                    break;
+                case "VENDOR":
+                    if (_primaryAccountId <= 0) throw new InvalidOperationException(L.T("Payables Account is required."));
+                    await PurchSvc.UpsertPostingGroupAsync(Session.Caller, new UpsertVendorPostingGroupRequest(_code.Trim(), _description.Trim(), _primaryAccountId));
+                    break;
+                case "BANK":
+                    if (_primaryAccountId <= 0) throw new InvalidOperationException(L.T("Bank G/L Account is required."));
+                    await BankSvc.UpsertPostingGroupAsync(Session.Caller, new UpsertBankPostingGroupRequest(_code.Trim(), _description.Trim(), _primaryAccountId));
+                    break;
+                case "INVENTORY":
+                    await InvSvc.UpsertPostingGroupAsync(Session.Caller, new UpsertInvPostingGroupRequest(_code.Trim(), _description.Trim()));
+                    break;
+                case "FA":
+                    if (_primaryAccountId <= 0 || _secondaryAccountId <= 0 || _tertiaryAccountId <= 0)
+                        throw new InvalidOperationException(L.T("Acquisition, Accum. Depr., and Depr. Expense accounts are required."));
+                    await AssetsSvc.UpsertPostingGroupAsync(Session.Caller, new UpsertFaPostingGroupRequest(_code.Trim(), _description.Trim(), _primaryAccountId, _secondaryAccountId, _tertiaryAccountId));
+                    break;
+            }
+
+            Snackbar.Add(L.T("Posting group {0} saved.", _code.Trim()), Severity.Success);
+            if (keepOpen)
+            {
+                _code = "";
+                _description = "";
+            }
+            else
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

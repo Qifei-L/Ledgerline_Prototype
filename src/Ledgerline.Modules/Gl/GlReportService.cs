@@ -1,6 +1,6 @@
-using Ledgerline.Core.Primitives;
-using Ledgerline.Modules.Gl;
+using Dapper;
 using Ledgerline.Core.Persistence;
+using Ledgerline.Core.Primitives;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ledgerline.Modules.Gl;
@@ -96,6 +96,9 @@ public sealed record DimensionBalanceRow(
     decimal Credit,
     decimal NetAmount);
 
+/// <summary>
+/// General Ledger read-only reporting service backed by pure PostgreSQL SQL + Dapper.
+/// </summary>
 public sealed class GlReportService(IBookContextFactory factory)
 {
     public Task<List<GlEntry>> ListEntriesAsync(CallerContext caller, GlEntryFilter filter, CancellationToken ct = default) =>
@@ -130,55 +133,66 @@ public sealed class GlReportService(IBookContextFactory factory)
         bool showZero = false,
         bool excludeClosing = false,
         CancellationToken ct = default) =>
-        factory.ReadBookAsync(caller.BookSchema, async db =>
+        factory.ReadSqlAsync(caller.BookSchema, async (conn, _) =>
         {
-            var setup = await db.GlSetups.FirstAsync(x => x.Id == 1, ct);
-            var accounts = await db.GlAccounts
-                .Where(a => a.AccountType == AccountType.Posting)
-                .OrderBy(a => a.Code)
-                .ToListAsync(ct);
+            var lcy = await conn.ExecuteScalarAsync<string>(@"SELECT ""LcyCode"" FROM gl_setup WHERE ""Id"" = 1") ?? "USD";
+            var closingFilter = excludeClosing ? @" AND ""IsClosingEntry"" = FALSE" : "";
 
-            var baseQ = db.GlEntries.AsQueryable();
-            if (excludeClosing) baseQ = baseQ.Where(e => !e.IsClosingEntry);
+            var sql = $@"
+                WITH opening AS (
+                    SELECT ""AccountId"", SUM(""Amount"") AS open_net
+                    FROM gl_entry
+                    WHERE @fromDate IS NOT NULL AND ""PostingDate"" < @fromDate {closingFilter}
+                    GROUP BY ""AccountId""
+                ),
+                period AS (
+                    SELECT ""AccountId"",
+                           SUM(""DebitAmount"") AS p_debit,
+                           SUM(""CreditAmount"") AS p_credit,
+                           SUM(""Amount"") AS p_net
+                    FROM gl_entry
+                    WHERE (@fromDate IS NULL OR ""PostingDate"" >= @fromDate)
+                      AND (@toDate IS NULL OR ""PostingDate"" <= @toDate)
+                      {closingFilter}
+                    GROUP BY ""AccountId""
+                )
+                SELECT a.""Id"" AS AccountId,
+                       a.""Code"" AS AccountCode,
+                       a.""Name"" AS AccountName,
+                       a.""Category"" AS CategoryStr,
+                       a.""IncomeBalance"" AS IncomeBalanceStr,
+                       COALESCE(o.open_net, 0) AS OpeningBalance,
+                       COALESCE(p.p_debit, 0) AS PeriodDebit,
+                       COALESCE(p.p_credit, 0) AS PeriodCredit,
+                       COALESCE(o.open_net, 0) + COALESCE(p.p_net, 0) AS ClosingBalance
+                FROM gl_account a
+                LEFT JOIN opening o ON o.""AccountId"" = a.""Id""
+                LEFT JOIN period p ON p.""AccountId"" = a.""Id""
+                WHERE a.""AccountType"" = 'Posting'
+                ORDER BY a.""Code""";
 
-            Dictionary<int, decimal> openingMap = [];
-            if (fromDate.HasValue)
-            {
-                openingMap = await baseQ
-                    .Where(e => e.PostingDate < fromDate.Value)
-                    .GroupBy(e => e.AccountId)
-                    .Select(g => new { g.Key, Net = g.Sum(x => x.Amount) })
-                    .ToDictionaryAsync(x => x.Key, x => x.Net, ct);
-            }
-
-            var periodQ = baseQ;
-            if (fromDate.HasValue) periodQ = periodQ.Where(e => e.PostingDate >= fromDate.Value);
-            if (toDate.HasValue) periodQ = periodQ.Where(e => e.PostingDate <= toDate.Value);
-
-            var periodMap = await periodQ
-                .GroupBy(e => e.AccountId)
-                .Select(g => new { g.Key, Debit = g.Sum(x => x.DebitAmount), Credit = g.Sum(x => x.CreditAmount), Net = g.Sum(x => x.Amount) })
-                .ToDictionaryAsync(x => x.Key, ct);
+            var raw = await conn.QueryAsync<(int AccountId, string AccountCode, string AccountName, string CategoryStr, string IncomeBalanceStr, decimal OpeningBalance, decimal PeriodDebit, decimal PeriodCredit, decimal ClosingBalance)>(
+                sql,
+                new
+                {
+                    fromDate = fromDate?.ToDateTime(TimeOnly.MinValue),
+                    toDate = toDate?.ToDateTime(TimeOnly.MinValue)
+                });
 
             var rows = new List<TrialBalanceRow>();
-            foreach (var a in accounts)
+            foreach (var r in raw)
             {
-                openingMap.TryGetValue(a.Id, out var open);
-                periodMap.TryGetValue(a.Id, out var per);
-                var pDebit = per?.Debit ?? 0m;
-                var pCredit = per?.Credit ?? 0m;
-                var close = open + (per?.Net ?? 0m);
-
-                if (!showZero && open == 0m && pDebit == 0m && pCredit == 0m && close == 0m)
+                if (!showZero && r.OpeningBalance == 0m && r.PeriodDebit == 0m && r.PeriodCredit == 0m && r.ClosingBalance == 0m)
                     continue;
-
-                rows.Add(new TrialBalanceRow(a.Id, a.Code, a.Name, a.Category, a.IncomeBalance, open, pDebit, pCredit, close));
+                Enum.TryParse<AccountCategory>(r.CategoryStr, out var cat);
+                Enum.TryParse<IncomeBalance>(r.IncomeBalanceStr, out var ib);
+                rows.Add(new TrialBalanceRow(r.AccountId, r.AccountCode, r.AccountName, cat, ib, r.OpeningBalance, r.PeriodDebit, r.PeriodCredit, r.ClosingBalance));
             }
 
             return new TrialBalanceReport(
                 fromDate,
                 toDate,
-                setup.LcyCode,
+                lcy,
                 rows,
                 rows.Where(r => r.OpeningBalance > 0m).Sum(r => r.OpeningBalance),
                 rows.Where(r => r.OpeningBalance < 0m).Sum(r => -r.OpeningBalance),
@@ -194,24 +208,36 @@ public sealed class GlReportService(IBookContextFactory factory)
         DateOnly? fromDate,
         DateOnly? toDate,
         CancellationToken ct = default) =>
-        factory.ReadBookAsync(caller.BookSchema, async db =>
+        factory.ReadSqlAsync(caller.BookSchema, async (conn, _) =>
         {
-            var acct = await db.GlAccounts.FirstOrDefaultAsync(a => a.Id == accountId, ct)
-                ?? throw new NotFoundDomainException($"G/L Account #{accountId} was not found.");
+            var acct = await conn.QueryFirstOrDefaultAsync<(int Id, string Code, string Name)>(
+                @"SELECT ""Id"", ""Code"", ""Name"" FROM gl_account WHERE ""Id"" = @accountId",
+                new { accountId });
+            if (acct.Id == 0)
+                throw new NotFoundDomainException($"G/L Account #{accountId} was not found.");
 
             decimal opening = 0m;
             if (fromDate.HasValue)
             {
-                opening = await db.GlEntries
-                    .Where(e => e.AccountId == accountId && e.PostingDate < fromDate.Value)
-                    .SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
+                opening = await conn.ExecuteScalarAsync<decimal>(
+                    @"SELECT COALESCE(SUM(""Amount""), 0) FROM gl_entry WHERE ""AccountId"" = @accountId AND ""PostingDate"" < @fromDate",
+                    new { accountId, fromDate = fromDate.Value.ToDateTime(TimeOnly.MinValue) });
             }
 
-            var q = db.GlEntries.Where(e => e.AccountId == accountId);
-            if (fromDate.HasValue) q = q.Where(e => e.PostingDate >= fromDate.Value);
-            if (toDate.HasValue) q = q.Where(e => e.PostingDate <= toDate.Value);
-
-            var entries = await q.OrderBy(e => e.PostingDate).ThenBy(e => e.EntryNo).ToListAsync(ct);
+            var entries = (await conn.QueryAsync<(int EntryNo, int TransactionNo, DateOnly PostingDate, string DocumentNo, string Description, string SourceCode, decimal DebitAmount, decimal CreditAmount, decimal Amount, bool Reversed)>(
+                @"SELECT ""EntryNo"", ""TransactionNo"", ""PostingDate"", ""DocumentNo"", ""Description"", ""SourceCode"",
+                         ""DebitAmount"", ""CreditAmount"", ""Amount"", ""Reversed""
+                  FROM gl_entry
+                  WHERE ""AccountId"" = @accountId
+                    AND (@fromDate IS NULL OR ""PostingDate"" >= @fromDate)
+                    AND (@toDate IS NULL OR ""PostingDate"" <= @toDate)
+                  ORDER BY ""PostingDate"", ""EntryNo""",
+                new
+                {
+                    accountId,
+                    fromDate = fromDate?.ToDateTime(TimeOnly.MinValue),
+                    toDate = toDate?.ToDateTime(TimeOnly.MinValue)
+                })).ToList();
 
             var running = opening;
             var rows = new List<AccountDetailRow>(entries.Count);
@@ -252,31 +278,38 @@ public sealed class GlReportService(IBookContextFactory factory)
         bool showZero = false,
         bool excludeClosing = true,
         CancellationToken ct = default) =>
-        factory.ReadBookAsync(caller.BookSchema, async db =>
+        factory.ReadSqlAsync(caller.BookSchema, async (conn, _) =>
         {
-            var setup = await db.GlSetups.FirstAsync(x => x.Id == 1, ct);
-            var accounts = await db.GlAccounts
-                .Where(a => a.AccountType == AccountType.Posting && a.IncomeBalance == IncomeBalance.IncomeStatement)
-                .OrderBy(a => a.Code)
-                .ToListAsync(ct);
+            var lcy = await conn.ExecuteScalarAsync<string>(@"SELECT ""LcyCode"" FROM gl_setup WHERE ""Id"" = 1") ?? "USD";
+            var closingFilter = excludeClosing ? @" AND ""IsClosingEntry"" = FALSE" : "";
 
-            var q = db.GlEntries.Where(e => e.PostingDate >= fromDate && e.PostingDate <= toDate);
-            if (excludeClosing) q = q.Where(e => !e.IsClosingEntry);
+            var sql = $@"
+                WITH sums AS (
+                    SELECT ""AccountId"", SUM(""Amount"") AS net_amt
+                    FROM gl_entry
+                    WHERE ""PostingDate"" >= @fromDate AND ""PostingDate"" <= @toDate {closingFilter}
+                    GROUP BY ""AccountId""
+                )
+                SELECT a.""Id"" AS AccountId, a.""Code"" AS AccountCode, a.""Name"" AS AccountName,
+                       a.""Category"" AS CategoryStr, COALESCE(s.net_amt, 0) AS NetAmount
+                FROM gl_account a
+                LEFT JOIN sums s ON s.""AccountId"" = a.""Id""
+                WHERE a.""AccountType"" = 'Posting' AND a.""IncomeBalance"" = 'IncomeStatement'
+                ORDER BY a.""Code""";
 
-            var sums = await q
-                .GroupBy(e => e.AccountId)
-                .Select(g => new { g.Key, Net = g.Sum(x => x.Amount) })
-                .ToDictionaryAsync(x => x.Key, x => x.Net, ct);
+            var raw = (await conn.QueryAsync<(int AccountId, string AccountCode, string AccountName, string CategoryStr, decimal NetAmount)>(
+                sql,
+                new { fromDate = fromDate.ToDateTime(TimeOnly.MinValue), toDate = toDate.ToDateTime(TimeOnly.MinValue) })).ToList();
 
             StatementSection BuildSection(string key, string title, AccountCategory cat, bool creditNormal)
             {
+                var catStr = cat.ToString();
                 var list = new List<StatementAccountLine>();
-                foreach (var a in accounts.Where(x => x.Category == cat))
+                foreach (var r in raw.Where(x => x.CategoryStr == catStr))
                 {
-                    sums.TryGetValue(a.Id, out var net);
-                    var display = creditNormal ? -net : net;
+                    var display = creditNormal ? -r.NetAmount : r.NetAmount;
                     if (!showZero && display == 0m) continue;
-                    list.Add(new StatementAccountLine(a.Id, a.Code, a.Name, display));
+                    list.Add(new StatementAccountLine(r.AccountId, r.AccountCode, r.AccountName, display));
                 }
                 return new StatementSection(key, title, list.Sum(x => x.Amount), list);
             }
@@ -291,7 +324,7 @@ public sealed class GlReportService(IBookContextFactory factory)
                 "Income Statement",
                 fromDate,
                 toDate,
-                setup.LcyCode,
+                lcy,
                 [revenue, cogs, expenses],
                 netIncome,
                 "Net Income");
@@ -302,29 +335,38 @@ public sealed class GlReportService(IBookContextFactory factory)
         DateOnly asOfDate,
         bool showZero = false,
         CancellationToken ct = default) =>
-        factory.ReadBookAsync(caller.BookSchema, async db =>
+        factory.ReadSqlAsync(caller.BookSchema, async (conn, _) =>
         {
-            var setup = await db.GlSetups.FirstAsync(x => x.Id == 1, ct);
-            var accounts = await db.GlAccounts
-                .Where(a => a.AccountType == AccountType.Posting)
-                .OrderBy(a => a.Code)
-                .ToListAsync(ct);
+            var lcy = await conn.ExecuteScalarAsync<string>(@"SELECT ""LcyCode"" FROM gl_setup WHERE ""Id"" = 1") ?? "USD";
 
-            var sums = await db.GlEntries
-                .Where(e => e.PostingDate <= asOfDate)
-                .GroupBy(e => e.AccountId)
-                .Select(g => new { g.Key, Net = g.Sum(x => x.Amount) })
-                .ToDictionaryAsync(x => x.Key, x => x.Net, ct);
+            var sql = @"
+                WITH sums AS (
+                    SELECT ""AccountId"", SUM(""Amount"") AS net_amt
+                    FROM gl_entry
+                    WHERE ""PostingDate"" <= @asOfDate
+                    GROUP BY ""AccountId""
+                )
+                SELECT a.""Id"" AS AccountId, a.""Code"" AS AccountCode, a.""Name"" AS AccountName,
+                       a.""IncomeBalance"" AS IncomeBalanceStr, a.""Category"" AS CategoryStr,
+                       COALESCE(s.net_amt, 0) AS NetAmount
+                FROM gl_account a
+                LEFT JOIN sums s ON s.""AccountId"" = a.""Id""
+                WHERE a.""AccountType"" = 'Posting'
+                ORDER BY a.""Code""";
+
+            var raw = (await conn.QueryAsync<(int AccountId, string AccountCode, string AccountName, string IncomeBalanceStr, string CategoryStr, decimal NetAmount)>(
+                sql,
+                new { asOfDate = asOfDate.ToDateTime(TimeOnly.MinValue) })).ToList();
 
             StatementSection BuildBsSection(string key, string title, AccountCategory cat, bool creditNormal)
             {
+                var catStr = cat.ToString();
                 var list = new List<StatementAccountLine>();
-                foreach (var a in accounts.Where(x => x.IncomeBalance == IncomeBalance.BalanceSheet && x.Category == cat))
+                foreach (var r in raw.Where(x => x.IncomeBalanceStr == "BalanceSheet" && x.CategoryStr == catStr))
                 {
-                    sums.TryGetValue(a.Id, out var net);
-                    var display = creditNormal ? -net : net;
+                    var display = creditNormal ? -r.NetAmount : r.NetAmount;
                     if (!showZero && display == 0m) continue;
-                    list.Add(new StatementAccountLine(a.Id, a.Code, a.Name, display));
+                    list.Add(new StatementAccountLine(r.AccountId, r.AccountCode, r.AccountName, display));
                 }
                 return new StatementSection(key, title, list.Sum(x => x.Amount), list);
             }
@@ -333,10 +375,9 @@ public sealed class GlReportService(IBookContextFactory factory)
             var liabilities = BuildBsSection("liabilities", "Liabilities", AccountCategory.Liabilities, creditNormal: true);
             var equity = BuildBsSection("equity", "Equity", AccountCategory.Equity, creditNormal: true);
 
-            // Unclosed current-period net income flows into Equity on Balance Sheet
-            var unclosedNet = accounts
-                .Where(a => a.IncomeBalance == IncomeBalance.IncomeStatement)
-                .Sum(a => sums.TryGetValue(a.Id, out var n) ? -n : 0m);
+            var unclosedNet = raw
+                .Where(r => r.IncomeBalanceStr == "IncomeStatement")
+                .Sum(r => -r.NetAmount);
             if (unclosedNet != 0m)
             {
                 equity.Accounts.Add(new StatementAccountLine(0, "NET-INC", "Current Period Net Income (Unclosed)", unclosedNet));
@@ -351,7 +392,7 @@ public sealed class GlReportService(IBookContextFactory factory)
                 "Balance Sheet",
                 asOfDate,
                 asOfDate,
-                setup.LcyCode,
+                lcy,
                 [assets, liabilities, equity],
                 assets.Subtotal,
                 "Total Assets",
@@ -364,34 +405,36 @@ public sealed class GlReportService(IBookContextFactory factory)
         DateOnly? fromDate,
         DateOnly? toDate,
         CancellationToken ct = default) =>
-        factory.ReadBookAsync(caller.BookSchema, async db =>
+        factory.ReadSqlAsync(caller.BookSchema, async (conn, _) =>
         {
             var dimCode = CodeNormalizer.NormalizeCode(dimensionCode, "dimension_code");
-            var q = from e in db.GlEntries
-                    join a in db.GlAccounts on e.AccountId equals a.Id
-                    join dse in db.DimensionSetEntries on e.DimensionSetId equals dse.DimensionSetId
-                    where dse.DimensionCode == dimCode
-                    select new { e, a, dse };
+            var sql = @"
+                SELECT a.""Id"" AS AccountId,
+                       a.""Code"" AS AccountCode,
+                       a.""Name"" AS AccountName,
+                       dse.""DimensionCode"",
+                       dse.""DimensionValueCode"",
+                       SUM(e.""DebitAmount"") AS Debit,
+                       SUM(e.""CreditAmount"") AS Credit,
+                       SUM(e.""Amount"") AS NetAmount
+                FROM gl_entry e
+                JOIN gl_account a ON a.""Id"" = e.""AccountId""
+                JOIN dimension_set_entry dse ON dse.""DimensionSetId"" = e.""DimensionSetId""
+                WHERE dse.""DimensionCode"" = @dimCode
+                  AND (@fromDate IS NULL OR e.""PostingDate"" >= @fromDate)
+                  AND (@toDate IS NULL OR e.""PostingDate"" <= @toDate)
+                GROUP BY a.""Id"", a.""Code"", a.""Name"", dse.""DimensionCode"", dse.""DimensionValueCode""
+                ORDER BY a.""Code"", dse.""DimensionValueCode""";
 
-            if (fromDate.HasValue) q = q.Where(x => x.e.PostingDate >= fromDate.Value);
-            if (toDate.HasValue) q = q.Where(x => x.e.PostingDate <= toDate.Value);
-
-            var rows = await q
-                .GroupBy(x => new { x.a.Id, x.a.Code, x.a.Name, x.dse.DimensionCode, x.dse.DimensionValueCode })
-                .Select(g => new DimensionBalanceRow(
-                    g.Key.Id,
-                    g.Key.Code,
-                    g.Key.Name,
-                    g.Key.DimensionCode,
-                    g.Key.DimensionValueCode,
-                    g.Sum(x => x.e.DebitAmount),
-                    g.Sum(x => x.e.CreditAmount),
-                    g.Sum(x => x.e.Amount)))
-                .OrderBy(r => r.AccountCode)
-                .ThenBy(r => r.DimensionValueCode)
-                .ToListAsync(ct);
-
-            return rows;
+            var rows = await conn.QueryAsync<DimensionBalanceRow>(
+                sql,
+                new
+                {
+                    dimCode,
+                    fromDate = fromDate?.ToDateTime(TimeOnly.MinValue),
+                    toDate = toDate?.ToDateTime(TimeOnly.MinValue)
+                });
+            return rows.ToList();
         }, ct);
 }
 

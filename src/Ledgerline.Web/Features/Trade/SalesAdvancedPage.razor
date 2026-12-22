@@ -1,0 +1,111 @@
+@page "/trade/sales-advanced"
+@page "/trade/sales-advanced/{Tab}"
+@inject SessionState Session
+@inject SalesAdvancedService AdvSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Sales Returns, Prepayments & Reminders")</PageTitle>
+<ActionBar Title="@L.T("Sales Returns, Debit Notes, Prepayments & Reminders")">
+    <a href="/trade/sales-advanced/returns" class="ll-cmd-btn @(_tab == "returns" ? "ll-cmd-active" : "")"><span>@L.T("Return Orders")</span></a>
+    <a href="/trade/sales-advanced/debit-notes" class="ll-cmd-btn @(_tab == "debit-notes" ? "ll-cmd-active" : "")"><span>@L.T("Debit Notes")</span></a>
+    <a href="/trade/sales-advanced/prepayments" class="ll-cmd-btn @(_tab == "prepayments" ? "ll-cmd-active" : "")"><span>@L.T("Prepayments")</span></a>
+    <a href="/trade/sales-advanced/reminders" class="ll-cmd-btn @(_tab == "reminders" ? "ll-cmd-active" : "")"><span>@L.T("AR Reminders")</span></a>
+    <a href="/trade/sales-advanced/dropship" class="ll-cmd-btn @(_tab == "dropship" ? "ll-cmd-active" : "")"><span>@L.T("Drop Shipments")</span></a>
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "debit-notes":
+        <DataTable T="SalesDebitNote" Items="_debitNotes" Columns="DnCols" PageKey="trd-sales-dn" Empty="@L.T("No sales debit notes")" />
+        break;
+    case "prepayments":
+        <DataTable T="SalesPrepayment" Items="_prepayments" Columns="PrepCols" PageKey="trd-sales-prep" Empty="@L.T("No customer prepayments")" />
+        break;
+    case "reminders":
+        <DataTable T="CustomerReminder" Items="_reminders" Columns="RemCols" PageKey="trd-sales-rem" Empty="@L.T("No AR reminders")" />
+        break;
+    case "dropship":
+        <DataTable T="DropShipmentLink" Items="_dropships" Columns="DsCols" PageKey="trd-sales-ds" Empty="@L.T("No drop shipment links")" />
+        break;
+    default:
+        <DataTable T="SalesReturnOrder" Items="_returns" Columns="RetCols" PageKey="trd-sales-ret" Empty="@L.T("No sales return orders")" />
+        break;
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "returns";
+    List<SalesReturnOrder> _returns = [];
+    List<SalesDebitNote> _debitNotes = [];
+    List<SalesPrepayment> _prepayments = [];
+    List<CustomerReminder> _reminders = [];
+    List<DropShipmentLink> _dropships = [];
+
+    static readonly List<DataCol<SalesReturnOrder>> RetCols =
+    [
+        DataCol<SalesReturnOrder>.Text("no", L.T("Return No."), r => r.ReturnNo, MinWidth: 120),
+        DataCol<SalesReturnOrder>.Text("cust", L.T("Customer #"), r => r.CustomerId.ToString(), MinWidth: 90),
+        DataCol<SalesReturnOrder>.Text("date", L.T("Posting Date"), r => r.OrderDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<SalesReturnOrder>.Text("reason", L.T("Reason"), r => r.ReasonCode, MinWidth: 100),
+        DataCol<SalesReturnOrder>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 90),
+        DataCol<SalesReturnOrder>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 100, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<SalesDebitNote>> DnCols =
+    [
+        DataCol<SalesDebitNote>.Text("no", L.T("Debit Note No."), r => r.DebitNoteNo, MinWidth: 120),
+        DataCol<SalesDebitNote>.Text("cust", L.T("Customer #"), r => r.CustomerId.ToString(), MinWidth: 90),
+        DataCol<SalesDebitNote>.Text("date", L.T("Posting Date"), r => r.PostingDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<SalesDebitNote>.Money("amt", L.T("Amount"), r => r.Amount),
+        DataCol<SalesDebitNote>.Text("desc", L.T("Description"), r => r.Reason, MinWidth: 180),
+        DataCol<SalesDebitNote>.Text("gl", L.T("G/L Doc"), r => r.GlDocNo ?? "", MinWidth: 110),
+    ];
+
+    static readonly List<DataCol<SalesPrepayment>> PrepCols =
+    [
+        DataCol<SalesPrepayment>.Text("no", L.T("Prepayment No."), r => r.PrepaymentNo, MinWidth: 120),
+        DataCol<SalesPrepayment>.Text("cust", L.T("Customer #"), r => r.CustomerId.ToString(), MinWidth: 90),
+        DataCol<SalesPrepayment>.Text("date", L.T("Posting Date"), r => r.PostingDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<SalesPrepayment>.Money("amt", L.T("Amount"), r => r.Amount),
+        DataCol<SalesPrepayment>.Money("rem", L.T("Remaining"), r => r.RemainingAmount),
+        DataCol<SalesPrepayment>.Text("gl", L.T("G/L Doc"), r => r.GlDocNo ?? "", MinWidth: 110),
+    ];
+
+    static readonly List<DataCol<CustomerReminder>> RemCols =
+    [
+        DataCol<CustomerReminder>.Text("no", L.T("Reminder No."), r => r.ReminderNo, MinWidth: 120),
+        DataCol<CustomerReminder>.Text("cust", L.T("Customer #"), r => r.CustomerId.ToString(), MinWidth: 90),
+        DataCol<CustomerReminder>.Text("lvl", L.T("Level"), r => r.ReminderLevel.ToString(), MinWidth: 70),
+        DataCol<CustomerReminder>.Money("overdue", L.T("Overdue"), r => r.OverdueAmount),
+        DataCol<CustomerReminder>.Money("fee", L.T("Fee + Interest"), r => r.TotalCharge),
+        DataCol<CustomerReminder>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 90, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<DropShipmentLink>> DsCols =
+    [
+        DataCol<DropShipmentLink>.Text("so", L.T("Sales Order #"), r => r.SalesOrderId.ToString(), MinWidth: 110),
+        DataCol<DropShipmentLink>.Text("po", L.T("Purchase Order No."), r => r.PurchaseOrderNo, MinWidth: 140),
+        DataCol<DropShipmentLink>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 100, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "returns" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        try
+        {
+            if (Session.Caller is not { } c) return;
+            _returns = await AdvSvc.ListReturnOrdersAsync(c);
+            _debitNotes = await AdvSvc.ListDebitNotesAsync(c);
+            _prepayments = await AdvSvc.ListPrepaymentsAsync(c);
+            _reminders = await AdvSvc.ListRemindersAsync(c);
+            _dropships = await AdvSvc.ListDropShipmentsAsync(c);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

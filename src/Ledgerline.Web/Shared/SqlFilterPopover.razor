@@ -1,0 +1,426 @@
+@using System.Text.Json
+@using Ledgerline.Modules.Reporting
+
+<div class="ll-filter-anchor ll-sqlf-anchor">
+    <button type="button" class="ll-cmd-btn @(ActiveChipCount > 0 ? "ll-cmd-active" : "")"
+            @onclick="ToggleOpen">
+        <MudIcon Icon="@Icons.Material.Outlined.FilterList" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Filter{0}", ActiveChipCount > 0 ? $" ({ActiveChipCount})" : "")</span>
+    </button>
+
+    <MudPopover Open="_open" AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Elevation="4" Class="ll-sql-filter-pop">
+        <div class="ll-sqlf-box"
+             tabindex="-1" @onkeydown="@(e => { if (e.Key == "Escape") _open = false; })">
+
+            @* Header *@
+            <div class="ll-sqlf-hdr">
+                <div class="ll-sqlf-hdr-left">
+                    <MudIcon Icon="@Icons.Material.Outlined.Tune" Size="Size.Small" Style="color:#00858A;font-size:16px" />
+                    <span class="ll-sqlf-title">@L.T("Filter & Group")</span>
+                </div>
+                <button type="button" class="ll-cmd-btn ll-cmd-icon-btn ll-sqlf-close" @onclick="@(() => _open = false)" aria-label="@L.T("Close")">
+                    <MudIcon Icon="@Icons.Material.Outlined.Close" Size="Size.Small" />
+                </button>
+            </div>
+
+            <div class="ll-sqlf-body">
+
+                @* 1. Date Range *@
+                <div>
+                    <div class="ll-sqlf-sec-lbl-mb">
+                        @L.T("Date Range")
+                    </div>
+                    <div class="ll-sqlf-presets">
+                        @foreach (var preset in DatePresets)
+                        {
+                            var active = _draftPreset == preset.Key;
+                            <button type="button"
+                                    @onclick="@(() => ApplyDatePreset(preset.Key))"
+                                    class="ll-sqlf-preset @(active ? "active" : "")">
+                                @L.T(preset.Label)
+                            </button>
+                        }
+                    </div>
+                    <div class="ll-sqlf-dates">
+                        <DateField Value="_draftFrom" ValueChanged="@(d => { _draftFrom = d; _draftPreset = "custom"; })" Label="@L.T("From Date")" Width="100%" />
+                        <DateField Value="_draftTo" ValueChanged="@(d => { _draftTo = d; _draftPreset = "custom"; })" Label="@L.T("To Date")" Width="100%" />
+                    </div>
+                </div>
+
+                @* 1b. Quick Audit Views *@
+                @if (QuickViews is { Count: > 0 })
+                {
+                    <div class="ll-sqlf-qv-row">
+                        <span class="ll-sqlf-sec-lbl">
+                            @L.T("Quick Views")
+                        </span>
+                        @foreach (var qv in QuickViews)
+                        {
+                            var qvCopy = qv;
+                            <button type="button"
+                                    @onclick="@(() => ApplyQuickView(qvCopy))"
+                                    class="ll-sqlf-qv-btn">
+                                @L.T(qvCopy.Label)
+                            </button>
+                        }
+                    </div>
+                }
+
+                @* 2. Dynamic SQL Conditions (AND) *@
+                <div>
+                    <div class="ll-sqlf-rules-hdr">
+                        <span class="ll-sqlf-sec-lbl">
+                            @L.T("Filter Conditions (Match All)")
+                        </span>
+                        <a href="javascript:void(0)" @onclick="AddRule" @onclick:preventDefault="true"
+                           class="ll-sqlf-add">
+                            + @L.T("Add Rule")
+                        </a>
+                    </div>
+
+                    @if (_draftRules.Count == 0)
+                    {
+                        <div class="ll-sqlf-norules">
+                            @L.T("No conditions yet. Click '+ Add Rule' to filter by any column.")
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ll-sqlf-rules-list">
+                            @for (var i = 0; i < _draftRules.Count; i++)
+                            {
+                                var idx = i;
+                                var rule = _draftRules[idx];
+                                var colMeta = FilterableCols.FirstOrDefault(c => c.Field == rule.Field);
+                                var ops = OpsForType(colMeta?.DataType ?? "string");
+
+                                <div class="ll-sqlf-rule-row">
+                                    <select value="@rule.Field" @onchange="@(e => OnRuleFieldChanged(rule, e.Value?.ToString() ?? ""))"
+                                            class="ll-sqlf-select">
+                                        @foreach (var c in FilterableCols)
+                                        {
+                                            <option value="@c.Field">@c.Label</option>
+                                        }
+                                    </select>
+
+                                    <select value="@rule.Op" @onchange="@(e => rule.Op = e.Value?.ToString() ?? "eq")"
+                                            class="ll-sqlf-select-mono">
+                                        @foreach (var op in ops)
+                                        {
+                                            <option value="@op.Code">@op.Label</option>
+                                        }
+                                    </select>
+
+                                    @if (colMeta?.DataType == "bool")
+                                    {
+                                        <select value="@rule.Value" @onchange="@(e => rule.Value = e.Value?.ToString() ?? "false")"
+                                                class="ll-sqlf-select">
+                                            <option value="true">True (Yes)</option>
+                                            <option value="false">False (No)</option>
+                                        </select>
+                                    }
+                                    else
+                                    {
+                                        <input type="text"
+                                               value="@rule.Value"
+                                               @oninput="@(e => rule.Value = e.Value?.ToString() ?? "")"
+                                               placeholder="@PlaceholderFor(rule.Op, colMeta?.DataType)"
+                                               class="ll-sqlf-input @(colMeta?.DataType is "int" or "decimal" ? "mono" : "")" />
+                                    }
+
+                                    <button type="button" @onclick="@(() => _draftRules.RemoveAt(idx))"
+                                            title="@L.T("Remove rule")"
+                                            class="ll-sqlf-rmbtn">
+                                        <MudIcon Icon="@Icons.Material.Outlined.Close" Size="Size.Small" Style="font-size:15px" />
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+
+                @* 3. Server-Side SQL Group By *@
+                @if (GroupableCols.Count > 0)
+                {
+                    <div class="ll-sqlf-grp-row">
+                        <div>
+                            <div class="ll-sqlf-sec-lbl">
+                                @L.T("Group By")
+                            </div>
+                            <div class="ll-sqlf-grp-sub">@L.T("Summarize totals by selected column")</div>
+                        </div>
+                        <select value="@(_draftGroupBy ?? "")" @onchange="@(e => _draftGroupBy = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value.ToString())"
+                                class="ll-sqlf-grp-sel">
+                            <option value="">@L.T("None (Detail Entries)")</option>
+                            @foreach (var g in GroupableCols)
+                            {
+                                <option value="@g.Field">@g.Label</option>
+                            }
+                        </select>
+                    </div>
+                }
+            </div>
+
+            @* Footer *@
+            <div class="ll-sqlf-foot">
+                <a href="javascript:void(0)" @onclick="ResetAllAsync" @onclick:preventDefault="true"
+                   class="ll-sqlf-reset">@L.T("Reset all")</a>
+                <div class="ll-sqlf-foot-btns">
+                    <button type="button" class="ll-cmd-btn ll-sqlf-btn-sm" @onclick="@(() => _open = false)">
+                        <span>@L.T("Cancel")</span>
+                    </button>
+                    <button type="button" class="ll-cmd-btn ll-cmd-primary ll-sqlf-btn-apply" @onclick="ApplyAsync">
+                        <MudIcon Icon="@Icons.Material.Outlined.Check" Size="Size.Small" Class="ll-cmd-ico" />
+                        <span>@L.T("Apply Filters")</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </MudPopover>
+
+    @* Active Filter Chips *@
+    @if (FromDate.HasValue || ToDate.HasValue)
+    {
+        <span class="ll-count-tag st-info ll-sqlf-chip">
+            <span>@L.T("Date"): @(FromDate?.ToString("yyyy-MM-dd") ?? "..") – @(ToDate?.ToString("yyyy-MM-dd") ?? "..")</span>
+            <a href="javascript:void(0)" @onclick="ClearDateChipAsync" @onclick:preventDefault="true" class="ll-sqlf-chip-x">×</a>
+        </span>
+    }
+    @for (var i = 0; i < AppliedRules.Count; i++)
+    {
+        var idx = i;
+        var r = AppliedRules[idx];
+        var lbl = FilterableCols.FirstOrDefault(c => c.Field == r.Field)?.Label ?? r.Field;
+        <span class="ll-count-tag st-info ll-sqlf-chip">
+            <span>@lbl @OpSymbol(r.Op) <b>@r.Value</b></span>
+            <a href="javascript:void(0)" @onclick="@(() => RemoveAppliedRuleAsync(idx))" @onclick:preventDefault="true" class="ll-sqlf-chip-x">×</a>
+        </span>
+    }
+    @if (!string.IsNullOrWhiteSpace(GroupByField))
+    {
+        var gLbl = GroupableCols.FirstOrDefault(c => c.Field == GroupByField)?.Label ?? GroupByField;
+        <span class="ll-count-tag st-posted ll-sqlf-chip">
+            <span>@L.T("Group by"): <b>@gLbl</b></span>
+            <a href="javascript:void(0)" @onclick="ClearGroupByChipAsync" @onclick:preventDefault="true" class="ll-sqlf-chip-x">×</a>
+        </span>
+    }
+</div>
+
+@if (_open)
+{
+    <div class="ll-filter-backdrop" @onclick="@(() => _open = false)"></div>
+}
+
+@code {
+    public sealed class SqlFilterRule
+    {
+        public string Field { get; set; } = "";
+        public string Op { get; set; } = "eq";
+        public string Value { get; set; } = "";
+    }
+
+    public sealed record SqlQuickView(string Label, List<SqlFilterRule> Rules, string? GroupBy = null);
+
+    [Parameter] public DatasetSchemaInfo? Schema { get; set; }
+    [Parameter] public DateOnly? FromDate { get; set; }
+    [Parameter] public DateOnly? ToDate { get; set; }
+    [Parameter] public List<SqlFilterRule> AppliedRules { get; set; } = [];
+    [Parameter] public string? GroupByField { get; set; }
+    [Parameter] public List<SqlQuickView>? QuickViews { get; set; }
+    [Parameter] public EventCallback<(DateOnly? From, DateOnly? To, List<SqlFilterRule> Rules, string? GroupBy)> OnApply { get; set; }
+
+    bool _open;
+    string _draftPreset = "all";
+    DateTime? _draftFrom;
+    DateTime? _draftTo;
+    List<SqlFilterRule> _draftRules = [];
+    string? _draftGroupBy;
+
+    List<DatasetColumn> FilterableCols => Schema?.Columns.Where(c => c.Filterable).ToList() ?? [];
+    List<DatasetColumn> GroupableCols => Schema?.Columns.Where(c => c.Groupable).ToList() ?? [];
+
+    int ActiveChipCount =>
+        (FromDate.HasValue || ToDate.HasValue ? 1 : 0)
+        + AppliedRules.Count
+        + (!string.IsNullOrWhiteSpace(GroupByField) ? 1 : 0);
+
+    static readonly (string Key, string Label)[] DatePresets =
+    [
+        ("all", "All"),
+        ("today", "Today"),
+        ("month", "This Month"),
+        ("last_month", "Last Month"),
+        ("quarter", "This Quarter"),
+        ("ytd", "YTD")
+    ];
+
+    void ToggleOpen()
+    {
+        if (!_open)
+        {
+            _draftFrom = FromDate?.ToDateTime(TimeOnly.MinValue);
+            _draftTo = ToDate?.ToDateTime(TimeOnly.MinValue);
+            _draftPreset = FromDate.HasValue || ToDate.HasValue ? "custom" : "all";
+            _draftRules = AppliedRules.Select(r => new SqlFilterRule { Field = r.Field, Op = r.Op, Value = r.Value }).ToList();
+            if (_draftRules.Count == 0 && FilterableCols.Count > 0)
+            {
+                var defCol = FilterableCols.FirstOrDefault(c => c.Field == "account_code") ?? FilterableCols[0];
+                _draftRules.Add(new SqlFilterRule { Field = defCol.Field, Op = defCol.DataType == "string" ? "contains" : "eq", Value = "" });
+            }
+            _draftGroupBy = GroupByField;
+        }
+        _open = !_open;
+    }
+
+    void ApplyDatePreset(string key)
+    {
+        _draftPreset = key;
+        var today = DateTime.Today;
+        switch (key)
+        {
+            case "today":
+                _draftFrom = today; _draftTo = today; break;
+            case "month":
+                _draftFrom = new DateTime(today.Year, today.Month, 1);
+                _draftTo = _draftFrom.Value.AddMonths(1).AddDays(-1); break;
+            case "last_month":
+                var lm = new DateTime(today.Year, today.Month, 1).AddMonths(-1);
+                _draftFrom = lm; _draftTo = lm.AddMonths(1).AddDays(-1); break;
+            case "quarter":
+                var qm = ((today.Month - 1) / 3) * 3 + 1;
+                _draftFrom = new DateTime(today.Year, qm, 1);
+                _draftTo = _draftFrom.Value.AddMonths(3).AddDays(-1); break;
+            case "ytd":
+                _draftFrom = new DateTime(today.Year, 1, 1); _draftTo = today; break;
+            default:
+                _draftFrom = null; _draftTo = null; break;
+        }
+    }
+
+    void ApplyQuickView(SqlQuickView qv)
+    {
+        _draftRules = qv.Rules.Select(r => new SqlFilterRule { Field = r.Field, Op = r.Op, Value = r.Value }).ToList();
+        if (qv.GroupBy != null) _draftGroupBy = qv.GroupBy;
+    }
+
+    void AddRule()
+    {
+        var defCol = FilterableCols.FirstOrDefault(c => c.Field == "debit_amount") ?? FilterableCols.FirstOrDefault();
+        if (defCol == null) return;
+        _draftRules.Add(new SqlFilterRule
+        {
+            Field = defCol.Field,
+            Op = defCol.DataType == "decimal" ? "gte" : defCol.DataType == "string" ? "contains" : "eq",
+            Value = defCol.DataType == "bool" ? "false" : ""
+        });
+    }
+
+    void OnRuleFieldChanged(SqlFilterRule rule, string newField)
+    {
+        rule.Field = newField;
+        var meta = FilterableCols.FirstOrDefault(c => c.Field == newField);
+        if (meta?.DataType == "bool") { rule.Op = "eq"; rule.Value = "false"; }
+        else if (meta?.DataType is "int" or "decimal") { rule.Op = "gte"; rule.Value = ""; }
+        else { rule.Op = "contains"; rule.Value = ""; }
+    }
+
+    static List<(string Code, string Label)> OpsForType(string dataType) => dataType switch
+    {
+        "bool" => [("eq", "= equals")],
+        "int" or "decimal" or "date" => [("eq", "="), ("neq", "≠"), ("gte", "≥"), ("lte", "≤"), ("in", "IN (list)")],
+        _ => [("contains", "contains"), ("eq", "="), ("neq", "≠"), ("in", "IN (list)")]
+    };
+
+    static string OpSymbol(string op) => op switch
+    {
+        "eq" => "=",
+        "neq" => "≠",
+        "gte" => "≥",
+        "lte" => "≤",
+        "in" => "IN",
+        "contains" => "~",
+        _ => op
+    };
+
+    static string PlaceholderFor(string op, string? dataType) =>
+        op == "in" ? "e.g. 6100, 6200, 6300"
+        : dataType is "decimal" or "int" ? "e.g. 1000"
+        : dataType == "date" ? "YYYY-MM-DD"
+        : "Value...";
+
+    async Task ApplyAsync()
+    {
+        var cleaned = _draftRules
+            .Where(r => !string.IsNullOrWhiteSpace(r.Field) && !string.IsNullOrWhiteSpace(r.Value))
+            .Select(r => new SqlFilterRule { Field = r.Field, Op = r.Op, Value = r.Value.Trim() })
+            .ToList();
+        var from = _draftFrom.HasValue ? DateOnly.FromDateTime(_draftFrom.Value) : (DateOnly?)null;
+        var to = _draftTo.HasValue ? DateOnly.FromDateTime(_draftTo.Value) : (DateOnly?)null;
+        _open = false;
+        await OnApply.InvokeAsync((from, to, cleaned, _draftGroupBy));
+    }
+
+    async Task ResetAllAsync()
+    {
+        _draftPreset = "all";
+        _draftFrom = null;
+        _draftTo = null;
+        _draftRules.Clear();
+        _draftGroupBy = null;
+        _open = false;
+        await OnApply.InvokeAsync((null, null, [], null));
+    }
+
+    async Task ClearDateChipAsync() =>
+        await OnApply.InvokeAsync((null, null, AppliedRules, GroupByField));
+
+    async Task RemoveAppliedRuleAsync(int idx)
+    {
+        var next = AppliedRules.ToList();
+        next.RemoveAt(idx);
+        await OnApply.InvokeAsync((FromDate, ToDate, next, GroupByField));
+    }
+
+    async Task ClearGroupByChipAsync() =>
+        await OnApply.InvokeAsync((FromDate, ToDate, AppliedRules, null));
+
+    /// <summary>
+    /// Converts UI rules into parameterized DatasetFilter objects for SqlDatasetEngine.
+    /// </summary>
+    public static List<DatasetFilter> ToDatasetFilters(List<SqlFilterRule> rules, DatasetSchemaInfo? schema)
+    {
+        var result = new List<DatasetFilter>();
+        var colMap = schema?.Columns.ToDictionary(c => c.Field, StringComparer.Ordinal) ?? [];
+
+        foreach (var r in rules)
+        {
+            if (string.IsNullOrWhiteSpace(r.Field) || string.IsNullOrWhiteSpace(r.Value)) continue;
+            var dt = colMap.TryGetValue(r.Field, out var col) ? col.DataType : "string";
+
+            if (r.Op == "in")
+            {
+                var parts = r.Value.Split([',', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (parts.Length == 0) continue;
+                var json = JsonSerializer.SerializeToElement(parts);
+                result.Add(new DatasetFilter(r.Field, "in", json));
+            }
+            else if (dt == "bool" && bool.TryParse(r.Value, out var b))
+            {
+                result.Add(new DatasetFilter(r.Field, r.Op, JsonSerializer.SerializeToElement(b)));
+            }
+            else if (dt == "int" && int.TryParse(r.Value, out var iv))
+            {
+                result.Add(new DatasetFilter(r.Field, r.Op, JsonSerializer.SerializeToElement(iv)));
+            }
+            else if (dt == "decimal" && decimal.TryParse(r.Value, out var dv))
+            {
+                result.Add(new DatasetFilter(r.Field, r.Op, JsonSerializer.SerializeToElement(dv)));
+            }
+            else
+            {
+                result.Add(new DatasetFilter(r.Field, r.Op, JsonSerializer.SerializeToElement(r.Value)));
+            }
+        }
+        return result;
+    }
+}

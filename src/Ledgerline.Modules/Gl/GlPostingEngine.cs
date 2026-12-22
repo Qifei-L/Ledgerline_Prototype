@@ -17,10 +17,12 @@ public sealed record PostedBatchResult(
 
 public sealed class GlPostingEngine
 {
-    public static async Task<int> NextSequenceAsync(BookDbContext db, string name, int count = 1, CancellationToken ct = default)
+    internal static async Task<int> NextSequenceAsync(BookDbContext db, string name, int count = 1, CancellationToken ct = default)
     {
+        var safeSchema = PostgresBookContextFactory.ValidateSchemaName(db.SchemaName);
+        var seqSql = string.Concat("SELECT * FROM \"", safeSchema, "\".gl_sequence WHERE \"Name\" = {0} FOR UPDATE");
         var seq = await db.GlSequences
-            .FromSqlRaw($"SELECT * FROM \"{db.SchemaName}\".gl_sequence WHERE \"Name\" = {{0}} FOR UPDATE", name)
+            .FromSqlRaw(seqSql, name)
             .FirstOrDefaultAsync(ct);
         if (seq == null)
         {
@@ -196,7 +198,6 @@ public sealed class GlPostingEngine
                 ReasonCode = p.Line.ReasonCode,
                 SystemCreated = p.Line.SystemCreated,
                 IsClosingEntry = p.Line.IsClosingEntry,
-                Reversed = false,
                 ReversedEntryNo = p.Line.ReversedEntryNo,
                 CreatedBy = actor.Email,
                 CreatedAt = now
@@ -233,21 +234,8 @@ public sealed class GlPostingEngine
     }
 }
 
-public sealed class GlReversalService(IBookContextFactory factory)
+internal static class GlReversalService
 {
-    public Task<PostedBatchResult> PreviewReverseTransactionAsync(CallerContext caller, int transactionNo, DateOnly? reversalDate = null, string? reasonCode = null, CancellationToken ct = default)
-    {
-        FoundationService.EnsureWritable(caller);
-        return factory.PreviewBookAsync(caller.BookSchema, db =>
-            ReverseCoreAsync(db, caller, transactionNo, reversalDate, reasonCode, ct), ct);
-    }
-
-    public Task<PostedBatchResult> ReverseTransactionAsync(CallerContext caller, int transactionNo, DateOnly? reversalDate = null, string? reasonCode = null, CancellationToken ct = default)
-    {
-        FoundationService.EnsureWritable(caller);
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: true, db =>
-            ReverseCoreAsync(db, caller, transactionNo, reversalDate, reasonCode, ct), ct);
-    }
 
     internal static async Task<PostedBatchResult> ReverseCoreAsync(
         BookDbContext db,
@@ -255,7 +243,8 @@ public sealed class GlReversalService(IBookContextFactory factory)
         int transactionNo,
         DateOnly? reversalDate,
         string? reasonCode,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool negativeReversal = true)
     {
         var originals = await db.GlEntries
             .Where(e => e.TransactionNo == transactionNo)
@@ -279,8 +268,8 @@ public sealed class GlReversalService(IBookContextFactory factory)
             postDate,
             e.DocumentNo,
             -e.Amount,
-            $"Reversal of Tx #{transactionNo}: {e.Description}",
-            Correction: !e.Correction,
+            negativeReversal ? $"Void of Tx #{transactionNo}: {e.Description}" : $"Reversal of Tx #{transactionNo}: {e.Description}",
+            Correction: negativeReversal ? !e.Correction : e.Correction,
             DocumentType: "reversal",
             ExternalDocumentNo: e.ExternalDocumentNo,
             SourceCurrencyCode: e.SourceCurrencyCode,
@@ -297,19 +286,10 @@ public sealed class GlReversalService(IBookContextFactory factory)
 
         for (var i = 0; i < originals.Count; i++)
         {
-            originals[i].Reversed = true;
-            originals[i].ReversedByEntryNo = result.Entries[i].EntryNo;
+            originals[i].MarkReversed(result.Entries[i].EntryNo);
         }
 
-        var voucher = await db.JournalVouchers.FirstOrDefaultAsync(v => v.PostedTransactionNo == transactionNo, ct);
-        if (voucher != null)
-        {
-            voucher.Status = DocumentStatus.Reversed;
-            voucher.ReversalTransactionNo = result.TransactionNo;
-            voucher.Version += 1;
-        }
-
-        FoundationService.RecordChange(db, "gl_entry", $"TX-{transactionNo}", "Reverse", "reversal_tx", "", result.TransactionNo.ToString(), caller.Email);
+        FoundationService.RecordChange(db, "gl_entry", $"TX-{transactionNo}", negativeReversal ? "Void" : "Reverse", "reversal_tx", "", result.TransactionNo.ToString(), caller.Email);
         await db.SaveChangesAsync(ct);
         return result;
     }

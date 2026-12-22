@@ -1,0 +1,96 @@
+@page "/purchases/receipts/{Id:int}"
+@inject SessionState Session
+@inject PurchasesService PurchSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@(_doc?.ReceiptNo ?? L.T("Purchase Receipt"))</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading purchase receipt…")</div>
+}
+else if (_doc == null)
+{
+    <div class="ll-mc-loading">@L.T("Purchase receipt not found.")</div>
+}
+else
+{
+    <PostedDocShell HeaderTitle="@($"{L.T("Posted Purchase Receipt")} · {_doc.ReceiptNo}")"
+                    BackHref="/purchases"
+                    StatusText="@L.T("Posted")"
+                    TransactionNo="@_doc.TransactionNo"
+                    LineCount="@_doc.Lines.Count"
+                    TotalDisplay="@TotalAmount.ToString("N2")"
+                    LedgerHref="/supply/inventory/ledger"
+                    LedgerLabel="@L.T("Item Ledger →")"
+                    EntityType="PURCHASE_RECEIPT">
+        <PaperContent>
+            <div class="ll-paper-hdr">
+                <div>
+                    <div class="ll-paper-title">@L.T("POSTED PURCHASE RECEIPT")</div>
+                    <span class="ll-count-tag st-posted">@L.T("Posted")</span>
+                    <div class="ll-paper-sub mono">@_doc.ReceiptNo</div>
+                </div>
+                <div class="ll-paper-meta">
+                    <div><span>@L.T("Transaction #"):</span> <a href="/gl/entries?txNo=@_doc.TransactionNo" class="mono">#@_doc.TransactionNo</a></div>
+                    <div><span>@L.T("Posting Date"):</span> <strong class="mono">@_doc.PostingDate.ToString("yyyy-MM-dd")</strong></div>
+                    <div><span>@L.T("Order ID"):</span> <strong class="mono">#@_doc.OrderId</strong></div>
+                    <div><span>@L.T("Received By"):</span> <strong>@_doc.CreatedBy</strong></div>
+                </div>
+            </div>
+            <table class="ll-tbl">
+                <thead>
+                    <tr>
+                        <th>@L.T("Item")</th>
+                        <th>@L.T("Location")</th>
+                        <th class="num">@L.T("Qty Received")</th>
+                        <th class="num">@L.T("Expected Unit Cost")</th>
+                        <th class="num">@L.T("Expected Value")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ln in _doc.Lines)
+                    {
+                        <tr>
+                            <td class="mono">#@ln.ItemId</td>
+                            <td class="mono">@ln.LocationCode</td>
+                            <td class="num mono">@ln.Quantity.ToString("N2")</td>
+                            <td class="num mono">@ln.ExpectedUnitCost.ToString("N2")</td>
+                            <td class="num mono">@((ln.Quantity * ln.ExpectedUnitCost).ToString("N2"))</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr style="border-top:2px solid #212121;border-bottom:3px double #212121;font-weight:700">
+                        <td colspan="4">@L.T("Total Expected Cost")</td>
+                        <td class="num" style="font-variant-numeric:tabular-nums;font-family:var(--ll-font-mono)">@TotalAmount.ToString("N2")</td>
+                    </tr>
+                </tfoot>
+            </table>
+            <div class="ll-paper-foot">
+                <span>@L.T("Created by"): @_doc.CreatedBy</span>
+                <span>@L.T("Posted by"): @_doc.CreatedBy</span>
+            </div>
+        </PaperContent>
+    </PostedDocShell>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    bool _loading = true;
+    PurchaseReceipt? _doc;
+    decimal TotalAmount => _doc?.Lines.Sum(x => x.Quantity * x.ExpectedUnitCost) ?? 0m;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            var all = await PurchSvc.ListReceiptsAsync(Session.Caller);
+            _doc = all.FirstOrDefault(x => x.Id == Id);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+}

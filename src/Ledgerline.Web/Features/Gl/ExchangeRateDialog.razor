@@ -1,0 +1,96 @@
+@inject SessionState Session
+@inject CurrencyService CurrencySvc
+@inject ISnackbar Snackbar
+
+<LookupDialogShell Title="@(IsEdit ? L.T("Edit Exchange Rate") : L.T("New Exchange Rate"))"
+                   BadgeText="@(string.IsNullOrWhiteSpace(_currencyCode) ? "FX" : _currencyCode)"
+                   Icon="@Icons.Material.Outlined.CurrencyExchange"
+                   Saving="@_saving"
+                   OnSave="@(() => SaveAsync(keepOpen: false))"
+                   OnSaveAndNew="@(IsEdit ? default : EventCallback.Factory.Create(this, () => SaveAsync(keepOpen: true)))"
+                   OnCancel="@(() => MudDialog.Cancel())">
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Currency Code") *</span>
+        <input type="text" value="@_currencyCode" @oninput="@(e => _currencyCode = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. KHR, EUR, THB"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Starting Date") *</span>
+        <input type="date" value="@_startingDateStr" @oninput="@(e => _startingDateStr = e.Value?.ToString() ?? "")"
+               disabled="@IsEdit" class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Currency Amount") *</span>
+        <input type="number" step="0.0001" value="@_currencyAmount" @oninput="@(e => { if (decimal.TryParse(e.Value?.ToString(), out var d)) _currencyAmount = d; })"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Relational Amount (LCY)") *</span>
+        <input type="number" step="0.000001" value="@_relationalAmount" @oninput="@(e => { if (decimal.TryParse(e.Value?.ToString(), out var d)) _relationalAmount = d; })"
+               class="ll-dlg-input mono" />
+    </div>
+</LookupDialogShell>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public ExchangeRate? Existing { get; set; }
+    [Parameter] public string? DefaultCurrencyCode { get; set; }
+
+    bool IsEdit => Existing != null;
+    bool _saving;
+    string _currencyCode = "";
+    string _startingDateStr = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+    decimal _currencyAmount = 1m;
+    decimal _relationalAmount = 1m;
+
+    protected override void OnInitialized()
+    {
+        if (Existing != null)
+        {
+            _currencyCode = Existing.CurrencyCode;
+            _startingDateStr = Existing.StartingDate.ToString("yyyy-MM-dd");
+            _currencyAmount = Existing.CurrencyAmount;
+            _relationalAmount = Existing.RelationalAmount;
+        }
+        else if (!string.IsNullOrWhiteSpace(DefaultCurrencyCode))
+        {
+            _currencyCode = DefaultCurrencyCode.Trim().ToUpperInvariant();
+        }
+    }
+
+    async Task SaveAsync(bool keepOpen)
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_currencyCode) || !DateOnly.TryParse(_startingDateStr, out var dt))
+        {
+            Snackbar.Add(L.T("Currency Code and valid Starting Date are required."), Severity.Warning);
+            return;
+        }
+        if (_currencyAmount <= 0 || _relationalAmount <= 0)
+        {
+            Snackbar.Add(L.T("Exchange rate amounts must be positive."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await CurrencySvc.UpsertExchangeRateAsync(Session.Caller, new SaveExchangeRateRequest(_currencyCode.Trim(), dt, _currencyAmount, _relationalAmount));
+            Snackbar.Add(L.T("Exchange rate saved."), Severity.Success);
+            if (keepOpen)
+            {
+                _startingDateStr = dt.AddDays(1).ToString("yyyy-MM-dd");
+            }
+            else
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

@@ -34,10 +34,12 @@ public sealed class IamDbConfig : IManagementModelConfigurer
         {
             b.ToTable("iam_user");
             b.HasKey(x => x.Id);
+            b.Property(x => x.UserNo).HasMaxLength(20).IsRequired();
             b.Property(x => x.Email).HasMaxLength(160).IsRequired();
             b.Property(x => x.DisplayName).HasMaxLength(120).IsRequired();
             b.Property(x => x.PasswordHash).HasMaxLength(256).IsRequired();
             b.Property(x => x.PreferredLanguage).HasMaxLength(10).IsRequired();
+            b.HasIndex(x => x.UserNo).IsUnique();
             b.HasIndex(x => x.Email).IsUnique();
         });
 

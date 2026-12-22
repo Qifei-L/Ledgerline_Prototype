@@ -1,0 +1,254 @@
+@page "/supply-chain/inventory/items/new"
+@page "/supply-chain/inventory/items/{Id:int}"
+@using Ledgerline.Modules.Inventory
+@inject SessionState Session
+@inject InventoryService InvSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading item card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/supply-chain/inventory"
+                     StatusLabel="@StatusLabel"
+                     StatusClass="@StatusClass"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="ITEM"
+                     RecordSystemId="@(_item?.SystemId ?? Guid.Empty)"
+                     CreatedBy="@_item?.CreatedBy"
+                     CreatedAt="@_item?.CreatedAt"
+                     UpdatedAt="@_item?.UpdatedAt"
+                     Version="@(_item?.Version ?? 0)"
+                     OnStartEdit="StartEdit"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ExtraActions>
+            @if (!IsNew && _item != null)
+            {
+                <a href="/supply-chain/inventory/ledger" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Item Ledger")</span>
+                </a>
+                <a href="/reporting/subledger/inventory" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.Assessment" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Valuation")</span>
+                </a>
+                <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+                    <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Refresh")</span>
+                </button>
+            }
+        </ExtraActions>
+
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Expanded="true" Summary="@($"{_fItemNo} · {_fType}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Item No.") *</label>
+                    @if (_editing && IsNew) { <input class="ll-input ll-mc-mono" @bind="_fItemNo" placeholder="SKU-001" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fItemNo</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Description") *</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fDescription" /> }
+                    else { <span class="ll-mc-val">@_fDescription</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Item Type")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fType">
+                            @foreach (var t in Enum.GetValues<ItemType>()) { <option value="@t">@t</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fType</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Base Unit of Measure")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fBaseUom" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fBaseUom</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Blocked")</label>
+                    @if (_editing) { <label class="ll-mc-check"><input type="checkbox" @bind="_fBlocked" /> @(_fBlocked ? L.T("Blocked (posting disabled)") : L.T("Not blocked"))</label> }
+                    else { <span class="ll-mc-val">@(_fBlocked ? L.T("Blocked") : L.T("Active"))</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Costs, Pricing & Posting")" Expanded="true" Summary="@($"{_fCostingMethod} · {_fInvPostingGroup}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Costing Method")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fCostingMethod">
+                            @foreach (var m in Enum.GetValues<CostingMethod>()) { <option value="@m">@m</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fCostingMethod</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Tracking Policy")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fTracking">
+                            @foreach (var p in Enum.GetValues<TrackingPolicy>()) { <option value="@p">@p</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fTracking</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Inventory Posting Group")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fInvPostingGroup">
+                            @foreach (var pg in _postingGroups) { <option value="@pg.Code">@pg.Code · @pg.Description</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fInvPostingGroup</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("VAT Prod. Posting Group")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fVatProdGroup" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fVatProdGroup) ? "—" : _fVatProdGroup)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Standard Cost")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" type="number" step="0.01" @bind="_fStandardCost" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fStandardCost.ToString("N2")</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Unit Price")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" type="number" step="0.01" @bind="_fUnitPrice" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fUnitPrice.ToString("N2")</span> }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Item Valuation")</div>
+                <div class="ll-mc-fb-kpi">
+                    <div class="ll-mc-fb-kpi-lbl">@L.T("Unit Cost")</div>
+                    <div class="ll-mc-fb-kpi-val">@((_item?.UnitCost ?? _fStandardCost).ToString("N2"))</div>
+                </div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("Unit Price")</span><span class="ll-mc-mono">@_fUnitPrice.ToString("N2")</span>
+                    <span>@L.T("Last Direct Cost")</span><span class="ll-mc-mono">@((_item?.LastDirectCost ?? 0m).ToString("N2"))</span>
+                    <span>@L.T("Cost Adjusted")</span><span class="ll-mc-mono">@((_item?.CostIsAdjusted ?? true) ? "Yes" : "No")</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    bool IsNew => !Id.HasValue;
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New Item") : _item != null ? $"{_item.ItemNo} · {_item.Description}" : L.T("Item Card");
+    string StatusLabel => IsNew ? L.T("New") : (_item?.Blocked == true ? L.T("Blocked") : L.T("Active"));
+    string StatusClass => IsNew ? "st-draft" : (_item?.Blocked == true ? "st-reversed" : "st-posted");
+
+    bool _loading = true, _editing, _saving;
+    Item? _item;
+    List<InventoryPostingGroup> _postingGroups = [];
+
+    string _fItemNo = "", _fDescription = "", _fBaseUom = "PCS", _fInvPostingGroup = "DEFAULT", _fVatProdGroup = "";
+    ItemType _fType = ItemType.Inventory;
+    CostingMethod _fCostingMethod = CostingMethod.Fifo;
+    TrackingPolicy _fTracking = TrackingPolicy.None;
+    decimal _fStandardCost, _fUnitPrice;
+    bool _fBlocked;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            _postingGroups = await InvSvc.ListPostingGroupsAsync(Session.Caller);
+            if (IsNew)
+            {
+                _item = null;
+                _editing = true;
+                _fInvPostingGroup = _postingGroups.FirstOrDefault()?.Code ?? "DEFAULT";
+            }
+            else
+            {
+                _item = await InvSvc.GetItemAsync(Session.Caller, Id!.Value);
+                BindFrom(_item);
+                _editing = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    void BindFrom(Item it)
+    {
+        _fItemNo = it.ItemNo; _fDescription = it.Description; _fType = it.Type;
+        _fCostingMethod = it.CostingMethod; _fTracking = it.TrackingPolicy;
+        _fBaseUom = it.BaseUnitOfMeasure; _fInvPostingGroup = it.InventoryPostingGroupCode;
+        _fVatProdGroup = it.VatProdGroupCode; _fStandardCost = it.StandardCost;
+        _fUnitPrice = it.UnitPrice; _fBlocked = it.Blocked;
+    }
+
+    void StartEdit() => _editing = true;
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/supply-chain/inventory"); return; }
+        if (_item != null) BindFrom(_item);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        _saving = true;
+        try
+        {
+            var saved = await InvSvc.UpsertItemAsync(Session.Caller, new UpsertItemRequest(
+                ItemNo: _fItemNo,
+                Description: _fDescription,
+                Type: _fType,
+                CostingMethod: _fCostingMethod,
+                TrackingPolicy: _fTracking,
+                BaseUnitOfMeasure: _fBaseUom,
+                InventoryPostingGroupCode: _fInvPostingGroup,
+                VatProdGroupCode: _fVatProdGroup,
+                StandardCost: _fStandardCost,
+                UnitPrice: _fUnitPrice,
+                Blocked: _fBlocked));
+            _item = saved;
+            BindFrom(saved);
+            _editing = false;
+            Snackbar.Add(L.T("Item saved."), Severity.Success);
+            if (IsNew) Nav.NavigateTo($"/supply-chain/inventory/items/{saved.Id}", replace: true);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

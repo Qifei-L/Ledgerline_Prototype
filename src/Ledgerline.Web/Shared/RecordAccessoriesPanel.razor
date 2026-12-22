@@ -1,0 +1,431 @@
+@using Microsoft.AspNetCore.Components.Forms
+@using Ledgerline.Modules.Foundation
+@inject SessionState Session
+@inject FoundationService Foundation
+@inject PlatformCollaborationService Collab
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+@if (RecordSystemId != Guid.Empty)
+{
+    var totalCount = _attachments.Count + _notes.Count + _links.Count;
+    var showAtt = _filter is "all" or "att";
+    var showNotes = _filter is "all" or "notes";
+    var showLinks = _filter is "all" or "links";
+
+    <section class="ll-no-print ll-acc-panel @(Compact ? "compact" : "")">
+        @* ── FactBox Header + Type Filter ── *@
+        <div class="ll-fb-hdr">
+            <div class="ll-fb-hdr-title">
+                <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" Class="ll-fb-hdr-ico" />
+                <span class="ll-fb-hdr-label">@L.T("FactBox")</span>
+                <span class="ll-fb-hdr-badge">@totalCount</span>
+            </div>
+
+            <select @bind="_filter"
+                    aria-label="@L.T("Filter FactBox type")"
+                    class="ll-fb-hdr-select">
+                <option value="all">@L.T("All") (@totalCount)</option>
+                <option value="att">@L.T("Attachments") (@_attachments.Count)</option>
+                <option value="notes">@L.T("Notes & Comments") (@_notes.Count)</option>
+                <option value="links">@L.T("Links") (@_links.Count)</option>
+            </select>
+        </div>
+
+        <div class="ll-acc-body @(Compact ? "compact" : "")">
+            @* ── Inline Tags Bar ── *@
+            <div class="ll-acc-tags">
+                @foreach (var tag in _tags)
+                {
+                    <span class="ll-acc-tag">
+                        <span>#@tag.Tag</span>
+                        @if (!IsReadOnly)
+                        {
+                            <button type="button" class="ll-acc-tag-x" title="Remove tag" @onclick="@(() => DeleteTag(tag.Id))">×</button>
+                        }
+                    </span>
+                }
+                @if (!IsReadOnly)
+                {
+                    <div class="ll-acc-tag-form">
+                        <input @bind="_newTag" @bind:event="oninput" @onkeydown="OnTagKeyDown"
+                               placeholder="@L.T("+ Tag...")"
+                               class="ll-acc-tag-input" />
+                        @if (!string.IsNullOrWhiteSpace(_newTag))
+                        {
+                            <button type="button" class="ll-cmd-btn ll-cmd-primary ll-acc-tag-add" @onclick="AddTag">@L.T("Add")</button>
+                        }
+                    </div>
+                }
+            </div>
+
+            @* ── Section 1: Attachments ── *@
+            @if (showAtt)
+            {
+                <div class="ll-acc-sec">
+                    <div class="ll-acc-sec-hdr">
+                        <span class="ll-acc-sec-lbl">
+                            <MudIcon Icon="@Icons.Material.Outlined.AttachFile" Size="Size.Small" Style="font-size:15px;color:#00858A" />
+                            <span>@L.T("Attachments") (@_attachments.Count)</span>
+                        </span>
+                        @if (!IsReadOnly)
+                        {
+                            <label for="@_fileInputId"
+                                   class="ll-acc-upload-btn">
+                                <MudIcon Icon="@Icons.Material.Outlined.CloudUpload" Size="Size.Small" Style="font-size:15px;color:#00858A" />
+                                <span>@(_busy ? L.T("Uploading...") : L.T("Upload"))</span>
+                            </label>
+                            <InputFile id="@_fileInputId" OnChange="OnFileSelected" disabled="@_busy" class="ll-acc-hidden" />
+                        }
+                    </div>
+
+                    @if (_attachments.Count == 0)
+                    {
+                        @if (!IsReadOnly)
+                        {
+                            <label for="@_fileInputId"
+                                   class="ll-acc-dropzone">
+                                <MudIcon Icon="@Icons.Material.Outlined.UploadFile" Size="Size.Small" Style="color:#00858A" />
+                                <span class="ll-acc-drop-title">@L.T("Click to upload PDF, Image, Excel, CSV")</span>
+                                <span class="ll-acc-drop-sub">@L.T("Max 10 MB per file")</span>
+                            </label>
+                        }
+                        else
+                        {
+                            <div class="ll-acc-empty">@L.T("No attachments yet.")</div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="ll-acc-list">
+                            @foreach (var att in _attachments)
+                            {
+                                var dlUrl = $"/api/v1/books/{Session.Caller?.BookSlug}/foundation/attachments/{att.SystemId}/download";
+                                <div class="ll-acc-att-card">
+                                    <div class="ll-acc-att-top">
+                                        <MudIcon Icon="@Icons.Material.Outlined.Description" Size="Size.Small" Style="color:#00858A;flex-shrink:0;margin-top:1px" />
+                                        <div class="ll-acc-flex1">
+                                            <a href="@dlUrl" target="_blank"
+                                               class="ll-acc-att-name"
+                                               title="@att.FileName">
+                                                @att.FileName
+                                            </a>
+                                            <div class="ll-acc-att-meta">
+                                                @FormatSize(att.SizeBytes) · @att.UploadedAt.ToString("yyyy-MM-dd HH:mm")
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="ll-acc-att-foot">
+                                        <span class="ll-acc-att-by">@att.UploadedBy</span>
+                                        <div class="ll-acc-att-acts">
+                                            <a href="@dlUrl" target="_blank" class="ll-acc-dl">@L.T("Download")</a>
+                                            @if (!IsReadOnly)
+                                            {
+                                                <button type="button" class="ll-acc-del" @onclick="@(() => DeleteAttachment(att.SystemId))">@L.T("Delete")</button>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            @* ── Section 2: Notes & Comments ── *@
+            @if (showNotes)
+            {
+                <div class="ll-acc-sec @(showAtt ? "divided" : "")">
+                    <div class="ll-acc-sec-hdr">
+                        <span class="ll-acc-sec-lbl">
+                            <MudIcon Icon="@Icons.Material.Outlined.Comment" Size="Size.Small" Style="font-size:15px;color:#00858A" />
+                            <span>@L.T("Notes & Comments") (@_notes.Count)</span>
+                        </span>
+                        @if (!IsReadOnly && _filter == "all")
+                        {
+                            <button type="button" class="ll-acc-toggle"
+                                    @onclick="@(() => _showNoteForm = !_showNoteForm)">
+                                @(_showNoteForm ? L.T("Close") : L.T("+ Note"))
+                            </button>
+                        }
+                    </div>
+
+                    @if (!IsReadOnly && (_filter == "notes" || _showNoteForm))
+                    {
+                        <div class="ll-acc-formbox">
+                            <textarea @bind="_newNote" @bind:event="oninput" rows="2"
+                                      placeholder="@L.T("Write a note (use @email to mention)...")"
+                                      class="ll-acc-textarea"></textarea>
+                            <div class="ll-acc-sec-hdr">
+                                <label class="ll-acc-pin-lbl">
+                                    <input type="checkbox" @bind="_pinNote" />
+                                    <span>@L.T("Pin note")</span>
+                                </label>
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" DropShadow="false"
+                                           Disabled="@(_busy || string.IsNullOrWhiteSpace(_newNote))" OnClick="AddNote">
+                                    @L.T("Post")
+                                </MudButton>
+                            </div>
+                        </div>
+                    }
+
+                    @if (_notes.Count == 0)
+                    {
+                        <div class="ll-acc-empty">@L.T("No notes or comments yet.")</div>
+                    }
+                    else
+                    {
+                        <div class="ll-acc-list">
+                            @foreach (var n in _notes)
+                            {
+                                <div class="ll-acc-note-card @(n.Pinned ? "pinned" : "")">
+                                    <div class="ll-acc-note-hdr">
+                                        <span class="ll-acc-trunc">
+                                            @if (n.Pinned) { <b class="ll-acc-pin-tag">[PIN]</b> }
+                                            <b class="ll-acc-note-author">@n.CreatedBy</b>
+                                        </span>
+                                        <span class="ll-acc-shrink0">@n.CreatedAt.ToString("MM-dd HH:mm")</span>
+                                    </div>
+                                    <div class="ll-acc-note-body">@n.Body</div>
+                                    @if (!IsReadOnly)
+                                    {
+                                        <div class="ll-acc-right-mt">
+                                            <button type="button" class="ll-acc-del-xs" @onclick="@(() => DeleteNote(n.Id))">@L.T("Delete")</button>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            @* ── Section 3: Links ── *@
+            @if (showLinks)
+            {
+                <div class="ll-acc-sec @((showAtt || showNotes) ? "divided" : "")">
+                    <div class="ll-acc-sec-hdr">
+                        <span class="ll-acc-sec-lbl">
+                            <MudIcon Icon="@Icons.Material.Outlined.Link" Size="Size.Small" Style="font-size:15px;color:#00858A" />
+                            <span>@L.T("Links") (@_links.Count)</span>
+                        </span>
+                        @if (!IsReadOnly && _filter == "all")
+                        {
+                            <button type="button" class="ll-acc-toggle"
+                                    @onclick="@(() => _showLinkForm = !_showLinkForm)">
+                                @(_showLinkForm ? L.T("Close") : L.T("+ Link"))
+                            </button>
+                        }
+                    </div>
+
+                    @if (!IsReadOnly && (_filter == "links" || _showLinkForm))
+                    {
+                        <div class="ll-acc-formbox">
+                            <input @bind="_newLinkTitle" placeholder="@L.T("Link Title (e.g. Signed Lease)")"
+                                   class="ll-acc-input" />
+                            <input @bind="_newLinkUrl" placeholder="@L.T("URL (https://... or /path)")"
+                                   class="ll-acc-input" />
+                            <div class="ll-acc-right">
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" DropShadow="false"
+                                           Disabled="@(_busy || string.IsNullOrWhiteSpace(_newLinkUrl))" OnClick="AddLink">
+                                    @L.T("Add Link")
+                                </MudButton>
+                            </div>
+                        </div>
+                    }
+
+                    @if (_links.Count == 0)
+                    {
+                        <div class="ll-acc-empty">@L.T("No links attached yet.")</div>
+                    }
+                    else
+                    {
+                        <div class="ll-acc-list">
+                            @foreach (var lk in _links)
+                            {
+                                var isExternal = lk.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase);
+                                <div class="ll-acc-link-card">
+                                    <div class="ll-acc-link-left">
+                                        <MudIcon Icon="@(isExternal ? Icons.Material.Outlined.OpenInNew : Icons.Material.Outlined.Link)" Size="Size.Small" Style="font-size:16px;color:#00858A;flex-shrink:0;margin-top:2px" />
+                                        <div class="ll-acc-flex1">
+                                            <a href="@lk.Url" target="@(isExternal ? "_blank" : null)" rel="noopener noreferrer"
+                                               class="ll-acc-link-title"
+                                               title="@lk.Title">
+                                                @lk.Title
+                                            </a>
+                                            <div class="ll-acc-link-url">@lk.Url</div>
+                                        </div>
+                                    </div>
+                                    @if (!IsReadOnly)
+                                    {
+                                        <button type="button" class="ll-acc-del-xs" @onclick="@(() => DeleteLink(lk.Id))">@L.T("Delete")</button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public string EntityType { get; set; } = "RECORD";
+    [Parameter, EditorRequired] public Guid RecordSystemId { get; set; }
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public bool Compact { get; set; }
+
+    readonly string _fileInputId = $"ll-upload-{Guid.NewGuid():N}";
+    bool IsReadOnly => ReadOnly || (Session.Caller?.ReadOnly ?? true);
+    string _filter = "all";
+    bool _showNoteForm;
+    bool _showLinkForm;
+    bool _busy;
+    Guid _loadedId;
+
+    List<AttachmentSummary> _attachments = [];
+    List<RecordNote> _notes = [];
+    List<RecordLink> _links = [];
+    List<RecordTag> _tags = [];
+
+    string _newNote = "";
+    bool _pinNote;
+    string _newLinkTitle = "";
+    string _newLinkUrl = "";
+    string _newTag = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null || RecordSystemId == Guid.Empty || RecordSystemId == _loadedId) return;
+        _loadedId = RecordSystemId;
+        await ReloadAllAsync();
+    }
+
+    async Task ReloadAllAsync()
+    {
+        if (Session.Caller == null || RecordSystemId == Guid.Empty) return;
+        try
+        {
+            _attachments = await Foundation.ListAttachmentsAsync(Session.Caller, RecordSystemId);
+            _notes = await Collab.ListNotesAsync(Session.Caller, EntityType, RecordSystemId);
+            _links = await Collab.ListLinksAsync(Session.Caller, EntityType, RecordSystemId);
+            _tags = await Collab.ListTagsAsync(Session.Caller, EntityType, RecordSystemId);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+    }
+
+    async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        if (Session.Caller == null || e.File == null) return;
+        _busy = true;
+        try
+        {
+            const long maxBytes = 10 * 1024 * 1024;
+            if (e.File.Size > maxBytes)
+            {
+                Snackbar.Add(L.T("Attachment cannot exceed 10 MB"), Severity.Warning);
+                return;
+            }
+            using var ms = new MemoryStream();
+            await e.File.OpenReadStream(maxBytes).CopyToAsync(ms);
+            var b64 = Convert.ToBase64String(ms.ToArray());
+            await Foundation.UploadAttachmentAsync(Session.Caller, new UploadAttachmentRequest(
+                RecordSystemId, EntityType, e.File.Name, string.IsNullOrWhiteSpace(e.File.ContentType) ? "application/octet-stream" : e.File.ContentType, b64));
+            await ReloadAllAsync();
+            Snackbar.Add(L.T("Attachment uploaded."), Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task DeleteAttachment(Guid systemId)
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await Foundation.DeleteAttachmentAsync(Session.Caller, systemId);
+            await ReloadAllAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task AddNote()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_newNote)) return;
+        _busy = true;
+        try
+        {
+            var relPath = "/" + Nav.ToBaseRelativePath(Nav.Uri);
+            await Collab.AddNoteAsync(Session.Caller, new CreateRecordNoteRequest(EntityType, RecordSystemId, _newNote, _pinNote, relPath));
+            _newNote = "";
+            _pinNote = false;
+            _showNoteForm = false;
+            await ReloadAllAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task DeleteNote(int id)
+    {
+        if (Session.Caller == null) return;
+        try { await Collab.DeleteNoteAsync(Session.Caller, id); await ReloadAllAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task AddLink()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_newLinkUrl)) return;
+        _busy = true;
+        try
+        {
+            await Collab.AddLinkAsync(Session.Caller, new CreateRecordLinkRequest(EntityType, RecordSystemId, _newLinkTitle, _newLinkUrl));
+            _newLinkTitle = "";
+            _newLinkUrl = "";
+            _showLinkForm = false;
+            await ReloadAllAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task DeleteLink(int id)
+    {
+        if (Session.Caller == null) return;
+        try { await Collab.DeleteLinkAsync(Session.Caller, id); await ReloadAllAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task AddTag()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_newTag)) return;
+        try
+        {
+            await Collab.AddTagAsync(Session.Caller, new CreateRecordTagRequest(EntityType, RecordSystemId, _newTag.Trim()));
+            _newTag = "";
+            await ReloadAllAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task OnTagKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await AddTag();
+    }
+
+    async Task DeleteTag(int id)
+    {
+        if (Session.Caller == null) return;
+        try { await Collab.DeleteTagAsync(Session.Caller, id); await ReloadAllAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    static string FormatSize(long bytes) =>
+        bytes < 1024 ? $"{bytes} B"
+        : bytes < 1024 * 1024 ? $"{bytes / 1024.0:F1} KB"
+        : $"{bytes / (1024.0 * 1024.0):F2} MB";
+}

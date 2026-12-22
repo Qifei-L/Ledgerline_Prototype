@@ -81,7 +81,6 @@ public sealed class GlAccountService(IBookContextFactory factory)
 
     public Task<GlAccount> CreateAccountAsync(CallerContext caller, CreateGlAccountRequest req, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
         var code = CodeNormalizer.NormalizeCode(req.Code, "account_code");
         if (string.IsNullOrWhiteSpace(req.Name))
             throw new ValidationDomainException("Account name is required.");
@@ -89,7 +88,7 @@ public sealed class GlAccountService(IBookContextFactory factory)
             ? null
             : CodeNormalizer.NormalizeCurrency(req.SourceCurrencyCode, "source_currency_code");
 
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: false, async db =>
+        return factory.WriteBookAsync(caller, lockBook: false, async db =>
         {
             if (await db.GlAccounts.AnyAsync(x => x.Code == code, ct))
                 throw new ConflictDomainException($"G/L Account '{code}' already exists.");
@@ -117,14 +116,13 @@ public sealed class GlAccountService(IBookContextFactory factory)
 
     public Task<GlAccount> UpdateAccountAsync(CallerContext caller, int id, UpdateGlAccountRequest req, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
         if (string.IsNullOrWhiteSpace(req.Name))
             throw new ValidationDomainException("Account name is required.");
         string? srcCcy = string.IsNullOrWhiteSpace(req.SourceCurrencyCode)
             ? null
             : CodeNormalizer.NormalizeCurrency(req.SourceCurrencyCode, "source_currency_code");
 
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: false, async db =>
+        return factory.WriteBookAsync(caller, lockBook: false, async db =>
         {
             var acct = await db.GlAccounts.FirstOrDefaultAsync(x => x.Id == id, ct)
                 ?? throw new NotFoundDomainException($"G/L Account #{id} was not found.");
@@ -158,15 +156,12 @@ public sealed class GlAccountService(IBookContextFactory factory)
 
     public Task DeleteAccountAsync(CallerContext caller, int id, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: true, async db =>
+        return factory.WriteBookAsync(caller, lockBook: true, async db =>
         {
             var acct = await db.GlAccounts.FirstOrDefaultAsync(x => x.Id == id, ct)
                 ?? throw new NotFoundDomainException($"G/L Account #{id} was not found.");
             if (await db.GlEntries.AnyAsync(e => e.AccountId == id, ct))
                 throw new ConflictDomainException($"Account '{acct.Code}' has posted G/L entries and cannot be deleted. Block it instead.");
-            if (await db.JournalVoucherLines.AnyAsync(l => l.AccountId == id, ct))
-                throw new ConflictDomainException($"Account '{acct.Code}' is referenced by an open or posted voucher line.");
             var setup = await db.GlSetups.FirstOrDefaultAsync(s => s.Id == 1, ct);
             if (setup != null && (setup.RetainedEarningsAccountId == id || setup.AcyRoundingAccountId == id))
                 throw new ConflictDomainException($"Account '{acct.Code}' is configured in G/L Setup and cannot be deleted.");
@@ -177,10 +172,14 @@ public sealed class GlAccountService(IBookContextFactory factory)
         }, ct);
     }
 
+    private static readonly HashSet<string> ControlAccountCodes = new(StringComparer.Ordinal)
+    {
+        "1010", "1100", "1200", "1210", "1220", "1300", "1500", "1510", "2000", "2100", "2110", "2120", "2130"
+    };
+
     public Task<int> SeedStandardCoaAsync(CallerContext caller, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: true, async db =>
+        return factory.WriteBookAsync(caller, lockBook: true, async db =>
         {
             var starter = new (string Code, string Name, AccountType Type, IncomeBalance Ib, AccountCategory Cat, bool Direct)[]
             {
@@ -218,7 +217,7 @@ public sealed class GlAccountService(IBookContextFactory factory)
                     AccountType = s.Type,
                     IncomeBalance = s.Ib,
                     Category = s.Cat,
-                    DirectPosting = s.Direct
+                    DirectPosting = s.Direct && !ControlAccountCodes.Contains(s.Code)
                 });
                 added++;
             }
@@ -244,12 +243,11 @@ public sealed class CurrencyService(IBookContextFactory factory)
 
     public Task<Currency> UpsertCurrencyAsync(CallerContext caller, SaveCurrencyRequest req, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
         var code = CodeNormalizer.NormalizeCurrency(req.Code);
         _ = new RoundingPrecision(req.AmountRoundingPrecision);
         _ = new RoundingPrecision(req.UnitAmountRoundingPrecision);
 
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: false, async db =>
+        return factory.WriteBookAsync(caller, lockBook: false, async db =>
         {
             var setup = await db.GlSetups.FirstOrDefaultAsync(x => x.Id == 1, ct);
             if (setup != null && setup.LcyCode == code)
@@ -303,12 +301,11 @@ public sealed class CurrencyService(IBookContextFactory factory)
 
     public Task<ExchangeRate> UpsertExchangeRateAsync(CallerContext caller, SaveExchangeRateRequest req, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
         var code = CodeNormalizer.NormalizeCurrency(req.CurrencyCode);
         if (req.CurrencyAmount <= 0m || req.RelationalAmount <= 0m)
             throw new ValidationDomainException("Currency amount and relational amount must both be > 0.");
 
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: false, async db =>
+        return factory.WriteBookAsync(caller, lockBook: false, async db =>
         {
             if (!await db.Currencies.AnyAsync(c => c.Code == code, ct))
                 throw new NotFoundDomainException($"Currency '{code}' does not exist.");
@@ -368,9 +365,8 @@ public sealed class DimensionService(IBookContextFactory factory)
 
     public Task<Dimension> UpsertDimensionAsync(CallerContext caller, string codeRaw, string name, bool blocked, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
         var code = CodeNormalizer.NormalizeCode(codeRaw, "dimension_code");
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: false, async db =>
+        return factory.WriteBookAsync(caller, lockBook: false, async db =>
         {
             var existing = await db.Dimensions.FirstOrDefaultAsync(x => x.Code == code, ct);
             if (existing == null)
@@ -390,11 +386,10 @@ public sealed class DimensionService(IBookContextFactory factory)
 
     public Task<DimensionValue> UpsertDimensionValueAsync(CallerContext caller, string dimCodeRaw, string valCodeRaw, string name, bool blocked, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
         var dimCode = CodeNormalizer.NormalizeCode(dimCodeRaw, "dimension_code");
         var valCode = CodeNormalizer.NormalizeCode(valCodeRaw, "dimension_value_code");
 
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: false, async db =>
+        return factory.WriteBookAsync(caller, lockBook: false, async db =>
         {
             var dim = await db.Dimensions.FirstOrDefaultAsync(x => x.Code == dimCode, ct)
                 ?? throw new NotFoundDomainException($"Dimension '{dimCode}' was not found.");
@@ -429,7 +424,6 @@ public sealed class DimensionService(IBookContextFactory factory)
 
     public Task<AccountDefaultDimension> UpsertAccountDefaultDimensionAsync(CallerContext caller, SaveAccountDefaultDimensionRequest req, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
         var dimCode = CodeNormalizer.NormalizeCode(req.DimensionCode, "dimension_code");
         string? valCode = string.IsNullOrWhiteSpace(req.DimensionValueCode)
             ? null
@@ -437,7 +431,7 @@ public sealed class DimensionService(IBookContextFactory factory)
         if (req.ValuePosting == DefaultDimensionPosting.SameCode && valCode == null)
             throw new ValidationDomainException("SameCode posting rule requires a Dimension Value Code.");
 
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: false, async db =>
+        return factory.WriteBookAsync(caller, lockBook: false, async db =>
         {
             if (!await db.GlAccounts.AnyAsync(a => a.Id == req.AccountId, ct))
                 throw new NotFoundDomainException($"G/L Account #{req.AccountId} not found.");
@@ -467,8 +461,7 @@ public sealed class DimensionService(IBookContextFactory factory)
 
     public Task DeleteAccountDefaultDimensionAsync(CallerContext caller, int id, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: false, async db =>
+        return factory.WriteBookAsync(caller, lockBook: false, async db =>
         {
             var existing = await db.AccountDefaultDimensions.FirstOrDefaultAsync(x => x.Id == id, ct)
                 ?? throw new NotFoundDomainException($"Default dimension rule #{id} not found.");

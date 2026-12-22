@@ -1,0 +1,26 @@
+@using MudBlazor
+
+<MudDialog>
+    <TitleContent>
+        <div style="display:flex;align-items:center;gap:8px;font-weight:600">
+            <MudIcon Icon="@Icons.Material.Outlined.AttachFile" Size="Size.Small" Color="Color.Primary" />
+            <span>@Title</span>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <div style="min-width:min(680px,85vw);margin-top:-12px">
+            <RecordAccessoriesPanel EntityType="@EntityType" RecordSystemId="@RecordSystemId" ReadOnly="@ReadOnly" />
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Close())">@L.T("Close")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public string Title { get; set; } = "Document Accessories";
+    [Parameter] public string EntityType { get; set; } = "RECORD";
+    [Parameter] public Guid RecordSystemId { get; set; }
+    [Parameter] public bool ReadOnly { get; set; }
+}

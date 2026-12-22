@@ -25,7 +25,8 @@ public enum DocumentStatus
 {
     Draft,
     Posted,
-    Reversed
+    Reversed,
+    Voided
 }
 
 public sealed partial class CodeNormalizer
@@ -75,7 +76,7 @@ public readonly struct RoundingPrecision
         Step = NormalizeDecimal(step);
     }
 
-    public decimal Round(decimal amount, RoundingMode mode = RoundingMode.HalfAwayFromZero)
+    public decimal Round(decimal amount, RoundingMode mode = RoundingMode.HalfEven)
     {
         var units = amount / Step;
         var roundedUnits = mode switch
@@ -84,7 +85,7 @@ public readonly struct RoundingPrecision
             RoundingMode.HalfEven => Math.Round(units, 0, MidpointRounding.ToEven),
             RoundingMode.Up => units >= 0m ? Math.Ceiling(units) : Math.Floor(units),
             RoundingMode.Down => Math.Truncate(units),
-            _ => Math.Round(units, 0, MidpointRounding.AwayFromZero)
+            _ => Math.Round(units, 0, MidpointRounding.ToEven)
         };
         return NormalizeDecimal(roundedUnits * Step);
     }
@@ -107,4 +108,13 @@ public static class LedgerMath
             return amount > 0m ? (amount, 0m) : (0m, -amount);
         return amount < 0m ? (amount, 0m) : (0m, -amount);
     }
+}
+
+/// <summary>
+/// Immutable, opaque, globally unique system record identifier (UUID v7),
+/// strictly distinct from human-readable business numbers (NoSeries / DocumentNo / UserNo).
+/// </summary>
+public interface IHasSystemId
+{
+    Guid SystemId { get; set; }
 }

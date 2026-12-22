@@ -1,0 +1,102 @@
+@page "/ops/resources"
+@page "/ops/resources/{Tab}"
+@using Ledgerline.Modules.Reporting
+@inject SessionState Session
+@inject ResourcesService ResSvc
+@inject ReportingService DatasetSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Resources & Capacity")</PageTitle>
+<ActionBar Title="@L.T("Resources & Resource Ledger")">
+    <a href="/ops/resources/list" class="ll-cmd-btn @(_tab == "list" ? "ll-cmd-active" : "")"><span>@L.T("Resources")</span></a>
+    <a href="/ops/resources/ledger" class="ll-cmd-btn @(_tab == "ledger" ? "ll-cmd-active" : "")"><span>@L.T("Resource Ledger")</span></a>
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+@if (_tab == "ledger")
+{
+    <DataTable T="ResourceLedgerRow" Items="_entryRows" Columns="EntryCols" PageKey="ops-res-ledger" Totals="true" Toolbar="LedgerToolbar" Empty="@L.T("No resource ledger entries match the current SQL filter")" />
+}
+else
+{
+    <DataTable T="Resource" Items="_resources" Columns="ResCols" PageKey="ops-res-list" Empty="@L.T("No resources")" />
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "list";
+    List<Resource> _resources = [];
+
+    sealed record ResourceLedgerRow(int EntryNo, DateOnly PostingDate, string ResourceNo, string ResourceName, string EntryType, string DocumentNo, string Description, decimal Quantity, decimal TotalCost, decimal TotalPrice);
+    DatasetSchemaInfo? _ledgerSchema;
+    List<ResourceLedgerRow> _entryRows = [];
+    DateOnly? _from, _to;
+    List<SqlFilterPopover.SqlFilterRule> _rules = [];
+    string? _groupBy;
+
+    static readonly List<DataCol<Resource>> ResCols =
+    [
+        DataCol<Resource>.Text("no", L.T("Resource No."), r => r.ResourceNo, MinWidth: 105),
+        DataCol<Resource>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<Resource>.Text("type", L.T("Type"), r => r.Type.ToString(), MinWidth: 90),
+        DataCol<Resource>.Text("uom", L.T("UOM"), r => r.BaseUom, MinWidth: 65),
+        DataCol<Resource>.Money("cost", L.T("Unit Cost"), r => r.UnitCost),
+        DataCol<Resource>.Money("price", L.T("Unit Price"), r => r.UnitPrice),
+    ];
+
+    static readonly List<DataCol<ResourceLedgerRow>> EntryCols =
+    [
+        DataCol<ResourceLedgerRow>.Int("no", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 75),
+        DataCol<ResourceLedgerRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 105),
+        DataCol<ResourceLedgerRow>.Text("res", L.T("Resource"), r => $"{r.ResourceNo} {r.ResourceName}".Trim(), MinWidth: 165),
+        DataCol<ResourceLedgerRow>.Text("type", L.T("Type"), r => r.EntryType, MinWidth: 85),
+        DataCol<ResourceLedgerRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 120),
+        DataCol<ResourceLedgerRow>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 150),
+        DataCol<ResourceLedgerRow>.Money("qty", L.T("Qty"), r => r.Quantity, Sum: true),
+        DataCol<ResourceLedgerRow>.Money("cost", L.T("Total Cost"), r => r.TotalCost, Sum: true),
+        DataCol<ResourceLedgerRow>.Money("price", L.T("Total Price"), r => r.TotalPrice, Sum: true),
+    ];
+
+    RenderFragment LedgerToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_ledgerSchema" FromDate="_from" ToDate="_to" AppliedRules="_rules" GroupByField="@_groupBy" OnApply="OnFilterAsync" />
+    };
+
+    async Task OnFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _from = args.From; _to = args.To; _rules = args.Rules; _groupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "list" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _resources = await ResSvc.ListResourcesAsync(caller);
+            _ledgerSchema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "resource_ledger_entries");
+            var filters = SqlFilterPopover.ToDatasetFilters(_rules, _ledgerSchema);
+            var page = await DatasetSvc.QueryDatasetAsync(caller, "resource_ledger_entries", new DatasetQuery(
+                FromDate: _from, ToDate: _to, Filters: filters.Count > 0 ? filters : null, Page: 1, PageSize: 200));
+            _entryRows = page.Items.Select(r => new ResourceLedgerRow(
+                r.TryGetValue("entry_no", out var en) && en != null ? Convert.ToInt32(en) : 0,
+                r.TryGetValue("posting_date", out var pd) && pd is DateOnly d ? d : (pd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("resource_no", out var rn) && rn != null ? Convert.ToString(rn) ?? "" : "",
+                r.TryGetValue("resource_name", out var rnm) && rnm != null ? Convert.ToString(rnm) ?? "" : "",
+                r.TryGetValue("entry_type", out var et) && et != null ? Convert.ToString(et) ?? "" : "",
+                r.TryGetValue("document_no", out var dn) && dn != null ? Convert.ToString(dn) ?? "" : "",
+                r.TryGetValue("description", out var ds) && ds != null ? Convert.ToString(ds) ?? "" : "",
+                r.TryGetValue("quantity", out var q) && q != null ? Convert.ToDecimal(q) : 0m,
+                r.TryGetValue("total_cost", out var tc) && tc != null ? Convert.ToDecimal(tc) : 0m,
+                r.TryGetValue("total_price", out var tp) && tp != null ? Convert.ToDecimal(tp) : 0m)).ToList();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

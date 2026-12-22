@@ -9,7 +9,7 @@ namespace Ledgerline.Modules.Gl;
 public sealed record UpsertDimensionApiRequest(string Code, string Name, bool Blocked = false);
 public sealed record UpsertDimensionValueApiRequest(string DimensionCode, string Code, string Name, bool Blocked = false);
 public sealed record CreateFiscalYearApiRequest(int Year, int StartMonth = 1);
-public sealed record ReverseApiRequest(DateOnly? ReversalDate = null, string? ReasonCode = null);
+public sealed record ReverseApiRequest(DateOnly? ReversalDate = null, string? ReasonCode = null, bool NegativeReversal = true);
 
 public static class GlEndpoints
 {
@@ -37,6 +37,19 @@ public static class GlEndpoints
 
         gl.MapGet("/accounts", async (HttpContext ctx, string bookSlug, string? search, bool? postingOnly, GlAccountService svc, CancellationToken ct) =>
             Results.Ok(await svc.ListAccountsAsync(await resolveCaller(ctx, bookSlug, ct), search, postingOnly ?? false, ct)));
+
+        gl.MapGet("/accounts/{id:int}", async (HttpContext ctx, string bookSlug, int id, GlAccountService svc, CancellationToken ct) =>
+            Results.Ok(await svc.GetAccountAsync(await resolveCaller(ctx, bookSlug, ct), id, ct)));
+
+        gl.MapGet("/accounts/by-code/{code}", async (HttpContext ctx, string bookSlug, string code, GlReadStore store, CancellationToken ct) =>
+        {
+            var acct = await store.FindAccountByCodeAsync(await resolveCaller(ctx, bookSlug, ct), code, ct)
+                ?? throw new NotFoundDomainException($"GL account '{code}' not found.");
+            return Results.Ok(acct);
+        });
+
+        gl.MapPost("/accounts/seed-standard", async (HttpContext ctx, string bookSlug, GlAccountService svc, CancellationToken ct) =>
+            Results.Ok(new { seeded = await svc.SeedStandardCoaAsync(await resolveCaller(ctx, bookSlug, ct), ct) }));
 
         gl.MapPost("/accounts", async (HttpContext ctx, string bookSlug, CreateGlAccountRequest req, GlAccountService svc, CancellationToken ct) =>
             Results.Created($"/api/v1/books/{bookSlug}/gl/accounts", await svc.CreateAccountAsync(await resolveCaller(ctx, bookSlug, ct), req, ct)));
@@ -71,32 +84,17 @@ public static class GlEndpoints
         gl.MapPost("/dimension-values", async (HttpContext ctx, string bookSlug, UpsertDimensionValueApiRequest req, DimensionService svc, CancellationToken ct) =>
             Results.Ok(await svc.UpsertDimensionValueAsync(await resolveCaller(ctx, bookSlug, ct), req.DimensionCode, req.Code, req.Name, req.Blocked, ct)));
 
-        gl.MapGet("/vouchers", async (HttpContext ctx, string bookSlug, DocumentStatus? status, string? search, VoucherService svc, CancellationToken ct) =>
-            Results.Ok(await svc.ListVouchersAsync(await resolveCaller(ctx, bookSlug, ct), status, search, ct)));
+        gl.MapGet("/dimensions/account-defaults", async (HttpContext ctx, string bookSlug, int? accountId, DimensionService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListAccountDefaultDimensionsAsync(await resolveCaller(ctx, bookSlug, ct), accountId, ct)));
 
-        gl.MapGet("/vouchers/{id:int}", async (HttpContext ctx, string bookSlug, int id, VoucherService svc, CancellationToken ct) =>
-            Results.Ok(await svc.GetVoucherAsync(await resolveCaller(ctx, bookSlug, ct), id, ct)));
+        gl.MapPost("/dimensions/account-defaults", async (HttpContext ctx, string bookSlug, SaveAccountDefaultDimensionRequest req, DimensionService svc, CancellationToken ct) =>
+            Results.Ok(await svc.UpsertAccountDefaultDimensionAsync(await resolveCaller(ctx, bookSlug, ct), req, ct)));
 
-        gl.MapPost("/vouchers", async (HttpContext ctx, string bookSlug, SaveVoucherRequest req, VoucherService svc, CancellationToken ct) =>
-            Results.Created($"/api/v1/books/{bookSlug}/gl/vouchers", await svc.CreateDraftAsync(await resolveCaller(ctx, bookSlug, ct), req, ct)));
-
-        gl.MapPut("/vouchers/{id:int}", async (HttpContext ctx, string bookSlug, int id, SaveVoucherRequest req, VoucherService svc, CancellationToken ct) =>
-            Results.Ok(await svc.UpdateDraftAsync(await resolveCaller(ctx, bookSlug, ct), id, req, ct)));
-
-        gl.MapDelete("/vouchers/{id:int}", async (HttpContext ctx, string bookSlug, int id, VoucherService svc, CancellationToken ct) =>
+        gl.MapDelete("/dimensions/account-defaults/{id:int}", async (HttpContext ctx, string bookSlug, int id, DimensionService svc, CancellationToken ct) =>
         {
-            await svc.DeleteDraftAsync(await resolveCaller(ctx, bookSlug, ct), id, ct);
+            await svc.DeleteAccountDefaultDimensionAsync(await resolveCaller(ctx, bookSlug, ct), id, ct);
             return Results.NoContent();
         });
-
-        gl.MapPost("/vouchers/{id:int}/preview", async (HttpContext ctx, string bookSlug, int id, VoucherService svc, CancellationToken ct) =>
-            Results.Ok(await svc.PreviewPostVoucherAsync(await resolveCaller(ctx, bookSlug, ct), id, ct)));
-
-        gl.MapPost("/vouchers/{id:int}/post", async (HttpContext ctx, string bookSlug, int id, VoucherService svc, CancellationToken ct) =>
-            Results.Ok(await svc.PostVoucherAsync(await resolveCaller(ctx, bookSlug, ct), id, ct)));
-
-        gl.MapPost("/vouchers/{id:int}/reverse", async (HttpContext ctx, string bookSlug, int id, ReverseApiRequest? req, VoucherService svc, CancellationToken ct) =>
-            Results.Ok(await svc.ReverseVoucherAsync(await resolveCaller(ctx, bookSlug, ct), id, req?.ReversalDate, req?.ReasonCode, ct)));
 
         gl.MapGet("/entries", async (HttpContext ctx, string bookSlug, int? accountId, DateOnly? from, DateOnly? to, string? docNo, int? txNo, bool? hideReversed, GlReportService svc, CancellationToken ct) =>
             Results.Ok(await svc.ListEntriesAsync(await resolveCaller(ctx, bookSlug, ct), new GlEntryFilter(accountId, from, to, docNo, txNo, hideReversed ?? false), ct)));
@@ -104,14 +102,39 @@ public static class GlEndpoints
         gl.MapGet("/registers", async (HttpContext ctx, string bookSlug, GlReportService svc, CancellationToken ct) =>
             Results.Ok(await svc.ListRegistersAsync(await resolveCaller(ctx, bookSlug, ct), 200, ct)));
 
-        gl.MapPost("/transactions/{txNo:int}/reverse", async (HttpContext ctx, string bookSlug, int txNo, ReverseApiRequest? req, GlReversalService svc, CancellationToken ct) =>
-            Results.Ok(await svc.ReverseTransactionAsync(await resolveCaller(ctx, bookSlug, ct), txNo, req?.ReversalDate, req?.ReasonCode, ct)));
-
         gl.MapPost("/close/preview", async (HttpContext ctx, string bookSlug, CloseIncomeStatementRequest req, GlClosingService svc, CancellationToken ct) =>
             Results.Ok(await svc.PreviewCloseIncomeStatementAsync(await resolveCaller(ctx, bookSlug, ct), req, ct)));
 
         gl.MapPost("/close", async (HttpContext ctx, string bookSlug, CloseIncomeStatementRequest req, GlClosingService svc, CancellationToken ct) =>
             Results.Ok(await svc.CloseIncomeStatementAsync(await resolveCaller(ctx, bookSlug, ct), req, ct)));
+
+
+        gl.MapPost("/fx-revaluation/preview", async (HttpContext ctx, string bookSlug, FxRevaluationRequest req, GlOperationsService svc, CancellationToken ct) =>
+            Results.Ok(await svc.PreviewFxRevaluationAsync(await resolveCaller(ctx, bookSlug, ct), req, ct)));
+
+        gl.MapPost("/fx-revaluation/post", async (HttpContext ctx, string bookSlug, FxRevaluationRequest req, GlOperationsService svc, CancellationToken ct) =>
+            Results.Ok(await svc.PostFxRevaluationAsync(await resolveCaller(ctx, bookSlug, ct), req, ct)));
+
+        gl.MapGet("/recurring-templates", async (HttpContext ctx, string bookSlug, GlOperationsService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListRecurringTemplatesAsync(await resolveCaller(ctx, bookSlug, ct), ct)));
+
+        gl.MapPost("/recurring-templates", async (HttpContext ctx, string bookSlug, SaveRecurringTemplateRequest req, GlOperationsService svc, CancellationToken ct) =>
+            Results.Ok(await svc.UpsertRecurringTemplateAsync(await resolveCaller(ctx, bookSlug, ct), req, ct)));
+
+        gl.MapPost("/recurring-templates/{id:int}/execute", async (HttpContext ctx, string bookSlug, int id, ExecuteRecurringRequest req, GlOperationsService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ExecuteRecurringTemplateAsync(await resolveCaller(ctx, bookSlug, ct), id, req, ct)));
+
+        gl.MapGet("/budgets", async (HttpContext ctx, string bookSlug, GlOperationsService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListBudgetsAsync(await resolveCaller(ctx, bookSlug, ct), ct)));
+
+        gl.MapPost("/budgets", async (HttpContext ctx, string bookSlug, SaveGlBudgetRequest req, GlOperationsService svc, CancellationToken ct) =>
+            Results.Ok(await svc.UpsertBudgetAsync(await resolveCaller(ctx, bookSlug, ct), req, ct)));
+
+        gl.MapGet("/budgets/{code}/entries", async (HttpContext ctx, string bookSlug, string code, GlOperationsService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ListBudgetEntriesAsync(await resolveCaller(ctx, bookSlug, ct), code, ct)));
+
+        gl.MapPost("/budgets/{code}/entries", async (HttpContext ctx, string bookSlug, string code, List<SaveGlBudgetEntryInput> entries, GlOperationsService svc, CancellationToken ct) =>
+            Results.Ok(new { updated = await svc.UpsertBudgetEntriesAsync(await resolveCaller(ctx, bookSlug, ct), code, entries, ct) }));
 
         var rep = bookGroup.MapGroup("/reports").WithTags("Reports");
         rep.MapGet("/trial-balance", async (HttpContext ctx, string bookSlug, DateOnly? from, DateOnly? to, bool? showZero, bool? excludeClosing, GlReportService svc, CancellationToken ct) =>
@@ -128,6 +151,9 @@ public static class GlEndpoints
 
         rep.MapGet("/by-dimension", async (HttpContext ctx, string bookSlug, string dimensionCode, DateOnly? from, DateOnly? to, GlReportService svc, CancellationToken ct) =>
             Results.Ok(await svc.GetBalanceByDimensionAsync(await resolveCaller(ctx, bookSlug, ct), dimensionCode, from, to, ct)));
+
+        rep.MapGet("/budget-vs-actual", async (HttpContext ctx, string bookSlug, string budgetCode, DateOnly from, DateOnly to, GlOperationsService svc, CancellationToken ct) =>
+            Results.Ok(await svc.GetBudgetVsActualAsync(await resolveCaller(ctx, bookSlug, ct), budgetCode, from, to, ct)));
 
         return bookGroup;
     }

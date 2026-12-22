@@ -1,0 +1,95 @@
+@page "/ops/service"
+@page "/ops/service/{Tab}"
+@inject SessionState Session
+@inject ServiceManagementService SrvSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Service Management")</PageTitle>
+<ActionBar Title="@L.T("Field Service, Contracts & Warranties")">
+    <a href="/ops/service/orders" class="ll-cmd-btn @(_tab == "orders" ? "ll-cmd-active" : "")"><span>@L.T("Service Orders")</span></a>
+    <a href="/ops/service/contracts" class="ll-cmd-btn @(_tab == "contracts" ? "ll-cmd-active" : "")"><span>@L.T("Contracts")</span></a>
+    <a href="/ops/service/items" class="ll-cmd-btn @(_tab == "items" ? "ll-cmd-active" : "")"><span>@L.T("Service Items")</span></a>
+    <a href="/ops/service/loaners" class="ll-cmd-btn @(_tab == "loaners" ? "ll-cmd-active" : "")"><span>@L.T("Loaners")</span></a>
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "contracts":
+        <DataTable T="ServiceContract" Items="_contracts" Columns="ContractCols" PageKey="ops-srv-contracts" Empty="@L.T("No service contracts")" />
+        break;
+    case "items":
+        <DataTable T="ServiceItem" Items="_items" Columns="ItemCols" PageKey="ops-srv-items" Empty="@L.T("No service items")" />
+        break;
+    case "loaners":
+        <DataTable T="LoanerItem" Items="_loaners" Columns="LoanerCols" PageKey="ops-srv-loaners" Empty="@L.T("No loaner items")" />
+        break;
+    default:
+        <DataTable T="ServiceOrder" Items="_orders" Columns="OrderCols" PageKey="ops-srv-orders" Empty="@L.T("No service orders")" />
+        break;
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "orders";
+    List<ServiceOrder> _orders = [];
+    List<ServiceContract> _contracts = [];
+    List<ServiceItem> _items = [];
+    List<LoanerItem> _loaners = [];
+
+    static readonly List<DataCol<ServiceOrder>> OrderCols =
+    [
+        DataCol<ServiceOrder>.Text("no", L.T("Order No."), r => r.OrderNo, MinWidth: 110),
+        DataCol<ServiceOrder>.Text("prio", L.T("Priority"), r => r.Priority.ToString(), MinWidth: 90),
+        DataCol<ServiceOrder>.Text("tech", L.T("Technician"), r => r.AssignedTechnician ?? "", MinWidth: 140),
+        DataCol<ServiceOrder>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 100, Cell: r => UiBadges.Status(r.Status.ToString())),
+        DataCol<ServiceOrder>.Text("inv", L.T("Invoice Doc"), r => r.InvoicedGlDocNo ?? "", MinWidth: 120),
+    ];
+
+    static readonly List<DataCol<ServiceContract>> ContractCols =
+    [
+        DataCol<ServiceContract>.Text("no", L.T("Contract No."), r => r.ContractNo, MinWidth: 110),
+        DataCol<ServiceContract>.Text("start", L.T("Start"), r => r.StartDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<ServiceContract>.Text("end", L.T("End"), r => r.EndDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<ServiceContract>.Money("amt", L.T("Annual Amount"), r => r.AnnualAmount),
+        DataCol<ServiceContract>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 90, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<ServiceItem>> ItemCols =
+    [
+        DataCol<ServiceItem>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<ServiceItem>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<ServiceItem>.Text("sn", L.T("Serial No."), r => r.SerialNo, MinWidth: 120),
+        DataCol<ServiceItem>.Text("wp", L.T("Parts Warranty"), r => r.WarrantyPartsUntil.HasValue ? r.WarrantyPartsUntil.Value.ToString("yyyy-MM-dd") : "", MinWidth: 115),
+        DataCol<ServiceItem>.Text("wl", L.T("Labor Warranty"), r => r.WarrantyLaborUntil.HasValue ? r.WarrantyLaborUntil.Value.ToString("yyyy-MM-dd") : "", MinWidth: 115),
+        DataCol<ServiceItem>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 95, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<LoanerItem>> LoanerCols =
+    [
+        DataCol<LoanerItem>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<LoanerItem>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<LoanerItem>.Text("sn", L.T("Serial No."), r => r.SerialNo, MinWidth: 120),
+        DataCol<LoanerItem>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 95, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "orders" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _orders = await SrvSvc.ListOrdersAsync(caller);
+            _contracts = await SrvSvc.ListContractsAsync(caller);
+            _items = await SrvSvc.ListServiceItemsAsync(caller);
+            _loaners = await SrvSvc.ListLoanersAsync(caller);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

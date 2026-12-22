@@ -1,0 +1,296 @@
+@page "/finance/bank"
+@page "/finance/bank/{Tab}"
+@inject SessionState Session
+@inject IDialogService Dialogs
+@using Ledgerline.Modules.Reporting
+@inject BankService BankSvc
+@inject ReportingService DatasetSvc
+@inject GlAccountService GlAcctSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Bank & Cash Management")</PageTitle>
+<ActionBar Title="@(_tab switch { "entries" => L.T("Bank Ledger"), "recons" => L.T("Bank Reconciliations"), "posting-groups" => L.T("Bank Posting Groups"), "payment-methods" => L.T("Payment Methods"), _ => L.T("Bank Accounts") })">
+    @if (_tab == "accounts")
+    {
+        <button class="ll-cmd-btn ll-cmd-primary" @onclick="OpenNewBankDialog">
+            <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+            <span>@L.T("New Bank Account")</span>
+        </button>
+    }
+    <button class="ll-cmd-btn" @onclick="LoadAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "documents":
+        <DataTable T="BankDocument" Items="_docs" Columns="DocCols" PageKey="fin-bank-docs" OnRowClick="OpenDocAccessoriesAsync" Empty="@L.T("No bank receipts or payments")" />
+        break;
+    case "entries":
+        <DataTable T="BankLedgerRow" Items="_entryRows" Columns="EntryCols" PageKey="fin-bank-entries" Totals="true" Toolbar="BankLedgerToolbar" Empty="@L.T("No bank ledger entries match the current SQL filter")" />
+        break;
+    case "recons":
+        <DataTable T="BankReconciliation" Items="_recons" Columns="ReconCols" PageKey="fin-bank-recons" Empty="@L.T("No bank reconciliations")" />
+        break;
+    case "posting-groups":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_bpgCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_bpgDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:200px;background:#FFFFFF" />
+            <MudSelect T="int" @bind-Value="_bpgAcctId" Label="@L.T("G/L Account")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:220px;background:#FFFFFF">
+                @foreach (var a in _glAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SavePostingGroupAsync">@L.T("Save Group")</MudButton>
+        </div>
+        <DataTable T="BankPostingGroup" Items="_postingGroups" Columns="PgCols" PageKey="fin-bank-pg" Empty="@L.T("No bank posting groups")" />
+        break;
+    case "payment-methods":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_pmCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_pmDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:240px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SavePaymentMethodAsync">@L.T("Save Method")</MudButton>
+        </div>
+        <DataTable T="PaymentMethod" Items="_methods" Columns="MethodCols" PageKey="fin-bank-pm" Empty="@L.T("No payment methods")" />
+        break;
+    default:
+        <DataTable T="BankAccount" Items="_accounts" Columns="AccountCols" PageKey="fin-bank-accounts" OnRowClick="OpenBankAccessoriesAsync" Empty="@L.T("No bank accounts configured")" />
+        break;
+}
+
+<MudDialog Visible="_bankDlg" VisibleChanged="@(v => _bankDlg = v)" Options="new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true }">
+    <TitleContent>@L.T("New Bank Account")</TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="5"><MudTextField @bind-Value="_nbCode" Label="@L.T("Bank Code")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="e.g. ABA-USD" /></MudItem>
+            <MudItem xs="12" md="7"><MudTextField @bind-Value="_nbName" Label="@L.T("Bank Name")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="e.g. ABA Operating USD" /></MudItem>
+            <MudItem xs="12">
+                <MudSelect T="BankGlAccountingMode" @bind-Value="_nbMode" Label="@L.T("G/L Accounting Mode")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem Value="BankGlAccountingMode.OneToOne">@L.T("One-to-One (Dedicated G/L sub-account per bank, e.g. 1010-01)")</MudSelectItem>
+                    <MudSelectItem Value="BankGlAccountingMode.Pooled">@L.T("Pooled Control Account (All banks share one G/L account, e.g. 1010)")</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            @if (_nbMode == BankGlAccountingMode.OneToOne)
+            {
+                <MudItem xs="12" md="5"><MudTextField @bind-Value="_nbParentGl" Label="@L.T("Parent G/L Code (Auto Sub-Acct)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="12" md="7">
+                    <MudSelect T="int?" @bind-Value="_nbGlAcctId" Label="@L.T("Or Pick Exclusive G/L Account (Optional)")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+            }
+            else
+            {
+                <MudItem xs="12" md="6">
+                    <MudSelect T="string" @bind-Value="_nbPgCode" Label="@L.T("Shared Posting Group")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var pg in _postingGroups) { <MudSelectItem Value="@pg.Code">@pg.Code · @pg.Description</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="int?" @bind-Value="_nbGlAcctId" Label="@L.T("Shared Control G/L (Optional)")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+                    </MudSelect>
+                </MudItem>
+            }
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_nbCurrency" Label="@L.T("Currency")" Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="USD" /></MudItem>
+            <MudItem xs="12" md="8"><MudTextField @bind-Value="_nbAcctNo" Label="@L.T("Bank Account No.")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="_nbSwift" Label="@L.T("SWIFT / BIC")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="_nbBranch" Label="@L.T("Branch")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _bankDlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveQuickBankAsync">@L.T("Create Bank Account")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "accounts";
+    List<BankAccount> _accounts = [];
+    List<BankDocument> _docs = [];
+    sealed record BankLedgerRow(int EntryNo, DateOnly PostingDate, string BankCode, string BankName, string DocumentType, string DocumentNo, string CurrencyCode, decimal Amount, decimal AmountLcy, bool Reconciled);
+    DatasetSchemaInfo? _bankSchema;
+    List<BankLedgerRow> _entryRows = [];
+    DateOnly? _bankFrom, _bankTo;
+    List<SqlFilterPopover.SqlFilterRule> _bankRules = [];
+    string? _bankGroupBy;
+    List<BankReconciliation> _recons = [];
+    List<BankPostingGroup> _postingGroups = [];
+    List<PaymentMethod> _methods = [];
+    List<GlAccount> _glAccounts = [];
+    string _pmCode = "", _pmDesc = "";
+    string _bpgCode = "", _bpgDesc = ""; int _bpgAcctId;
+    bool _bankDlg;
+    string _nbCode = "", _nbName = "", _nbParentGl = "1010", _nbPgCode = "", _nbCurrency = "", _nbAcctNo = "", _nbSwift = "", _nbBranch = "";
+    int? _nbGlAcctId;
+    BankGlAccountingMode _nbMode = BankGlAccountingMode.OneToOne;
+
+    static readonly List<DataCol<BankAccount>> AccountCols =
+    [
+        DataCol<BankAccount>.Text("code", L.T("Code"), r => r.Code, MinWidth: 90),
+        DataCol<BankAccount>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<BankAccount>.Text("pg", L.T("Posting Group"), r => r.PostingGroupCode, MinWidth: 120),
+        DataCol<BankAccount>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 80),
+        DataCol<BankAccount>.Text("acct", L.T("Bank Account No."), r => r.BankAccountNo, MinWidth: 140),
+        DataCol<BankAccount>.Text("blocked", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 80),
+    ];
+
+    static readonly List<DataCol<BankDocument>> DocCols =
+    [
+        DataCol<BankDocument>.Text("no", L.T("Document No."), r => r.DocumentNo, MinWidth: 120),
+        DataCol<BankDocument>.Text("type", L.T("Type"), r => r.DocumentType.ToString(), MinWidth: 95),
+        DataCol<BankDocument>.Text("date", L.T("Posting Date"), r => r.PostingDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<BankDocument>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 200),
+        DataCol<BankDocument>.Money("amt", L.T("Total Amount"), r => r.TotalBankAmount),
+        DataCol<BankDocument>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 85, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    List<DataCol<BankLedgerRow>> EntryCols => _entryCols ??=
+    [
+        DataCol<BankLedgerRow>.Int("no", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 80),
+        DataCol<BankLedgerRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 105),
+        DataCol<BankLedgerRow>.Text("bank", L.T("Bank"), r => $"{r.BankCode} {r.BankName}".Trim(), MinWidth: 165),
+        DataCol<BankLedgerRow>.Text("type", L.T("Doc Type"), r => r.DocumentType, MinWidth: 95),
+        DataCol<BankLedgerRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 120, Cell: BankDocCell),
+        DataCol<BankLedgerRow>.Text("ccy", L.T("CCY"), r => r.CurrencyCode, MinWidth: 64),
+        DataCol<BankLedgerRow>.Money("amt", L.T("Amount"), r => r.Amount, Sum: true),
+        DataCol<BankLedgerRow>.Text("rec", L.T("Reconciled"), r => r.Reconciled ? "Yes" : "No", MinWidth: 90),
+    ];
+    List<DataCol<BankLedgerRow>>? _entryCols;
+
+    RenderFragment BankDocCell(BankLedgerRow r) => __builder =>
+    {
+        <a href="javascript:void(0)" class="ll-link-mono" @onclick="@(() => OpenFindEntriesAsync(r.DocumentNo))" @onclick:preventDefault="true">@r.DocumentNo</a>
+    };
+
+    RenderFragment BankLedgerToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_bankSchema" FromDate="_bankFrom" ToDate="_bankTo" AppliedRules="_bankRules" GroupByField="@_bankGroupBy" OnApply="OnBankFilterAsync" />
+    };
+
+    async Task OnBankFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _bankFrom = args.From; _bankTo = args.To; _bankRules = args.Rules; _bankGroupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    Task OpenFindEntriesAsync(string? docNo) => Dialogs.ShowAsync<FindEntriesDialog>(
+        L.T("Find Entries"),
+        new DialogParameters<FindEntriesDialog> { { x => x.DocumentNo, docNo } },
+        new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseOnEscapeKey = true, BackdropClick = true });
+
+    static readonly List<DataCol<BankReconciliation>> ReconCols =
+    [
+        DataCol<BankReconciliation>.Text("no", L.T("Statement No."), r => r.StatementNo, MinWidth: 110),
+        DataCol<BankReconciliation>.Text("date", L.T("Statement Date"), r => r.StatementDate.ToString("yyyy-MM-dd"), MinWidth: 110),
+        DataCol<BankReconciliation>.Money("end", L.T("Ending Balance"), r => r.StatementEndingBalance),
+        DataCol<BankReconciliation>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 90, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<BankPostingGroup>> PgCols =
+    [
+        DataCol<BankPostingGroup>.Text("code", L.T("Code"), r => r.Code, MinWidth: 120),
+        DataCol<BankPostingGroup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 220),
+        DataCol<BankPostingGroup>.Int("gl", L.T("G/L Account ID"), r => r.GlAccountId, MinWidth: 120),
+    ];
+
+    static readonly List<DataCol<PaymentMethod>> MethodCols =
+    [
+        DataCol<PaymentMethod>.Text("code", L.T("Code"), r => r.Code, MinWidth: 120),
+        DataCol<PaymentMethod>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 220),
+        DataCol<PaymentMethod>.Text("rec", L.T("Receipts"), r => r.UseForReceipts ? "Yes" : "No", MinWidth: 85),
+        DataCol<PaymentMethod>.Text("pay", L.T("Payments"), r => r.UseForPayments ? "Yes" : "No", MinWidth: 85),
+        DataCol<PaymentMethod>.Text("blk", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 85),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "accounts" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _accounts = await BankSvc.ListBankAccountsAsync(caller);
+            _docs = await BankSvc.ListDocumentsAsync(caller);
+            _bankSchema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "bank_ledger");
+            var bankFilters = SqlFilterPopover.ToDatasetFilters(_bankRules, _bankSchema);
+            var bankPage = await DatasetSvc.QueryDatasetAsync(caller, "bank_ledger", new DatasetQuery(
+                FromDate: _bankFrom, ToDate: _bankTo, Filters: bankFilters.Count > 0 ? bankFilters : null, Page: 1, PageSize: 200));
+            _entryRows = bankPage.Items.Select(r => new BankLedgerRow(
+                r.TryGetValue("entry_no", out var en) && en != null ? Convert.ToInt32(en) : 0,
+                r.TryGetValue("posting_date", out var pd) && pd is DateOnly d ? d : (pd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("bank_code", out var bc) && bc != null ? Convert.ToString(bc) ?? "" : "",
+                r.TryGetValue("bank_name", out var bn) && bn != null ? Convert.ToString(bn) ?? "" : "",
+                r.TryGetValue("document_type", out var dt2) && dt2 != null ? Convert.ToString(dt2) ?? "" : "",
+                r.TryGetValue("document_no", out var dn) && dn != null ? Convert.ToString(dn) ?? "" : "",
+                r.TryGetValue("currency_code", out var cc) && cc != null ? Convert.ToString(cc) ?? "" : "",
+                r.TryGetValue("amount", out var am) && am != null ? Convert.ToDecimal(am) : 0m,
+                r.TryGetValue("amount_lcy", out var al) && al != null ? Convert.ToDecimal(al) : 0m,
+                r.TryGetValue("reconciled", out var rc) && rc != null && Convert.ToBoolean(rc))).ToList();
+            _recons = await BankSvc.ListReconciliationsAsync(caller);
+            _postingGroups = await BankSvc.ListPostingGroupsAsync(caller);
+            _methods = await BankSvc.ListPaymentMethodsAsync(caller);
+            _glAccounts = await GlAcctSvc.ListAccountsAsync(caller, postingOnly: true);
+            if (_bpgAcctId == 0 && _glAccounts.Count > 0) _bpgAcctId = _glAccounts[0].Id;
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SavePostingGroupAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_bpgCode) || _bpgAcctId == 0) return;
+        try { await BankSvc.UpsertPostingGroupAsync(Session.Caller, new(_bpgCode, _bpgDesc, _bpgAcctId)); _bpgCode = ""; _bpgDesc = ""; await LoadAsync(); Snackbar.Add("Bank posting group saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SavePaymentMethodAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_pmCode)) return;
+        try { await BankSvc.UpsertPaymentMethodAsync(Session.Caller, new(_pmCode, _pmDesc)); _pmCode = ""; _pmDesc = ""; await LoadAsync(); Snackbar.Add("Payment method saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void OpenNewBankDialog()
+    {
+        _nbCode = ""; _nbName = ""; _nbParentGl = "1010";
+        _nbPgCode = _postingGroups.FirstOrDefault(x => x.Code == "BANK-POOL")?.Code ?? _postingGroups.FirstOrDefault()?.Code ?? "";
+        _nbGlAcctId = null; _nbCurrency = Session.Caller?.BaseCurrency ?? "USD";
+        _nbAcctNo = ""; _nbSwift = ""; _nbBranch = "";
+        _nbMode = BankGlAccountingMode.OneToOne;
+        _bankDlg = true;
+    }
+
+    async Task SaveQuickBankAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_nbCode) || string.IsNullOrWhiteSpace(_nbName)) return;
+        try
+        {
+            var res = await BankSvc.QuickCreateBankAccountAsync(Session.Caller, new QuickCreateBankAccountRequest(
+                _nbCode, _nbName, _nbMode,
+                PostingGroupCode: string.IsNullOrWhiteSpace(_nbPgCode) ? null : _nbPgCode,
+                GlAccountId: _nbGlAcctId,
+                ParentGlAccountCode: _nbParentGl,
+                CurrencyCode: _nbCurrency,
+                BankAccountNo: _nbAcctNo,
+                SwiftCode: _nbSwift,
+                BranchName: _nbBranch));
+            _bankDlg = false;
+            await LoadAsync();
+            var modeLabel = res.AccountingMode == BankGlAccountingMode.OneToOne ? "1:1" : "Pooled";
+            Snackbar.Add($"Bank '{res.BankAccount.Code}' created ({modeLabel}) -> G/L {res.GlAccount.Code}, Group {res.PostingGroup.Code}.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    Task OpenDocAccessoriesAsync(BankDocument d) => Dialogs.ShowAsync<RecordAccessoriesDialog>(
+        $"Bank Doc {d.DocumentNo}", new DialogParameters<RecordAccessoriesDialog> { { x => x.Title, $"Bank Doc {d.DocumentNo}" }, { x => x.EntityType, "BANK_DOC" }, { x => x.RecordSystemId, d.SystemId } });
+
+    Task OpenBankAccessoriesAsync(BankAccount a) => Dialogs.ShowAsync<RecordAccessoriesDialog>(
+        $"Bank {a.Code}", new DialogParameters<RecordAccessoriesDialog> { { x => x.Title, $"Bank {a.Code} · {a.Name}" }, { x => x.EntityType, "BANK_ACCOUNT" }, { x => x.RecordSystemId, a.SystemId } });
+}

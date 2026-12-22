@@ -9,6 +9,7 @@ public sealed class SessionState(AuthenticationStateProvider authState, IamServi
     public SignedInUser? User { get; private set; }
     public CallerContext? Caller { get; private set; }
     public bool Loaded { get; private set; }
+    public bool NeedsBookOnboarding => User != null && User.Books.Count == 0;
     public event Action? Changed;
 
     public async Task<bool> EnsureLoadedAsync(bool force = false)
@@ -26,7 +27,14 @@ public sealed class SessionState(AuthenticationStateProvider authState, IamServi
         }
 
         User = await iam.GetSignedInUserAsync(userId);
-        if (User == null || User.Books.Count == 0)
+        if (User == null)
+        {
+            Caller = null;
+            Loaded = true;
+            return false;
+        }
+
+        if (User.Books.Count == 0)
         {
             Caller = null;
             Loaded = true;

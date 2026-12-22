@@ -1,0 +1,191 @@
+@page "/ops/service/contracts/new"
+@page "/ops/service/contracts/{Id:int}"
+@inject SessionState Session
+@inject ServiceManagementService SvcMgmt
+@inject SalesService SalesSvc
+@inject GlAccountService GlAcctSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading service contract card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/ops/service"
+                     StatusLabel="@StatusLabel"
+                     StatusClass="@StatusClass"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@(IsNew && CanEdit)"
+                     Saving="@_saving"
+                     EntityType="SERVICE_CONTRACT"
+                     RecordSystemId="@(_contract?.SystemId ?? Guid.Empty)"
+                     Version="@(_contract?.Version ?? 0)"
+                     OnStartEdit="@(() => _editing = true)"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ChildContent>
+            <FastTab Title="@L.T("Contract Terms")" Expanded="true" Summary="@($"{_fStartStr} → {_fEndStr}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Contract No.")</label>
+                    <span class="ll-mc-val ll-mc-mono">@(_contract?.ContractNo ?? L.T("Auto-assigned"))</span>
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Customer") *</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fCustomerId">
+                            <option value="0">-- @L.T("Select Customer") --</option>
+                            @foreach (var c in _customers) { <option value="@c.Id">@c.CustomerNo · @c.Name</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@CustomerLabel</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Start Date") *</label>
+                    @if (_editing) { <input type="date" class="ll-input ll-mc-mono" value="@_fStartStr" @oninput="@(e => _fStartStr = e.Value?.ToString() ?? "")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fStartStr</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("End Date") *</label>
+                    @if (_editing) { <input type="date" class="ll-input ll-mc-mono" value="@_fEndStr" @oninput="@(e => _fEndStr = e.Value?.ToString() ?? "")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fEndStr</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Annual Amount") *</label>
+                    @if (_editing) { <input type="number" step="0.01" class="ll-input ll-mc-mono" @bind="_fAnnualAmount" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fAnnualAmount.ToString("N2")</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Billing Months")</label>
+                    @if (_editing) { <input type="number" min="1" max="60" class="ll-input ll-mc-mono" @bind="_fBillingMonths" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fBillingMonths</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Revenue Deferral Accounts")" Expanded="true">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Deferred Revenue Account")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fDeferredAcctId">
+                            <option value="">—</option>
+                            @foreach (var a in _accounts) { <option value="@a.Id">@a.Code · @a.Name</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@AccountLabel(_fDeferredAcctId)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Service Revenue Account")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fRevenueAcctId">
+                            <option value="">—</option>
+                            @foreach (var a in _accounts) { <option value="@a.Id">@a.Code · @a.Name</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@AccountLabel(_fRevenueAcctId)</span> }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Deferral Schedule")</div>
+                <div class="ll-mc-fb-kpi">
+                    <div class="ll-mc-fb-kpi-lbl">@L.T("Annual Contract Value")</div>
+                    <div class="ll-mc-fb-kpi-val">@_fAnnualAmount.ToString("N2")</div>
+                </div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("Deferral Periods")</span><span class="ll-mc-mono">@(_contract?.Deferrals?.Count ?? _fBillingMonths)</span>
+                    <span>@L.T("Monthly Accrual")</span><span class="ll-mc-mono">@((_fBillingMonths > 0 ? _fAnnualAmount / _fBillingMonths : 0m).ToString("N2"))</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    bool IsNew => !Id.HasValue;
+    bool _loading = true, _editing, _saving;
+    ServiceContract? _contract;
+    List<Customer> _customers = [];
+    List<GlAccount> _accounts = [];
+
+    int _fCustomerId, _fBillingMonths = 12;
+    decimal _fAnnualAmount;
+    int? _fDeferredAcctId, _fRevenueAcctId;
+    string _fStartStr = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+    string _fEndStr = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(1).AddDays(-1)).ToString("yyyy-MM-dd");
+
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New Service Contract") : $"{_contract?.ContractNo} · {CustomerLabel}";
+    string StatusLabel => IsNew ? L.T("New") : (_contract?.Status.ToString() ?? "Active");
+    string StatusClass => _contract?.Status == ServiceContractStatus.Signed ? "st-ok" : "st-info";
+    string CustomerLabel => _customers.FirstOrDefault(c => c.Id == _fCustomerId) is { } c ? $"{c.CustomerNo} · {c.Name}" : "—";
+    string AccountLabel(int? id) => _accounts.FirstOrDefault(a => a.Id == id) is { } a ? $"{a.Code} · {a.Name}" : "—";
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            _customers = await SalesSvc.ListCustomersAsync(Session.Caller);
+            _accounts = await GlAcctSvc.ListAccountsAsync(Session.Caller, postingOnly: true);
+            if (Id.HasValue)
+            {
+                _contract = await SvcMgmt.GetContractAsync(Session.Caller, Id.Value);
+                _fCustomerId = _contract.CustomerId;
+                _fStartStr = _contract.StartDate.ToString("yyyy-MM-dd");
+                _fEndStr = _contract.EndDate.ToString("yyyy-MM-dd");
+                _fAnnualAmount = _contract.AnnualAmount;
+                _fBillingMonths = _contract.BillingMonths;
+                _fDeferredAcctId = _contract.DeferredRevenueAccountId;
+                _fRevenueAcctId = _contract.ServiceRevenueAccountId;
+                _editing = false;
+            }
+            else
+            {
+                _contract = null;
+                _editing = true;
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/ops/service"); return; }
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        if (_fCustomerId <= 0 || !DateOnly.TryParse(_fStartStr, out var sDt) || !DateOnly.TryParse(_fEndStr, out var eDt))
+        {
+            Snackbar.Add(L.T("Customer, Start Date, and End Date are required."), Severity.Warning);
+            return;
+        }
+        _saving = true;
+        try
+        {
+            var created = await SvcMgmt.CreateContractAsync(Session.Caller, new CreateServiceContractRequest(
+                _fCustomerId, sDt, eDt, _fAnnualAmount, _fBillingMonths, _fDeferredAcctId, _fRevenueAcctId));
+            Snackbar.Add(L.T("Service contract {0} created.", created.ContractNo), Severity.Success);
+            Nav.NavigateTo($"/ops/service/contracts/{created.Id}");
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

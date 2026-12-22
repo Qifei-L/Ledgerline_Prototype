@@ -1,0 +1,476 @@
+@page "/trade/purchases"
+@page "/trade/purchases/{Tab}"
+@inject SessionState Session
+@inject NavigationManager Nav
+@inject IDialogService Dialogs
+@using Ledgerline.Modules.Reporting
+@inject PurchasesService PurchSvc
+@inject ReportingService DatasetSvc
+@inject PurchasesTradeExtService ExtSvc
+@inject PurchasesPartnerAndApService PartnerSvc
+@inject PurchasesMasterExtService MasterExtSvc
+@inject PurchasesParityService ParitySvc
+@inject GlAccountService GlAcctSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Purchases & Payables")</PageTitle>
+<ActionBar Title="@PageHeading">
+    @if (_tab == "documents")
+    {
+        <a href="/trade/purchases/documents/new" class="ll-cmd-btn ll-cmd-primary">
+            <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" Style="color:#FFFFFF" />
+            <span>@L.T("New Purchase Document")</span>
+        </a>
+    }
+    else if (_tab == "vendors")
+    {
+        <button class="ll-cmd-btn ll-cmd-primary" @onclick="@(() => OpenVendDialog(null))">
+            <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" Style="color:#FFFFFF" />
+            <span>@L.T("New Vendor")</span>
+        </button>
+    }
+    <button class="ll-cmd-btn" @onclick="LoadAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "documents":
+        <DataTable T="PurchaseDocument" Items="_docs" Columns="DocCols" PageKey="trd-purch-docs" OnRowClick="OpenPurchaseDoc" Empty="@L.T("No purchase documents")" />
+        break;
+    case "ledger":
+        <DataTable T="ApLedgerRow" Items="_ledgerRows" Columns="LedgerCols" PageKey="trd-purch-ledger" Totals="true" Toolbar="ApLedgerToolbar" Empty="@L.T("No vendor ledger entries match the current SQL filter")" />
+        break;
+    case "blankets":
+        <DataTable T="PurchaseBlanketOrder" Items="_blankets" Columns="BlanketCols" PageKey="trd-purch-blankets" Empty="@L.T("No purchase blanket orders")" />
+        break;
+    case "requisitions":
+        <DataTable T="PurchaseRequisition" Items="_reqs" Columns="ReqCols" PageKey="trd-purch-reqs" Empty="@L.T("No purchase requisitions")" />
+        break;
+    case "posting-groups":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_vpgCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_vpgDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:180px;background:#FFFFFF" />
+            <MudSelect T="int" @bind-Value="_vpgApAcctId" Label="@L.T("Payables Account")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:200px;background:#FFFFFF">
+                @foreach (var a in _glAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int?" @bind-Value="_vpgExpAcctId" Label="@L.T("Default Expense Account")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:200px;background:#FFFFFF">
+                @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveVendPostingGroupAsync">@L.T("Save Group")</MudButton>
+        </div>
+        <MudExpansionPanels Elevation="0" Class="mb-3" Style="border:1px solid #E7E5E4;border-radius:8px;background:#FFFFFF">
+            <MudExpansionPanel Text="@L.T("Advanced Auxiliary Accounts (Optional: Discounts, Rounding, Service Charge, Interest)")" Dense="true">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="3">
+                        <MudSelect T="int?" @bind-Value="_vpgPmtDiscCr" Label="@L.T("Payment Disc. Credit")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="3">
+                        <MudSelect T="int?" @bind-Value="_vpgRounding" Label="@L.T("Invoice Rounding")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="3">
+                        <MudSelect T="int?" @bind-Value="_vpgSvcChg" Label="@L.T("Service Charge")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="3">
+                        <MudSelect T="int?" @bind-Value="_vpgInterest" Label="@L.T("Interest Account")" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var a in _glAccounts) { <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+                        </MudSelect>
+                    </MudItem>
+                </MudGrid>
+            </MudExpansionPanel>
+        </MudExpansionPanels>
+        <DataTable T="VendorPostingGroup" Items="_vendPostingGroups" Columns="VendPgCols" PageKey="trd-purch-vpg" Empty="@L.T("No vendor posting groups")" />
+        break;
+    case "bank-accounts":
+        <div class="ll-w1-filterbar">
+            <div style="min-width:250px;background:#FFFFFF">
+                <SearchSelect TItem="Vendor" Items="_vendors" Value="@(_vendors.FirstOrDefault(v => v.Id == _bankVendId))" ValueChanged="@(async v => await OnBankVendChanged(v?.Id ?? 0))" CodeFunc="@(v => v.VendorNo)" NameFunc="@(v => v.Name)" SecondaryFunc="@(v => v.CurrencyCode)" Label="@L.T("Vendor")" Placeholder="@L.T("Search vendor...")" />
+            </div>
+            <MudTextField @bind-Value="_vbCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:110px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_vbName" Label="@L.T("Account Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:160px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_vbBank" Label="@L.T("Bank Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:160px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_vbAcct" Label="@L.T("Account No.")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:160px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_vbSwift" Label="@L.T("SWIFT")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:110px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveVendorBankAsync">@L.T("Save Bank")</MudButton>
+        </div>
+        <DataTable T="VendorBankAccount" Items="_vendBanks" Columns="VendBankCols" PageKey="trd-purch-banks" Empty="@L.T("No bank accounts for selected vendor")" />
+        break;
+    case "inv-discounts":
+        <DataTable T="PurchaseInvoiceDiscount" Items="_invDiscounts" Columns="InvDiscCols" PageKey="trd-purch-invdisc" Empty="@L.T("No purchase invoice discounts")" />
+        break;
+    case "recurring":
+        <DataTable T="RecurringPurchaseLine" Items="_recurringLines" Columns="RecCols" PageKey="trd-purch-rec" Empty="@L.T("No recurring purchase lines")" />
+        break;
+    case "special-orders":
+        <DataTable T="SpecialOrderLink" Items="_specialOrders" Columns="SpCols" PageKey="trd-purch-special" Empty="@L.T("No special order links")" />
+        break;
+    case "suggest-pay":
+        <div class="ll-w1-filterbar">
+            <DateField Value="_payThrough" ValueChanged="@(d => _payThrough = d)" Label="@L.T("Last Payment Date")" Width="160px" />
+            <MudNumericField T="decimal?" @bind-Value="_payAvail" Label="@L.T("Available Cash (Optional)")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:180px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="RunSuggestPaymentsAsync">@L.T("Suggest Payments")</MudButton>
+        </div>
+        <DataTable T="SuggestedVendorPaymentLine" Items="_suggestions" Columns="SuggestCols" Totals="true" PageKey="trd-purch-suggest" Empty="@L.T("No due vendor payments suggested")" />
+        break;
+    default:
+        <DataTable T="Vendor" Items="_vendors" Columns="VendCols" PageKey="trd-purch-vendors" OnRowClick="OpenVendAccessoriesAsync" Empty="@L.T("No vendors")" />
+        break;
+}
+
+<MudDialog Visible="_vendDlg" VisibleChanged="@(v => _vendDlg = v)" Options="new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true }">
+    <TitleContent>@(_editVendNo == "" ? L.T("New Vendor Card") : L.T("Vendor Card — {0}", _editVendNo))</TitleContent>
+    <DialogContent>
+        <MudTabs Elevation="0" Rounded="true" TabPanelsClass="pt-3">
+            <MudTabPanel Text="@L.T("General")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_editVendNo" Label="@L.T("Vendor No. (Auto if blank)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vName" Label="@L.T("Name")" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vName2" Label="@L.T("Name 2")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_vLocalName" Label="@L.T("Local / Statutory Name")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="3">
+                        <MudSelect T="string" @bind-Value="_vKind" Label="@L.T("Kind")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            <MudSelectItem Value="@("Company")">Company</MudSelectItem>
+                            <MudSelectItem Value="@("Individual")">Individual</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" md="3"><MudCheckBox T="bool" @bind-Value="_vBlocked" Label="@L.T("Blocked")" Dense="true" Color="Color.Error" /></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+            <MudTabPanel Text="@L.T("Contact & Address")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vContact" Label="@L.T("Contact Person")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vEmail" Label="@L.T("Email")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vPhone" Label="@L.T("Phone")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vMobile" Label="@L.T("Mobile Phone")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vWebsite" Label="@L.T("Home Page")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vLang" Label="@L.T("Language Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_vAddr" Label="@L.T("Address")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_vAddr2" Label="@L.T("Address Line 2")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="6"><MudTextField @bind-Value="_vLocalAddr" Label="@L.T("Local / Statutory Address")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="2"><MudTextField @bind-Value="_vCity" Label="@L.T("City")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="2"><MudTextField @bind-Value="_vCountry" Label="@L.T("Country")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="2"><MudTextField @bind-Value="_vPostal" Label="@L.T("Postal Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+            <MudTabPanel Text="@L.T("Invoicing, Tax & Bank")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="4">
+                        <SearchSelect TItem="VendorPostingGroup" Items="_vendPostingGroups" Value="@(_vendPostingGroups.FirstOrDefault(pg => pg.Code == _vPgCode))" ValueChanged="@(pg => _vPgCode = pg?.Code ?? "")" CodeFunc="@(pg => pg.Code)" NameFunc="@(pg => pg.Description)" Label="@L.T("Vendor Posting Group")" Placeholder="@L.T("Search posting group...")" />
+                    </MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vVatBus" Label="@L.T("VAT Bus. Posting Group")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vTaxId" Label="@L.T("Tax ID / VAT TIN")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vTaxBranch" Label="@L.T("Tax Branch Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vCcy" Label="@L.T("Currency Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudNumericField T="int" @bind-Value="_vTerms" Min="0" Label="@L.T("Payment Terms (Days)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vPayMethod" Label="@L.T("Default Payment Method")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vOverReceipt" Label="@L.T("Over-Receipt Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vPurchaser" Label="@L.T("Purchaser Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vBankName" Label="@L.T("Bank Name")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vBankAcct" Label="@L.T("Bank Account No.")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vSwift" Label="@L.T("SWIFT / BIC")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudTextField @bind-Value="_vIban" Label="@L.T("IBAN")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" md="4"><MudCheckBox T="bool" @bind-Value="_vPricesIncVat" Label="@L.T("Prices Including VAT")" Dense="true" Color="Color.Primary" /></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+        </MudTabs>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _vendDlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveVendorAsync">@L.T("Save Vendor")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "vendors";
+    string PageHeading => _tab switch
+    {
+        "documents" => L.T("Purchase Orders & Bills"),
+        "ledger" => L.T("Vendor Ledger"),
+        "blankets" => L.T("Purchase Blanket Orders"),
+        "requisitions" => L.T("Purchase Requisitions"),
+        _ => L.T("Purchases & Accounts Payable")
+    };
+
+    List<Vendor> _vendors = [];
+    List<VendorPostingGroup> _vendPostingGroups = [];
+    List<GlAccount> _glAccounts = [];
+    List<PurchaseDocument> _docs = [];
+    sealed record ApLedgerRow(int EntryNo, DateOnly PostingDate, DateOnly? DueDate, string VendorNo, string VendorName, string DocumentType, string DocumentNo, string CurrencyCode, decimal Amount, decimal RemainingAmount, bool Open, bool Reversed);
+    DatasetSchemaInfo? _apSchema;
+    List<ApLedgerRow> _ledgerRows = [];
+    DateOnly? _apFrom, _apTo;
+    List<SqlFilterPopover.SqlFilterRule> _apRules = [];
+    string? _apGroupBy;
+    List<PurchaseBlanketOrder> _blankets = [];
+    List<PurchaseRequisition> _reqs = [];
+    List<VendorBankAccount> _vendBanks = [];
+    List<PurchaseInvoiceDiscount> _invDiscounts = [];
+    List<RecurringPurchaseLine> _recurringLines = [];
+    List<SpecialOrderLink> _specialOrders = [];
+    List<SuggestedVendorPaymentLine> _suggestions = [];
+
+    int _bankVendId; string _vbCode = "", _vbName = "", _vbBank = "", _vbAcct = "", _vbSwift = "";
+    string _vpgCode = "", _vpgDesc = ""; int _vpgApAcctId; int? _vpgExpAcctId; int? _vpgPmtDiscCr, _vpgRounding, _vpgSvcChg, _vpgInterest;
+    DateTime? _payThrough = DateTime.Today.AddDays(30);
+    decimal? _payAvail;
+
+    bool _vendDlg;
+    string _editVendNo = "", _vName = "", _vName2 = "", _vLocalName = "", _vKind = "Company";
+    string _vContact = "", _vEmail = "", _vPhone = "", _vMobile = "", _vWebsite = "", _vLang = "";
+    string _vAddr = "", _vAddr2 = "", _vLocalAddr = "", _vCity = "", _vCountry = "", _vPostal = "";
+    string _vPgCode = "DOMESTIC", _vVatBus = "DOMESTIC", _vTaxId = "", _vTaxBranch = "", _vCcy = "";
+    int _vTerms = 30; bool _vBlocked, _vPricesIncVat;
+    string _vPayMethod = "", _vOverReceipt = "", _vPurchaser = "", _vBankName = "", _vBankAcct = "", _vSwift = "", _vIban = "";
+
+    List<DataCol<Vendor>> VendCols => _vendCols ??=
+    [
+        DataCol<Vendor>.Text("no", L.T("Vendor No."), r => r.VendorNo, MinWidth: 100),
+        DataCol<Vendor>.Text("name", L.T("Name"), r => r.Name, MinWidth: 170),
+        DataCol<Vendor>.Text("pg", L.T("Posting Grp"), r => r.PostingGroupCode, MinWidth: 95),
+        DataCol<Vendor>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 70),
+        DataCol<Vendor>.Int("terms", L.T("Terms (Days)"), r => r.PaymentTermsDays, MinWidth: 95),
+        DataCol<Vendor>.Text("status", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 75, Cell: r => UiBadges.Status(r.Blocked ? "Blocked" : "Active")),
+        DataCol<Vendor>.Text("act", "", r => "", MinWidth: 64, Sortable: false, Filterable: false, Cell: VendEditCell),
+    ];
+    List<DataCol<Vendor>>? _vendCols;
+
+    RenderFragment VendEditCell(Vendor v) => __builder =>
+    {
+        <MudButton Size="Size.Small" Variant="Variant.Text" Style="min-width:0;padding:0 6px;font-size:11.5px" OnClick="@(() => OpenVendDialog(v))">@L.T("Edit")</MudButton>
+    };
+
+    static readonly List<DataCol<VendorPostingGroup>> VendPgCols =
+    [
+        DataCol<VendorPostingGroup>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<VendorPostingGroup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 200),
+        DataCol<VendorPostingGroup>.Int("ap", L.T("Payables Acct ID"), r => r.PayablesAccountId, MinWidth: 130),
+        DataCol<VendorPostingGroup>.Text("exp", L.T("Expense Acct ID"), r => r.DefaultExpenseAccountId.HasValue ? r.DefaultExpenseAccountId.Value.ToString() : "", MinWidth: 120),
+    ];
+
+    static readonly List<DataCol<PurchaseDocument>> DocCols =
+    [
+        DataCol<PurchaseDocument>.Text("type", L.T("Type"), r => r.DocumentType.ToString(), MinWidth: 95),
+        DataCol<PurchaseDocument>.Text("no", L.T("Document No."), r => r.DocumentNo, MinWidth: 120),
+        DataCol<PurchaseDocument>.Text("date", L.T("Posting Date"), r => r.PostingDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<PurchaseDocument>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 70),
+        DataCol<PurchaseDocument>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 85, Cell: r => UiBadges.Status(r.Status.ToString())),
+        DataCol<PurchaseDocument>.Money("total", L.T("Total Incl. VAT"), r => r.GrossAmount),
+    ];
+
+    List<DataCol<ApLedgerRow>> LedgerCols => _ledgerCols ??=
+    [
+        DataCol<ApLedgerRow>.Int("no", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 80),
+        DataCol<ApLedgerRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 105),
+        DataCol<ApLedgerRow>.Text("vend", L.T("Vendor"), r => $"{r.VendorNo} {r.VendorName}".Trim(), MinWidth: 170),
+        DataCol<ApLedgerRow>.Text("type", L.T("Doc Type"), r => r.DocumentType, MinWidth: 95),
+        DataCol<ApLedgerRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 120, Cell: ApDocCell),
+        DataCol<ApLedgerRow>.Money("amt", L.T("Amount"), r => r.Amount, Sum: true),
+        DataCol<ApLedgerRow>.Money("rem", L.T("Remaining"), r => r.RemainingAmount, Sum: true),
+        DataCol<ApLedgerRow>.Text("open", L.T("Open"), r => r.Open ? "Open" : "Closed", MinWidth: 78),
+    ];
+    List<DataCol<ApLedgerRow>>? _ledgerCols;
+
+    RenderFragment ApDocCell(ApLedgerRow r) => __builder =>
+    {
+        <a href="javascript:void(0)" class="ll-link-mono" @onclick="@(() => OpenFindEntriesAsync(r.DocumentNo))" @onclick:preventDefault="true">@r.DocumentNo</a>
+    };
+
+    RenderFragment ApLedgerToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_apSchema" FromDate="_apFrom" ToDate="_apTo" AppliedRules="_apRules" GroupByField="@_apGroupBy" OnApply="OnApFilterAsync" />
+    };
+
+    async Task OnApFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _apFrom = args.From; _apTo = args.To; _apRules = args.Rules; _apGroupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    Task OpenFindEntriesAsync(string? docNo) => Dialogs.ShowAsync<FindEntriesDialog>(
+        L.T("Find Entries"),
+        new DialogParameters<FindEntriesDialog> { { x => x.DocumentNo, docNo } },
+        new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseOnEscapeKey = true, BackdropClick = true });
+
+    static readonly List<DataCol<PurchaseBlanketOrder>> BlanketCols =
+    [
+        DataCol<PurchaseBlanketOrder>.Text("no", L.T("Blanket No."), r => r.OrderNo, MinWidth: 120),
+        DataCol<PurchaseBlanketOrder>.Text("valid", L.T("Valid From"), r => r.ValidFrom.ToString("yyyy-MM-dd"), MinWidth: 100),
+        DataCol<PurchaseBlanketOrder>.Text("to", L.T("Valid To"), r => r.ValidTo.HasValue ? r.ValidTo.Value.ToString("yyyy-MM-dd") : "", MinWidth: 100),
+        DataCol<PurchaseBlanketOrder>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 90, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<PurchaseRequisition>> ReqCols =
+    [
+        DataCol<PurchaseRequisition>.Text("no", L.T("Requisition No."), r => r.RequisitionNo, MinWidth: 120),
+        DataCol<PurchaseRequisition>.Text("reqby", L.T("Requested By"), r => r.RequestedBy, MinWidth: 120),
+        DataCol<PurchaseRequisition>.Text("needed", L.T("Needed Date"), r => r.NeededByDate.ToString("yyyy-MM-dd"), MinWidth: 100),
+        DataCol<PurchaseRequisition>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 90, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<VendorBankAccount>> VendBankCols =
+    [
+        DataCol<VendorBankAccount>.Text("code", L.T("Code"), r => r.Code, MinWidth: 95),
+        DataCol<VendorBankAccount>.Text("name", L.T("Account Name"), r => r.Name, MinWidth: 150),
+        DataCol<VendorBankAccount>.Text("bank", L.T("Bank"), r => r.BankName, MinWidth: 150),
+        DataCol<VendorBankAccount>.Text("acct", L.T("Account No."), r => r.BankAccountNo, MinWidth: 150),
+        DataCol<VendorBankAccount>.Text("swift", L.T("SWIFT"), r => r.SwiftCode, MinWidth: 100),
+        DataCol<VendorBankAccount>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 75),
+    ];
+
+    static readonly List<DataCol<PurchaseInvoiceDiscount>> InvDiscCols =
+    [
+        DataCol<PurchaseInvoiceDiscount>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<PurchaseInvoiceDiscount>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 80),
+        DataCol<PurchaseInvoiceDiscount>.Money("min", L.T("Min. Amount"), r => r.MinimumAmount),
+        DataCol<PurchaseInvoiceDiscount>.Money("pct", L.T("Discount %"), r => r.DiscountPct),
+        DataCol<PurchaseInvoiceDiscount>.Money("fee", L.T("Service Charge"), r => r.ServiceCharge),
+    ];
+
+    static readonly List<DataCol<RecurringPurchaseLine>> RecCols =
+    [
+        DataCol<RecurringPurchaseLine>.Text("code", L.T("Code"), r => r.Code, MinWidth: 120),
+        DataCol<RecurringPurchaseLine>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 240),
+        DataCol<RecurringPurchaseLine>.Int("cnt", L.T("Lines"), r => r.Items.Count, MinWidth: 75),
+    ];
+
+    static readonly List<DataCol<SpecialOrderLink>> SpCols =
+    [
+        DataCol<SpecialOrderLink>.Int("po", L.T("Purchase Order ID"), r => r.PurchaseOrderId, MinWidth: 130),
+        DataCol<SpecialOrderLink>.Text("so", L.T("Sales Order No."), r => r.SalesOrderNo, MinWidth: 140),
+        DataCol<SpecialOrderLink>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 100, Cell: r => UiBadges.Status(r.Status.ToString())),
+        DataCol<SpecialOrderLink>.Text("by", L.T("Created By"), r => r.CreatedBy, MinWidth: 130),
+    ];
+
+    static readonly List<DataCol<SuggestedVendorPaymentLine>> SuggestCols =
+    [
+        DataCol<SuggestedVendorPaymentLine>.Text("vno", L.T("Vendor No."), r => r.VendorNo, MinWidth: 100),
+        DataCol<SuggestedVendorPaymentLine>.Text("vname", L.T("Vendor Name"), r => r.VendorName, MinWidth: 180),
+        DataCol<SuggestedVendorPaymentLine>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 120),
+        DataCol<SuggestedVendorPaymentLine>.Text("due", L.T("Due Date"), r => r.DueDate.HasValue ? r.DueDate.Value.ToString("yyyy-MM-dd") : "", MinWidth: 105),
+        DataCol<SuggestedVendorPaymentLine>.Money("amt", L.T("Suggested Amount"), r => r.SuggestedAmount),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "vendors" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _vendors = await PurchSvc.ListVendorsAsync(caller);
+            _vendPostingGroups = await PurchSvc.ListPostingGroupsAsync(caller);
+            _glAccounts = await GlAcctSvc.ListAccountsAsync(caller, postingOnly: true);
+            if (_vpgApAcctId == 0 && _glAccounts.Count > 0) _vpgApAcctId = _glAccounts[0].Id;
+            if (_bankVendId == 0 && _vendors.Count > 0) _bankVendId = _vendors[0].Id;
+            _docs = await PurchSvc.ListDocumentsAsync(caller);
+            _apSchema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "ap_ledger");
+            var apFilters = SqlFilterPopover.ToDatasetFilters(_apRules, _apSchema);
+            var apPage = await DatasetSvc.QueryDatasetAsync(caller, "ap_ledger", new DatasetQuery(
+                FromDate: _apFrom, ToDate: _apTo, Filters: apFilters.Count > 0 ? apFilters : null, Page: 1, PageSize: 200));
+            _ledgerRows = apPage.Items.Select(r => new ApLedgerRow(
+                r.TryGetValue("entry_no", out var en) && en != null ? Convert.ToInt32(en) : 0,
+                r.TryGetValue("posting_date", out var pd) && pd is DateOnly d ? d : (pd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("due_date", out var dd) && dd is DateOnly d2 ? d2 : (dd is DateTime dt2 ? DateOnly.FromDateTime(dt2) : (DateOnly?)null),
+                r.TryGetValue("vendor_no", out var vn) && vn != null ? Convert.ToString(vn) ?? "" : "",
+                r.TryGetValue("vendor_name", out var vm) && vm != null ? Convert.ToString(vm) ?? "" : "",
+                r.TryGetValue("document_type", out var tp) && tp != null ? Convert.ToString(tp) ?? "" : "",
+                r.TryGetValue("document_no", out var dn) && dn != null ? Convert.ToString(dn) ?? "" : "",
+                r.TryGetValue("currency_code", out var cc) && cc != null ? Convert.ToString(cc) ?? "" : "",
+                r.TryGetValue("amount", out var am) && am != null ? Convert.ToDecimal(am) : 0m,
+                r.TryGetValue("remaining_amount", out var rm) && rm != null ? Convert.ToDecimal(rm) : 0m,
+                r.TryGetValue("open", out var op) && op != null && Convert.ToBoolean(op),
+                r.TryGetValue("reversed", out var rv) && rv != null && Convert.ToBoolean(rv))).ToList();
+            _blankets = await ExtSvc.ListBlanketOrdersAsync(caller);
+            _reqs = await ExtSvc.ListRequisitionsAsync(caller);
+            _vendBanks = _bankVendId > 0 ? await MasterExtSvc.ListBankAccountsAsync(caller, _bankVendId) : [];
+            _invDiscounts = await PartnerSvc.ListInvoiceDiscountsAsync(caller);
+            _recurringLines = await PartnerSvc.ListRecurringLinesAsync(caller);
+            _specialOrders = await PartnerSvc.ListSpecialOrdersAsync(caller);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void OpenVendDialog(Vendor? v)
+    {
+        _editVendNo = v?.VendorNo ?? "";
+        _vName = v?.Name ?? ""; _vName2 = v?.Name2 ?? ""; _vLocalName = v?.LocalName ?? ""; _vKind = v?.Kind ?? "Company";
+        _vContact = v?.Contact ?? ""; _vEmail = v?.Email ?? ""; _vPhone = v?.Phone ?? ""; _vMobile = v?.MobilePhoneNo ?? ""; _vWebsite = v?.HomePage ?? ""; _vLang = v?.LanguageCode ?? "";
+        _vAddr = v?.Address ?? ""; _vAddr2 = v?.AddressLine2 ?? ""; _vLocalAddr = v?.LocalAddress ?? ""; _vCity = v?.City ?? ""; _vCountry = v?.CountryCode ?? ""; _vPostal = v?.PostalCode ?? "";
+        _vPgCode = v?.PostingGroupCode ?? _vendPostingGroups.FirstOrDefault(x => x.Code == "DOMESTIC")?.Code ?? _vendPostingGroups.FirstOrDefault()?.Code ?? "DOMESTIC";
+        _vVatBus = v?.VatBusGroupCode ?? "DOMESTIC"; _vTaxId = v?.TaxId ?? ""; _vTaxBranch = v?.TaxBranchCode ?? ""; _vCcy = v?.CurrencyCode ?? "";
+        _vTerms = v?.PaymentTermsDays ?? 30; _vBlocked = v?.Blocked ?? false; _vPricesIncVat = v?.PricesIncludingVat ?? false;
+        _vPayMethod = v?.DefaultPaymentMethodCode ?? ""; _vOverReceipt = v?.OverReceiptCode ?? ""; _vPurchaser = v?.PurchaserCode ?? "";
+        _vBankName = v?.BankName ?? ""; _vBankAcct = v?.BankAccountNo ?? ""; _vSwift = v?.SwiftCode ?? ""; _vIban = v?.Iban ?? "";
+        _vendDlg = true;
+    }
+
+    async Task SaveVendorAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_vName)) return;
+        try
+        {
+            await PurchSvc.UpsertVendorAsync(Session.Caller, new UpsertVendorRequest(
+                _vName, _vPgCode, string.IsNullOrWhiteSpace(_editVendNo) ? null : _editVendNo,
+                _vVatBus, _vCcy, _vTaxId, _vEmail, _vPhone, _vAddr, _vTerms, _vBlocked,
+                _vName2, _vLocalName, _vLocalAddr, _vKind, _vContact, _vMobile, _vWebsite, _vTaxBranch,
+                _vAddr2, _vCity, _vCountry, _vPostal, _vPayMethod, _vOverReceipt, _vPurchaser, _vLang,
+                null, _vPricesIncVat, null, _vBankName, null, _vBankAcct, _vIban, _vSwift));
+            _vendDlg = false;
+            await LoadAsync();
+            Snackbar.Add("Vendor saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveVendPostingGroupAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_vpgCode) || _vpgApAcctId == 0) return;
+        try { await PurchSvc.UpsertPostingGroupAsync(Session.Caller, new(_vpgCode, _vpgDesc, _vpgApAcctId, _vpgExpAcctId, PaymentDiscCreditAccountId: _vpgPmtDiscCr, RoundingAccountId: _vpgRounding, ServiceChargeAccountId: _vpgSvcChg, InterestAccountId: _vpgInterest)); _vpgCode = ""; _vpgDesc = ""; _vpgPmtDiscCr = _vpgRounding = _vpgSvcChg = _vpgInterest = null; await LoadAsync(); Snackbar.Add("Vendor posting group saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task OnBankVendChanged(int id)
+    {
+        _bankVendId = id;
+        if (Session.Caller != null && id > 0)
+            _vendBanks = await MasterExtSvc.ListBankAccountsAsync(caller: Session.Caller, vendorId: id);
+    }
+
+    async Task SaveVendorBankAsync()
+    {
+        if (Session.Caller == null || _bankVendId == 0 || string.IsNullOrWhiteSpace(_vbCode)) return;
+        try { await MasterExtSvc.UpsertBankAccountAsync(Session.Caller, _bankVendId, new(_vbCode, _vbName, _vbBank, "", _vbAcct, "", _vbSwift)); _vbCode = ""; _vbName = ""; _vbBank = ""; _vbAcct = ""; _vbSwift = ""; await OnBankVendChanged(_bankVendId); Snackbar.Add("Vendor bank account saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task RunSuggestPaymentsAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            var through = DateOnly.FromDateTime(_payThrough ?? DateTime.Today);
+            _suggestions = await ParitySvc.SuggestPaymentsAsync(Session.Caller, new(through, _payAvail));
+            Snackbar.Add($"Found {_suggestions.Count} suggested payment(s).", Severity.Info);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    void OpenPurchaseDoc(PurchaseDocument d) => Nav.NavigateTo($"/trade/purchases/documents/{d.Id}");
+
+    Task OpenVendAccessoriesAsync(Vendor v) => Dialogs.ShowAsync<RecordAccessoriesDialog>(
+        $"Vendor {v.VendorNo}", new DialogParameters<RecordAccessoriesDialog> { { x => x.Title, $"Vendor {v.VendorNo} · {v.Name}" }, { x => x.EntityType, "VENDOR" }, { x => x.RecordSystemId, v.SystemId } });
+}

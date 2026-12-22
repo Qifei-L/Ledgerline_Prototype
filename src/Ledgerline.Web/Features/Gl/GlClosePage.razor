@@ -1,39 +1,77 @@
 @page "/gl/close"
+@page "/gl/close/{Tab}"
 @inject SessionState Session
 @inject GlClosingService ClosingSvc
+@inject GlOperationsService OpsSvc
 @inject GlAccountService AccountSvc
 @inject GlSetupService SetupSvc
 @inject ISnackbar Snackbar
 
-<PageTitle>@L.T("Close Income Statement")</PageTitle>
-<ActionBar Title="@L.T("Close Income Statement")" />
+<PageTitle>@L.T("Period End — Closing, FX Revaluation & Recurring")</PageTitle>
+<ActionBar Title="@L.T("Period End — Closing, FX Revaluation & Recurring")">
+    <a href="/gl/close/close" class="ll-cmd-btn @(_tab == "close" ? "ll-cmd-active" : "")"><span>@L.T("Close Income Statement")</span></a>
+    <a href="/gl/close/fx-reval" class="ll-cmd-btn @(_tab == "fx-reval" ? "ll-cmd-active" : "")"><span>@L.T("FX Revaluation")</span></a>
+    <a href="/gl/close/recurring" class="ll-cmd-btn @(_tab == "recurring" ? "ll-cmd-active" : "")"><span>@L.T("Recurring Vouchers")</span></a>
+</ActionBar>
 
-<div class="ll-w1-filterbar">
-    <DateField Value="_fyEnd" ValueChanged="@(d => _fyEnd = d)" Label="@L.T("Fiscal Year End")" Width="150px" />
-    <DateField Value="_postDate" ValueChanged="@(d => _postDate = d)" Label="@L.T("Posting Date")" Width="150px" />
-    <MudTextField @bind-Value="_docNo" Label="@L.T("Document No.")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:150px;background:#FFFFFF" />
-    <MudSelect T="int" @bind-Value="_retainedId" Label="@L.T("Retained Earnings Account")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:240px;max-width:320px;background:#FFFFFF">
-        @foreach (var a in _bsAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
-    </MudSelect>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="PreviewClose">@L.T("Preview Closing")</MudButton>
-</div>
-
-@if (_preview != null)
+@switch (_tab)
 {
-    <DataTable T="GlEntry" Items="_preview.Entries" Columns="PreviewCols" ShowToolbar="true" Paging="false" Totals="true" Toolbar="PreviewBar" />
-    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px">
-        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => _preview = null)">@L.T("Cancel")</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="PostClose">@L.T("Post Closing Entries")</MudButton>
-    </div>
+    case "fx-reval":
+        <div class="ll-w1-filterbar">
+            <DateField Value="_fxAsOf" ValueChanged="@(d => _fxAsOf = d)" Label="@L.T("As-Of Date")" Width="150px" />
+            <MudTextField @bind-Value="_fxCcy" Label="@L.T("Currency (Blank = All)")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:160px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_fxDocNo" Label="@L.T("Document No.")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:150px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="PreviewFxAsync">@L.T("Preview Revaluation")</MudButton>
+        </div>
+        @if (_fxPreview != null)
+        {
+            <DataTable T="FxRevaluationLinePreview" Items="_fxPreview.Lines" Columns="FxCols" ShowToolbar="true" Paging="false" Totals="true" PageKey="gl-fx-reval" Empty="@L.T("No foreign-currency balances require adjustment")" />
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => _fxPreview = null)">@L.T("Cancel")</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="PostFxAsync" Disabled="@(_fxPreview.Lines.Count == 0)">@L.T("Post FX Revaluation")</MudButton>
+            </div>
+        }
+        break;
+
+    case "recurring":
+        <DataTable T="RecurringTemplate" Items="_recurring" Columns="RecCols" PageKey="gl-recurring" Empty="@L.T("No recurring voucher templates")" />
+        break;
+
+    default:
+        <div class="ll-w1-filterbar">
+            <DateField Value="_fyEnd" ValueChanged="@(d => _fyEnd = d)" Label="@L.T("Fiscal Year End")" Width="150px" />
+            <DateField Value="_postDate" ValueChanged="@(d => _postDate = d)" Label="@L.T("Posting Date")" Width="150px" />
+            <MudTextField @bind-Value="_docNo" Label="@L.T("Document No.")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:150px;background:#FFFFFF" />
+            <MudSelect T="int" @bind-Value="_retainedId" Label="@L.T("Retained Earnings Account")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:240px;max-width:320px;background:#FFFFFF">
+                @foreach (var a in _bsAccounts) { <MudSelectItem Value="@a.Id">@a.Code · @a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="PreviewClose">@L.T("Preview Closing")</MudButton>
+        </div>
+        @if (_preview != null)
+        {
+            <DataTable T="GlEntry" Items="_preview.Entries" Columns="PreviewCols" ShowToolbar="true" Paging="false" Totals="true" Toolbar="PreviewBar" />
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => _preview = null)">@L.T("Cancel")</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="PostClose">@L.T("Post Closing Entries")</MudButton>
+            </div>
+        }
+        break;
 }
 
 @code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "close";
     DateTime? _fyEnd = new DateTime(DateTime.Today.Year, 12, 31);
     DateTime? _postDate = new DateTime(DateTime.Today.Year, 12, 31);
     string _docNo = $"CLS-{DateTime.Today.Year}";
     int _retainedId;
     List<GlAccount> _bsAccounts = [];
     PostedBatchResult? _preview;
+
+    DateTime? _fxAsOf = DateTime.Today;
+    string _fxCcy = "", _fxDocNo = $"FXR-{DateTime.Today:yyyyMM}";
+    FxRevaluationResult? _fxPreview;
+    List<RecurringTemplate> _recurring = [];
 
     List<DataCol<GlEntry>> PreviewCols => _cols ??=
     [
@@ -44,19 +82,43 @@
     ];
     List<DataCol<GlEntry>>? _cols;
 
+    static readonly List<DataCol<FxRevaluationLinePreview>> FxCols =
+    [
+        DataCol<FxRevaluationLinePreview>.Text("acct", L.T("Account"), r => $"{r.AccountCode} · {r.AccountName}", MinWidth: 180),
+        DataCol<FxRevaluationLinePreview>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 75),
+        DataCol<FxRevaluationLinePreview>.Money("src", L.T("Source Bal."), r => r.SourceBalance),
+        DataCol<FxRevaluationLinePreview>.Money("cur", L.T("Current LCY"), r => r.CurrentLcyBalance),
+        DataCol<FxRevaluationLinePreview>.Money("rev", L.T("Revalued LCY"), r => r.RevaluedLcyBalance),
+        DataCol<FxRevaluationLinePreview>.Money("adj", L.T("Adjustment"), r => r.AdjustmentLcy),
+    ];
+
+    static readonly List<DataCol<RecurringTemplate>> RecCols =
+    [
+        DataCol<RecurringTemplate>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<RecurringTemplate>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<RecurringTemplate>.Text("method", L.T("Method"), r => r.Method.ToString(), MinWidth: 100),
+        DataCol<RecurringTemplate>.Text("freq", L.T("Frequency"), r => r.Frequency.ToString(), MinWidth: 95),
+        DataCol<RecurringTemplate>.Text("next", L.T("Next Posting"), r => r.NextPostingDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<RecurringTemplate>.Int("lines", L.T("Lines"), r => r.Lines.Count, MinWidth: 65),
+        DataCol<RecurringTemplate>.Text("act", L.T("Status"), r => r.Active ? "Active" : "Inactive", MinWidth: 80),
+    ];
+
     RenderFragment PreviewBar => __builder =>
     {
         <span><b>@L.T("Closing Entries Preview (PG SAVEPOINT)")</b></span>
     };
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnParametersSetAsync()
     {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "close" : Tab.ToLowerInvariant();
         if (Session.Caller == null) return;
         _bsAccounts = (await AccountSvc.ListAccountsAsync(Session.Caller, postingOnly: true))
             .Where(a => a.IncomeBalance == IncomeBalance.BalanceSheet)
             .ToList();
         var setup = await SetupSvc.GetSetupAsync(Session.Caller);
         _retainedId = setup.RetainedEarningsAccountId ?? _bsAccounts.FirstOrDefault()?.Id ?? 0;
+        if (_tab == "recurring")
+            _recurring = await OpsSvc.ListRecurringTemplatesAsync(Session.Caller);
     }
 
     CloseIncomeStatementRequest BuildReq() => new(
@@ -80,6 +142,32 @@
             var res = await ClosingSvc.CloseIncomeStatementAsync(Session.Caller, BuildReq());
             _preview = null;
             Snackbar.Add($"Posted year-end closing Tx #{res.TransactionNo}.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    FxRevaluationRequest BuildFxReq() => new(
+        DateOnly.FromDateTime(_fxAsOf ?? DateTime.Today),
+        DateOnly.FromDateTime(_fxAsOf ?? DateTime.Today),
+        null,
+        string.IsNullOrWhiteSpace(_fxCcy) ? null : _fxCcy.Trim().ToUpperInvariant(),
+        _fxDocNo);
+
+    async Task PreviewFxAsync()
+    {
+        if (Session.Caller == null) return;
+        try { _fxPreview = await OpsSvc.PreviewFxRevaluationAsync(Session.Caller, BuildFxReq()); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task PostFxAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            var res = await OpsSvc.PostFxRevaluationAsync(Session.Caller, BuildFxReq());
+            _fxPreview = null;
+            Snackbar.Add($"Posted FX Revaluation Tx #{res.PostedTransactionNo}.", Severity.Success);
         }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
     }

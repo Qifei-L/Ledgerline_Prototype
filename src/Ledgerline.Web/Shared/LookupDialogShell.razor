@@ -1,0 +1,67 @@
+@* Lightweight Lookup / Code Table Modal Shell (Locked Template #5):
+   Standardized compact modal dialog (~500px) for creating/editing dictionary & code tables
+   (Currency, UnitOfMeasure, PaymentTerms, Dimension, NoSeries, ReturnReason, ItemCategory, Bin, etc.).
+   Supports Save + Save & New + Cancel, flat zero-card BC styling, 100% Design Token compliant. *@
+
+<MudDialog Class="ll-lookup-dlg" ContentStyle="padding:0">
+    <TitleContent>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#F6F7F8;border-bottom:1px solid var(--ll-border)">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+                @if (!string.IsNullOrEmpty(Icon))
+                {
+                    <MudIcon Icon="@Icon" Size="Size.Small" Style="color:var(--ll-accent)" />
+                }
+                <span style="font-size:var(--ll-fs-md);font-weight:700;color:var(--ll-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">@Title</span>
+                @if (!string.IsNullOrEmpty(BadgeText))
+                {
+                    <span class="ll-count-tag st-info" style="font-family:var(--ll-font-mono)">@BadgeText</span>
+                }
+            </div>
+            <button type="button" class="ll-cmd-btn ll-cmd-icon-btn" style="height:26px;width:26px" @onclick="OnCancel" aria-label="@L.T("Close")">
+                <MudIcon Icon="@Icons.Material.Outlined.Close" Size="Size.Small" />
+            </button>
+        </div>
+    </TitleContent>
+
+    <DialogContent>
+        <div style="padding:16px 18px;display:flex;flex-direction:column;gap:12px">
+            @ChildContent
+        </div>
+    </DialogContent>
+
+    <DialogActions>
+        <div style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 18px;background:#F6F7F8;border-top:1px solid var(--ll-border)">
+            <div>
+                @LeftFooter
+            </div>
+            <div style="display:flex;align-items:center;gap:8px">
+                <button type="button" class="ll-cmd-btn" disabled="@Saving" @onclick="OnCancel">
+                    <span>@L.T("Cancel")</span>
+                </button>
+                @if (OnSaveAndNew.HasDelegate)
+                {
+                    <button type="button" class="ll-cmd-btn" disabled="@Saving" @onclick="OnSaveAndNew">
+                        <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+                        <span>@L.T("Save & New")</span>
+                    </button>
+                }
+                <button type="button" class="ll-cmd-btn ll-cmd-primary" disabled="@Saving" @onclick="OnSave">
+                    <MudIcon Icon="@Icons.Material.Outlined.Check" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@(Saving ? L.T("Saving…") : L.T("Save"))</span>
+                </button>
+            </div>
+        </div>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? BadgeText { get; set; }
+    [Parameter] public string? Icon { get; set; } = Icons.Material.Outlined.Tune;
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnSaveAndNew { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public RenderFragment? LeftFooter { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

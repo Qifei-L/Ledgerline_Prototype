@@ -1,0 +1,42 @@
+@* Template #6 Frame: BC Teal/Cool Grey ActionBar + compact filter strip + Print/PDF + paper stage. *@
+<ActionBar Title="@Title">
+    @Actions
+    @if (ShowPrintButton)
+    {
+        <button type="button" class="ll-cmd-btn ll-no-print" onclick="window.print()">
+            <MudIcon Icon="@Icons.Material.Outlined.Print" Size="Size.Small" />
+            <span>@L.T("Print / PDF")</span>
+        </button>
+    }
+</ActionBar>
+
+@if (FilterContent != null)
+{
+    <div class="ll-rep-bar ll-no-print">
+        <div class="ll-rep-bar-controls">
+            @FilterContent
+        </div>
+        @if (OnRun.HasDelegate)
+        {
+            <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="OnRun" disabled="@Busy">
+                <MudIcon Icon="@Icons.Material.Outlined.PlayArrow" Size="Size.Small" />
+                <span>@(string.IsNullOrWhiteSpace(RunLabel) ? L.T("Run Report") : RunLabel)</span>
+            </button>
+        }
+    </div>
+}
+
+<div class="ll-rep-stage">
+    @ChildContent
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? Actions { get; set; }
+    [Parameter] public RenderFragment? FilterContent { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnRun { get; set; }
+    [Parameter] public string? RunLabel { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool ShowPrintButton { get; set; } = true;
+}

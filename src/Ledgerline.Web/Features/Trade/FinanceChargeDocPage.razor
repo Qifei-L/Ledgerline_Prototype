@@ -1,0 +1,91 @@
+@page "/sales/finance-charges/{Id:int}"
+@inject SessionState Session
+@inject SalesPartnerAndArService ArSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@(_doc?.MemoNo ?? L.T("Finance Charge Memo"))</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading finance charge memo…")</div>
+}
+else if (_doc == null)
+{
+    <div class="ll-mc-loading">@L.T("Finance charge memo not found.")</div>
+}
+else
+{
+    <PostedDocShell HeaderTitle="@($"{L.T("Finance Charge Memo")} · {_doc.MemoNo}")"
+                    BackHref="/sales/advanced"
+                    StatusText="@_doc.Status.ToString()"
+                    TransactionNo="@_doc.PostedTransactionNo"
+                    LineCount="2"
+                    TotalDisplay="@_doc.TotalAmount.ToString("N2")"
+                    LedgerHref="/sales/ledger"
+                    LedgerLabel="@L.T("Customer Ledger →")"
+                    EntityType="FINANCE_CHARGE_MEMO"
+                    RecordSystemId="@_doc.SystemId">
+        <PaperContent>
+            <div class="ll-paper-hdr">
+                <div>
+                    <div class="ll-paper-title">@L.T("FINANCE CHARGE MEMO")</div>
+                    <span class="ll-count-tag st-posted">@L.T("Posted")</span>
+                    <div class="ll-paper-sub mono">@_doc.MemoNo</div>
+                </div>
+                <div class="ll-paper-meta">
+                    <div><span>@L.T("Transaction #"):</span> <a href="/gl/entries?txNo=@(_doc.PostedTransactionNo ?? _doc.Id)" class="mono">#@(_doc.PostedTransactionNo ?? _doc.Id)</a></div>
+                    <div><span>@L.T("Document Date"):</span> <strong class="mono">@_doc.DocumentDate.ToString("yyyy-MM-dd")</strong></div>
+                    <div><span>@L.T("Due Date"):</span> <strong class="mono">@_doc.DueDate.ToString("yyyy-MM-dd")</strong></div>
+                    <div><span>@L.T("Term Code"):</span> <strong class="mono">@_doc.TermCode</strong></div>
+                </div>
+            </div>
+            <table class="ll-tbl">
+                <thead>
+                    <tr>
+                        <th>@L.T("Charge Component")</th>
+                        <th class="num">@L.T("Amount")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>@L.T("Overdue Interest Charge")</td>
+                        <td class="num mono">@_doc.InterestAmount.ToString("N2")</td>
+                    </tr>
+                    <tr>
+                        <td>@L.T("Additional Fee")</td>
+                        <td class="num mono">@_doc.AdditionalFee.ToString("N2")</td>
+                    </tr>
+                </tbody>
+                <tfoot>
+                    <tr style="border-top:2px solid #212121;border-bottom:3px double #212121;font-weight:700">
+                        <td>@L.T("Total Finance Charge")</td>
+                        <td class="num" style="font-variant-numeric:tabular-nums;font-family:var(--ll-font-mono)">@_doc.TotalAmount.ToString("N2")</td>
+                    </tr>
+                </tfoot>
+            </table>
+            <div class="ll-paper-foot">
+                <span>@L.T("Created by"): @_doc.CreatedBy</span>
+                <span>@L.T("Posted by"): @_doc.CreatedBy</span>
+            </div>
+        </PaperContent>
+    </PostedDocShell>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    bool _loading = true;
+    FinanceChargeMemo? _doc;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            var all = await ArSvc.ListFinanceChargeMemosAsync(Session.Caller);
+            _doc = all.FirstOrDefault(x => x.Id == Id);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+}

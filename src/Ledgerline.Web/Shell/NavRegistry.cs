@@ -72,6 +72,29 @@ public sealed class NavRegistry
             return new ResolvedNav(mod, parent, $"#{tail}");
         }
 
+        if (path.StartsWith("/trade/sales/documents/", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/sales/", StringComparison.OrdinalIgnoreCase))
+        {
+            var parent = FindByKey("sales.invoices");
+            var mod = Modules.FirstOrDefault(m => m.Key == "Sales");
+            return new ResolvedNav(mod, parent, null);
+        }
+
+        if (path.StartsWith("/trade/purchases/documents/", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/purchases/", StringComparison.OrdinalIgnoreCase))
+        {
+            var parent = FindByKey("purch.bills");
+            var mod = Modules.FirstOrDefault(m => m.Key == "Purchases");
+            return new ResolvedNav(mod, parent, null);
+        }
+
+        if (path.StartsWith("/finance/bank/documents/", StringComparison.OrdinalIgnoreCase))
+        {
+            var parent = FindByKey("fin.bank.payments");
+            var mod = Modules.FirstOrDefault(m => m.Key == "Finance");
+            return new ResolvedNav(mod, parent, null);
+        }
+
         return new ResolvedNav(null, null, null);
     }
 

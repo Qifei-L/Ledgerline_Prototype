@@ -5,6 +5,7 @@
 @typeparam T
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject ILogger<DataTable<T>> Logger
 
 <MudDataGrid @ref="_grid" T="T" Items="@(ServerData == null ? _items : null)" ServerData="@(ServerData == null ? null : LoadServer)"
              Dense="true" Hover="true" FixedHeader="@(MaxHeight != "none")" FixedFooter="@(MaxHeight != "none")" HorizontalScrollbar="true" Elevation="0"
@@ -19,7 +20,7 @@
             <div class="ll-dt-bar">
                 @if (Toolbar != null) { <div class="ll-dt-sum">@Toolbar</div> }
                 else { <MudSpacer /> }
-                <span class="ll-dt-cnt">@L.T("{0} rows in total", Count().ToString("N0"))</span>
+                <span class="ll-dt-cnt">@(Count() == 1 ? L.T("1 row in total") : L.T("{0} rows in total", Count().ToString("N0")))</span>
                 @if (HasActiveFilters)
                 {
                     <button type="button" class="ll-dt-clear-btn" @onclick="ClearAllFilters" title="@L.T("Clear the current search, grouping and column filters")">
@@ -83,21 +84,21 @@
             var hidden = !Visible.Contains(col.Key);
             var cellStyle = $"min-width:{col.MinWidth}px";
             var headClass = col.AlignRight ? "ll-dt-num" : "";
-            var agg = col.Sum && Totals && ServerData == null;
+            var agg = col.Sum && Totals && (ServerData == null || (ServerTotals != null && ServerTotals.ContainsKey(col.Key)));
             switch (col.Kind)
             {
                 case ColKind.Text:
                     <PropertyColumn @key="col.Key" T="T" TProperty="string" Property="col.TextExpr!" Title="@col.Title" Hidden="hidden" HiddenChanged="@(h => SetHidden(col.Key, h))"
-                                    Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="@Groupable"
-                                    Grouping="@(_groupBy == col.Key)" GroupingChanged="@(g => OnGrouping(col.Key, g))" GroupTemplate="GroupOf(col)"
+                                    Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="@(Groupable && ServerData == null)"
+                                    Grouping="@(ServerData == null && _groupBy == col.Key)" GroupingChanged="@(g => OnGrouping(col.Key, g))" GroupTemplate="GroupOf(col)"
                                     HeaderClass="@headClass" HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))">
                         <CellTemplate>@Clip(col, context.Item)</CellTemplate>
                     </PropertyColumn>
                     break;
                 case ColKind.Date:
                     <PropertyColumn @key="col.Key" T="T" TProperty="DateTime?" Property="col.DateExpr!" Title="@col.Title" Hidden="hidden" HiddenChanged="@(h => SetHidden(col.Key, h))"
-                                    Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="@Groupable"
-                                    Grouping="@(_groupBy == col.Key)" GroupingChanged="@(g => OnGrouping(col.Key, g))" GroupTemplate="GroupOf(col)"
+                                    Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="@(Groupable && ServerData == null)"
+                                    Grouping="@(ServerData == null && _groupBy == col.Key)" GroupingChanged="@(g => OnGrouping(col.Key, g))" GroupTemplate="GroupOf(col)"
                                     HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))">
                         <CellTemplate>@Clip(col, context.Item)</CellTemplate>
                     </PropertyColumn>
@@ -121,7 +122,13 @@
             }
         }
     </Columns>
-    <NoRecordsContent><span class="ll-dt-empty">@Empty</span></NoRecordsContent>
+    <NoRecordsContent>
+        <div class="ll-dt-empty-box">
+            <MudIcon Icon="@Icons.Material.Outlined.Inbox" Size="Size.Medium" Class="ll-dt-empty-ico" />
+            <div class="ll-dt-empty-title">@Empty</div>
+            <div class="ll-dt-empty-sub">@L.T("Try adjusting your search or filter criteria.")</div>
+        </div>
+    </NoRecordsContent>
     <LoadingContent><span class="ll-dt-empty">@L.T("Loading...")</span></LoadingContent>
     <PagerContent>
         @if (Paging)
@@ -175,8 +182,12 @@
     [Parameter] public bool Groupable { get; set; }
     /// Initial grouping (a column key).
     [Parameter] public string? GroupBy { get; set; }
-    /// Footer row with the totals of Sum columns (client data only).
+    /// Fires when the user changes grouping in the toolbar (used for SQL server-side GROUP BY).
+    [Parameter] public EventCallback<string?> GroupByChanged { get; set; }
+    /// Footer row with the totals of Sum columns (client data, or server data when ServerTotals is supplied).
     [Parameter] public bool Totals { get; set; } = true;
+    /// Grand totals keyed by column Key when using ServerData (e.g., DatasetPageResult.Summary).
+    [Parameter] public Dictionary<string, decimal>? ServerTotals { get; set; }
     [Parameter] public bool Paging { get; set; } = true;
     [Parameter] public int PageSize { get; set; } = 50;
     /// Tallest the table gets before it scrolls inside ("none" = natural page flow, single scrollbar).
@@ -256,13 +267,13 @@
     async Task SetDensity(string d)
     {
         _density = d;
-        try { await JS.InvokeVoidAsync("localStorage.setItem", "ll-grid-density", d); } catch { }
+        try { await JS.InvokeVoidAsync("localStorage.setItem", "ll-grid-density", d); } catch (Exception ex) { Logger.LogDebug(ex, "Unable to persist grid density to localStorage"); }
     }
 
     async Task ClearAllFilters()
     {
         _search = null;
-        _groupBy = null;
+        if (_groupBy != null) { _groupBy = null; await GroupByChanged.InvokeAsync(null); }
         if (_grid != null)
         {
             await _grid.ClearFiltersAsync();
@@ -321,11 +332,18 @@
     }
 
     // ---------- grouping ----------
-    void SetGroup(string? key) => _groupBy = key;
-    void OnGrouping(string key, bool on)
+    async Task SetGroup(string? key)
+    {
+        _groupBy = key;
+        await GroupByChanged.InvokeAsync(_groupBy);
+        if (ServerData != null && _grid != null) await _grid.ReloadServerData();
+    }
+    async Task OnGrouping(string key, bool on)
     {
         if (on) _groupBy = key;
         else if (_groupBy == key) _groupBy = null;
+        await GroupByChanged.InvokeAsync(_groupBy);
+        if (ServerData != null && _grid != null) await _grid.ReloadServerData();
     }
 
     // ---------- detail panel ----------
@@ -407,7 +425,9 @@
     RenderFragment<FooterContext<T>> FooterOf(DataCol<T> c) => _ => __builder => { @TotalText(c) };
 
     /// Footer: all rows after filters and search, not just this page.
-    string TotalText(DataCol<T> c) => c.TotalOf(_grid?.FilteredItems ?? _items ?? []);
+    string TotalText(DataCol<T> c) => ServerData != null
+        ? (ServerTotals != null && ServerTotals.TryGetValue(c.Key, out var sv) ? c.FormatTotal(sv) : "")
+        : c.TotalOf(_grid?.FilteredItems ?? _items ?? []);
 
     AggregateDefinition<T> Total(DataCol<T> c) => new()
     {

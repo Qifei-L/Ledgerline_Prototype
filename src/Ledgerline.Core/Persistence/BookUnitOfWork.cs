@@ -1,5 +1,6 @@
 using System.Data;
 using Ledgerline.Core.Primitives;
+using Ledgerline.Core.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -19,7 +20,18 @@ public interface IBookContextFactory
     ManagementDbContext CreateManagementDb();
     Task<T> ReadBookAsync<T>(string schemaName, Func<BookDbContext, Task<T>> action, CancellationToken ct = default);
     Task<T> WriteBookAsync<T>(string schemaName, bool lockBook, Func<BookDbContext, Task<T>> action, CancellationToken ct = default);
+    Task<T> WriteBookAsync<T>(CallerContext caller, bool lockBook, Func<BookDbContext, Task<T>> action, CancellationToken ct = default)
+    {
+        if (caller.ReadOnly)
+            throw new PermissionDeniedDomainException("Read-only users cannot modify book data.");
+        return WriteBookAsync(caller.BookSchema, lockBook, action, ct);
+    }
     Task<T> PreviewBookAsync<T>(string schemaName, Func<BookDbContext, Task<T>> action, CancellationToken ct = default);
+    /// <summary>
+    /// Opens a pooled read-only NpgsqlConnection scoped to the validated book schema (via SET LOCAL search_path)
+    /// for pure-SQL reporting and dataset queries, bypassing EF Core change tracking and model overhead.
+    /// </summary>
+    Task<T> ReadSqlAsync<T>(string schemaName, Func<NpgsqlConnection, string, Task<T>> action, CancellationToken ct = default);
 }
 
 public sealed class PostgresBookContextFactory : IBookContextFactory, IAsyncDisposable
@@ -75,6 +87,20 @@ public sealed class PostgresBookContextFactory : IBookContextFactory, IAsyncDisp
             await init.InitializeAsync(db, safe, ct);
     }
 
+    public async Task<T> ReadSqlAsync<T>(string schemaName, Func<NpgsqlConnection, string, Task<T>> action, CancellationToken ct = default)
+    {
+        var safe = ValidateSchemaName(schemaName);
+        await using var conn = await _dataSource.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await using (var setupCmd = new NpgsqlCommand($"SET TRANSACTION READ ONLY; SET LOCAL search_path TO \"{safe}\", public;", conn, tx))
+        {
+            await setupCmd.ExecuteNonQueryAsync(ct);
+        }
+        var result = await action(conn, safe);
+        await tx.CommitAsync(ct);
+        return result;
+    }
+
     public async Task<T> ReadBookAsync<T>(string schemaName, Func<BookDbContext, Task<T>> action, CancellationToken ct = default)
     {
         await using var db = CreateBookDb(schemaName);
@@ -101,6 +127,11 @@ public sealed class PostgresBookContextFactory : IBookContextFactory, IAsyncDisp
             await tx.RollbackAsync(ct);
             throw new ConflictDomainException("The record was modified by another user. Please refresh and try again.");
         }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+        {
+            await tx.RollbackAsync(ct);
+            throw new ConflictDomainException("This record is still referenced by another record and cannot be deleted. Block or deactivate it instead.");
+        }
         catch
         {
             await tx.RollbackAsync(ct);
@@ -123,7 +154,7 @@ public sealed class PostgresBookContextFactory : IBookContextFactory, IAsyncDisp
         }
         catch
         {
-            try { await tx.RollbackAsync(ct); } catch { }
+            try { await tx.RollbackAsync(ct); } catch (Exception rollbackEx) { System.Diagnostics.Trace.TraceWarning($"Preview rollback warning: {rollbackEx.Message}"); }
             throw;
         }
     }
@@ -158,7 +189,7 @@ public sealed class PostgresBookContextFactory : IBookContextFactory, IAsyncDisp
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    private static string ValidateSchemaName(string schema)
+    public static string ValidateSchemaName(string schema)
     {
         if (string.IsNullOrWhiteSpace(schema) || schema.Length > 63 || !schema.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_'))
             throw new ValidationDomainException($"Invalid book schema name: '{schema}'");

@@ -18,15 +18,24 @@ public static class AuthSchemes
     public const string Policy = "LedgerlinePolicy";
 }
 
+public sealed record ApiKeyIdentity(int UserId, string Email, string DisplayName, bool IsOrgAdmin, bool ReadOnly);
+
+public interface IApiKeyValidator
+{
+    Task<ApiKeyIdentity?> ValidateAsync(string rawKey, CancellationToken ct = default);
+}
+
 public sealed class TokenOptions
 {
-    public string SigningKey { get; set; } = "ledgerline-dev-signing-key-change-in-production-32bytes!";
+    public string SigningKey { get; set; } = string.Empty;
     public int ExpiresMinutes { get; set; } = 720;
 }
 
 public sealed class TokenService(TokenOptions options)
 {
-    private readonly byte[] _key = SHA256.HashData(Encoding.UTF8.GetBytes(options.SigningKey));
+    private readonly byte[] _key = !string.IsNullOrWhiteSpace(options.SigningKey)
+        ? SHA256.HashData(Encoding.UTF8.GetBytes(options.SigningKey))
+        : throw new InvalidOperationException("TokenOptions.SigningKey must be configured.");
 
     public string IssueToken(SignedInUser user)
     {
@@ -83,19 +92,44 @@ public sealed class BearerAuthHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     System.Text.Encodings.Web.UrlEncoder encoder,
-    TokenService tokens)
+    TokenService tokens,
+    IApiKeyValidator? apiKeyValidator = null)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
-    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
+        var apiKeyHeader = Request.Headers["X-Api-Key"].ToString().Trim();
         var auth = Request.Headers.Authorization.ToString();
+
+        string? rawApiKey = !string.IsNullOrEmpty(apiKeyHeader) ? apiKeyHeader : null;
+        if (rawApiKey == null && auth.StartsWith("Bearer llk_", StringComparison.OrdinalIgnoreCase))
+            rawApiKey = auth["Bearer ".Length..].Trim();
+
+        if (rawApiKey != null && apiKeyValidator != null)
+        {
+            var ident = await apiKeyValidator.ValidateAsync(rawApiKey, Context.RequestAborted);
+            if (ident == null)
+                return AuthenticateResult.Fail("Invalid or revoked API key.");
+
+            var apiClaims = new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, ident.UserId.ToString()),
+                new Claim(ClaimTypes.Email, ident.Email),
+                new Claim(ClaimTypes.Name, ident.DisplayName),
+                new Claim("org_admin", ident.IsOrgAdmin ? "1" : "0"),
+                new Claim("read_only", ident.ReadOnly ? "true" : "false")
+            };
+            var apiPrincipal = new ClaimsPrincipal(new ClaimsIdentity(apiClaims, Scheme.Name));
+            return AuthenticateResult.Success(new AuthenticationTicket(apiPrincipal, Scheme.Name));
+        }
+
         if (!auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(AuthenticateResult.NoResult());
+            return AuthenticateResult.NoResult();
 
         var raw = auth["Bearer ".Length..].Trim();
         var payload = tokens.VerifyToken(raw);
         if (payload == null)
-            return Task.FromResult(AuthenticateResult.Fail("Invalid or expired bearer token."));
+            return AuthenticateResult.Fail("Invalid or expired bearer token.");
 
         var claims = new[]
         {
@@ -105,7 +139,7 @@ public sealed class BearerAuthHandler(
             new Claim("org_admin", payload.IsOrgAdmin ? "1" : "0")
         };
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, Scheme.Name));
-        return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));
+        return AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name));
     }
 }
 

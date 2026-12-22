@@ -1,0 +1,38 @@
+@page "/supply/wms-recon"
+@inject SessionState Session
+@inject WmsOptimizationService WmsOptSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Bin vs. Inventory Reconciliation")</PageTitle>
+<ActionBar Title="@L.T("WMS Bin vs. Inventory Ledger Reconciliation")">
+    <MudTextField T="string" @bind-Value="_locFilter" Placeholder="@L.T("Location filter (optional)")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:200px" />
+    <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="LoadAsync"><span>@L.T("Reconcile Now")</span></button>
+</ActionBar>
+
+<DataTable T="BinInventoryReconRow" Items="_rows" Columns="Cols" PageKey="wms-bin-recon" Empty="@L.T("No bin or inventory ledger rows found")" />
+
+@code {
+    string _locFilter = "";
+    List<BinInventoryReconRow> _rows = [];
+
+    static readonly List<DataCol<BinInventoryReconRow>> Cols =
+    [
+        DataCol<BinInventoryReconRow>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 100),
+        DataCol<BinInventoryReconRow>.Text("item", L.T("Item No."), r => r.ItemNo, MinWidth: 120),
+        DataCol<BinInventoryReconRow>.Money("bin", L.T("Bin Content Qty"), r => r.BinTotalQty),
+        DataCol<BinInventoryReconRow>.Money("ile", L.T("Inventory Ledger Qty"), r => r.InventoryLedgerQty),
+        DataCol<BinInventoryReconRow>.Money("var", L.T("Variance"), r => r.VarianceQty),
+        DataCol<BinInventoryReconRow>.Text("ok", L.T("Status"), r => r.IsReconciled ? "Reconciled" : "Mismatch", MinWidth: 100),
+    ];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    async Task LoadAsync()
+    {
+        try
+        {
+            _rows = await WmsOptSvc.ReconcileBinVsInventoryAsync(Session.Caller!, _locFilter);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

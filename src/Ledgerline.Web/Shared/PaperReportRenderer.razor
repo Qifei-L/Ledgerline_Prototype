@@ -1,0 +1,199 @@
+@* Template #6 Pure Read-Only Big-4/Xero Paper Renderer driven by PaperReportDocument JSON. *@
+@using Ledgerline.Modules.Reporting
+
+@if (Document is { } doc)
+{
+    var bodyRows = doc.Rows.Where(r => r.Kind != PaperReportRowKind.GrandTotal).ToList();
+    var footerRows = doc.Rows.Where(r => r.Kind == PaperReportRowKind.GrandTotal).ToList();
+    var hasSeparateCodeCol = doc.Columns.Count >= 2
+        && doc.Columns[0].Align == PaperReportColAlign.Left
+        && doc.Columns[1].Align == PaperReportColAlign.Left;
+    var labelColSpan = hasSeparateCodeCol ? 2 : 1;
+
+    <article class="ll-rep-sheet">
+        <header class="ll-rep-header">
+            <h1 class="ll-rep-title">@doc.Title</h1>
+            <div class="ll-rep-company">@doc.CompanyName</div>
+        </header>
+
+        <div class="ll-rep-meta">
+            <span>@L.T("Period"): <b>@doc.PeriodLabel</b></span>
+            <span>
+                @foreach (var (item, idx) in doc.MetaItems.Select((m, i) => (m, i)))
+                {
+                    if (idx > 0) { <text> · </text> }
+                    <span>@item.Label: <b>@item.Value</b></span>
+                }
+            </span>
+        </div>
+
+        <table class="ll-rep-table">
+            <thead>
+                <tr>
+                    @foreach (var col in doc.Columns)
+                    {
+                        var alignCls = col.Align == PaperReportColAlign.Right ? "r" : col.Align == PaperReportColAlign.Center ? "c" : "l";
+                        var sepCls = col.GroupSeparator ? " gl-sep" : "";
+                        <th class="@($"{alignCls}{sepCls}")" style="@(string.IsNullOrEmpty(col.Width) ? null : $"width:{col.Width}")">@col.Label</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @if (bodyRows.Count == 0)
+                {
+                    <tr>
+                        <td colspan="@doc.Columns.Count" class="ll-rep-empty">@(doc.EmptyMessage ?? L.T("No data in period."))</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var row in bodyRows)
+                    {
+                        if (row.Kind == PaperReportRowKind.Heading)
+                        {
+                            var secKey = row.SectionKey ?? row.Label;
+                            var collapsed = _collapsedSections.Contains(secKey);
+                            <tr class="sec-title" @onclick="@(() => ToggleSection(secKey))">
+                                <td colspan="@doc.Columns.Count">
+                                    <span class="ll-rep-caret">@(collapsed ? "▸" : "▾")</span>
+                                    <span>@row.Label</span>
+                                </td>
+                            </tr>
+                        }
+                        else if (row.Kind == PaperReportRowKind.Blank)
+                        {
+                            <tr class="ll-rep-blank"><td colspan="@doc.Columns.Count">&nbsp;</td></tr>
+                        }
+                        else if (row.Kind == PaperReportRowKind.Subtotal)
+                        {
+                            if (!string.IsNullOrEmpty(row.SectionKey) && _collapsedSections.Contains(row.SectionKey))
+                                continue;
+
+                            var leadSpan = Math.Max(1, doc.Columns.Count - row.Cells.Count);
+                            <tr class="sec-sub">
+                                <td colspan="@leadSpan">@row.Label</td>
+                                @foreach (var cell in row.Cells)
+                                {
+                                    <td class="@CellCss(cell)">@cell.Text</td>
+                                }
+                            </tr>
+                        }
+                        else
+                        {
+                            if (!string.IsNullOrEmpty(row.SectionKey) && _collapsedSections.Contains(row.SectionKey))
+                                continue;
+
+                            var indentCls = row.Indent > 0 ? " ll-rep-indent" : "";
+                            var isMultiCell = row.Cells.Count == doc.Columns.Count - 1;
+                            <tr class="data-row">
+                                @if (isMultiCell)
+                                {
+                                    <td class="ll-rep-code">@row.Code</td>
+                                    @foreach (var cell in row.Cells)
+                                    {
+                                        <td class="@CellCss(cell)">
+                                            @if (!string.IsNullOrEmpty(cell.DrillHref))
+                                            {
+                                                <a class="ll-rep-drill" href="@cell.DrillHref">@cell.Text</a>
+                                            }
+                                            else
+                                            {
+                                                @cell.Text
+                                            }
+                                        </td>
+                                    }
+                                }
+                                else if (hasSeparateCodeCol)
+                                {
+                                    <td class="ll-rep-code">
+                                        @if (!string.IsNullOrEmpty(row.DrillHref) && !string.IsNullOrEmpty(row.Code))
+                                        {
+                                            <a class="ll-rep-drill" href="@row.DrillHref">@row.Code</a>
+                                        }
+                                        else
+                                        {
+                                            @row.Code
+                                        }
+                                    </td>
+                                    <td class="@($"ll-rep-name{indentCls}")">
+                                        @if (!string.IsNullOrEmpty(row.DrillHref))
+                                        {
+                                            <a class="ll-rep-drill" href="@row.DrillHref">@row.Label</a>
+                                        }
+                                        else
+                                        {
+                                            @row.Label
+                                        }
+                                    </td>
+                                    @foreach (var cell in row.Cells)
+                                    {
+                                        <td class="@CellCss(cell)">@cell.Text</td>
+                                    }
+                                }
+                                else
+                                {
+                                    <td class="@($"ll-rep-name{indentCls}")">
+                                        @if (!string.IsNullOrEmpty(row.DrillHref))
+                                        {
+                                            <a class="ll-rep-drill" href="@row.DrillHref">@row.Label</a>
+                                        }
+                                        else
+                                        {
+                                            @row.Label
+                                        }
+                                    </td>
+                                    @foreach (var cell in row.Cells)
+                                    {
+                                        <td class="@CellCss(cell)">@cell.Text</td>
+                                    }
+                                }
+                            </tr>
+                        }
+                    }
+                }
+            </tbody>
+            @if (footerRows.Count > 0)
+            {
+                <tfoot>
+                    @foreach (var frow in footerRows)
+                    {
+                        var leadSpan = Math.Max(1, doc.Columns.Count - frow.Cells.Count);
+                        <tr class="grand">
+                            <td colspan="@leadSpan">@frow.Label</td>
+                            @foreach (var cell in frow.Cells)
+                            {
+                                <td class="@CellCss(cell)">@cell.Text</td>
+                            }
+                        </tr>
+                    }
+                </tfoot>
+            }
+        </table>
+
+        <footer class="ll-rep-footer">
+            <span>@doc.FooterLeft</span>
+            <span>@doc.FooterRight</span>
+        </footer>
+    </article>
+}
+
+@code {
+    [Parameter, EditorRequired] public PaperReportDocument? Document { get; set; }
+
+    readonly HashSet<string> _collapsedSections = new(StringComparer.OrdinalIgnoreCase);
+
+    void ToggleSection(string key)
+    {
+        if (!_collapsedSections.Add(key))
+            _collapsedSections.Remove(key);
+    }
+
+    static string CellCss(PaperReportCell cell)
+    {
+        var cls = cell.IsNumeric ? "ll-rep-num" : "ll-rep-name";
+        if (cell.GroupSeparator) cls += " gl-sep";
+        if (cell.Bold) cls += " ll-rep-bold";
+        if (cell.IsNegative) cls += " ll-rep-neg";
+        return cls;
+    }
+}

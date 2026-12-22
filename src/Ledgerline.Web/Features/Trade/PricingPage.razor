@@ -1,0 +1,65 @@
+@page "/trade/pricing"
+@page "/trade/pricing/{Tab}"
+@inject SessionState Session
+@inject PricingService PricingSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Price Lists & Discounts")</PageTitle>
+<ActionBar Title="@L.T("Price Lists & Line Discounts")">
+    <a href="/trade/pricing/prices" class="ll-cmd-btn @(_tab == "prices" ? "ll-cmd-active" : "")"><span>@L.T("Price List Lines")</span></a>
+    <a href="/trade/pricing/discounts" class="ll-cmd-btn @(_tab == "discounts" ? "ll-cmd-active" : "")"><span>@L.T("Line Discounts")</span></a>
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+@if (_tab == "discounts")
+{
+    <DataTable T="LineDiscountRule" Items="_discounts" Columns="DiscCols" PageKey="trd-pricing-discounts" Empty="@L.T("No line discount rules")" />
+}
+else
+{
+    <DataTable T="PriceListLine" Items="_prices" Columns="PriceCols" PageKey="trd-pricing-prices" Empty="@L.T("No price list lines")" />
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "prices";
+    List<PriceListLine> _prices = [];
+    List<LineDiscountRule> _discounts = [];
+
+    static readonly List<DataCol<PriceListLine>> PriceCols =
+    [
+        DataCol<PriceListLine>.Text("side", L.T("Side"), r => r.Side.ToString(), MinWidth: 90),
+        DataCol<PriceListLine>.Text("item", L.T("Item ID"), r => r.ItemId.ToString(), MinWidth: 80),
+        DataCol<PriceListLine>.Text("ccy", L.T("Currency"), r => r.CurrencyCode, MinWidth: 80),
+        DataCol<PriceListLine>.Money("min", L.T("Min Qty"), r => r.MinimumQuantity),
+        DataCol<PriceListLine>.Money("price", L.T("Unit Price"), r => r.UnitPrice),
+        DataCol<PriceListLine>.Text("from", L.T("Effective From"), r => r.StartingDate.HasValue ? r.StartingDate.Value.ToString("yyyy-MM-dd") : "", MinWidth: 105),
+    ];
+
+    static readonly List<DataCol<LineDiscountRule>> DiscCols =
+    [
+        DataCol<LineDiscountRule>.Text("side", L.T("Side"), r => r.Side.ToString(), MinWidth: 90),
+        DataCol<LineDiscountRule>.Text("item", L.T("Item ID"), r => r.ItemId.ToString(), MinWidth: 80),
+        DataCol<LineDiscountRule>.Money("min", L.T("Min Qty"), r => r.MinimumQuantity),
+        DataCol<LineDiscountRule>.Money("pct", L.T("Discount %"), r => r.DiscountPct),
+        DataCol<LineDiscountRule>.Text("from", L.T("Effective From"), r => r.StartingDate.HasValue ? r.StartingDate.Value.ToString("yyyy-MM-dd") : "", MinWidth: 105),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "prices" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _prices = await PricingSvc.ListPricesAsync(caller);
+            _discounts = await PricingSvc.ListDiscountsAsync(caller);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

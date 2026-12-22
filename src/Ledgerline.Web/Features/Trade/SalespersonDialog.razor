@@ -1,0 +1,107 @@
+@inject SessionState Session
+@inject TradeSetupService TradeSetupSvc
+@inject ISnackbar Snackbar
+
+<LookupDialogShell Title="@(IsEdit ? L.T("Edit Salesperson / Purchaser") : L.T("New Salesperson / Purchaser"))"
+                   BadgeText="@(IsEdit ? _code : "REP")"
+                   Icon="@Icons.Material.Outlined.Badge"
+                   Saving="@_saving"
+                   OnSave="@(() => SaveAsync(keepOpen: false))"
+                   OnSaveAndNew="@(IsEdit ? default : EventCallback.Factory.Create(this, () => SaveAsync(keepOpen: true)))"
+                   OnCancel="@(() => MudDialog.Cancel())">
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Code") *</span>
+        <input type="text" value="@_code" @oninput="@(e => _code = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. SP-01"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Name") *</span>
+        <input type="text" value="@_name" @oninput="@(e => _name = e.Value?.ToString() ?? "")"
+               placeholder="e.g. Sokha Mean"
+               class="ll-dlg-input" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Email")</span>
+        <input type="email" value="@_email" @oninput="@(e => _email = e.Value?.ToString() ?? "")"
+               class="ll-dlg-input" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Phone")</span>
+        <input type="text" value="@_phone" @oninput="@(e => _phone = e.Value?.ToString() ?? "")"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Commission %")</span>
+        <input type="number" step="0.01" min="0" value="@_commissionPct" @oninput="@(e => { if (decimal.TryParse(e.Value?.ToString(), out var d)) _commissionPct = d; })"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Status")</span>
+        <label class="ll-mc-check">
+            <input type="checkbox" @bind="_active" />
+            <span>@L.T("Active")</span>
+        </label>
+    </div>
+</LookupDialogShell>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public SalespersonPurchaser? Existing { get; set; }
+
+    bool IsEdit => Existing != null;
+    bool _saving;
+    string _code = "", _name = "", _email = "", _phone = "";
+    decimal _commissionPct;
+    bool _active = true;
+
+    protected override void OnInitialized()
+    {
+        if (Existing != null)
+        {
+            _code = Existing.Code;
+            _name = Existing.Name;
+            _email = Existing.Email;
+            _phone = Existing.Phone;
+            _commissionPct = Existing.CommissionPct;
+            _active = Existing.Active;
+        }
+    }
+
+    async Task SaveAsync(bool keepOpen)
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_name))
+        {
+            Snackbar.Add(L.T("Code and Name are required."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await TradeSetupSvc.UpsertSalespersonAsync(Session.Caller, new UpsertSalespersonRequest(_code.Trim(), _name.Trim(), _email.Trim(), _phone.Trim(), _commissionPct, _active));
+            Snackbar.Add(L.T("Salesperson / Purchaser {0} saved.", _code.Trim()), Severity.Success);
+            if (keepOpen)
+            {
+                _code = "";
+                _name = "";
+                _email = "";
+                _phone = "";
+                _commissionPct = 0m;
+                _active = true;
+            }
+            else
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

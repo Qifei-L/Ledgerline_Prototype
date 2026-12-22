@@ -45,7 +45,7 @@ public sealed class GlSetupService(IBookContextFactory factory)
         if (req.AllowPostingFrom.HasValue && req.AllowPostingTo.HasValue && req.AllowPostingFrom > req.AllowPostingTo)
             throw new ValidationDomainException("Allow posting from date cannot be after allow posting to date.");
 
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: true, async db =>
+        return factory.WriteBookAsync(caller, lockBook: true, async db =>
         {
             var setup = await db.GlSetups.FirstOrDefaultAsync(x => x.Id == 1, ct)
                 ?? throw new NotFoundDomainException("General Ledger setup is not initialized.");
@@ -94,13 +94,12 @@ public sealed class GlSetupService(IBookContextFactory factory)
 
     public Task<List<AccountingPeriod>> CreateFiscalYearAsync(CallerContext caller, int year, int startMonth = 1, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
         if (year is < 1990 or > 2100)
             throw new ValidationDomainException("Fiscal year must be between 1990 and 2100.");
         if (startMonth is < 1 or > 12)
             throw new ValidationDomainException("Start month must be between 1 and 12.");
 
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: false, async db =>
+        return factory.WriteBookAsync(caller, lockBook: false, async db =>
         {
             var created = new List<AccountingPeriod>();
             var cursor = new DateOnly(year, startMonth, 1);
@@ -129,8 +128,7 @@ public sealed class GlSetupService(IBookContextFactory factory)
 
     public Task<AccountingPeriod> SetPeriodClosedAsync(CallerContext caller, int periodId, bool closed, CancellationToken ct = default)
     {
-        FoundationService.EnsureWritable(caller);
-        return factory.WriteBookAsync(caller.BookSchema, lockBook: true, async db =>
+        return factory.WriteBookAsync(caller, lockBook: true, async db =>
         {
             var period = await db.AccountingPeriods.FirstOrDefaultAsync(p => p.Id == periodId, ct)
                 ?? throw new NotFoundDomainException($"Accounting period #{periodId} was not found.");

@@ -13,5 +13,18 @@ public sealed class ManagementDbContext(
         modelBuilder.HasDefaultSchema(Schema);
         foreach (var cfg in configurers)
             cfg.Configure(modelBuilder);
+        SystemIdDbHelper.ConfigureSystemIds(modelBuilder);
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        SystemIdDbHelper.StampSystemIds(ChangeTracker);
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        SystemIdDbHelper.StampSystemIds(ChangeTracker);
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }

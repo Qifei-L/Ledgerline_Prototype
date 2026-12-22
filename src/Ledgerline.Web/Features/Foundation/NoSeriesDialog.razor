@@ -1,0 +1,108 @@
+@inject SessionState Session
+@inject FoundationService FoundationSvc
+@inject ISnackbar Snackbar
+
+<LookupDialogShell Title="@(IsEdit ? L.T("Edit No. Series") : L.T("New No. Series"))"
+                   BadgeText="@(IsEdit ? _code : "SERIES")"
+                   Icon="@Icons.Material.Outlined.FormatListNumbered"
+                   Saving="@_saving"
+                   OnSave="@(() => SaveAsync(keepOpen: false))"
+                   OnSaveAndNew="@(IsEdit ? default : EventCallback.Factory.Create(this, () => SaveAsync(keepOpen: true)))"
+                   OnCancel="@(() => MudDialog.Cancel())">
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Series Code") *</span>
+        <input type="text" value="@_code" @oninput="@(e => _code = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. S-INV, P-INV, GJ"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Description") *</span>
+        <input type="text" value="@_description" @oninput="@(e => _description = e.Value?.ToString() ?? "")"
+               placeholder="e.g. Sales Invoice"
+               class="ll-dlg-input" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Prefix")</span>
+        <input type="text" value="@_prefix" @oninput="@(e => _prefix = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               placeholder="e.g. SI-"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Pad Length")</span>
+        <input type="number" min="1" max="12" value="@_padLength" @oninput="@(e => { if (int.TryParse(e.Value?.ToString(), out var n)) _padLength = n; })"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Increment By")</span>
+        <input type="number" min="1" value="@_incrementBy" @oninput="@(e => { if (int.TryParse(e.Value?.ToString(), out var n)) _incrementBy = n; })"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Options")</span>
+        <div class="ll-flex ll-gap-12">
+            <label class="ll-mc-check"><input type="checkbox" @bind="_manualAllowed" /><span>@L.T("Manual Nos.")</span></label>
+            <label class="ll-mc-check"><input type="checkbox" @bind="_defaultNos" /><span>@L.T("Default Nos.")</span></label>
+            <label class="ll-mc-check"><input type="checkbox" @bind="_active" /><span>@L.T("Active")</span></label>
+        </div>
+    </div>
+</LookupDialogShell>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public NoSeries? Existing { get; set; }
+
+    bool IsEdit => Existing != null;
+    bool _saving;
+    string _code = "", _description = "", _prefix = "";
+    int _padLength = 6, _incrementBy = 1;
+    bool _manualAllowed, _defaultNos = true, _active = true;
+
+    protected override void OnInitialized()
+    {
+        if (Existing != null)
+        {
+            _code = Existing.Code;
+            _description = Existing.Description;
+            _prefix = Existing.Prefix;
+            _padLength = Existing.PadLength;
+            _incrementBy = Existing.IncrementBy;
+            _manualAllowed = Existing.ManualAllowed;
+            _defaultNos = Existing.DefaultNos;
+            _active = Existing.Active;
+        }
+    }
+
+    async Task SaveAsync(bool keepOpen)
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_description))
+        {
+            Snackbar.Add(L.T("Series Code and Description are required."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await FoundationSvc.UpsertNoSeriesAsync(Session.Caller, new SaveNoSeriesRequest(_code.Trim(), _description.Trim(), _prefix.Trim(), _padLength, _incrementBy, _manualAllowed, _defaultNos, _active));
+            Snackbar.Add(L.T("No. Series {0} saved.", _code.Trim()), Severity.Success);
+            if (keepOpen)
+            {
+                _code = "";
+                _description = "";
+                _prefix = "";
+            }
+            else
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

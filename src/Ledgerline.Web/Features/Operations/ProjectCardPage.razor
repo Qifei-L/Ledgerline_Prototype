@@ -1,0 +1,241 @@
+@page "/ops/projects/new"
+@page "/ops/projects/{Id:int}"
+@inject SessionState Session
+@inject ProjectsService ProjectsSvc
+@inject SalesService SalesSvc
+@inject GlAccountService GlAcctSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading project card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/ops/projects"
+                     StatusLabel="@StatusLabel"
+                     StatusClass="@StatusClass"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="PROJECT"
+                     RecordSystemId="@(_project?.SystemId ?? Guid.Empty)"
+                     Version="@(_project?.Version ?? 0)"
+                     OnStartEdit="@(() => _editing = true)"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ExtraActions>
+            @if (!IsNew && _project != null)
+            {
+                <a href="/ops/projects" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.Assignment" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Projects & Ledger")</span>
+                </a>
+                <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+                    <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Refresh")</span>
+                </button>
+            }
+        </ExtraActions>
+
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Expanded="true" Summary="@($"{_fNo} · {_fStatus}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Project No.")</label>
+                    @if (_editing && IsNew) { <input class="ll-input ll-mc-mono" @bind="_fNo" placeholder="@L.T("Auto-assigned if blank")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(_fNo ?? "—")</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Project Name") *</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fName" /> }
+                    else { <span class="ll-mc-val">@_fName</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Customer")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fCustomerId">
+                            <option value="">— @L.T("Internal / None") —</option>
+                            @foreach (var c in _customers) { <option value="@c.Id">@c.CustomerNo · @c.Name</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@CustomerLabel</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Status")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fStatus">
+                            @foreach (var s in Enum.GetValues<ProjectStatus>()) { <option value="@s">@s</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fStatus</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Starting Date")</label>
+                    @if (_editing) { <input type="date" class="ll-input ll-mc-mono" value="@_fStartStr" @oninput="@(e => _fStartStr = e.Value?.ToString() ?? "")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fStartStr) ? "—" : _fStartStr)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Ending Date")</label>
+                    @if (_editing) { <input type="date" class="ll-input ll-mc-mono" value="@_fEndStr" @oninput="@(e => _fEndStr = e.Value?.ToString() ?? "")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fEndStr) ? "—" : _fEndStr)</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("WIP & Revenue Posting")" Expanded="true" Summary="@_fWipMethod.ToString()">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("WIP Method")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fWipMethod">
+                            @foreach (var w in Enum.GetValues<WipMethod>()) { <option value="@w">@w</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fWipMethod</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("WIP Asset Account")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fWipAssetId">
+                            <option value="">—</option>
+                            @foreach (var a in _accounts) { <option value="@a.Id">@a.Code · @a.Name</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@AccountLabel(_fWipAssetId)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("WIP Cost Account")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fWipCostId">
+                            <option value="">—</option>
+                            @foreach (var a in _accounts) { <option value="@a.Id">@a.Code · @a.Name</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@AccountLabel(_fWipCostId)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Revenue Account")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fRevenueId">
+                            <option value="">—</option>
+                            @foreach (var a in _accounts) { <option value="@a.Id">@a.Code · @a.Name</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@AccountLabel(_fRevenueId)</span> }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Project Summary")</div>
+                <div class="ll-mc-fb-kpi">
+                    <div class="ll-mc-fb-kpi-lbl">@L.T("Tasks")</div>
+                    <div class="ll-mc-fb-kpi-val">@(_project?.Tasks?.Count ?? 0)</div>
+                </div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("WIP Method")</span><span class="ll-mc-mono">@_fWipMethod</span>
+                    <span>@L.T("Created By")</span><span>@(_project?.CreatedBy ?? "—")</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+    bool IsNew => !Id.HasValue;
+    bool _loading = true, _editing, _saving;
+    Project? _project;
+    List<Customer> _customers = [];
+    List<GlAccount> _accounts = [];
+
+    string? _fNo;
+    string _fName = "", _fStartStr = "", _fEndStr = "";
+    int? _fCustomerId, _fWipAssetId, _fWipCostId, _fWipSalesId, _fRevenueId;
+    ProjectStatus _fStatus = ProjectStatus.Open;
+    WipMethod _fWipMethod = WipMethod.PercentageOfCompletion;
+
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New Project") : $"{_project?.ProjectNo} · {_project?.Name}";
+    string StatusLabel => IsNew ? L.T("New") : _fStatus.ToString();
+    string StatusClass => _fStatus == ProjectStatus.Open ? "st-ok" : "st-info";
+    string CustomerLabel => _customers.FirstOrDefault(c => c.Id == _fCustomerId) is { } c ? $"{c.CustomerNo} · {c.Name}" : "—";
+    string AccountLabel(int? id) => _accounts.FirstOrDefault(a => a.Id == id) is { } a ? $"{a.Code} · {a.Name}" : "—";
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            _customers = await SalesSvc.ListCustomersAsync(Session.Caller);
+            _accounts = await GlAcctSvc.ListAccountsAsync(Session.Caller, postingOnly: true);
+            if (Id.HasValue)
+            {
+                _project = await ProjectsSvc.GetProjectAsync(Session.Caller, Id.Value);
+                PopulateFrom(_project);
+                _editing = false;
+            }
+            else
+            {
+                _project = null;
+                _fNo = null; _fName = ""; _fCustomerId = null; _fStatus = ProjectStatus.Open;
+                _fWipMethod = WipMethod.PercentageOfCompletion; _fStartStr = ""; _fEndStr = "";
+                _fWipAssetId = _fWipCostId = _fWipSalesId = _fRevenueId = null;
+                _editing = true;
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    void PopulateFrom(Project p)
+    {
+        _fNo = p.ProjectNo; _fName = p.Name; _fCustomerId = p.CustomerId;
+        _fStatus = p.Status; _fWipMethod = p.WipMethod;
+        _fStartStr = p.StartingDate?.ToString("yyyy-MM-dd") ?? "";
+        _fEndStr = p.EndingDate?.ToString("yyyy-MM-dd") ?? "";
+        _fWipAssetId = p.WipAssetAccountId; _fWipCostId = p.WipCostAccountId;
+        _fWipSalesId = p.WipSalesAccountId; _fRevenueId = p.RevenueAccountId;
+    }
+
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/ops/projects"); return; }
+        if (_project != null) PopulateFrom(_project);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_fName)) { Snackbar.Add(L.T("Project Name is required."), Severity.Warning); return; }
+        _saving = true;
+        try
+        {
+            DateOnly? startDt = DateOnly.TryParse(_fStartStr, out var s) ? s : null;
+            DateOnly? endDt = DateOnly.TryParse(_fEndStr, out var e) ? e : null;
+            var saved = await ProjectsSvc.UpsertProjectAsync(Session.Caller, Id, new UpsertProjectRequest(
+                string.IsNullOrWhiteSpace(_fNo) ? null : _fNo.Trim(),
+                _fName.Trim(), _fCustomerId, _fStatus, _fWipMethod, startDt, endDt,
+                _fWipAssetId, _fWipCostId, _fWipSalesId, _fRevenueId));
+            Snackbar.Add(L.T("Project {0} saved.", saved.ProjectNo), Severity.Success);
+            if (IsNew) Nav.NavigateTo($"/ops/projects/{saved.Id}");
+            else { _project = saved; PopulateFrom(saved); _editing = false; }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

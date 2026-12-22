@@ -66,8 +66,9 @@ public sealed class GlSetup
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class GlAccount
+public sealed class GlAccount : IHasSystemId
 {
+    public Guid SystemId { get; set; }
     public int Id { get; set; }
     public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
@@ -85,8 +86,9 @@ public sealed class GlAccount
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class Currency
+public sealed class Currency : IHasSystemId
 {
+    public Guid SystemId { get; set; }
     public int Id { get; set; }
     public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
@@ -110,8 +112,9 @@ public sealed class ExchangeRate
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class AccountingPeriod
+public sealed class AccountingPeriod : IHasSystemId
 {
+    public Guid SystemId { get; set; }
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public DateOnly StartingDate { get; set; }
@@ -121,8 +124,9 @@ public sealed class AccountingPeriod
     public int Version { get; set; } = 1;
 }
 
-public sealed class Dimension
+public sealed class Dimension : IHasSystemId
 {
+    public Guid SystemId { get; set; }
     public int Id { get; set; }
     public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
@@ -131,8 +135,9 @@ public sealed class Dimension
     public List<DimensionValue> Values { get; set; } = [];
 }
 
-public sealed class DimensionValue
+public sealed class DimensionValue : IHasSystemId
 {
+    public Guid SystemId { get; set; }
     public int Id { get; set; }
     public int DimensionId { get; set; }
     public string Code { get; set; } = string.Empty;
@@ -166,85 +171,56 @@ public sealed class AccountDefaultDimension
     public DefaultDimensionPosting ValuePosting { get; set; } = DefaultDimensionPosting.CodeMandatory;
 }
 
-public sealed class JournalVoucher
-{
-    public int Id { get; set; }
-    public string VoucherNo { get; set; } = string.Empty;
-    public DateOnly PostingDate { get; set; }
-    public DateOnly DocumentDate { get; set; }
-    public string Description { get; set; } = string.Empty;
-    public string? ExternalDocumentNo { get; set; }
-    public string SourceCode { get; set; } = "GENJNL";
-    public string? ReasonCode { get; set; }
-    public DocumentStatus Status { get; set; } = DocumentStatus.Draft;
-    public int? PostedTransactionNo { get; set; }
-    public int? ReversalTransactionNo { get; set; }
-    public string CreatedBy { get; set; } = string.Empty;
-    public string? PostedBy { get; set; }
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-    public DateTime? PostedAt { get; set; }
-    public int Version { get; set; } = 1;
-    public List<JournalVoucherLine> Lines { get; set; } = [];
-}
-
-public sealed class JournalVoucherLine
-{
-    public int Id { get; set; }
-    public int VoucherId { get; set; }
-    public int LineNo { get; set; }
-    public int AccountId { get; set; }
-    public string Description { get; set; } = string.Empty;
-    public decimal Amount { get; set; }
-    public bool Correction { get; set; }
-    public string? SourceCurrencyCode { get; set; }
-    public decimal? SourceAmount { get; set; }
-    public decimal? AcyAmount { get; set; }
-    public int? DimensionSetId { get; set; }
-    public JournalVoucher Voucher { get; set; } = null!;
-}
-
 public sealed class GlSequence
 {
     public string Name { get; set; } = string.Empty;
     public int LastValue { get; set; }
 }
 
-public sealed class GlEntry
+public sealed class GlEntry : IHasSystemId
 {
-    public int EntryNo { get; set; }
-    public int TransactionNo { get; set; }
-    public int LineNo { get; set; }
-    public int AccountId { get; set; }
-    public string AccountCode { get; set; } = string.Empty;
-    public DateOnly PostingDate { get; set; }
-    public DateOnly DocumentDate { get; set; }
-    public string DocumentNo { get; set; } = string.Empty;
-    public string? DocumentType { get; set; }
-    public string? ExternalDocumentNo { get; set; }
-    public string Description { get; set; } = string.Empty;
-    public decimal Amount { get; set; }
-    public decimal DebitAmount { get; set; }
-    public decimal CreditAmount { get; set; }
-    public bool Correction { get; set; }
-    public string? SourceCurrencyCode { get; set; }
-    public decimal? SourceAmount { get; set; }
-    public decimal AcyAmount { get; set; }
-    public decimal AcyDebitAmount { get; set; }
-    public decimal AcyCreditAmount { get; set; }
-    public int? DimensionSetId { get; set; }
-    public string SourceCode { get; set; } = "GENJNL";
-    public string? ReasonCode { get; set; }
-    public bool SystemCreated { get; set; }
-    public bool IsClosingEntry { get; set; }
-    public bool Reversed { get; set; }
-    public int? ReversedByEntryNo { get; set; }
-    public int? ReversedEntryNo { get; set; }
-    public string CreatedBy { get; set; } = string.Empty;
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public Guid SystemId { get; set; }
+    public int EntryNo { get; init; }
+    public int TransactionNo { get; init; }
+    public int LineNo { get; init; }
+    public int AccountId { get; init; }
+    public string AccountCode { get; init; } = string.Empty;
+    public DateOnly PostingDate { get; init; }
+    public DateOnly DocumentDate { get; init; }
+    public string DocumentNo { get; init; } = string.Empty;
+    public string? DocumentType { get; init; }
+    public string? ExternalDocumentNo { get; init; }
+    public string Description { get; init; } = string.Empty;
+    public decimal Amount { get; init; }
+    public decimal DebitAmount { get; init; }
+    public decimal CreditAmount { get; init; }
+    public bool Correction { get; init; }
+    public string? SourceCurrencyCode { get; init; }
+    public decimal? SourceAmount { get; init; }
+    public decimal AcyAmount { get; init; }
+    public decimal AcyDebitAmount { get; init; }
+    public decimal AcyCreditAmount { get; init; }
+    public int? DimensionSetId { get; internal set; }
+    public string SourceCode { get; init; } = "GENJNL";
+    public string? ReasonCode { get; init; }
+    public bool SystemCreated { get; init; }
+    public bool IsClosingEntry { get; init; }
+    public bool Reversed { get; private set; }
+    public int? ReversedByEntryNo { get; private set; }
+    public int? ReversedEntryNo { get; init; }
+    public string CreatedBy { get; init; } = string.Empty;
+    public DateTime CreatedAt { get; init; } = DateTime.UtcNow;
+
+    internal void MarkReversed(int reversedByEntryNo)
+    {
+        Reversed = true;
+        ReversedByEntryNo = reversedByEntryNo;
+    }
 }
 
-public sealed class GlRegister
+public sealed class GlRegister : IHasSystemId
 {
+    public Guid SystemId { get; set; }
     public int RegisterNo { get; set; }
     public int TransactionNo { get; set; }
     public int FromEntryNo { get; set; }
@@ -277,3 +253,69 @@ public sealed record PostingLineInput(
     bool SystemCreated = false,
     bool IsClosingEntry = false,
     int? ReversedEntryNo = null);
+
+public enum RecurringMethod
+{
+    Fixed,
+    Reversing,
+    Variable
+}
+
+public enum RecurringFrequency
+{
+    Monthly,
+    Quarterly,
+    Annual
+}
+
+public sealed class RecurringTemplate : IHasSystemId
+{
+    public int Id { get; set; }
+    public Guid SystemId { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public RecurringMethod Method { get; set; } = RecurringMethod.Fixed;
+    public RecurringFrequency Frequency { get; set; } = RecurringFrequency.Monthly;
+    public DateOnly NextPostingDate { get; set; }
+    public DateOnly? ExpirationDate { get; set; }
+    public string SourceCode { get; set; } = "RECURRING";
+    public bool Active { get; set; } = true;
+    public int Version { get; set; } = 1;
+    public List<RecurringTemplateLine> Lines { get; set; } = [];
+}
+
+public sealed class RecurringTemplateLine
+{
+    public int Id { get; set; }
+    public int TemplateId { get; set; }
+    public int LineNo { get; set; }
+    public int AccountId { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public int? DimensionSetId { get; set; }
+    public RecurringTemplate Template { get; set; } = null!;
+}
+
+public sealed class GlBudget : IHasSystemId
+{
+    public int Id { get; set; }
+    public Guid SystemId { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public bool Blocked { get; set; }
+    public int Version { get; set; } = 1;
+    public List<GlBudgetEntry> Entries { get; set; } = [];
+}
+
+public sealed class GlBudgetEntry
+{
+    public int Id { get; set; }
+    public int BudgetId { get; set; }
+    public int AccountId { get; set; }
+    public DateOnly Date { get; set; }
+    public decimal Amount { get; set; }
+    public int? DimensionSetId { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public GlBudget Budget { get; set; } = null!;
+}

@@ -7,7 +7,16 @@
         </Found>
         <NotFound>
             <LayoutView Layout="typeof(MainLayout)">
-                <MudText Typo="Typo.h6" Class="pa-4">@L.T("Page not found")</MudText>
+                <div class="ll-notfound-stage">
+                    <StatusPanel Variant="notfound"
+                                 Code="404"
+                                 Title="@L.T("Page Not Found")"
+                                 Description="@L.T("The requested workspace page does not exist or its route has changed.")"
+                                 PrimaryText="@L.T("Back to Role Center")"
+                                 PrimaryHref="/"
+                                 SecondaryText="@L.T("Open Site Map")"
+                                 SecondaryHref="/sitemap" />
+                </div>
             </LayoutView>
         </NotFound>
     </Router>

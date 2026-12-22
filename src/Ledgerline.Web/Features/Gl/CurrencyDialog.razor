@@ -1,0 +1,95 @@
+@inject SessionState Session
+@inject CurrencyService CurrencySvc
+@inject ISnackbar Snackbar
+
+<LookupDialogShell Title="@(IsEdit ? L.T("Edit Currency") : L.T("New Currency"))"
+                   BadgeText="@(IsEdit ? _code : "ISO 4217")"
+                   Icon="@Icons.Material.Outlined.CurrencyExchange"
+                   Saving="@_saving"
+                   OnSave="@(() => SaveAsync(keepOpen: false))"
+                   OnSaveAndNew="@(IsEdit ? default : EventCallback.Factory.Create(this, () => SaveAsync(keepOpen: true)))"
+                   OnCancel="@(() => MudDialog.Cancel())">
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Currency Code") *</span>
+        <input type="text" value="@_code" @oninput="@(e => _code = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. KHR, EUR, THB"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" style="font-weight:600" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Name") *</span>
+        <input type="text" value="@_name" @oninput="@(e => _name = e.Value?.ToString() ?? "")"
+               placeholder="e.g. Cambodian Riel"
+               class="ll-dlg-input" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Symbol")</span>
+        <input type="text" value="@_symbol" @oninput="@(e => _symbol = e.Value?.ToString() ?? "")"
+               placeholder="e.g. ៛, €, ฿"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Rounding Step")</span>
+        <input type="number" step="0.0001" value="@_step" @oninput="@(e => { if (decimal.TryParse(e.Value?.ToString(), out var d)) _step = d; })"
+               class="ll-dlg-input mono" />
+    </div>
+</LookupDialogShell>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Currency? Existing { get; set; }
+
+    bool IsEdit => Existing != null;
+    bool _saving;
+    string _code = "", _name = "", _symbol = "";
+    decimal _step = 0.01m;
+
+    protected override void OnInitialized()
+    {
+        if (Existing != null)
+        {
+            _code = Existing.Code;
+            _name = Existing.Name;
+            _symbol = Existing.Symbol;
+            _step = Existing.AmountRoundingPrecision;
+        }
+    }
+
+    async Task SaveAsync(bool keepOpen)
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_name))
+        {
+            Snackbar.Add(L.T("Currency Code and Name are required."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await CurrencySvc.UpsertCurrencyAsync(Session.Caller, new SaveCurrencyRequest(_code.Trim(), _name.Trim(), _symbol.Trim(), _step));
+            Snackbar.Add(L.T("Currency {0} saved.", _code.Trim()), Severity.Success);
+            if (keepOpen)
+            {
+                _code = "";
+                _name = "";
+                _symbol = "";
+                _step = 0.01m;
+            }
+            else
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

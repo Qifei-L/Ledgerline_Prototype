@@ -1,33 +1,36 @@
 @typeparam TLine where TLine : class
+@inject IJSRuntime JS
 
 @* The line table of a document with inline row editing (the model is the invoice page): the row you click turns into input boxes, a changed input box is recorded by the page (which saves the draft), clicking another row simply switches over.
    The page declares the columns (DocColumn) and owns the line list; this component renders the table and keeps the layout alive:
    - There is no "add a line": as soon as something is typed on the last row, an empty row (NewLine) is added below it (OnAfterRender).
-   - MudTable does not redraw while a row is being edited: when the number of rows changes, or LayoutKey changes (which optional columns exist), the @key is changed so that the table is rebuilt, then the row that was being edited is set back to editing (OnAfterRender).
+   - MudTable does not redraw while a row is being edited: when the number of rows changes, or LayoutKey changes (which optional columns exist), the @key is changed so that the table is rebuilt, then the row that was being edited is set back to editing and focus is restored (OnAfterRenderAsync).
    - Under 960px wide the table does not fit: it is hidden by css (ll-line-narrow in app.css) and the notice is shown instead. *@
-<MudAlert Severity="Severity.Info" Dense="true" Class="ll-line-narrow">@(NarrowText ?? L.T("The screen is too narrow to lay out the document lines. Use a computer or a tablet in landscape, or widen the window."))</MudAlert>
-<MudTable @ref="_table" @key="_tableKey" T="TLine" Items="@Lines.ToList()" RowEditPreview="@(o => _editing = o as TLine)" Dense="true" Elevation="0" Hover="true" HorizontalScrollbar="true"
-          EditTrigger="TableEditTrigger.RowClick" CanCancelEdit="false" IsEditRowSwitchingBlocked="false"
-          ApplyButtonPosition="TableApplyButtonPosition.End" CommitEditIcon="" CommitEditTooltip="" Class="ll-dt ll-line-table">
-    <HeaderContent>
-        @foreach (var c in Visible)
-        {
-            <MudTh Class="@c.HeaderClass">@c.Header</MudTh>
-        }
-    </HeaderContent>
-    <RowTemplate>
-        @foreach (var c in Visible)
-        {
-            <MudTd Class="@c.CellClass">@c.Display?.Invoke(context)</MudTd>
-        }
-    </RowTemplate>
-    <RowEditingTemplate>
-        @foreach (var c in Visible)
-        {
-            <MudTd Class="@c.CellClass">@((c.Edit ?? c.Display)?.Invoke(context))</MudTd>
-        }
-    </RowEditingTemplate>
-</MudTable>
+<div @ref="_wrap" class="ll-doclines-wrap">
+    <MudAlert Severity="Severity.Info" Dense="true" Class="ll-line-narrow">@(NarrowText ?? L.T("The screen is too narrow to lay out the document lines. Use a computer or a tablet in landscape, or widen the window."))</MudAlert>
+    <MudTable @ref="_table" @key="_tableKey" T="TLine" Items="@Lines.ToList()" RowEditPreview="@(o => _editing = o as TLine)" Dense="true" Elevation="0" Hover="true" HorizontalScrollbar="true"
+              EditTrigger="TableEditTrigger.RowClick" CanCancelEdit="false" IsEditRowSwitchingBlocked="false"
+              ApplyButtonPosition="TableApplyButtonPosition.End" CommitEditIcon="" CommitEditTooltip="" Class="ll-dt ll-line-table">
+        <HeaderContent>
+            @foreach (var c in Visible)
+            {
+                <MudTh Class="@c.HeaderClass">@c.Header</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            @foreach (var c in Visible)
+            {
+                <MudTd Class="@c.CellClass">@c.Display?.Invoke(context)</MudTd>
+            }
+        </RowTemplate>
+        <RowEditingTemplate>
+            @foreach (var c in Visible)
+            {
+                <MudTd Class="@c.CellClass">@((c.Edit ?? c.Display)?.Invoke(context))</MudTd>
+            }
+        </RowEditingTemplate>
+    </MudTable>
+</div>
 
 @code {
     /// The page's line list (the last row is the empty one DocLines keeps appended).
@@ -44,6 +47,7 @@
     /// The notice shown instead of the table on narrow screens.
     [Parameter] public string? NarrowText { get; set; }
 
+    ElementReference _wrap;
     MudTable<TLine>? _table;
     /// The line being edited in the table (MudTable tells it in RowEditPreview).
     TLine? _editing;
@@ -53,20 +57,49 @@
     int _tableCols;
     /// The line to put back into editing once the rebuilt table has rendered.
     TLine? _reEdit;
+    bool _restoreFocusPending;
 
     IEnumerable<DocColumn<TLine>> Visible => Columns.Where(c => c.Visible);
 
-    protected override void OnAfterRender(bool firstRender)
+    /// Programmatically activate a row and place keyboard focus on the specified column index.
+    public async Task FocusRowAsync(int rowIndex, int colIndex = 2)
+    {
+        if (rowIndex < 0 || rowIndex >= Lines.Count) return;
+        var item = Lines[rowIndex];
+        _editing = item;
+        _table?.SetEditingItem(item);
+        try
+        {
+            await JS.InvokeVoidAsync("llDocLinesFocusCell", _wrap, rowIndex, colIndex, false);
+        }
+        catch { }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (_reEdit is { } re && _table != null)
         {
             _reEdit = null;
-            if (Lines.Contains(re)) _table.SetEditingItem(re);
+            if (Lines.Contains(re))
+            {
+                _table.SetEditingItem(re);
+                _restoreFocusPending = true;
+            }
         }
+        else if (_restoreFocusPending)
+        {
+            _restoreFocusPending = false;
+            try
+            {
+                await JS.InvokeVoidAsync("llDocLinesRestoreFocus", _wrap);
+            }
+            catch { }
+        }
+
         if (Lines.Count == 0 || IsTyped(Lines[^1]))
         {
             Lines.Add(NewLine(Lines.LastOrDefault()));
-            if (Appended.HasDelegate) _ = Appended.InvokeAsync();
+            if (Appended.HasDelegate) await Appended.InvokeAsync();
             else StateHasChanged();
             return;
         }

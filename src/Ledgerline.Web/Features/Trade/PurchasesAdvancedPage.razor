@@ -1,0 +1,82 @@
+@page "/trade/purchases-advanced"
+@page "/trade/purchases-advanced/{Tab}"
+@inject SessionState Session
+@inject PurchasesAdvancedService AdvSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Purchase Returns, Debit Notes & Prepayments")</PageTitle>
+<ActionBar Title="@L.T("Purchase Returns, Debit Notes & Prepayments")">
+    <a href="/trade/purchases-advanced/returns" class="ll-cmd-btn @(_tab == "returns" ? "ll-cmd-active" : "")"><span>@L.T("Return Orders")</span></a>
+    <a href="/trade/purchases-advanced/debit-notes" class="ll-cmd-btn @(_tab == "debit-notes" ? "ll-cmd-active" : "")"><span>@L.T("Debit Notes")</span></a>
+    <a href="/trade/purchases-advanced/prepayments" class="ll-cmd-btn @(_tab == "prepayments" ? "ll-cmd-active" : "")"><span>@L.T("Prepayments")</span></a>
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "debit-notes":
+        <DataTable T="PurchaseDebitNote" Items="_debitNotes" Columns="DnCols" PageKey="trd-purch-dn" Empty="@L.T("No purchase debit notes")" />
+        break;
+    case "prepayments":
+        <DataTable T="PurchasePrepayment" Items="_prepayments" Columns="PrepCols" PageKey="trd-purch-prep" Empty="@L.T("No vendor prepayments")" />
+        break;
+    default:
+        <DataTable T="PurchaseReturnOrder" Items="_returns" Columns="RetCols" PageKey="trd-purch-ret" Empty="@L.T("No purchase return orders")" />
+        break;
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "returns";
+    List<PurchaseReturnOrder> _returns = [];
+    List<PurchaseDebitNote> _debitNotes = [];
+    List<PurchasePrepayment> _prepayments = [];
+
+    static readonly List<DataCol<PurchaseReturnOrder>> RetCols =
+    [
+        DataCol<PurchaseReturnOrder>.Text("no", L.T("Return No."), r => r.ReturnNo, MinWidth: 120),
+        DataCol<PurchaseReturnOrder>.Text("vend", L.T("Vendor #"), r => r.VendorId.ToString(), MinWidth: 90),
+        DataCol<PurchaseReturnOrder>.Text("date", L.T("Posting Date"), r => r.OrderDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<PurchaseReturnOrder>.Text("reason", L.T("Reason"), r => r.ReasonCode, MinWidth: 100),
+        DataCol<PurchaseReturnOrder>.Text("loc", L.T("Location"), r => r.LocationCode, MinWidth: 90),
+        DataCol<PurchaseReturnOrder>.Text("status", L.T("Status"), r => r.Status.ToString(), MinWidth: 100, Cell: r => UiBadges.Status(r.Status.ToString())),
+    ];
+
+    static readonly List<DataCol<PurchaseDebitNote>> DnCols =
+    [
+        DataCol<PurchaseDebitNote>.Text("no", L.T("Debit Note No."), r => r.DebitNoteNo, MinWidth: 120),
+        DataCol<PurchaseDebitNote>.Text("vend", L.T("Vendor #"), r => r.VendorId.ToString(), MinWidth: 90),
+        DataCol<PurchaseDebitNote>.Text("date", L.T("Posting Date"), r => r.PostingDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<PurchaseDebitNote>.Money("amt", L.T("Amount"), r => r.Amount),
+        DataCol<PurchaseDebitNote>.Text("desc", L.T("Description"), r => r.Reason, MinWidth: 180),
+        DataCol<PurchaseDebitNote>.Text("gl", L.T("G/L Doc"), r => r.GlDocNo ?? "", MinWidth: 110),
+    ];
+
+    static readonly List<DataCol<PurchasePrepayment>> PrepCols =
+    [
+        DataCol<PurchasePrepayment>.Text("no", L.T("Prepayment No."), r => r.PrepaymentNo, MinWidth: 120),
+        DataCol<PurchasePrepayment>.Text("vend", L.T("Vendor #"), r => r.VendorId.ToString(), MinWidth: 90),
+        DataCol<PurchasePrepayment>.Text("date", L.T("Posting Date"), r => r.PostingDate.ToString("yyyy-MM-dd"), MinWidth: 105),
+        DataCol<PurchasePrepayment>.Money("amt", L.T("Amount"), r => r.Amount),
+        DataCol<PurchasePrepayment>.Money("rem", L.T("Remaining"), r => r.RemainingAmount),
+        DataCol<PurchasePrepayment>.Text("gl", L.T("G/L Doc"), r => r.GlDocNo ?? "", MinWidth: 110),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "returns" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        try
+        {
+            if (Session.Caller is not { } c) return;
+            _returns = await AdvSvc.ListReturnOrdersAsync(c);
+            _debitNotes = await AdvSvc.ListDebitNotesAsync(c);
+            _prepayments = await AdvSvc.ListPrepaymentsAsync(c);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

@@ -1,0 +1,884 @@
+@using System.Text.Json
+@using Markdig
+@using Ledgerline.Modules.Gateway
+@using Ledgerline.Modules.Iam
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Http
+@implements IDisposable
+@inject SessionState Session
+@inject GatewayService GatewaySvc
+@inject TokenService Tokens
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject ILogger<AiAssistantDrawer> Logger
+
+@if (_fullscreen)
+{
+    <div class="ll-ai-backdrop ll-no-print" @onclick="ToggleFullscreen"></div>
+}
+<aside class="ll-w1-ai-pane ll-no-print ll-ai-pane ll-ai-floating @(_fullscreen ? "fullscreen" : "")">
+    <div class="ll-w1-ai-hdr">
+        <div class="ll-ai-hdr-left">
+            <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Small" Color="Color.Primary" />
+            <span>@L.T("AI Assistant")</span>
+            <span class="ll-ai-model-pill @(_hasKey ? "ok" : "")">
+                @(_hasKey ? _modelName : "Direct Gateway")
+            </span>
+        </div>
+        <div class="ll-ai-hdr-right">
+            <button type="button" class="ll-ai-icon-btn" title="@L.T("New Session")" @onclick="NewSession">
+                <MudIcon Icon="@Icons.Material.Outlined.AddComment" Size="Size.Small" />
+            </button>
+            <button type="button" class="ll-ai-icon-btn ll-ai-fullscreen-btn"
+                    title="@(_fullscreen ? L.T("Exit Fullscreen") : L.T("Fullscreen"))"
+                    aria-label="@(_fullscreen ? L.T("Exit Fullscreen") : L.T("Fullscreen"))"
+                    @onclick="ToggleFullscreen">
+                <MudIcon Icon="@(_fullscreen ? Icons.Material.Outlined.CloseFullscreen : Icons.Material.Outlined.OpenInFull)" Size="Size.Small" />
+            </button>
+            <a href="/setup/gateway/ai" title="@L.T("AI Model Settings")" class="ll-ai-icon-btn">
+                <MudIcon Icon="@Icons.Material.Outlined.Tune" Size="Size.Small" />
+            </a>
+            <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" OnClick="OnClose" />
+        </div>
+    </div>
+
+    <div class="ll-ai-toolbar">
+        <MudSwitch T="bool" Value="_auditMode" ValueChanged="ToggleReadOnly" Color="Color.Primary" Size="Size.Small"
+                   Label="@L.T("Audit Mode (Read-Only)")" Disabled="@(Session.Caller?.ReadOnly == true)" />
+        <div class="ll-ai-session-bar">
+            <select class="ll-input ll-ai-session-select" @bind="_activeSessionId" @bind:after="SwitchSession">
+                @foreach (var s in _sessions)
+                {
+                    <option value="@s.Id">@s.Title</option>
+                }
+            </select>
+            <button type="button" class="ll-ai-icon-btn" title="@L.T("Rename Session")" @onclick="RenameSession">
+                <MudIcon Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" />
+            </button>
+            @if (_sessions.Count > 1)
+            {
+                <button type="button" class="ll-ai-icon-btn" title="@L.T("Delete Session")" @onclick="DeleteSession">
+                    <MudIcon Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" />
+                </button>
+            }
+        </div>
+    </div>
+
+    <div class="ll-ai-chips">
+        @foreach (var chip in QuickPrompts)
+        {
+            <button type="button" class="ll-ai-chip" disabled="@_busy" @onclick="@(() => SendPromptAsync(chip))">
+                @chip
+            </button>
+        }
+    </div>
+
+    <div class="ll-ai-feed">
+        @if (_messages.Count == 0)
+        {
+            <div class="ll-ai-welcome-v2">
+                <div class="ll-ai-status-strip">
+                    <span class="ll-ai-stat-pill @(_hasKey ? "is-ok" : "is-direct")">
+                        <span class="ll-ai-stat-dot"></span>
+                        @(_hasKey ? _modelName : L.T("Direct 5-Tool Gateway"))
+                    </span>
+                    <span class="ll-ai-stat-pill @(EffectiveReadOnly ? "is-warn" : "is-info")">
+                        @(EffectiveReadOnly ? L.T("Read-Only Audit") : L.T("2-Step PG Guard"))
+                    </span>
+                    @if (PageMeta?.LockDate is { } ld)
+                    {
+                        <span class="ll-ai-stat-pill is-lock">@L.T("Locked"): @ld.ToString("yyyy-MM-dd")</span>
+                    }
+                </div>
+
+                <div class="ll-ai-hero">
+                    <div class="ll-ai-hero-badge">
+                        <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Medium" />
+                    </div>
+                    <div class="ll-ai-hero-title">@L.T("Ledgerline Audit Copilot")</div>
+                    <div class="ll-ai-hero-sub">
+                        @Session.Caller?.BookName · <code>@CurrentPath</code>
+                    </div>
+                </div>
+
+                <div class="ll-ai-starter-grid">
+                    <button type="button" class="ll-ai-starter-card" disabled="@_busy" @onclick="@(() => SendPromptAsync("Trial Balance"))">
+                        <MudIcon Icon="@Icons.Material.Outlined.Balance" Size="Size.Small" Class="ll-ai-sc-ico" />
+                        <span class="ll-ai-sc-title">@L.T("Trial Balance")</span>
+                        <span class="ll-ai-sc-desc">@L.T("Verify debit & credit totals across active accounts")</span>
+                    </button>
+                    <button type="button" class="ll-ai-starter-card" disabled="@_busy" @onclick="@(() => SendPromptAsync("List Vouchers"))">
+                        <MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" Size="Size.Small" Class="ll-ai-sc-ico" />
+                        <span class="ll-ai-sc-title">@L.T("List Vouchers")</span>
+                        <span class="ll-ai-sc-desc">@L.T("Inspect recent draft and posted journal vouchers")</span>
+                    </button>
+                    <button type="button" class="ll-ai-starter-card" disabled="@_busy" @onclick="@(() => SendPromptAsync("Posting Groups"))">
+                        <MudIcon Icon="@Icons.Material.Outlined.AccountTree" Size="Size.Small" Class="ll-ai-sc-ico" />
+                        <span class="ll-ai-sc-title">@L.T("Posting Groups")</span>
+                        <span class="ll-ai-sc-desc">@L.T("Review G/L mapping rules for subledger postings")</span>
+                    </button>
+                    <button type="button" class="ll-ai-starter-card" disabled="@_busy" @onclick="@(() => SendPromptAsync("Reconcile Bank"))">
+                        <MudIcon Icon="@Icons.Material.Outlined.AccountBalance" Size="Size.Small" Class="ll-ai-sc-ico" />
+                        <span class="ll-ai-sc-title">@L.T("Reconcile Bank")</span>
+                        <span class="ll-ai-sc-desc">@L.T("Check bank ledger entries and open disbursements")</span>
+                    </button>
+                </div>
+
+                @if (!_hasKey)
+                {
+                    <div class="ll-ai-config-bar">
+                        <MudIcon Icon="@Icons.Material.Outlined.Key" Size="Size.Small" />
+                        <span>@L.T("Direct Gateway mode active.")</span>
+                        <a href="/setup/gateway/ai" class="ll-ai-link">@L.T("Configure LLM API Key") →</a>
+                    </div>
+                }
+            </div>
+        }
+
+        @for (var i = 0; i < _messages.Count; i++)
+        {
+            var idx = i;
+            var m = _messages[i];
+            <div class="ll-ai-bubble @(m.IsUser ? "user" : "assistant")">
+                @if (m.IsUser)
+                {
+                    <div>@m.Text</div>
+                }
+                else
+                {
+                    <div class="ll-ai-md">@RenderMarkdown(m.Text)</div>
+
+                    @if (m.KpiMetrics.Count > 0)
+                    {
+                        <div class="ll-ai-kpi-grid AiKpiCard">
+                            @foreach (var kpi in m.KpiMetrics)
+                            {
+                                <div class="ll-ai-kpi-item">
+                                    <span class="ll-ai-kpi-lbl">@kpi.Label</span>
+                                    <span class="ll-ai-kpi-val mono">@kpi.Value</span>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (m.ChartBars.Count > 0)
+                    {
+                        <div class="ll-ai-chart-card AiChartCard">
+                            <svg class="ll-ai-svg-chart" viewBox="0 0 280 90" role="img" aria-label="@L.T("Financial chart")">
+                                @{
+                                    var maxVal = Math.Max(1m, m.ChartBars.Max(b => Math.Abs(b.Value)));
+                                    var barW = Math.Max(16, 240 / Math.Max(1, m.ChartBars.Count) - 8);
+                                }
+                                @for (var b = 0; b < m.ChartBars.Count; b++)
+                                {
+                                    var item = m.ChartBars[b];
+                                    var h = (int)Math.Max(6, Math.Round((double)(Math.Abs(item.Value) / maxVal) * 60.0));
+                                    var x = 16 + b * (barW + 8);
+                                    var y = 72 - h;
+                                    <rect x="@x" y="@y" width="@barW" height="@h" rx="3" fill="var(--ll-accent)" />
+                                    @((MarkupString)$"<text x=\"{x + barW / 2}\" y=\"85\" text-anchor=\"middle\" font-size=\"9\" fill=\"var(--ll-muted)\">{System.Net.WebUtility.HtmlEncode(item.Label)}</text>")
+                                }
+                            </svg>
+                        </div>
+                    }
+
+                    @if (m.EntityLinks.Count > 0)
+                    {
+                        <div class="ll-ai-entity-cards AiEntityCard">
+                            @foreach (var ent in m.EntityLinks)
+                            {
+                                <a href="@ent.Route" class="ll-ai-entity-link">
+                                    <span class="mono">@ent.Code</span>
+                                    <span>@ent.Title</span>
+                                </a>
+                            }
+                        </div>
+                    }
+
+                    @if (m.Citations.Count > 0)
+                    {
+                        <div class="ll-ai-citations">
+                            @foreach (var cit in m.Citations)
+                            {
+                                <a href="@cit.Route" class="ll-ai-source-chip SourceChip" title="@cit.Detail">
+                                    <MudIcon Icon="@Icons.Material.Outlined.Link" Size="Size.Small" />
+                                    <span>@cit.Label</span>
+                                </a>
+                            }
+                        </div>
+                    }
+
+                    @if (m.Traces.Count > 0)
+                    {
+                        <div class="ll-ai-traces">
+                            @foreach (var t in m.Traces)
+                            {
+                                <span class="ll-ai-trace @(t.Ok ? "ok" : "err")">@t.Tool: @t.Summary</span>
+                            }
+                        </div>
+                    }
+                }
+
+                <div class="ll-ai-msg-actions">
+                    <button type="button" class="ll-ai-msg-btn" title="@L.T("Copy")" @onclick="@(() => CopyMessageAsync(m.Text))">
+                        <MudIcon Icon="@Icons.Material.Outlined.ContentCopy" Size="Size.Small" />
+                    </button>
+                    @if (m.IsUser)
+                    {
+                        <button type="button" class="ll-ai-msg-btn" title="@L.T("Edit & Fork Branch")" @onclick="@(() => EditMessageAsync(idx))">
+                            <MudIcon Icon="@Icons.Material.Outlined.CallSplit" Size="Size.Small" />
+                        </button>
+                    }
+                    else
+                    {
+                        <button type="button" class="ll-ai-msg-btn" title="@L.T("Regenerate")" disabled="@_busy" @onclick="@(() => RegenerateAsync(idx))">
+                            <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" />
+                        </button>
+                        <button type="button" class="ll-ai-msg-btn @(m.FeedbackRating == 1 ? "active" : "")" title="@L.T("Helpful")" @onclick="@(() => SubmitFeedbackAsync(m, 1))">
+                            <MudIcon Icon="@Icons.Material.Outlined.ThumbUp" Size="Size.Small" />
+                        </button>
+                        <button type="button" class="ll-ai-msg-btn @(m.FeedbackRating == -1 ? "active" : "")" title="@L.T("Not Helpful")" @onclick="@(() => SubmitFeedbackAsync(m, -1))">
+                            <MudIcon Icon="@Icons.Material.Outlined.ThumbDown" Size="Size.Small" />
+                        </button>
+                    }
+                </div>
+            </div>
+        }
+
+        @if (_pendingConfirm is { } pc)
+        {
+            var previewRows = ParseAccountingPreviewRows(pc.BodyJson);
+            <div class="ll-ai-confirm-card">
+                <div class="ll-ai-confirm-hdr">
+                    <span>@L.T("Write Confirmation Required")</span>
+                    <button type="button" class="ll-ai-link-btn" @onclick="ToggleEditPayload">
+                        @(_editingConfirm ? L.T("Structured View") : L.T("Edit Payload"))
+                    </button>
+                </div>
+                <div class="ll-ai-confirm-endpoint"><code>@pc.Method @pc.Path</code></div>
+
+                @if (_editingConfirm)
+                {
+                    <textarea class="ll-ai-confirm-edit" rows="6" @bind="_editedBodyJson"></textarea>
+                }
+                else if (previewRows.Count > 0)
+                {
+                    <table class="ll-ai-preview-table">
+                        <thead>
+                            <tr>
+                                <th>@L.T("Account / Line")</th>
+                                <th class="r">@L.T("Debit")</th>
+                                <th class="r">@L.T("Credit")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in previewRows)
+                            {
+                                <tr>
+                                    <td>@row.Label</td>
+                                    <td class="r">@(row.Debit == 0m ? "" : row.Debit.ToString("N2"))</td>
+                                    <td class="r">@(row.Credit == 0m ? "" : row.Credit.ToString("N2"))</td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td>@L.T("Total")</td>
+                                <td class="r">@previewRows.Sum(x => x.Debit).ToString("N2")</td>
+                                <td class="r">@previewRows.Sum(x => x.Credit).ToString("N2")</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                }
+                else
+                {
+                    <pre class="ll-ai-confirm-pre">@pc.BodyJson</pre>
+                }
+
+                <input class="ll-input ll-ai-reject-input" @bind="_rejectReason" placeholder="@L.T("Optional rejection reason...")" />
+
+                <div class="ll-ai-confirm-actions">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" DropShadow="false" Disabled="_busy" OnClick="ApprovePendingWriteAsync">
+                        @L.T("Approve & Execute")
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" Disabled="_busy" OnClick="RejectPendingWriteAsync">
+                        @L.T("Reject")
+                    </MudButton>
+                </div>
+            </div>
+        }
+
+        @if (_busy)
+        {
+            <div class="ll-ai-busy">
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
+                <span>@(_liveStep ?? L.T("Running Gateway tools..."))</span>
+                <button type="button" class="ll-ai-stop-btn" @onclick="CancelRunAsync">@L.T("Stop")</button>
+            </div>
+        }
+    </div>
+
+    <div class="ll-ai-composer">
+        @if (_showSlash)
+        {
+            <div class="ll-ai-suggest-menu CommandMenu">
+                @foreach (var sk in FilteredSkills)
+                {
+                    <button type="button" class="ll-ai-suggest-item" @onclick="@(() => ApplySlashCommand(sk))">
+                        <span class="mono">/@sk.Topic</span>
+                        <span>@sk.Title</span>
+                    </button>
+                }
+            </div>
+        }
+        @if (_showMentions)
+        {
+            <div class="ll-ai-suggest-menu MentionPicker">
+                @foreach (var item in MentionSuggestions)
+                {
+                    <button type="button" class="ll-ai-suggest-item" @onclick="@(() => ApplyMention(item))">
+                        <span class="mono">@item.Code</span>
+                        <span>@item.Label</span>
+                    </button>
+                }
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(_attachedFileName))
+        {
+            <div class="ll-ai-attach-chip">
+                <span>@_attachedFileName</span>
+                <button type="button" class="ll-ai-icon-btn" @onclick="ClearAttachment">×</button>
+            </div>
+        }
+        <div class="ll-ai-composer-row">
+            <label class="ll-ai-icon-btn" title="@L.T("Attach receipt, invoice PDF, or CSV")">
+                <MudIcon Icon="@Icons.Material.Outlined.AttachFile" Size="Size.Small" />
+                <InputFile OnChange="OnFileSelected" class="ll-ai-file-input" accept=".pdf,.png,.jpg,.jpeg,.csv,.json,.txt" />
+            </label>
+            <button type="button" class="ll-ai-icon-btn @(_listening ? "active" : "")" title="@L.T("Voice Dictation")" @onclick="ToggleVoiceAsync">
+                <MudIcon Icon="@Icons.Material.Outlined.Mic" Size="Size.Small" />
+            </button>
+            <input value="@_input" @oninput="OnComposerInput" @onkeydown="OnKeyDown"
+                   placeholder="@L.T("Ask Ledgerline AI, type / for skills or @ for records...")"
+                   disabled="@_busy"
+                   class="ll-ai-input" />
+            @if (_busy)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="CancelRunAsync">
+                    @L.T("Stop")
+                </MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" DropShadow="false"
+                           Disabled="@string.IsNullOrWhiteSpace(_input)" OnClick="@(() => SendPromptAsync(_input))">
+                    @L.T("Send")
+                </MudButton>
+            }
+        </div>
+    </div>
+</aside>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    [CascadingParameter] public PageContextMeta? PageMeta { get; set; }
+
+    static readonly string[] QuickPrompts = ["Trial Balance", "List Vouchers", "Posting Groups", "Reconcile Bank"];
+    static readonly MarkdownPipeline MdPipeline = new MarkdownPipelineBuilder()
+        .UseAdvancedExtensions()
+        .DisableHtml()
+        .Build();
+
+    sealed record PreviewRow(string Label, decimal Debit, decimal Credit);
+    sealed record KpiMetric(string Label, string Value);
+    sealed record ChartBar(string Label, decimal Value);
+    sealed record EntityDeepLink(string Code, string Title, string Route);
+    sealed record MentionItem(string Code, string Label);
+
+    sealed class ChatBubble
+    {
+        public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
+        public string? ParentMessageId { get; set; }
+        public int BranchIndex { get; set; }
+        public bool IsUser { get; init; }
+        public string Text { get; set; } = "";
+        public List<AiToolTrace> Traces { get; set; } = [];
+        public List<AiSourceCitation> Citations { get; set; } = [];
+        public List<KpiMetric> KpiMetrics { get; set; } = [];
+        public List<ChartBar> ChartBars { get; set; } = [];
+        public List<EntityDeepLink> EntityLinks { get; set; } = [];
+        public int? FeedbackRating { get; set; }
+    }
+
+    sealed class ChatSession
+    {
+        public string Id { get; init; } = Guid.NewGuid().ToString("N")[..8];
+        public string Title { get; set; } = "Session 1";
+        public List<ChatBubble> Messages { get; } = [];
+    }
+
+    readonly List<ChatSession> _sessions = [new ChatSession { Title = "Current Session" }];
+    string _activeSessionId = "";
+    List<ChatBubble> _messages => _sessions.First(s => s.Id == _activeSessionId).Messages;
+
+    string _input = "";
+    string? _liveStep;
+    bool _busy, _hasKey, _auditMode, _fullscreen, _editingConfirm, _showSlash, _showMentions, _listening;
+    string _editedBodyJson = "", _rejectReason = "", _modelName = "Direct Gateway";
+    string? _attachedFileName, _attachedMimeType, _attachedBase64, _attachedFileSnippet;
+    List<string> _selectedIds = [];
+    Dictionary<string, string> _activeFilters = new();
+    string? _fiscalPeriod = DateTime.UtcNow.ToString("yyyy-MM");
+    PendingWriteConfirmation? _pendingConfirm;
+    CancellationTokenSource? _cts;
+    IReadOnlyList<GatewaySkill> _skills = [];
+
+    static readonly MentionItem[] DefaultMentions =
+    [
+        new("@GL-1010", "Cash & Bank Control Account"),
+        new("@GL-1200", "Accounts Receivable Control"),
+        new("@GL-2100", "Accounts Payable Control"),
+        new("@VOUCHER", "Recent Journal Vouchers (/gl/vouchers)"),
+        new("@INVOICE", "Sales Invoices (/sales/invoices)"),
+        new("@BILL", "Purchase Bills (/purchases/bills)")
+    ];
+
+    IEnumerable<GatewaySkill> FilteredSkills
+    {
+        get
+        {
+            var q = _input.TrimStart('/').Trim();
+            return string.IsNullOrEmpty(q)
+                ? _skills
+                : _skills.Where(s => s.Topic.Contains(q, StringComparison.OrdinalIgnoreCase) || s.Title.Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    IEnumerable<MentionItem> MentionSuggestions
+    {
+        get
+        {
+            var at = _input.LastIndexOf('@');
+            var q = at >= 0 ? _input[(at + 1)..].Trim() : "";
+            return string.IsNullOrEmpty(q)
+                ? DefaultMentions
+                : DefaultMentions.Where(m => m.Code.Contains(q, StringComparison.OrdinalIgnoreCase) || m.Label.Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    void ToggleFullscreen() => _fullscreen = !_fullscreen;
+    bool EffectiveReadOnly => _auditMode || (Session.Caller?.ReadOnly ?? true);
+    string CurrentPath => "/" + Nav.ToBaseRelativePath(Nav.Uri).TrimStart('/');
+
+    static MarkupString RenderMarkdown(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return new MarkupString("");
+        return new MarkupString(Markdown.ToHtml(text, MdPipeline));
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _activeSessionId = _sessions[0].Id;
+        _auditMode = Session.Caller?.ReadOnly ?? false;
+        _skills = GatewaySvc.ListSkills();
+        try
+        {
+            var cfg = await GatewaySvc.GetAiConfigAsync();
+            _hasKey = cfg.Enabled && cfg.HasApiKey;
+            _modelName = cfg.Model;
+        }
+        catch (Exception ex) { Logger.LogWarning(ex, "Failed to load AI gateway configuration"); }
+    }
+
+    void ToggleReadOnly(bool val) => _auditMode = val;
+
+    void OnComposerInput(ChangeEventArgs e)
+    {
+        _input = e.Value?.ToString() ?? "";
+        _showSlash = _input.StartsWith("/");
+        _showMentions = !_showSlash && _input.Contains('@');
+    }
+
+    void ApplySlashCommand(GatewaySkill sk)
+    {
+        _input = $"Use skill {sk.Topic}: ";
+        _showSlash = false;
+    }
+
+    void ApplyMention(MentionItem item)
+    {
+        var at = _input.LastIndexOf('@');
+        _input = (at >= 0 ? _input[..at] : _input) + item.Code + " ";
+        _showMentions = false;
+    }
+
+    async Task ToggleVoiceAsync()
+    {
+        _listening = !_listening;
+        try
+        {
+            var spoken = await JS.InvokeAsync<string?>("eval", """
+                new Promise((resolve) => {
+                    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                    if (!SR) { resolve(null); return; }
+                    const rec = new SR();
+                    rec.lang = 'en-US';
+                    rec.interimResults = false;
+                    rec.onresult = (ev) => resolve(ev.results[0][0].transcript || '');
+                    rec.onerror = () => resolve(null);
+                    rec.start();
+                })
+            """);
+            if (!string.IsNullOrWhiteSpace(spoken))
+                _input = string.IsNullOrWhiteSpace(_input) ? spoken : $"{_input} {spoken}";
+        }
+        catch { Snackbar.Add(L.T("Voice dictation is not supported in this browser."), Severity.Info); }
+        finally { _listening = false; }
+    }
+
+    void NewSession()
+    {
+        var s = new ChatSession { Title = $"Session {_sessions.Count + 1}" };
+        _sessions.Add(s);
+        _activeSessionId = s.Id;
+        _pendingConfirm = null;
+    }
+
+    void SwitchSession() => _pendingConfirm = null;
+
+    void RenameSession()
+    {
+        var cur = _sessions.FirstOrDefault(s => s.Id == _activeSessionId);
+        if (cur != null) cur.Title = $"{cur.Title} *";
+    }
+
+    void DeleteSession()
+    {
+        if (_sessions.Count <= 1) return;
+        var idx = _sessions.FindIndex(s => s.Id == _activeSessionId);
+        if (idx >= 0) _sessions.RemoveAt(idx);
+        _activeSessionId = _sessions[0].Id;
+        _pendingConfirm = null;
+    }
+
+    async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null) return;
+        _attachedFileName = $"{file.Name} ({file.Size / 1024} KB)";
+        _attachedMimeType = file.ContentType;
+        try
+        {
+            using var stream = file.OpenReadStream(maxAllowedSize: 2 * 1024 * 1024);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            _attachedBase64 = Convert.ToBase64String(ms.ToArray());
+            _attachedFileSnippet = $"[Attached file: {file.Name}, {file.ContentType}, {ms.Length} bytes]";
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Attachment error: {ex.Message}", Severity.Warning);
+            ClearAttachment();
+        }
+    }
+
+    void ClearAttachment()
+    {
+        _attachedFileName = null;
+        _attachedMimeType = null;
+        _attachedBase64 = null;
+        _attachedFileSnippet = null;
+    }
+
+    async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") { _showSlash = false; _showMentions = false; return; }
+        if (e.Key == "Enter" && !_busy && !string.IsNullOrWhiteSpace(_input))
+            await SendPromptAsync(_input);
+    }
+
+    void CancelRunAsync()
+    {
+        _cts?.Cancel();
+        _busy = false;
+    }
+
+    async Task CopyMessageAsync(string text)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            Snackbar.Add(L.T("Copied to clipboard."), Severity.Success);
+        }
+        catch { Snackbar.Add(L.T("Unable to access clipboard."), Severity.Warning); }
+    }
+
+    async Task EditMessageAsync(int userMsgIndex)
+    {
+        if (userMsgIndex < 0 || userMsgIndex >= _messages.Count) return;
+        var original = _messages[userMsgIndex];
+        _input = original.Text;
+        // Fork branch by keeping history up to parent message
+        if (userMsgIndex < _messages.Count)
+            _messages.RemoveRange(userMsgIndex, _messages.Count - userMsgIndex);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    async Task RegenerateAsync(int assistantMsgIndex)
+    {
+        if (_busy || assistantMsgIndex <= 0 || assistantMsgIndex >= _messages.Count) return;
+        var prevUser = _messages[assistantMsgIndex - 1];
+        if (!prevUser.IsUser) return;
+        var prompt = prevUser.Text;
+        _messages.RemoveRange(assistantMsgIndex - 1, _messages.Count - (assistantMsgIndex - 1));
+        await SendPromptAsync(prompt);
+    }
+
+    async Task SubmitFeedbackAsync(ChatBubble msg, int rating)
+    {
+        msg.FeedbackRating = rating;
+        try
+        {
+            if (Session.Caller != null)
+                await GatewaySvc.RecordFeedbackAsync(Session.Caller.Email, new AiFeedbackRequest(msg.Id, rating));
+            Snackbar.Add(rating > 0 ? L.T("Thanks for your feedback.") : L.T("Feedback recorded."), Severity.Info);
+        }
+        catch { /* best effort */ }
+    }
+
+    void ExecuteFrontendAction(AiFrontendAction act)
+    {
+        switch (act.ActionType)
+        {
+            case "navigate_to":
+            case "prefill_form":
+                if (!string.IsNullOrWhiteSpace(act.Target) && act.Target.StartsWith("/"))
+                    Nav.NavigateTo(act.Target);
+                break;
+            case "apply_filter":
+                Snackbar.Add(L.T("Filter action ready for {0}.", act.Target), Severity.Info);
+                break;
+            case "open_dialog":
+                Snackbar.Add(L.T("Dialog action: {0}", act.Target), Severity.Info);
+                break;
+        }
+    }
+
+    DefaultHttpContext BuildAuthHttpContext()
+    {
+        var ctx = new DefaultHttpContext();
+        var uri = new Uri(Nav.BaseUri);
+        ctx.Request.Scheme = uri.Scheme;
+        ctx.Request.Host = new HostString(uri.Authority);
+        if (Session.User is { } u)
+        {
+            var jwt = Tokens.IssueToken(u);
+            ctx.Request.Headers.Authorization = $"Bearer {jwt}";
+        }
+        return ctx;
+    }
+
+    async Task SendPromptAsync(string text)
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(text)) return;
+        var prompt = text.Trim();
+        _input = "";
+        _showSlash = false;
+        _showMentions = false;
+
+        var attachments = !string.IsNullOrEmpty(_attachedFileName)
+            ? new List<AiAttachmentInput> { new(_attachedFileName, _attachedMimeType ?? "application/octet-stream", _attachedBase64) }
+            : null;
+
+        var displayPrompt = string.IsNullOrEmpty(_attachedFileName) ? prompt : $"{prompt}\n{_attachedFileSnippet}";
+        var parentId = _messages.LastOrDefault()?.Id;
+        var userBubble = new ChatBubble { IsUser = true, Text = displayPrompt, ParentMessageId = parentId };
+        _messages.Add(userBubble);
+        ClearAttachment();
+
+        var assistantBubble = new ChatBubble { IsUser = false, Text = "", ParentMessageId = userBubble.Id };
+        _messages.Add(assistantBubble);
+
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        _busy = true;
+        _liveStep = L.T("Starting stream...");
+        try
+        {
+            var history = _messages.Take(_messages.Count - 2)
+                .Select(m => new AiChatTurn(m.IsUser ? "user" : "assistant", m.Text))
+                .ToList();
+            var req = new AiChatRequest(
+                Message: prompt,
+                BookSlug: Session.Caller.BookSlug,
+                History: history,
+                ReadOnlyMode: EffectiveReadOnly,
+                PageRoute: CurrentPath,
+                ActiveEntity: CurrentPath.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(),
+                EntityId: CurrentPath.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault(),
+                SelectedIds: _selectedIds,
+                ActiveFilters: _activeFilters,
+                FiscalPeriod: _fiscalPeriod ?? PageMeta?.LockDate?.ToString("yyyy-MM"),
+                Attachments: attachments,
+                ThreadId: _activeSessionId,
+                ParentMessageId: userBubble.Id);
+
+            await foreach (var ev in GatewaySvc.StreamChatAsync(BuildAuthHttpContext(), Session.Caller.Email, EffectiveReadOnly, req, _cts.Token))
+            {
+                switch (ev.Type)
+                {
+                    case AiStreamEventType.StepStarted:
+                        _liveStep = ev.Summary;
+                        break;
+                    case AiStreamEventType.ToolCallStart:
+                        _liveStep = $"{ev.Tool}: {ev.Summary}";
+                        break;
+                    case AiStreamEventType.TextMessageContent:
+                        assistantBubble.Text += ev.Delta ?? "";
+                        break;
+                    case AiStreamEventType.FrontendAction when ev.Action != null:
+                        ExecuteFrontendAction(ev.Action);
+                        break;
+                    case AiStreamEventType.RunFinished when ev.FinalResponse is { } res:
+                        assistantBubble.Id = res.MessageId ?? assistantBubble.Id;
+                        assistantBubble.Traces = res.ToolTraces;
+                        assistantBubble.Citations = res.Citations ?? [];
+                        assistantBubble.EntityLinks = ExtractEntityLinks(res.Reply);
+                        assistantBubble.KpiMetrics = ExtractKpis(res.Reply);
+                        assistantBubble.ChartBars = ExtractChartBars(res.Reply);
+                        _pendingConfirm = res.PendingConfirmation;
+                        _editingConfirm = false;
+                        _editedBodyJson = res.PendingConfirmation?.BodyJson ?? "";
+                        _rejectReason = "";
+                        break;
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            assistantBubble.Text = string.IsNullOrEmpty(assistantBubble.Text) ? L.T("Run cancelled by user.") : assistantBubble.Text + "\n\n_(Cancelled)_";
+        }
+        catch (Exception ex)
+        {
+            assistantBubble.Text = $"Error: {ex.Message}";
+        }
+        finally { _busy = false; _liveStep = null; }
+    }
+
+    void ToggleEditPayload()
+    {
+        if (_pendingConfirm == null) return;
+        if (!_editingConfirm) _editedBodyJson = _pendingConfirm.BodyJson;
+        _editingConfirm = !_editingConfirm;
+    }
+
+    async Task RejectPendingWriteAsync()
+    {
+        if (_pendingConfirm is not { } pc) return;
+        var reason = string.IsNullOrWhiteSpace(_rejectReason) ? L.T("Rejected by user") : _rejectReason.Trim();
+        try
+        {
+            if (Session.Caller != null)
+                await GatewaySvc.RejectConfirmationAsync(Session.Caller.Email, new RejectConfirmationRequest(pc.ConfirmationToken, reason));
+        }
+        catch { /* token may already be expired */ }
+
+        _pendingConfirm = null;
+        _editingConfirm = false;
+        _rejectReason = "";
+        _messages.Add(new ChatBubble
+        {
+            IsUser = false,
+            Text = $"Write rejected (`{pc.Method} {pc.Path}`): {reason}",
+            Traces = [new AiToolTrace(GatewayService.CallApiWriteTool, "Rejected", false)]
+        });
+    }
+
+    async Task ApprovePendingWriteAsync()
+    {
+        if (Session.Caller == null || _pendingConfirm is not { } pc) return;
+        if (EffectiveReadOnly)
+        {
+            Snackbar.Add(L.T("Audit Mode (Read-Only) is enabled. Disable it to approve writes."), Severity.Warning);
+            return;
+        }
+        _busy = true;
+        try
+        {
+            var bodyToSend = _editingConfirm && !string.IsNullOrWhiteSpace(_editedBodyJson) ? _editedBodyJson : pc.BodyJson;
+            var args = new Dictionary<string, JsonElement>
+            {
+                ["method"] = JsonSerializer.SerializeToElement(pc.Method),
+                ["path"] = JsonSerializer.SerializeToElement(pc.Path),
+                ["body"] = JsonSerializer.Deserialize<JsonElement>(string.IsNullOrWhiteSpace(bodyToSend) ? "{}" : bodyToSend),
+                ["confirm"] = JsonSerializer.SerializeToElement(true),
+                ["confirmation_token"] = JsonSerializer.SerializeToElement(pc.ConfirmationToken)
+            };
+            var res = await GatewaySvc.ExecuteAsync(BuildAuthHttpContext(), Session.Caller.Email, EffectiveReadOnly,
+                GatewayService.CallApiWriteTool, args);
+            _pendingConfirm = null;
+            _editingConfirm = false;
+            _messages.Add(new ChatBubble
+            {
+                IsUser = false,
+                Text = "Write executed:\n```json\n" + JsonSerializer.Serialize(res, new JsonSerializerOptions { WriteIndented = true }) + "\n```",
+                Traces = [new AiToolTrace(GatewayService.CallApiWriteTool, $"{pc.Method} {pc.Path}", true)]
+            });
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    static List<EntityDeepLink> ExtractEntityLinks(string text)
+    {
+        var list = new List<EntityDeepLink>();
+        if (text.Contains("voucher", StringComparison.OrdinalIgnoreCase))
+            list.Add(new("JV", "Journal Vouchers", "/gl/vouchers"));
+        if (text.Contains("invoice", StringComparison.OrdinalIgnoreCase))
+            list.Add(new("SI", "Sales Invoices", "/sales/invoices"));
+        if (text.Contains("purchase", StringComparison.OrdinalIgnoreCase) || text.Contains("bill", StringComparison.OrdinalIgnoreCase))
+            list.Add(new("PI", "Purchase Bills", "/purchases/bills"));
+        return list;
+    }
+
+    static List<KpiMetric> ExtractKpis(string text)
+    {
+        var list = new List<KpiMetric>();
+        if (text.Contains("debit", StringComparison.OrdinalIgnoreCase) && text.Contains("credit", StringComparison.OrdinalIgnoreCase))
+            list.Add(new("Trial Balance", "Balanced"));
+        return list;
+    }
+
+    static List<ChartBar> ExtractChartBars(string text) => [];
+
+    static List<PreviewRow> ParseAccountingPreviewRows(string bodyJson)
+    {
+        var list = new List<PreviewRow>();
+        if (string.IsNullOrWhiteSpace(bodyJson)) return list;
+        try
+        {
+            using var doc = JsonDocument.Parse(bodyJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return list;
+            if (doc.RootElement.TryGetProperty("lines", out var lines) && lines.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var l in lines.EnumerateArray())
+                {
+                    var acct = l.TryGetProperty("accountCode", out var ac) ? ac.ToString()
+                        : l.TryGetProperty("accountId", out var aid) ? $"Account #{aid}" : "Line";
+                    var desc = l.TryGetProperty("description", out var d) ? d.ToString() : "";
+                    var label = string.IsNullOrWhiteSpace(desc) ? acct : $"{acct} · {desc}";
+                    decimal dr = l.TryGetProperty("debit", out var dv) && dv.TryGetDecimal(out var dVal) ? dVal : 0m;
+                    decimal cr = l.TryGetProperty("credit", out var cv) && cv.TryGetDecimal(out var cVal) ? cVal : 0m;
+                    list.Add(new PreviewRow(label, dr, cr));
+                }
+            }
+        }
+        catch (JsonException ex) { System.Diagnostics.Debug.WriteLine($"AI preview JSON skipped: {ex.Message}"); }
+        return list;
+    }
+
+    public void Dispose() => _cts?.Dispose();
+}

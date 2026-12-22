@@ -1,55 +1,41 @@
 @page "/gl/currencies"
 @inject SessionState Session
 @inject CurrencyService CurrencySvc
+@inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 
 <PageTitle>@L.T("Currencies & Exchange Rates")</PageTitle>
 <ActionBar Title="@L.T("Currencies & Exchange Rates")">
-    <MudText Typo="Typo.caption" Style="color:var(--ll-muted)">
-        @L.T("Base currency: {0}", Session.Caller?.BaseCurrency ?? "USD")
-    </MudText>
+    <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="@(() => OpenCurrencyDialogAsync(null))">
+        <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("New Currency")</span>
+    </button>
+    <span class="ll-cmd-sep" aria-hidden="true"></span>
+    <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+    <span style="margin-left:auto;font-size:var(--ll-fs-xs);color:var(--ll-muted)">
+        @L.T("Base currency"): <b style="color:var(--ll-text);font-family:var(--ll-font-mono)">@(Session.Caller?.BaseCurrency ?? "USD")</b>
+    </span>
 </ActionBar>
 
 <MudGrid Spacing="3">
     <MudItem xs="12" md="5">
-        <MudPaper Elevation="0" Outlined="true" Class="pa-3 mb-3">
-            <MudText Typo="Typo.subtitle2" Class="mb-2">@L.T("Add / Update Foreign Currency")</MudText>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                <MudTextField @bind-Value="_code" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:88px" />
-                <MudTextField @bind-Value="_name" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="flex:1;min-width:120px" />
-                <MudTextField @bind-Value="_symbol" Label="@L.T("Symbol")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:76px" />
-                <MudNumericField T="decimal" @bind-Value="_step" Label="@L.T("Step")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:90px" />
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveCurrency">@L.T("Save")</MudButton>
-            </div>
-        </MudPaper>
-        <DataTable T="Currency" Items="_currencies" Columns="CurrencyCols" PageKey="gl-currencies" Paging="false" Totals="false" Empty="@L.T("No foreign currencies yet")" />
+        <DataTable T="Currency" Items="_currencies" Columns="CurrencyCols" PageKey="gl-currencies" Paging="false" Totals="false"
+                   OnRowClick="@(c => OpenCurrencyDialogAsync(c))"
+                   Empty="@L.T("No foreign currencies yet. Click '+ New Currency' to add one.")" />
     </MudItem>
 
     <MudItem xs="12" md="7">
-        <MudPaper Elevation="0" Outlined="true" Class="pa-3 mb-3">
-            <MudText Typo="Typo.subtitle2" Class="mb-2">@L.T("Add Exchange Rate (Foreign = LCY Relational)")</MudText>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                <MudSelect T="string" @bind-Value="_rateCcy" Label="@L.T("Currency")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:105px">
-                    @foreach (var c in _currencies) { <MudSelectItem Value="@c.Code">@c.Code</MudSelectItem> }
-                </MudSelect>
-                <DateField Value="_rateDate" ValueChanged="@(d => _rateDate = d)" Label="@L.T("Effective Date")" Width="140px" />
-                <MudNumericField T="decimal" @bind-Value="_ccyAmt" Label="@L.T("Foreign Amt")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:115px" />
-                <MudNumericField T="decimal" @bind-Value="_relAmt" Label="@L.T("LCY Amt")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:105px" />
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveRate">@L.T("Save Rate")</MudButton>
-            </div>
-        </MudPaper>
-        <DataTable T="ExchangeRate" Items="_rates" Columns="RateCols" PageKey="gl-rates" Paging="false" Totals="false" Empty="@L.T("No exchange rates yet")" />
+        <DataTable T="ExchangeRate" Items="_rates" Columns="RateCols" PageKey="gl-rates" Paging="false" Totals="false"
+                   Empty="@L.T("No exchange rates yet")" />
     </MudItem>
 </MudGrid>
 
 @code {
     List<Currency> _currencies = [];
     List<ExchangeRate> _rates = [];
-    string _code = "KHR", _name = "Cambodian Riel", _symbol = "៛";
-    decimal _step = 1m;
-    string _rateCcy = "";
-    DateTime? _rateDate = DateTime.Today;
-    decimal _ccyAmt = 4050m, _relAmt = 1m;
 
     List<DataCol<Currency>> CurrencyCols => _ccyCols ??=
     [
@@ -76,30 +62,15 @@
         if (Session.Caller == null) return;
         _currencies = await CurrencySvc.ListCurrenciesAsync(Session.Caller);
         _rates = await CurrencySvc.ListExchangeRatesAsync(Session.Caller);
-        if (string.IsNullOrEmpty(_rateCcy) && _currencies.Count > 0) _rateCcy = _currencies[0].Code;
     }
 
-    async Task SaveCurrency()
+    async Task OpenCurrencyDialogAsync(Currency? existing)
     {
-        if (Session.Caller == null) return;
-        try
-        {
-            await CurrencySvc.UpsertCurrencyAsync(Session.Caller, new SaveCurrencyRequest(_code, _name, _symbol, _step));
+        var p = new DialogParameters<CurrencyDialog> { { x => x.Existing, existing } };
+        var opts = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, NoHeader = false, CloseButton = false };
+        var dlg = await Dialogs.ShowAsync<CurrencyDialog>("", p, opts);
+        var res = await dlg.Result;
+        if (res is { Canceled: false })
             await LoadAsync();
-            Snackbar.Add($"Currency {_code} saved.", Severity.Success);
-        }
-        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
-    }
-
-    async Task SaveRate()
-    {
-        if (Session.Caller == null || !_rateDate.HasValue) return;
-        try
-        {
-            await CurrencySvc.UpsertExchangeRateAsync(Session.Caller, new SaveExchangeRateRequest(_rateCcy, DateOnly.FromDateTime(_rateDate.Value), _ccyAmt, _relAmt));
-            await LoadAsync();
-            Snackbar.Add("Exchange rate saved.", Severity.Success);
-        }
-        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
     }
 }

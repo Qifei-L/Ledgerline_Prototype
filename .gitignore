@@ -3,3 +3,5 @@ obj/
 .vs/
 *.user
 data/
+
+tests/Ledgerline.Tests/VisualQa/latest/

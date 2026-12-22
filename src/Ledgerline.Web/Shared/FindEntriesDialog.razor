@@ -1,0 +1,89 @@
+@using Ledgerline.Modules.Reporting
+
+<MudDialog Class="ll-find-dialog">
+    <TitleContent>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <MudIcon Icon="@Icons.Material.Outlined.FindInPage" Size="Size.Small" Style="color:#00858A" />
+                <span style="font-size:15px;font-weight:700;color:#1C1917">@(string.IsNullOrWhiteSpace(DialogTitle) ? L.T("Find Entries") : DialogTitle)</span>
+                @if (!string.IsNullOrWhiteSpace(ModeBadgeText))
+                {
+                    <span class="ll-count-tag @(ModeBadgeClass ?? "st-info")">@ModeBadgeText</span>
+                }
+                @if (TransactionNo.HasValue)
+                {
+                    <span class="ll-count-tag st-info" style="font-family:var(--ll-font-mono)">Tx #@TransactionNo</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(HeaderDocNo))
+                {
+                    <span style="font-size:13px;color:#525C6B;font-family:var(--ll-font-mono)">@HeaderDocNo</span>
+                }
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+                @if (!IsPreviewMode)
+                {
+                    <a href="@FullPageHref" class="ll-cmd-btn" style="height:28px;font-size:12px;padding:0 10px" @onclick="Close">
+                        <MudIcon Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" Class="ll-cmd-ico" />
+                        <span>@L.T("Full Page")</span>
+                    </a>
+                }
+                <button type="button" class="ll-cmd-btn ll-cmd-icon-btn" style="height:28px;width:28px" title="@L.T("Close")" aria-label="@L.T("Close")" @onclick="Cancel">
+                    <MudIcon Icon="@Icons.Material.Outlined.Close" Size="Size.Small" />
+                </button>
+            </div>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <div style="padding:4px 2px 8px">
+            <FindEntriesView InitialTxNo="@TransactionNo"
+                             InitialDocNo="@DocumentNo"
+                             PreviewResult="@PreviewResult"
+                             HideSearchBar="@IsPreviewMode"
+                             CompactModal="true"
+                             OnResultChanged="@(r => _latestResult = r)" />
+        </div>
+    </DialogContent>
+    <DialogActions>
+        @if (IsPreviewMode && !string.IsNullOrWhiteSpace(ConfirmButtonText))
+        {
+            <button type="button" class="ll-cmd-btn" @onclick="Cancel">
+                <span>@L.T("Cancel")</span>
+            </button>
+            <button type="button" class="ll-cmd-btn @(ConfirmDanger ? "ll-cmd-danger" : "ll-cmd-primary")" @onclick="Confirm">
+                <span>@ConfirmButtonText</span>
+            </button>
+        }
+        else
+        {
+            <button type="button" class="ll-cmd-btn" @onclick="Close">
+                <span>@L.T("Close")</span>
+            </button>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public int? TransactionNo { get; set; }
+    [Parameter] public string? DocumentNo { get; set; }
+    [Parameter] public FindEntriesAuditResult? PreviewResult { get; set; }
+    [Parameter] public string? DialogTitle { get; set; }
+    [Parameter] public string? ModeBadgeText { get; set; }
+    [Parameter] public string? ModeBadgeClass { get; set; } = "st-info";
+    [Parameter] public string? ConfirmButtonText { get; set; }
+    [Parameter] public bool ConfirmDanger { get; set; }
+
+    FindEntriesAuditResult? _latestResult;
+
+    bool IsPreviewMode => PreviewResult != null;
+    string? HeaderDocNo => PreviewResult?.DocumentNo ?? _latestResult?.DocumentNo;
+
+    string FullPageHref =>
+        TransactionNo.HasValue ? $"/gl/find-entries?txNo={TransactionNo}"
+        : !string.IsNullOrWhiteSpace(DocumentNo) ? $"/gl/find-entries?docNo={Uri.EscapeDataString(DocumentNo)}"
+        : "/gl/find-entries";
+
+    void Close() => MudDialog.Close();
+    void Cancel() => MudDialog.Cancel();
+    void Confirm() => MudDialog.Close(DialogResult.Ok(true));
+}

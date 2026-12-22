@@ -1,0 +1,110 @@
+@inject SessionState Session
+@inject FoundationService FoundationSvc
+@inject ISnackbar Snackbar
+
+<LookupDialogShell Title="@(IsEdit ? L.T("Edit Payment Terms") : L.T("New Payment Terms"))"
+                   BadgeText="@(IsEdit ? _code : "TERMS")"
+                   Icon="@Icons.Material.Outlined.CalendarMonth"
+                   Saving="@_saving"
+                   OnSave="@(() => SaveAsync(keepOpen: false))"
+                   OnSaveAndNew="@(IsEdit ? default : EventCallback.Factory.Create(this, () => SaveAsync(keepOpen: true)))"
+                   OnCancel="@(() => MudDialog.Cancel())">
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Code") *</span>
+        <input type="text" value="@_code" @oninput="@(e => _code = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. NET30, COD, 2/10N30"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Description") *</span>
+        <input type="text" value="@_description" @oninput="@(e => _description = e.Value?.ToString() ?? "")"
+               placeholder="e.g. Net 30 Days"
+               class="ll-dlg-input" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Due Days")</span>
+        <input type="number" min="0" value="@_dueDays" @oninput="@(e => { if (int.TryParse(e.Value?.ToString(), out var n)) _dueDays = n; })"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Discount Days")</span>
+        <input type="number" min="0" value="@_discountDays" @oninput="@(e => { if (int.TryParse(e.Value?.ToString(), out var n)) _discountDays = n; })"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Discount %")</span>
+        <input type="number" step="0.01" min="0" value="@_discountPct" @oninput="@(e => { if (decimal.TryParse(e.Value?.ToString(), out var d)) _discountPct = d; })"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Options")</span>
+        <div class="ll-flex ll-gap-12">
+            <label class="ll-mc-check"><input type="checkbox" @bind="_endOfMonth" /><span>@L.T("End of Month")</span></label>
+            <label class="ll-mc-check"><input type="checkbox" @bind="_active" /><span>@L.T("Active")</span></label>
+        </div>
+    </div>
+</LookupDialogShell>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public PaymentTerms? Existing { get; set; }
+
+    bool IsEdit => Existing != null;
+    bool _saving;
+    string _code = "", _description = "";
+    int _dueDays = 30, _discountDays;
+    decimal _discountPct;
+    bool _endOfMonth, _active = true;
+
+    protected override void OnInitialized()
+    {
+        if (Existing != null)
+        {
+            _code = Existing.Code;
+            _description = Existing.Description;
+            _dueDays = Existing.DueDays;
+            _endOfMonth = Existing.EndOfMonth;
+            _discountDays = Existing.DiscountDays;
+            _discountPct = Existing.DiscountPct;
+            _active = Existing.Active;
+        }
+    }
+
+    async Task SaveAsync(bool keepOpen)
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_description))
+        {
+            Snackbar.Add(L.T("Code and Description are required."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await FoundationSvc.UpsertPaymentTermsAsync(Session.Caller, new SavePaymentTermsRequest(_code.Trim(), _description.Trim(), _dueDays, _endOfMonth, _discountDays, _discountPct, _active));
+            Snackbar.Add(L.T("Payment terms {0} saved.", _code.Trim()), Severity.Success);
+            if (keepOpen)
+            {
+                _code = "";
+                _description = "";
+                _dueDays = 30;
+                _discountDays = 0;
+                _discountPct = 0m;
+                _endOfMonth = false;
+                _active = true;
+            }
+            else
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

@@ -3,6 +3,13 @@ using Ledgerline.Core.Security;
 using Ledgerline.Modules.Foundation;
 using Ledgerline.Modules.Gl;
 using Ledgerline.Modules.Iam;
+using Ledgerline.Modules.Assets;
+using Ledgerline.Modules.Bank;
+using Ledgerline.Modules.Inventory;
+using Ledgerline.Modules.Journals;
+using Ledgerline.Modules.Purchases;
+using Ledgerline.Modules.Sales;
+using Ledgerline.Modules.Tax;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
@@ -17,6 +24,7 @@ namespace Ledgerline.Tests;
 /// - Reversal writes opposite entries and marks original Reversed = true
 /// - Trial Balance & Balance Sheet balance cleanly (BalanceCheckDiff == 0)
 /// </summary>
+[Collection("Postgres")]
 public sealed class GlIntegrationTests
 {
     private static string ResolveConnStr() =>
@@ -49,7 +57,7 @@ public sealed class GlIntegrationTests
         await using var factory = new PostgresBookContextFactory(
             new PersistenceOptions { ConnectionString = connStr },
             [new IamDbConfig()],
-            [new FoundationDbConfig(), new GlDbConfig()],
+            [new FoundationDbConfig(), new GlDbConfig(), new JournalsDbConfig(), new TaxDbConfig(), new BankDbConfig(), new AssetsDbConfig(), new InventoryDbConfig(), new SalesDbConfig(), new PurchasesDbConfig()],
             [new GlImmutabilityInitializer()]);
 
         try
@@ -70,7 +78,7 @@ public sealed class GlIntegrationTests
 
             await accountsSvc.SeedStandardCoaAsync(caller);
             var accounts = await accountsSvc.ListAccountsAsync(caller, postingOnly: true);
-            var cash = accounts.First(a => a.Code == "1010");
+            var cash = accounts.First(a => a.DirectPosting && a.Category == AccountCategory.Assets);
             var rev = accounts.First(a => a.Code == "4000");
 
             var today = DateOnly.FromDateTime(DateTime.UtcNow);

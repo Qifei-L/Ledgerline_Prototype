@@ -1,0 +1,319 @@
+@page "/setup/platform"
+@page "/setup/platform/{Tab}"
+@using System.Text.Json
+@inject SessionState Session
+@inject PlatformToolsService PlatformSvc
+@inject BulkAndConfigService BulkSvc
+@inject PlatformCollaborationService CollabSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Platform Tools, Bulk Import & Config Package")</PageTitle>
+<ActionBar Title="@L.T("Platform Tools, Bulk CSV Import & Config Packages")">
+    <a href="/setup/platform/import" class="ll-cmd-btn @(_tab == "import" ? "ll-cmd-active" : "")"><span>@L.T("Bulk CSV Import")</span></a>
+    <a href="/setup/platform/config" class="ll-cmd-btn @(_tab == "config" ? "ll-cmd-active" : "")"><span>@L.T("Config Package")</span></a>
+    <a href="/setup/platform/jobs" class="ll-cmd-btn @(_tab == "jobs" ? "ll-cmd-active" : "")"><span>@L.T("Job Queue")</span></a>
+    <a href="/setup/platform/rates" class="ll-cmd-btn @(_tab == "rates" ? "ll-cmd-active" : "")"><span>@L.T("FX Rate Feeds")</span></a>
+    <a href="/setup/platform/email" class="ll-cmd-btn @(_tab == "email" ? "ll-cmd-active" : "")"><span>@L.T("Email & Outbox")</span></a>
+    <a href="/setup/platform/notifications" class="ll-cmd-btn @(_tab == "notifications" ? "ll-cmd-active" : "")"><span>@L.T("Notifications")</span></a>
+    <a href="/setup/platform/collab" class="ll-cmd-btn @(_tab == "collab" ? "ll-cmd-active" : "")"><span>@L.T("Notes & Regions")</span></a>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "config":
+        <MudPaper Outlined="true" Class="pa-4">
+            <div class="d-flex gap-2 mb-3">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="ExportPkgAsync">@L.T("Export Config Package JSON")</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Size="Size.Small" OnClick="@(() => ImportPkgAsync(true))" Disabled="@string.IsNullOrWhiteSpace(_pkgJson)">@L.T("Dry-Run Import")</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Success" DropShadow="false" Size="Size.Small" OnClick="@(() => ImportPkgAsync(false))" Disabled="@string.IsNullOrWhiteSpace(_pkgJson)">@L.T("Apply Package")</MudButton>
+            </div>
+            <MudTextField T="string" @bind-Value="_pkgJson" Label="@L.T("Configuration Package JSON")" Lines="14" Variant="Variant.Outlined" />
+        </MudPaper>
+        break;
+
+    case "jobs":
+        <div class="mb-2 d-flex gap-2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => _jobDlg = true)">@L.T("New Scheduled Job")</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="LoadAsync">@L.T("Refresh")</MudButton>
+        </div>
+        <DataTable T="ScheduledJob" Items="_jobs" Columns="JobCols" PageKey="plat-jobs" OnRowClick="RunJobAsync" Empty="@L.T("No scheduled jobs")" />
+        <div class="mt-4">
+            <MudText Typo="Typo.subtitle1" Class="mb-2">@L.T("Recent Job Run Logs")</MudText>
+            <DataTable T="JobRunLog" Items="_jobLogs" Columns="JobLogCols" PageKey="plat-job-logs" Empty="@L.T("No job runs yet")" />
+        </div>
+        break;
+
+    case "rates":
+        <DataTable T="FxRateFeedConfig" Items="_feeds" Columns="FeedCols" PageKey="plat-feeds" Empty="@L.T("No FX rate feeds configured")" />
+        break;
+
+    case "email":
+        <MudPaper Outlined="true" Class="pa-4 mb-4">
+            <MudText Typo="Typo.subtitle1" Class="mb-2">@L.T("SMTP Email Channel")</MudText>
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="5"><MudTextField T="string" @bind-Value="_emailHost" Label="@L.T("SMTP Host")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="6" sm="2"><MudNumericField T="int" @bind-Value="_emailPort" Label="@L.T("Port")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="6" sm="5"><MudTextField T="string" @bind-Value="_emailFrom" Label="@L.T("From Address")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                <MudItem xs="12"><MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveEmailAsync">@L.T("Save Email Channel")</MudButton></MudItem>
+            </MudGrid>
+        </MudPaper>
+        <DataTable T="EmailOutboxEntry" Items="_outbox" Columns="OutboxCols" PageKey="plat-outbox" Empty="@L.T("Email outbox is empty")" />
+        break;
+
+    case "notifications":
+        <div class="mb-2 d-flex gap-2">
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="MarkAllReadAsync">@L.T("Mark All Read")</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="LoadAsync">@L.T("Refresh")</MudButton>
+        </div>
+        <DataTable T="UserNotification" Items="_notifications" Columns="NotifCols" PageKey="plat-notifs" Empty="@L.T("No notifications")" />
+        break;
+
+    case "collab":
+        <div class="ll-w1-filterbar">
+            <MudTextField @bind-Value="_regCode" Label="@L.T("Region Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_regName" Label="@L.T("Region Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:180px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_regCountry" Label="@L.T("Country")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:95px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_regCcy" Label="@L.T("Currency")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:95px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveRegionAsync">@L.T("Save Region")</MudButton>
+        </div>
+        <DataTable T="RegionConfig" Items="_regions" Columns="RegionCols" PageKey="plat-regions" Empty="@L.T("No regional presets")" />
+        <div class="mt-3">
+            <DataTable T="RecordNote" Items="_notes" Columns="NoteCols" PageKey="plat-notes" Empty="@L.T("No record notes")" />
+        </div>
+        break;
+
+    default:
+        <MudPaper Outlined="true" Class="pa-4">
+            <div class="d-flex align-center gap-3 flex-wrap mb-3">
+                <MudSelect T="string" @bind-Value="_importEntity" Label="@L.T("Target Entity")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:200px">
+                    <MudSelectItem T="string" Value="@("gl-accounts")">@L.T("G/L Accounts")</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("customers")">@L.T("Customers")</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("vendors")">@L.T("Vendors")</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("items")">@L.T("Items")</MudSelectItem>
+                </MudSelect>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="@(() => RunImportAsync(true))">@L.T("Validate (Dry-Run)")</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="@(() => RunImportAsync(false))">@L.T("Commit Import")</MudButton>
+            </div>
+            <MudTextField T="string" @bind-Value="_csvText" Label="@L.T("Paste CSV / TSV Rows (with Header)")" Lines="10" Variant="Variant.Outlined" />
+            @if (_importResult != null)
+            {
+                <MudAlert Severity="@(_importResult.ErrorCount == 0 ? Severity.Success : Severity.Warning)" Class="mt-3">
+                    @($"{(_importResult.DryRun ? "[Dry-Run] " : "")}Total: {_importResult.TotalRows}, Inserted: {_importResult.InsertedCount}, Updated: {_importResult.UpdatedCount}, Errors: {_importResult.ErrorCount}")
+                </MudAlert>
+                @if (_importResult.Errors.Count > 0)
+                {
+                    <DataTable T="BulkImportRowError" Items="_importResult.Errors.ToList()" Columns="ErrCols" PageKey="plat-imp-errs" Empty="" />
+                }
+            }
+        </MudPaper>
+        break;
+}
+
+<MudDialog @bind-Visible="_jobDlg" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">@L.T("New Scheduled Job")</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="4"><MudTextField T="string" @bind-Value="_jCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="8"><MudTextField T="string" @bind-Value="_jName" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_jType" Label="@L.T("Job Type")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="6"><MudTextField T="string" @bind-Value="_jCron" Label="@L.T("Cron")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _jobDlg = false)">@L.T("Cancel")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="SaveJobAsync">@L.T("Save")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "import";
+    string _importEntity = "gl-accounts";
+    string _csvText = "AccountNo,Name,Category\n1015,Petty Cash USD,Assets";
+    BulkImportResult? _importResult;
+    string _pkgJson = "";
+
+    List<ScheduledJob> _jobs = [];
+    List<JobRunLog> _jobLogs = [];
+    List<FxRateFeedConfig> _feeds = [];
+    List<EmailOutboxEntry> _outbox = [];
+    List<UserNotification> _notifications = [];
+    List<RegionConfig> _regions = [];
+    List<RecordNote> _notes = [];
+    string _regCode = "", _regName = "", _regCountry = "KH", _regCcy = "USD";
+
+    string _emailHost = "", _emailFrom = "";
+    int _emailPort = 587;
+    bool _jobDlg;
+    string _jCode = "", _jName = "", _jType = "FX_SYNC", _jCron = "0 2 * * *";
+
+    static readonly List<DataCol<BulkImportRowError>> ErrCols =
+    [
+        DataCol<BulkImportRowError>.Text("row", L.T("Row #"), r => r.RowNumber.ToString(), MinWidth: 70),
+        DataCol<BulkImportRowError>.Text("key", L.T("Key"), r => r.Key, MinWidth: 120),
+        DataCol<BulkImportRowError>.Text("err", L.T("Error"), r => r.Error, MinWidth: 240),
+    ];
+
+    static readonly List<DataCol<ScheduledJob>> JobCols =
+    [
+        DataCol<ScheduledJob>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<ScheduledJob>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<ScheduledJob>.Text("type", L.T("Type"), r => r.JobType, MinWidth: 110),
+        DataCol<ScheduledJob>.Text("cron", L.T("Cron"), r => r.CronExpression, MinWidth: 110),
+        DataCol<ScheduledJob>.Text("st", L.T("Status"), r => r.Status.ToString(), MinWidth: 90),
+        DataCol<ScheduledJob>.Text("runs", L.T("Runs"), r => r.RunCount.ToString(), MinWidth: 70),
+    ];
+
+    static readonly List<DataCol<JobRunLog>> JobLogCols =
+    [
+        DataCol<JobRunLog>.Text("at", L.T("Started"), r => r.StartedAt.ToString("yyyy-MM-dd HH:mm"), MinWidth: 140),
+        DataCol<JobRunLog>.Text("ok", L.T("Result"), r => r.Succeeded ? "OK" : "Failed", MinWidth: 80),
+        DataCol<JobRunLog>.Text("msg", L.T("Message"), r => r.Message, MinWidth: 240),
+        DataCol<JobRunLog>.Text("by", L.T("Triggered By"), r => r.TriggeredBy, MinWidth: 140),
+    ];
+
+    static readonly List<DataCol<FxRateFeedConfig>> FeedCols =
+    [
+        DataCol<FxRateFeedConfig>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<FxRateFeedConfig>.Text("prov", L.T("Provider"), r => r.ProviderName, MinWidth: 160),
+        DataCol<FxRateFeedConfig>.Text("base", L.T("Base CCY"), r => r.BaseCurrencyCode, MinWidth: 90),
+        DataCol<FxRateFeedConfig>.Text("st", L.T("Last Status"), r => r.LastSyncStatus, MinWidth: 140),
+    ];
+
+    static readonly List<DataCol<EmailOutboxEntry>> OutboxCols =
+    [
+        DataCol<EmailOutboxEntry>.Text("to", L.T("To"), r => r.ToAddress, MinWidth: 160),
+        DataCol<EmailOutboxEntry>.Text("subj", L.T("Subject"), r => r.Subject, MinWidth: 200),
+        DataCol<EmailOutboxEntry>.Text("doc", L.T("Doc No."), r => r.SourceDocNo, MinWidth: 110),
+        DataCol<EmailOutboxEntry>.Text("st", L.T("Status"), r => r.Status.ToString(), MinWidth: 90),
+    ];
+
+    static readonly List<DataCol<UserNotification>> NotifCols =
+    [
+        DataCol<UserNotification>.Text("cat", L.T("Category"), r => r.Category, MinWidth: 100),
+        DataCol<UserNotification>.Text("title", L.T("Title"), r => r.Title, MinWidth: 180),
+        DataCol<UserNotification>.Text("msg", L.T("Message"), r => r.Message, MinWidth: 240),
+        DataCol<UserNotification>.Text("read", L.T("Status"), r => r.IsRead ? "Read" : "Unread", MinWidth: 80),
+        DataCol<UserNotification>.Text("at", L.T("Created"), r => r.CreatedAt.ToString("yyyy-MM-dd HH:mm"), MinWidth: 130),
+    ];
+
+    static readonly List<DataCol<RegionConfig>> RegionCols =
+    [
+        DataCol<RegionConfig>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<RegionConfig>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<RegionConfig>.Text("ctry", L.T("Country"), r => r.CountryCode, MinWidth: 90),
+        DataCol<RegionConfig>.Text("ccy", L.T("Currency"), r => r.DefaultCurrencyCode, MinWidth: 90),
+        DataCol<RegionConfig>.Text("tax", L.T("Tax Regime"), r => r.TaxRegime, MinWidth: 110),
+    ];
+
+    static readonly List<DataCol<RecordNote>> NoteCols =
+    [
+        DataCol<RecordNote>.Text("ent", L.T("Entity"), r => r.EntityType, MinWidth: 120),
+        DataCol<RecordNote>.Text("body", L.T("Note"), r => r.Body, MinWidth: 260),
+        DataCol<RecordNote>.Text("by", L.T("By"), r => r.CreatedBy, MinWidth: 120),
+        DataCol<RecordNote>.Text("at", L.T("Created"), r => r.CreatedAt.ToString("yyyy-MM-dd HH:mm"), MinWidth: 130),
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "import" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        try
+        {
+            if (Session.Caller! is not { } c) return;
+            _jobs = await PlatformSvc.ListJobsAsync(c);
+            _jobLogs = await PlatformSvc.ListJobLogsAsync(c);
+            _feeds = await PlatformSvc.ListRateFeedsAsync(c);
+            _outbox = await PlatformSvc.ListEmailOutboxAsync(c);
+            _notifications = await CollabSvc.ListNotificationsAsync(c);
+            _regions = await CollabSvc.ListRegionsAsync(c);
+            _notes = await CollabSvc.ListNotesAsync(c);
+            var ch = await PlatformSvc.GetEmailChannelAsync(c);
+            _emailHost = ch.SmtpHost; _emailPort = ch.SmtpPort; _emailFrom = ch.FromAddress;
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task RunImportAsync(bool dryRun)
+    {
+        try
+        {
+            _importResult = await BulkSvc.ImportCsvAsync(Session.Caller!, _importEntity, new BulkImportRequest(_csvText, dryRun));
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task ExportPkgAsync()
+    {
+        try
+        {
+            var pkg = await BulkSvc.ExportConfigPackageAsync(Session.Caller!);
+            _pkgJson = JsonSerializer.Serialize(pkg, new JsonSerializerOptions { WriteIndented = true });
+            Snackbar.Add(L.T("Configuration package exported."), Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task ImportPkgAsync(bool dryRun)
+    {
+        try
+        {
+            var pkg = JsonSerializer.Deserialize<ConfigPackageSnapshot>(_pkgJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? throw new InvalidOperationException("Invalid configuration package JSON.");
+            var res = await BulkSvc.ImportConfigPackageAsync(Session.Caller!, pkg, dryRun);
+            Snackbar.Add($"{(dryRun ? "[Dry-Run] " : "")}Accounts: {res.AccountsUpserted}, Currencies: {res.CurrenciesUpserted}, Locations: {res.LocationsUpserted}, NoSeries: {res.NoSeriesUpserted}", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveJobAsync()
+    {
+        try
+        {
+            await PlatformSvc.UpsertJobAsync(Session.Caller!, new UpsertScheduledJobRequest(_jCode, _jName, _jType, _jCron));
+            _jobDlg = false;
+            Snackbar.Add(L.T("Scheduled job saved."), Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task RunJobAsync(ScheduledJob job)
+    {
+        try
+        {
+            await PlatformSvc.TriggerJobRunAsync(Session.Caller!, job.Id);
+            Snackbar.Add($"{L.T("Executed job")} {job.Code}", Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveEmailAsync()
+    {
+        try
+        {
+            await PlatformSvc.UpsertEmailChannelAsync(Session.Caller!, new UpsertEmailChannelRequest(_emailHost, _emailPort, true, _emailFrom, "Ledgerline", "", true));
+            Snackbar.Add(L.T("Email channel saved."), Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task MarkAllReadAsync()
+    {
+        if (Session.Caller == null) return;
+        try { await CollabSvc.MarkAllNotificationsReadAsync(Session.Caller); await LoadAsync(); Snackbar.Add("All notifications marked read.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveRegionAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_regCode)) return;
+        try { await CollabSvc.UpsertRegionAsync(Session.Caller, new(_regCode, _regName, _regCountry, _regCcy)); _regCode = ""; _regName = ""; await LoadAsync(); Snackbar.Add("Region preset saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}

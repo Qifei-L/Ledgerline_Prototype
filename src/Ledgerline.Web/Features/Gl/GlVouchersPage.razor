@@ -2,107 +2,145 @@
 @page "/gl/vouchers/new"
 @page "/gl/vouchers/{Id:int}"
 @inject SessionState Session
+@using Ledgerline.Modules.Reporting
+@using static Ledgerline.Web.Shared.SqlFilterPopover
 @inject VoucherService VoucherSvc
+@inject ReportingService DatasetSvc
 @inject GlAccountService AccountSvc
+@inject BankService BankSvc
+@inject SalesService SalesSvc
+@inject PurchasesService PurchSvc
+@inject AssetsService AssetsSvc
 @inject FoundationService Foundation
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
 
 @if (IsDetailRoute)
 {
     @if (_detail != null && _detail.Status != DocumentStatus.Draft)
     {
         <PageTitle>@L.T("Journal Voucher {0}", _detail.VoucherNo)</PageTitle>
-        <div class="ll-cmdbar ll-no-print">
-            <a href="/gl/vouchers" class="ll-cmd-back" title="@L.T("Back to Vouchers")" aria-label="@L.T("Back")">
-                <MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" />
-            </a>
-            <span class="ll-cmd-title">@L.T("Voucher {0}", _detail.VoucherNo)</span>
-            <span class="ll-cmd-divider" aria-hidden="true"></span>
-            <div class="ll-cmd-actions">
-                <a href="/gl/vouchers/new" class="ll-cmd-btn ll-cmd-primary">
-                    <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" Class="ll-cmd-ico" />
-                    <span>@L.T("New")</span>
+        <PostedDocShell BackHref="/gl/vouchers"
+                        BackTitle="@L.T("Back to Vouchers")"
+                        HeaderTitle="@L.T("Voucher {0}", _detail.VoucherNo)"
+                        NewHref="/gl/vouchers/new"
+                        CanReverse="@(_detail.Status == DocumentStatus.Posted)"
+                        ReverseBusy="@_busy"
+                        OnReverse="@(() => OpenReversePreview(negative: false))"
+                        OnVoid="@(() => OpenReversePreview(negative: true))"
+                        TransactionNo="@_detail.PostedTransactionNo"
+                        StatusText="@_detail.Status.ToString()"
+                        IsReversed="@(_detail.Status == DocumentStatus.Reversed)"
+                        LineCount="@_detail.Lines.Count"
+                        TotalDisplay="@($"{Session.Caller?.BaseCurrency} {_detail.TotalDebit:N2}")"
+                        LedgerHref="/gl/registers"
+                        LedgerLabel="@L.T("G/L Registers")"
+                        EntityType="VOUCHER"
+                        RecordSystemId="@_detail.SystemId">
+            <ExtraRelated>
+                <a href="/gl/registers" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("G/L Registers")</span>
                 </a>
-                @if (_detail.PostedTransactionNo.HasValue)
-                {
-                    <a href="@($"/gl/entries?txNo={_detail.PostedTransactionNo}")" class="ll-cmd-btn">
-                        <MudIcon Icon="@Icons.Material.Outlined.FindInPage" Size="Size.Small" Class="ll-cmd-ico" />
-                        <span>@L.T("Find Entries")</span>
-                    </a>
-                }
-                @if (_detail.Status == DocumentStatus.Posted)
-                {
-                    <span class="ll-cmd-sep" aria-hidden="true"></span>
-                    <button type="button" class="ll-cmd-btn ll-cmd-danger" @onclick="OpenReversePreview">
-                        <MudIcon Icon="@Icons.Material.Outlined.Undo" Size="Size.Small" Class="ll-cmd-ico" />
-                        <span>@L.T("Reverse Voucher")</span>
-                    </button>
-                }
-            </div>
-        </div>
-
-        <div class="ll-w1-paper">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0F172A;padding-bottom:16px;margin-bottom:18px">
-                <div>
-                    <div style="display:flex;align-items:center;gap:10px">
-                        <span style="font-size:20px;font-weight:700;letter-spacing:0.03em">JOURNAL VOUCHER</span>
-                        <span style="font-size:11px;font-weight:700;padding:2px 8px;border:1px solid @(_detail.Status == DocumentStatus.Reversed ? "#B91C1C" : "#15803D");color:@(_detail.Status == DocumentStatus.Reversed ? "#B91C1C" : "#15803D")">
-                            @_detail.Status.ToString().ToUpperInvariant()
-                        </span>
+            </ExtraRelated>
+            <PaperContent>
+                <div class="ll-doc-hdr">
+                    <div class="ll-doc-minw0">
+                        <div class="ll-doc-title-row">
+                            <span class="ll-doc-title">JOURNAL VOUCHER</span>
+                            <span class="ll-count-tag ll-doc-badge @(_detail.Status == DocumentStatus.Reversed ? "st-reversed" : "st-posted")">
+                                @_detail.Status.ToString().ToUpperInvariant()
+                            </span>
+                        </div>
+                        <div class="ll-doc-sub-muted-13">@_detail.Description</div>
                     </div>
-                    <div style="margin-top:6px;color:#334155;font-size:13px">@_detail.Description</div>
-                </div>
-                <div style="text-align:right;font-size:12.5px">
-                    <div style="font-size:14px;font-weight:700">@(_company?.Name ?? Session.Caller?.BookName)</div>
-                    @if (!string.IsNullOrWhiteSpace(_company?.LocalName)) { <div>@_company.LocalName</div> }
-                    <div style="margin-top:6px"><b>No.:</b> <code>@_detail.VoucherNo</code></div>
-                    <div><b>Posting Date:</b> @_detail.PostingDate.ToString("yyyy-MM-dd")</div>
-                    <div><b>Transaction #:</b> @_detail.PostedTransactionNo</div>
-                    @if (_detail.ReversalTransactionNo.HasValue) { <div style="color:#B91C1C"><b>Reversed by Tx #:</b> @_detail.ReversalTransactionNo</div> }
-                </div>
-            </div>
-
-            <div style="overflow-x:auto">
-                <table style="width:100%;border-collapse:collapse;font-size:13px">
-                    <thead>
-                        <tr style="border-bottom:1.5px solid #0F172A;text-align:left">
-                            <th style="padding:7px 6px">#</th>
-                            <th style="padding:7px 6px">Account</th>
-                            <th style="padding:7px 6px">Description</th>
-                            <th style="padding:7px 6px">Dimensions</th>
-                            <th style="padding:7px 6px;text-align:right">Debit (@Session.Caller?.BaseCurrency)</th>
-                            <th style="padding:7px 6px;text-align:right">Credit (@Session.Caller?.BaseCurrency)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var ln in _detail.Lines)
+                    <div class="ll-doc-meta-right">
+                        <div class="ll-doc-no">@(_company?.Name ?? Session.Caller?.BookName)</div>
+                        @if (!string.IsNullOrWhiteSpace(_company?.LocalName)) { <div class="ll-doc-muted">@_company.LocalName</div> }
+                        <div class="ll-doc-mt6-dark"><b>No.:</b> <span class="ll-doc-mono-b">@_detail.VoucherNo</span></div>
+                        <div class="ll-doc-text"><b>Posting Date:</b> @_detail.PostingDate.ToString("yyyy-MM-dd")</div>
+                        @if (_detail.PostedTransactionNo.HasValue)
                         {
-                            <tr style="border-bottom:1px solid #E2E8F0">
-                                <td style="padding:6px">@ln.LineNo</td>
-                                <td style="padding:6px"><code>@ln.AccountCode</code> @ln.AccountName</td>
-                                <td style="padding:6px">@ln.Description @if (!string.IsNullOrEmpty(ln.SourceCurrencyCode)) { <span style="color:#64748B">(@ln.SourceCurrencyCode @ln.SourceAmount?.ToString("N2"))</span> }</td>
-                                <td style="padding:6px;color:#475569">@string.Join(", ", ln.Dimensions.Select(kv => $"{kv.Key}={kv.Value}"))</td>
-                                <td style="padding:6px;text-align:right;font-variant-numeric:tabular-nums">@(ln.Debit != 0m ? ln.Debit.ToString("N2") : "")</td>
-                                <td style="padding:6px;text-align:right;font-variant-numeric:tabular-nums">@(ln.Credit != 0m ? ln.Credit.ToString("N2") : "")</td>
-                            </tr>
+                            <div>
+                                <b>Transaction #:</b>
+                                <a href="@($"/gl/entries?txNo={_detail.PostedTransactionNo}")" class="ll-doc-mono-link">@_detail.PostedTransactionNo</a>
+                            </div>
                         }
-                    </tbody>
-                    <tfoot>
-                        <tr style="border-top:2px solid #0F172A;font-weight:700">
-                            <td colspan="4" style="padding:8px 6px;text-align:right">TOTAL</td>
-                            <td style="padding:8px 6px;text-align:right;font-variant-numeric:tabular-nums">@_detail.TotalDebit.ToString("N2")</td>
-                            <td style="padding:8px 6px;text-align:right;font-variant-numeric:tabular-nums">@_detail.TotalCredit.ToString("N2")</td>
-                        </tr>
-                    </tfoot>
-                </table>
-            </div>
+                        @if (_detail.ReversalTransactionNo.HasValue)
+                        {
+                            <div class="ll-doc-danger">
+                                <b>Reversed by Tx #:</b>
+                                <a href="@($"/gl/entries?txNo={_detail.ReversalTransactionNo}")" class="ll-doc-danger-link">@_detail.ReversalTransactionNo</a>
+                            </div>
+                        }
+                    </div>
+                </div>
 
-            <div style="margin-top:20px;display:flex;justify-content:space-between;font-size:11.5px;color:#64748B;border-top:1px solid #E2E8F0;padding-top:10px">
-                <span>Created by @_detail.CreatedBy · @_detail.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span>
-                <span>Posted by @_detail.PostedBy · @_detail.PostedAt?.ToString("yyyy-MM-dd HH:mm") UTC</span>
-            </div>
-        </div>
+                <div class="ll-doc-xscroll">
+                    <table class="ll-doc-tbl">
+                        <thead>
+                            <tr class="ll-doc-thead-tr">
+                                <th class="ll-doc-th-idx">#</th>
+                                <th class="ll-doc-th">Account</th>
+                                <th class="ll-doc-th">Description</th>
+                                <th class="ll-doc-th">Dimensions</th>
+                                <th class="ll-doc-th-r">Debit (@Session.Caller?.BaseCurrency)</th>
+                                <th class="ll-doc-th-r">Credit (@Session.Caller?.BaseCurrency)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var ln in _detail.Lines)
+                            {
+                                <tr class="ll-doc-tr">
+                                    <td class="ll-doc-td-muted">@ln.LineNo</td>
+                                    <td class="ll-doc-th">
+                                        @if (ln.AccountType == JournalAccountType.GlAccount)
+                                        {
+                                            <div class="ll-nowrap">
+                                                <a href="@($"/gl/entries?q={ln.AccountCode}")" class="ll-doc-mono-link">@ln.AccountCode</a>
+                                                <span class="ll-doc-acct-lbl">@ln.AccountName</span>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="ll-flex-nowrap6">
+                                                <span class="ll-count-tag st-info ll-tag-xs">@AccountTypeShort(ln.AccountType)</span>
+                                                <a href="@SubledgerHref(ln.AccountType)" class="ll-doc-mono-link">@(ln.SubledgerCode ?? $"#{ln.SubledgerAccountId}")</a>
+                                                <span class="ll-doc-text">@ln.SubledgerName</span>
+                                            </div>
+                                            <div class="ll-sub-meta">
+                                                G/L: <a href="@($"/gl/entries?q={ln.AccountCode}")" class="ll-mono-muted-link">@ln.AccountCode</a> @ln.AccountName
+                                                @if (ln.AccountType == JournalAccountType.FixedAsset && ln.FaPostingType.HasValue)
+                                                {
+                                                    <span> · @ln.FaPostingType</span>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                    <td class="ll-doc-td-text">@ln.Description @if (!string.IsNullOrEmpty(ln.SourceCurrencyCode)) { <span class="ll-doc-muted-67">(@ln.SourceCurrencyCode @ln.SourceAmount?.ToString("N2"))</span> }</td>
+                                    <td class="ll-doc-td-sub">@string.Join(", ", ln.Dimensions.Select(kv => $"{kv.Key}={kv.Value}"))</td>
+                                    <td class="ll-doc-td-num">@(ln.Debit != 0m ? ln.Debit.ToString("N2") : "")</td>
+                                    <td class="ll-doc-td-num">@(ln.Credit != 0m ? ln.Credit.ToString("N2") : "")</td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr class="ll-doc-tfoot-tot" style="border-top:2px solid #1C1917;border-bottom:3px double #1C1917;font-weight:700;background:#FAFAFA">
+                                <td colspan="4" class="ll-doc-tfoot-tot-lbl">TOTAL</td>
+                                <td class="ll-doc-tfoot-tot-num" style="padding:9px 8px;text-align:right;font-variant-numeric:tabular-nums;font-family:var(--ll-font-mono)">@_detail.TotalDebit.ToString("N2")</td>
+                                <td class="ll-doc-tfoot-tot-num">@_detail.TotalCredit.ToString("N2")</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+
+                <div class="ll-doc-foot">
+                    <span>Created by @_detail.CreatedBy · @_detail.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span>
+                    <span>Posted by @_detail.PostedBy · @_detail.PostedAt?.ToString("yyyy-MM-dd HH:mm") UTC</span>
+                </div>
+            </PaperContent>
+        </PostedDocShell>
     }
     else
     {
@@ -166,17 +204,22 @@
                     }
                     else
                     {
-                        <div style="font-size:12px;color:var(--ll-muted)">@L.T("Select an account on a line to inspect its posting rules.")</div>
+                        <div class="ll-doc-muted-var-xs">@L.T("Select a G/L or subledger account on a line to inspect posting rules.")</div>
                     }
                 </CardFactBox>
             </FactBoxes>
         </CardPage>
 
         <div class="ll-count-head">
-            <div class="ll-form-sec" style="margin:0">@L.T("Entry lines ({0})", TypedLines().Count())</div>
+            <div class="ll-form-sec ll-m0">@L.T("Entry lines ({0})", TypedLines().Count())</div>
         </div>
 
         <DocLines TLine="LineVm" Lines="_lines" Columns="LineCols" IsTyped="IsTyped" NewLine="NewLine" Appended="StateHasChanged" />
+
+        @if (_detail != null && _detail.SystemId != Guid.Empty)
+        {
+            <RecordAccessoriesPanel EntityType="VOUCHER" RecordSystemId="@_detail.SystemId" />
+        }
 
         <DocFooter HideNotes="true">
             <dl class="ll-doc-totals">
@@ -207,69 +250,63 @@ else
         </a>
     </ActionBar>
 
-    <DataTable T="JournalVoucher" Items="_filteredVouchers" Columns="ListCols" PageKey="gl-vouchers"
-               Totals="false" Empty="@L.T("No vouchers yet")" Toolbar="ListBar" />
+    <DataTable T="VoucherListRow" Items="_voucherRows" Columns="ListCols" PageKey="gl-vouchers"
+               Totals="false" Empty="@L.T("No vouchers match the current SQL filter")" Toolbar="ListBar" />
 }
-
-<MudDialog Visible="@(_previewResult != null)" VisibleChanged="@(v => { if (!v) _previewResult = null; })"
-           Options="@(new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true })">
-    <TitleContent>
-        <MudText Typo="Typo.h6" Style="font-weight:600">
-            @(_previewIsReverse ? L.T("Trial Reversal Preview (PG SAVEPOINT)") : L.T("Trial Posting Preview (PG SAVEPOINT)"))
-        </MudText>
-    </TitleContent>
-    <DialogContent>
-        @if (_previewResult != null)
-        {
-            <MudText Typo="Typo.body2" Class="mb-3" Style="color:var(--ll-muted)">
-                @L.T("Simulated inside a real PostgreSQL transaction and rolled back to SAVEPOINT. Exact entries to be written:")
-            </MudText>
-            <DataTable T="GlEntry" Items="_previewResult.Entries" Columns="PreviewCols"
-                       ShowToolbar="false" Paging="false" Sortable="false" Filterable="false" Totals="true" />
-        }
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="@(() => _previewResult = null)">@L.T("Cancel")</MudButton>
-        <MudButton Variant="Variant.Filled" Color="@(_previewIsReverse ? Color.Error : Color.Primary)" DropShadow="false" OnClick="ConfirmPreviewAction" Disabled="_busy">
-            @(_previewIsReverse ? L.T("Confirm Reversal") : L.T("Confirm & Post"))
-        </MudButton>
-    </DialogActions>
-</MudDialog>
 
 @code {
     [Parameter] public int? Id { get; set; }
 
     bool IsDetailRoute => Id.HasValue || Nav.Uri.EndsWith("/gl/vouchers/new", StringComparison.OrdinalIgnoreCase);
 
-    List<JournalVoucher> _vouchers = [];
+    sealed record VoucherListRow(int Id, string VoucherNo, DateOnly PostingDate, DateOnly DocumentDate, string SourceCode, string Status, string Description, int? PostedTransactionNo, string CreatedBy);
+    DatasetSchemaInfo? _voucherSchema;
+    List<VoucherListRow> _voucherRows = [];
+    DateOnly? _fromDate, _toDate;
+    List<SqlFilterRule> _sqlRules = [];
+    string? _groupByField;
+    static readonly List<SqlQuickView> VoucherQuickViews =
+    [
+        new("Drafts Only", [new() { Field = "status", Op = "eq", Value = "Draft" }]),
+        new("Posted Only", [new() { Field = "status", Op = "eq", Value = "Posted" }]),
+        new("Reversed Only", [new() { Field = "status", Op = "eq", Value = "Reversed" }]),
+    ];
     List<GlAccount> _postingAccounts = [];
     Dictionary<int, GlAccount> _acctMap = [];
+    List<BankAccount> _banks = [];
+    Dictionary<int, BankAccount> _bankMap = [];
+    List<Customer> _customers = [];
+    Dictionary<int, Customer> _custMap = [];
+    List<Vendor> _vendors = [];
+    Dictionary<int, Vendor> _vendMap = [];
+    List<FixedAsset> _assets = [];
+    Dictionary<int, FixedAsset> _assetMap = [];
     CompanyInfo? _company;
     VoucherDetailView? _detail;
-    PostedBatchResult? _previewResult;
-    bool _previewIsReverse;
     bool _busy;
 
-    DocumentStatus? _statusFilter;
+
 
     int _voucherId, _version;
     string _voucherNo = "", _description = "", _extDocNo = "";
     DateTime? _postingDate = DateTime.Today, _docDate = DateTime.Today;
     List<LineVm> _lines = [new()];
 
-    IEnumerable<JournalVoucher> _filteredVouchers => _vouchers
-        .Where(v => !_statusFilter.HasValue || v.Status == _statusFilter.Value);
+
 
     IEnumerable<LineVm> TypedLines() => _lines.Where(IsTyped);
     decimal DraftDebit => TypedLines().Sum(x => x.Debit ?? 0m);
     decimal DraftCredit => TypedLines().Sum(x => x.Credit ?? 0m);
     decimal DraftDiff => DraftDebit - DraftCredit;
     int? _activeAccountId;
-    GlAccount? ActiveAccount => (_activeAccountId ?? TypedLines().LastOrDefault(l => l.AccountId.HasValue)?.AccountId) is int aid && _acctMap.TryGetValue(aid, out var a) ? a : null;
+    GlAccount? ActiveAccount => (_activeAccountId ?? TypedLines().LastOrDefault(l => l.AccountType == JournalAccountType.GlAccount && l.AccountId.HasValue)?.AccountId) is int aid && _acctMap.TryGetValue(aid, out var a) ? a : null;
 
     sealed class LineVm
     {
+        public JournalAccountType AccountType { get; set; } = JournalAccountType.GlAccount;
         public int? AccountId { get; set; }
+        public int? SubledgerAccountId { get; set; }
+        public FaPostingType FaPostingType { get; set; } = FaPostingType.AcquisitionCost;
         public string Description { get; set; } = "";
         public decimal? Debit { get; set; }
         public decimal? Credit { get; set; }
@@ -277,58 +314,80 @@ else
         public string SourceCurrency { get; set; } = "";
     }
 
-    static bool IsTyped(LineVm l) => l.AccountId.HasValue || l.Debit.HasValue || l.Credit.HasValue
+    static bool IsTyped(LineVm l) => l.AccountId.HasValue || l.SubledgerAccountId.HasValue || l.Debit.HasValue || l.Credit.HasValue
         || !string.IsNullOrWhiteSpace(l.Description) || !string.IsNullOrWhiteSpace(l.DimText) || !string.IsNullOrWhiteSpace(l.SourceCurrency);
 
     static LineVm NewLine(LineVm? _) => new();
 
-    List<DataCol<JournalVoucher>> ListCols => _listCols ??=
-    [
-        DataCol<JournalVoucher>.Text("no", L.T("No."), v => v.VoucherNo, MinWidth: 100, Href: v => $"/gl/vouchers/{v.Id}"),
-        DataCol<JournalVoucher>.Date("date", L.T("Posting Date"), v => v.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 96),
-        DataCol<JournalVoucher>.Text("status", L.T("Status"), v => v.Status.ToString(), MinWidth: 80, Cell: StatusCell),
-        DataCol<JournalVoucher>.Text("desc", L.T("Description"), v => v.Description, MinWidth: 180, MaxWidth: 280),
-        DataCol<JournalVoucher>.Int("lines", L.T("Lines"), v => v.Lines.Count, MinWidth: 64),
-        DataCol<JournalVoucher>.Money("total", L.T("Total Debit"), v => v.Lines.Where(l => l.Amount > 0).Sum(l => l.Amount), MinWidth: 110),
-        DataCol<JournalVoucher>.Text("tx", L.T("Tx #"), v => v.PostedTransactionNo.HasValue ? v.PostedTransactionNo.Value.ToString() : "",
-            MinWidth: 72, Href: v => v.PostedTransactionNo.HasValue ? $"/gl/entries?txNo={v.PostedTransactionNo}" : null),
-    ];
-    List<DataCol<JournalVoucher>>? _listCols;
-
-    List<DataCol<GlEntry>> PreviewCols => _previewCols ??=
-    [
-        DataCol<GlEntry>.Text("acct", L.T("Account"), e => e.AccountCode, MinWidth: 90),
-        DataCol<GlEntry>.Date("date", L.T("Date"), e => e.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 96),
-        DataCol<GlEntry>.Text("desc", L.T("Description"), e => e.Description, MinWidth: 180, MaxWidth: 320),
-        DataCol<GlEntry>.Money("dr", L.T("Debit"), e => e.DebitAmount, BlankZero: true, MinWidth: 110),
-        DataCol<GlEntry>.Money("cr", L.T("Credit"), e => e.CreditAmount, BlankZero: true, MinWidth: 110),
-    ];
-    List<DataCol<GlEntry>>? _previewCols;
-
-    RenderFragment StatusCell(JournalVoucher v) => __builder =>
+    static string AccountTypeLabel(JournalAccountType t) => t switch
     {
-        <span class="ll-count-tag @(v.Status == DocumentStatus.Draft ? "open" : "")">@v.Status</span>
+        JournalAccountType.BankAccount => "Bank Account",
+        JournalAccountType.Customer => "Customer",
+        JournalAccountType.Vendor => "Vendor",
+        JournalAccountType.FixedAsset => "Fixed Asset",
+        _ => "G/L Account"
     };
 
-    List<(string, Action)> ListActive()
+    static string AccountTypeShort(JournalAccountType t) => t switch
     {
-        var l = new List<(string, Action)>();
-        if (_statusFilter.HasValue) l.Add(($"{L.T("Status")}: {_statusFilter}", () => _statusFilter = null));
-        return l;
-    }
+        JournalAccountType.BankAccount => "BANK",
+        JournalAccountType.Customer => "CUST",
+        JournalAccountType.Vendor => "VEND",
+        JournalAccountType.FixedAsset => "FA",
+        _ => "G/L"
+    };
+
+    static string SubledgerHref(JournalAccountType t) => t switch
+    {
+        JournalAccountType.BankAccount => "/finance/bank/entries",
+        JournalAccountType.Customer => "/trade/sales/ledger",
+        JournalAccountType.Vendor => "/trade/purchases/ledger",
+        JournalAccountType.FixedAsset => "/assets/ledger",
+        _ => "/gl/entries"
+    };
+
+    List<DataCol<VoucherListRow>> ListCols => _listCols ??=
+    [
+        DataCol<VoucherListRow>.Text("no", L.T("No."), v => v.VoucherNo, MinWidth: 110, Href: v => $"/gl/vouchers/{v.Id}"),
+        DataCol<VoucherListRow>.Date("date", L.T("Posting Date"), v => v.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 96),
+        DataCol<VoucherListRow>.Text("src", L.T("Source"), v => v.SourceCode, MinWidth: 80),
+        DataCol<VoucherListRow>.Text("status", L.T("Status"), v => v.Status, MinWidth: 80, Cell: StatusCell),
+        DataCol<VoucherListRow>.Text("desc", L.T("Description"), v => v.Description, MinWidth: 180, MaxWidth: 280),
+        DataCol<VoucherListRow>.Text("by", L.T("Created By"), v => v.CreatedBy, MinWidth: 110),
+        DataCol<VoucherListRow>.Text("tx", L.T("Tx #"), v => v.PostedTransactionNo.HasValue ? v.PostedTransactionNo.Value.ToString() : "",
+            MinWidth: 72, Href: v => v.PostedTransactionNo.HasValue ? $"/gl/entries?txNo={v.PostedTransactionNo}" : null),
+    ];
+    List<DataCol<VoucherListRow>>? _listCols;
+
+    RenderFragment StatusCell(VoucherListRow v) => __builder =>
+    {
+        <span class="ll-count-tag @(v.Status switch { "Draft" => "st-draft", "Posted" => "st-posted", "Reversed" => "st-reversed", _ => "st-info" })">@v.Status</span>
+    };
 
     RenderFragment ListBar => __builder =>
     {
-        <FilterButton Active="ListActive()" OnChange="StateHasChanged">
-            <MudSelect T="DocumentStatus?" @bind-Value="_statusFilter" Label="@L.T("Status")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
-                @foreach (var s in Enum.GetValues<DocumentStatus>()) { <MudSelectItem T="DocumentStatus?" Value="@s">@s</MudSelectItem> }
-            </MudSelect>
-        </FilterButton>
+        <SqlFilterPopover Schema="_voucherSchema"
+                          FromDate="_fromDate"
+                          ToDate="_toDate"
+                          AppliedRules="_sqlRules"
+                          GroupByField="@_groupByField"
+                          QuickViews="VoucherQuickViews"
+                          OnApply="OnSqlFilterAppliedAsync" />
     };
+
+    async Task OnSqlFilterAppliedAsync((DateOnly? From, DateOnly? To, List<SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _fromDate = args.From;
+        _toDate = args.To;
+        _sqlRules = args.Rules;
+        _groupByField = args.GroupBy;
+        await LoadListAsync();
+    }
 
     List<DocColumn<LineVm>> LineCols =>
     [
         new() { Header = L.T("#"), HeaderClass = "ll-lc-no", Display = NoCell },
+        new() { Header = L.T("Type"), HeaderClass = "ll-lc-dim", Display = TypeCell, Edit = TypeEdit },
         new() { Header = L.T("Account"), HeaderClass = "ll-lc-acct", Display = AccountCell, Edit = AccountEdit },
         new() { Header = L.T("Description"), Display = DescCell, Edit = DescEdit },
         new() { Header = L.T("Dim"), HeaderClass = "ll-lc-dim", Display = DimCell, Edit = DimEdit },
@@ -338,25 +397,100 @@ else
         new() { HeaderClass = "ll-lc-act", CellClass = "ll-lc-x", Display = ActionCell, Edit = ActionCell },
     ];
 
-    string AccountText(LineVm l) => l.AccountId.HasValue && _acctMap.TryGetValue(l.AccountId.Value, out var a)
-        ? $"{a.Code} · {a.Name}" : "";
+    string AccountText(LineVm l) => l.AccountType switch
+    {
+        JournalAccountType.BankAccount => l.SubledgerAccountId.HasValue && _bankMap.TryGetValue(l.SubledgerAccountId.Value, out var bk) ? $"{bk.Code} · {bk.Name}" : "",
+        JournalAccountType.Customer => l.SubledgerAccountId.HasValue && _custMap.TryGetValue(l.SubledgerAccountId.Value, out var cu) ? $"{cu.CustomerNo} · {cu.Name}" : "",
+        JournalAccountType.Vendor => l.SubledgerAccountId.HasValue && _vendMap.TryGetValue(l.SubledgerAccountId.Value, out var ve) ? $"{ve.VendorNo} · {ve.Name}" : "",
+        JournalAccountType.FixedAsset => l.SubledgerAccountId.HasValue && _assetMap.TryGetValue(l.SubledgerAccountId.Value, out var fa) ? $"{fa.AssetNo} · {fa.Description} ({l.FaPostingType})" : "",
+        _ => l.AccountId.HasValue && _acctMap.TryGetValue(l.AccountId.Value, out var a) ? $"{a.Code} · {a.Name}" : ""
+    };
 
     RenderFragment NoCell(LineVm l) => __builder => { @(_lines.IndexOf(l) + 1) };
 
+    RenderFragment TypeCell(LineVm l) => __builder =>
+    {
+        <span class="ll-count-tag ll-fs11 @(l.AccountType == JournalAccountType.GlAccount ? "st-draft" : "st-info")">@AccountTypeShort(l.AccountType)</span>
+    };
+
+    RenderFragment TypeEdit(LineVm l) => __builder =>
+    {
+        <MudSelect T="JournalAccountType" Value="l.AccountType" ValueChanged="@(t => { l.AccountType = t; l.AccountId = null; l.SubledgerAccountId = null; StateHasChanged(); })"
+                   Dense="true" Variant="Variant.Text" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive">
+            @foreach (var t in Enum.GetValues<JournalAccountType>())
+            {
+                <MudSelectItem T="JournalAccountType" Value="@t">@AccountTypeLabel(t)</MudSelectItem>
+            }
+        </MudSelect>
+    };
+
     RenderFragment AccountCell(LineVm l) => __builder =>
     {
-        <div class="ll-line-cut" title="@AccountText(l)">@(AccountText(l) is { Length: > 0 } t ? t : L.T("Click to select account..."))</div>
+        <div class="ll-line-cut" title="@AccountText(l)">@(AccountText(l) is { Length: > 0 } t ? t : L.T("Click to select {0}...", AccountTypeLabel(l.AccountType)))</div>
     };
 
     RenderFragment AccountEdit(LineVm l) => __builder =>
     {
-        <MudSelect T="int?" Value="l.AccountId" ValueChanged="@(v => { l.AccountId = v; _activeAccountId = v; StateHasChanged(); })"
-                   Placeholder="@L.T("Account")" Clearable="true" Dense="true" Variant="Variant.Text" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive">
-            @foreach (var a in _postingAccounts)
-            {
-                <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem>
-            }
-        </MudSelect>
+        @switch (l.AccountType)
+        {
+            case JournalAccountType.BankAccount:
+                <MudSelect T="int?" Value="l.SubledgerAccountId" ValueChanged="@(v => { l.SubledgerAccountId = v; StateHasChanged(); })"
+                           Placeholder="@L.T("Bank Account")" Clearable="true" Dense="true" Variant="Variant.Text" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive">
+                    @foreach (var b in _banks)
+                    {
+                        <MudSelectItem T="int?" Value="@b.Id">@b.Code · @b.Name</MudSelectItem>
+                    }
+                </MudSelect>
+                break;
+            case JournalAccountType.Customer:
+                <MudSelect T="int?" Value="l.SubledgerAccountId" ValueChanged="@(v => { l.SubledgerAccountId = v; StateHasChanged(); })"
+                           Placeholder="@L.T("Customer")" Clearable="true" Dense="true" Variant="Variant.Text" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive">
+                    @foreach (var c in _customers)
+                    {
+                        <MudSelectItem T="int?" Value="@c.Id">@c.CustomerNo · @c.Name</MudSelectItem>
+                    }
+                </MudSelect>
+                break;
+            case JournalAccountType.Vendor:
+                <MudSelect T="int?" Value="l.SubledgerAccountId" ValueChanged="@(v => { l.SubledgerAccountId = v; StateHasChanged(); })"
+                           Placeholder="@L.T("Vendor")" Clearable="true" Dense="true" Variant="Variant.Text" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive">
+                    @foreach (var v in _vendors)
+                    {
+                        <MudSelectItem T="int?" Value="@v.Id">@v.VendorNo · @v.Name</MudSelectItem>
+                    }
+                </MudSelect>
+                break;
+            case JournalAccountType.FixedAsset:
+                <div class="ll-flex-gap6">
+                    <MudSelect T="int?" Value="l.SubledgerAccountId" ValueChanged="@(v => { l.SubledgerAccountId = v; StateHasChanged(); })"
+                               Placeholder="@L.T("Fixed Asset")" Clearable="true" Dense="true" Variant="Variant.Text" Margin="Margin.Dense" RelativeWidth="DropdownWidth.Adaptive">
+                        @foreach (var f in _assets)
+                        {
+                            <MudSelectItem T="int?" Value="@f.Id">@f.AssetNo · @f.Description</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudSelect T="FaPostingType" Value="l.FaPostingType" ValueChanged="@(pt => { l.FaPostingType = pt; StateHasChanged(); })"
+                               Dense="true" Variant="Variant.Text" Margin="Margin.Dense" Style="max-width:130px" RelativeWidth="DropdownWidth.Adaptive">
+                        <MudSelectItem T="FaPostingType" Value="FaPostingType.AcquisitionCost">Acquisition</MudSelectItem>
+                        <MudSelectItem T="FaPostingType" Value="FaPostingType.Depreciation">Depreciation</MudSelectItem>
+                        <MudSelectItem T="FaPostingType" Value="FaPostingType.WriteDown">Write-Down</MudSelectItem>
+                        <MudSelectItem T="FaPostingType" Value="FaPostingType.Appreciation">Appreciation</MudSelectItem>
+                        <MudSelectItem T="FaPostingType" Value="FaPostingType.Maintenance">Maintenance</MudSelectItem>
+                    </MudSelect>
+                </div>
+                break;
+            default:
+                <SearchSelect TItem="GlAccount"
+                              Inline="true"
+                              Items="_postingAccounts"
+                              Value="@(_postingAccounts.FirstOrDefault(a => a.Id == l.AccountId))"
+                              ValueChanged="@(a => { l.AccountId = a?.Id; _activeAccountId = a?.Id; StateHasChanged(); })"
+                              CodeFunc="@(a => a.Code)"
+                              NameFunc="@(a => a.Name)"
+                              SecondaryFunc="@(a => a.Category.ToString())"
+                              Placeholder="@L.T("Search G/L account...")" />
+                break;
+        }
     };
 
     RenderFragment DescCell(LineVm l) => __builder => { <div class="ll-line-wrap">@l.Description</div> };
@@ -399,7 +533,7 @@ else
         @if (IsTyped(l))
         {
             <span @onclick:stopPropagation="true">
-                <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" OnClick="@(() => RemoveLine(l))" title="@L.T("Remove line")" />
+                <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" tabindex="-1" OnClick="@(() => RemoveLine(l))" title="@L.T("Remove line")" />
             </span>
         }
     };
@@ -413,11 +547,18 @@ else
     protected override async Task OnParametersSetAsync()
     {
         if (Session.Caller == null) return;
-        _previewResult = null;
         if (IsDetailRoute)
         {
             _postingAccounts = await AccountSvc.ListAccountsAsync(Session.Caller, postingOnly: true);
             _acctMap = _postingAccounts.ToDictionary(a => a.Id);
+            _banks = await BankSvc.ListBankAccountsAsync(Session.Caller);
+            _bankMap = _banks.ToDictionary(b => b.Id);
+            _customers = await SalesSvc.ListCustomersAsync(Session.Caller);
+            _custMap = _customers.ToDictionary(c => c.Id);
+            _vendors = await PurchSvc.ListVendorsAsync(Session.Caller);
+            _vendMap = _vendors.ToDictionary(v => v.Id);
+            _assets = await AssetsSvc.ListAssetsAsync(Session.Caller);
+            _assetMap = _assets.ToDictionary(f => f.Id);
             _company = await Foundation.GetCompanyInfoAsync(Session.Caller);
             if (Id.HasValue)
             {
@@ -431,7 +572,10 @@ else
                 _docDate = _detail.DocumentDate.ToDateTime(TimeOnly.MinValue);
                 _lines = _detail.Lines.Select(l => new LineVm
                 {
-                    AccountId = l.AccountId,
+                    AccountType = l.AccountType,
+                    AccountId = l.AccountType == JournalAccountType.GlAccount ? l.AccountId : null,
+                    SubledgerAccountId = l.SubledgerAccountId,
+                    FaPostingType = l.FaPostingType ?? FaPostingType.AcquisitionCost,
                     Description = l.Description,
                     Debit = l.Debit == 0 ? null : l.Debit,
                     Credit = l.Credit == 0 ? null : l.Credit,
@@ -455,7 +599,29 @@ else
     async Task LoadListAsync()
     {
         if (Session.Caller == null) return;
-        _vouchers = await VoucherSvc.ListVouchersAsync(Session.Caller);
+        _voucherSchema ??= DatasetSvc.ListDatasets().FirstOrDefault(d => d.Code == "journal_vouchers");
+        try
+        {
+            var filters = SqlFilterPopover.ToDatasetFilters(_sqlRules, _voucherSchema);
+            var page = await DatasetSvc.QueryDatasetAsync(Session.Caller, "journal_vouchers", new DatasetQuery(
+                FromDate: _fromDate,
+                ToDate: _toDate,
+                Filters: filters.Count > 0 ? filters : null,
+                Page: 1,
+                PageSize: 200));
+            _voucherRows = page.Items.Select(r => new VoucherListRow(
+                r.TryGetValue("id", out var idv) && idv != null ? Convert.ToInt32(idv) : 0,
+                r.TryGetValue("voucher_no", out var vn) && vn != null ? Convert.ToString(vn) ?? "" : "",
+                r.TryGetValue("posting_date", out var pd) && pd is DateOnly d1 ? d1 : (pd is DateTime dt1 ? DateOnly.FromDateTime(dt1) : DateOnly.MinValue),
+                r.TryGetValue("document_date", out var dd) && dd is DateOnly d2 ? d2 : (dd is DateTime dt2 ? DateOnly.FromDateTime(dt2) : DateOnly.MinValue),
+                r.TryGetValue("source_code", out var sc) && sc != null ? Convert.ToString(sc) ?? "" : "",
+                r.TryGetValue("status", out var st) && st != null ? Convert.ToString(st) ?? "" : "",
+                r.TryGetValue("description", out var ds) && ds != null ? Convert.ToString(ds) ?? "" : "",
+                r.TryGetValue("posted_transaction_no", out var tx) && tx != null ? Convert.ToInt32(tx) : null,
+                r.TryGetValue("created_by", out var cb) && cb != null ? Convert.ToString(cb) ?? "" : ""
+            )).ToList();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
     }
 
     SaveVoucherRequest BuildRequest()
@@ -463,15 +629,19 @@ else
         var pDate = DateOnly.FromDateTime(_postingDate ?? DateTime.Today);
         var dDate = DateOnly.FromDateTime(_docDate ?? pDate.ToDateTime(TimeOnly.MinValue));
         var inputs = TypedLines()
-            .Where(l => l.AccountId.HasValue)
+            .Where(l => l.AccountType == JournalAccountType.GlAccount ? l.AccountId.HasValue : l.SubledgerAccountId.HasValue)
             .Select(l => new VoucherLineInput(
-                l.AccountId!.Value,
-                l.Description,
-                (l.Debit ?? 0m) - (l.Credit ?? 0m),
+                AccountId: l.AccountType == JournalAccountType.GlAccount ? l.AccountId!.Value : 0,
+                Description: l.Description,
+                Amount: (l.Debit ?? 0m) - (l.Credit ?? 0m),
                 Correction: false,
                 SourceCurrencyCode: string.IsNullOrWhiteSpace(l.SourceCurrency) ? null : l.SourceCurrency.Trim(),
                 SourceAmount: null,
-                Dimensions: ParseDims(l.DimText))).ToList();
+                Dimensions: ParseDims(l.DimText),
+                AccountType: l.AccountType,
+                SubledgerAccountId: l.AccountType == JournalAccountType.GlAccount ? null : l.SubledgerAccountId,
+                FaBookCode: null,
+                FaPostingType: l.AccountType == JournalAccountType.FixedAsset ? l.FaPostingType : null)).ToList();
         return new SaveVoucherRequest(_voucherNo, pDate, dDate, _description, _extDocNo, "GENJNL", null, inputs, _voucherId > 0 ? _version : null);
     }
 
@@ -530,50 +700,103 @@ else
     async Task OpenPostPreview()
     {
         if (!await SaveDraftInternal() || Session.Caller == null) return;
+        PostedBatchResult preview;
         _busy = true;
         try
         {
-            _previewIsReverse = false;
-            _previewResult = await VoucherSvc.PreviewPostVoucherAsync(Session.Caller, _voucherId);
+            preview = await VoucherSvc.PreviewPostVoucherAsync(Session.Caller, _voucherId);
         }
-        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }
         finally { _busy = false; }
-    }
 
-    async Task OpenReversePreview()
-    {
-        if (Session.Caller == null || _voucherId == 0) return;
-        _busy = true;
-        try
+        var audit = FindEntriesPreviewMapper.FromBatch(
+            preview, _acctMap, Session.Caller.BaseCurrency, "Preview",
+            _voucherNo, DateOnly.FromDateTime(_postingDate ?? DateTime.Today), "GENJNL");
+        var parameters = new DialogParameters<FindEntriesDialog>
         {
-            _previewIsReverse = true;
-            _previewResult = await VoucherSvc.PreviewReverseVoucherAsync(Session.Caller, _voucherId);
-        }
-        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
-        finally { _busy = false; }
-    }
-
-    async Task ConfirmPreviewAction()
-    {
-        if (Session.Caller == null || _voucherId == 0) return;
-        _busy = true;
-        try
+            { x => x.PreviewResult, audit },
+            { x => x.DialogTitle, L.T("Posting Preview") },
+            { x => x.ModeBadgeText, L.T("Preview") },
+            { x => x.ModeBadgeClass, "st-info" },
+            { x => x.ConfirmButtonText, L.T("Confirm & Post") },
+            { x => x.ConfirmDanger, false }
+        };
+        var options = new DialogOptions
         {
-            if (_previewIsReverse)
-            {
-                var res = await VoucherSvc.ReverseVoucherAsync(Session.Caller, _voucherId);
-                Snackbar.Add($"Reversed with Tx #{res.TransactionNo}.", Severity.Success);
-            }
-            else
+            MaxWidth = MaxWidth.ExtraLarge,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true
+        };
+        var dialogRef = await Dialogs.ShowAsync<FindEntriesDialog>(L.T("Posting Preview"), parameters, options);
+        var dialogResult = await dialogRef.Result;
+        if (dialogResult is { Canceled: false })
+        {
+            _busy = true;
+            try
             {
                 var res = await VoucherSvc.PostVoucherAsync(Session.Caller, _voucherId);
                 Snackbar.Add($"Posted Tx #{res.TransactionNo} (Entries {res.FromEntryNo}..{res.ToEntryNo}).", Severity.Success);
+                _detail = await VoucherSvc.GetVoucherAsync(Session.Caller, _voucherId);
+                if (!Id.HasValue) Nav.NavigateTo($"/gl/vouchers/{_voucherId}");
             }
-            _previewResult = null;
-            _detail = await VoucherSvc.GetVoucherAsync(Session.Caller, _voucherId);
-            if (!Id.HasValue) Nav.NavigateTo($"/gl/vouchers/{_voucherId}");
+            catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+            finally { _busy = false; }
         }
-        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task OpenReversePreview(bool negative)
+    {
+        if (Session.Caller == null || _voucherId == 0) return;
+        PostedBatchResult preview;
+        _busy = true;
+        try
+        {
+            preview = await VoucherSvc.PreviewReverseVoucherAsync(Session.Caller, _voucherId, negativeReversal: negative);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); return; }
         finally { _busy = false; }
+
+        var statusLabel = negative ? "Void" : "Reversal";
+        var title = negative
+            ? L.T("Void Preview — Negative Red-Storno")
+            : L.T("Reverse Preview — Opposite-Side Positive");
+        var confirmText = negative ? L.T("Confirm Void") : L.T("Confirm Reversal");
+
+        var audit = FindEntriesPreviewMapper.FromBatch(
+            preview, _acctMap, Session.Caller.BaseCurrency, statusLabel,
+            _voucherNo, DateOnly.FromDateTime(_postingDate ?? DateTime.Today), "GENJNL");
+        var parameters = new DialogParameters<FindEntriesDialog>
+        {
+            { x => x.PreviewResult, audit },
+            { x => x.DialogTitle, title },
+            { x => x.ModeBadgeText, statusLabel },
+            { x => x.ModeBadgeClass, "st-reversed" },
+            { x => x.ConfirmButtonText, confirmText },
+            { x => x.ConfirmDanger, negative }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.ExtraLarge,
+            FullWidth = true,
+            CloseOnEscapeKey = true,
+            BackdropClick = true
+        };
+        var dialogRef = await Dialogs.ShowAsync<FindEntriesDialog>(title, parameters, options);
+        var dialogResult = await dialogRef.Result;
+        if (dialogResult is { Canceled: false })
+        {
+            _busy = true;
+            try
+            {
+                var res = await VoucherSvc.ReverseVoucherAsync(Session.Caller, _voucherId, negativeReversal: negative);
+                var verb = negative ? "Voided" : "Reversed";
+                Snackbar.Add($"{verb} with Tx #{res.TransactionNo}.", Severity.Success);
+                _detail = await VoucherSvc.GetVoucherAsync(Session.Caller, _voucherId);
+                if (!Id.HasValue) Nav.NavigateTo($"/gl/vouchers/{_voucherId}");
+            }
+            catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+            finally { _busy = false; }
+        }
     }
 }

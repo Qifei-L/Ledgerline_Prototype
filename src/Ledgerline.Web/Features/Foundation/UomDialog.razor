@@ -1,0 +1,91 @@
+@inject SessionState Session
+@inject FoundationService FoundationSvc
+@inject ISnackbar Snackbar
+
+<LookupDialogShell Title="@(IsEdit ? L.T("Edit Unit of Measure") : L.T("New Unit of Measure"))"
+                   BadgeText="@(IsEdit ? _code : "UOM")"
+                   Icon="@Icons.Material.Outlined.Straighten"
+                   Saving="@_saving"
+                   OnSave="@(() => SaveAsync(keepOpen: false))"
+                   OnSaveAndNew="@(IsEdit ? default : EventCallback.Factory.Create(this, () => SaveAsync(keepOpen: true)))"
+                   OnCancel="@(() => MudDialog.Cancel())">
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Code") *</span>
+        <input type="text" value="@_code" @oninput="@(e => _code = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               disabled="@IsEdit" placeholder="e.g. PCS, KG, BOX, HR"
+               class="ll-dlg-input mono @(IsEdit ? "readonly" : "")" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Description") *</span>
+        <input type="text" value="@_description" @oninput="@(e => _description = e.Value?.ToString() ?? "")"
+               placeholder="e.g. Pieces"
+               class="ll-dlg-input" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("ISO / UNECE Code")</span>
+        <input type="text" value="@_isoCode" @oninput="@(e => _isoCode = (e.Value?.ToString() ?? "").ToUpperInvariant())"
+               placeholder="e.g. C62, KGM, HUR"
+               class="ll-dlg-input mono" />
+    </div>
+
+    <div class="ll-dlg-row">
+        <span class="ll-dlg-lbl">@L.T("Status")</span>
+        <label class="ll-mc-check">
+            <input type="checkbox" @bind="_active" />
+            <span>@L.T("Active")</span>
+        </label>
+    </div>
+</LookupDialogShell>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public UnitOfMeasure? Existing { get; set; }
+
+    bool IsEdit => Existing != null;
+    bool _saving;
+    string _code = "", _description = "", _isoCode = "";
+    bool _active = true;
+
+    protected override void OnInitialized()
+    {
+        if (Existing != null)
+        {
+            _code = Existing.Code;
+            _description = Existing.Description;
+            _isoCode = Existing.IsoCode;
+            _active = Existing.Active;
+        }
+    }
+
+    async Task SaveAsync(bool keepOpen)
+    {
+        if (Session.Caller == null) return;
+        if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_description))
+        {
+            Snackbar.Add(L.T("Code and Description are required."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await FoundationSvc.UpsertUnitOfMeasureAsync(Session.Caller, new SaveUnitOfMeasureRequest(_code.Trim(), _description.Trim(), _isoCode.Trim(), _active));
+            Snackbar.Add(L.T("Unit of measure {0} saved.", _code.Trim()), Severity.Success);
+            if (keepOpen)
+            {
+                _code = "";
+                _description = "";
+                _isoCode = "";
+                _active = true;
+            }
+            else
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+    }
+}

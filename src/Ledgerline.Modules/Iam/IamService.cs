@@ -18,7 +18,28 @@ public sealed record CreateUserRequest(
     string Email,
     string DisplayName,
     string Password,
-    bool IsOrgAdmin = false);
+    bool IsOrgAdmin = false,
+    string? UserNo = null);
+
+public sealed record UpdateUserRequest(
+    string DisplayName,
+    bool IsOrgAdmin,
+    bool Active);
+
+public sealed record ChangePasswordRequest(
+    string CurrentPassword,
+    string NewPassword);
+
+public sealed record MembershipView(
+    int Id,
+    int UserId,
+    string UserEmail,
+    string UserDisplayName,
+    int BookId,
+    string BookSlug,
+    string BookName,
+    string RoleCode,
+    bool Active);
 
 public sealed class IamService(
     IBookContextFactory factory,
@@ -46,6 +67,43 @@ public sealed class IamService(
         return await db.Users.AnyAsync(ct);
     }
 
+    public async Task<SignedInUser> BootstrapAdminOnlyAsync(
+        string adminEmail,
+        string displayName,
+        string password,
+        CancellationToken ct = default)
+    {
+        await EnsureInitializedAsync(ct);
+        var email = NormalizeEmail(adminEmail);
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 6)
+            throw new ValidationDomainException("Password must be at least 6 characters.");
+
+        await using var db = factory.CreateManagementDb();
+        if (await db.Users.AnyAsync(ct))
+            throw new ConflictDomainException("System is already initialized.");
+
+        var user = new IamUser
+        {
+            UserNo = await AllocateNextUserNoAsync(db, null, ct),
+            Email = email,
+            DisplayName = string.IsNullOrWhiteSpace(displayName) ? email : displayName.Trim(),
+            PasswordHash = hasher.Hash(password),
+            IsOrgAdmin = true,
+            Active = true,
+            PreferredLanguage = "en"
+        };
+        db.Users.Add(user);
+        db.AuthAudits.Add(new AuthAuditEntry
+        {
+            ActorEmail = email,
+            Action = "bootstrap_admin",
+            Detail = $"Initialized admin user {email}"
+        });
+        await db.SaveChangesAsync(ct);
+
+        return await BuildSignedInUserAsync(user.Id, ct);
+    }
+
     public async Task<SignedInUser> BootstrapAsync(
         string adminEmail,
         string displayName,
@@ -66,6 +124,7 @@ public sealed class IamService(
 
         var user = new IamUser
         {
+            UserNo = await AllocateNextUserNoAsync(db, null, ct),
             Email = email,
             DisplayName = string.IsNullOrWhiteSpace(displayName) ? email : displayName.Trim(),
             PasswordHash = hasher.Hash(password),
@@ -155,7 +214,9 @@ public sealed class IamService(
             selected.BaseCurrency,
             user.IsOrgAdmin,
             selected.RoleCode,
-            selected.ReadOnly);
+            selected.ReadOnly,
+            user.UserNo,
+            user.SystemId);
     }
 
     public async Task<CallerContext> ResolveCallerBySlugAsync(int userId, string bookSlug, CancellationToken ct = default)
@@ -194,6 +255,22 @@ public sealed class IamService(
             throw new PermissionDeniedDomainException("Only organization administrators can create accounting books.");
         return await CreateBookInternalAsync(req, actor.UserId, actor.Email, ct);
     }
+    public async Task<IamBook> CreateBookForAdminUserAsync(int userId, CreateBookRequest req, CancellationToken ct = default)
+    {
+        await EnsureInitializedAsync(ct);
+        await using var db = factory.CreateManagementDb();
+        var user = await db.Users.FirstOrDefaultAsync(x => x.Id == userId && x.Active, ct)
+            ?? throw new AuthenticationDomainException("User session is no longer valid.");
+        if (!user.IsOrgAdmin)
+            throw new PermissionDeniedDomainException("Only organization administrators can create accounting books.");
+
+        var book = await CreateBookInternalAsync(req, user.Id, user.Email, ct);
+        user.LastBookId = book.Id;
+        user.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return book;
+    }
+
 
     public async Task<IReadOnlyList<IamBook>> ListAllBooksAsync(CancellationToken ct = default)
     {
@@ -229,6 +306,7 @@ public sealed class IamService(
 
         var user = new IamUser
         {
+            UserNo = await AllocateNextUserNoAsync(db, null, ct),
             Email = email,
             DisplayName = string.IsNullOrWhiteSpace(req.DisplayName) ? email : req.DisplayName.Trim(),
             PasswordHash = hasher.Hash(req.Password),
@@ -271,6 +349,90 @@ public sealed class IamService(
             ActorEmail = actor.Email,
             Action = "grant_membership",
             Detail = $"User #{userId} -> Book #{bookId} as {normRole}"
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<IamUser> UpdateUserAsync(CallerContext actor, int userId, UpdateUserRequest req, CancellationToken ct = default)
+    {
+        if (!actor.IsOrgAdmin)
+            throw new PermissionDeniedDomainException("Only organization administrators can update users.");
+        if (string.IsNullOrWhiteSpace(req.DisplayName))
+            throw new ValidationDomainException("Display name is required.");
+
+        await using var db = factory.CreateManagementDb();
+        var user = await db.Users.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new NotFoundDomainException($"User #{userId} not found.");
+        if (user.Id == actor.UserId && !req.Active)
+            throw new ValidationDomainException("You cannot deactivate your own account.");
+
+        user.DisplayName = req.DisplayName.Trim();
+        user.IsOrgAdmin = req.IsOrgAdmin;
+        user.Active = req.Active;
+        user.UpdatedAt = DateTime.UtcNow;
+        db.AuthAudits.Add(new AuthAuditEntry
+        {
+            UserId = actor.UserId,
+            ActorEmail = actor.Email,
+            Action = "update_user",
+            Detail = $"Updated user #{userId} ({user.Email}, active={req.Active}, orgAdmin={req.IsOrgAdmin})"
+        });
+        await db.SaveChangesAsync(ct);
+        return user;
+    }
+
+    public async Task ChangePasswordAsync(int userId, ChangePasswordRequest req, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(req.NewPassword) || req.NewPassword.Length < 6)
+            throw new ValidationDomainException("New password must be at least 6 characters.");
+
+        await using var db = factory.CreateManagementDb();
+        var user = await db.Users.FirstOrDefaultAsync(x => x.Id == userId && x.Active, ct)
+            ?? throw new AuthenticationDomainException("User session is no longer valid.");
+        if (!hasher.Verify(req.CurrentPassword, user.PasswordHash))
+            throw new AuthenticationDomainException("Current password is incorrect.");
+
+        user.PasswordHash = hasher.Hash(req.NewPassword);
+        user.UpdatedAt = DateTime.UtcNow;
+        db.AuthAudits.Add(new AuthAuditEntry
+        {
+            UserId = user.Id,
+            ActorEmail = user.Email,
+            Action = "change_password",
+            Detail = "Changed password"
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<MembershipView>> ListMembershipsAsync(CallerContext actor, int? bookId = null, CancellationToken ct = default)
+    {
+        if (!actor.IsOrgAdmin)
+            throw new PermissionDeniedDomainException("Only organization administrators can view memberships.");
+        await using var db = factory.CreateManagementDb();
+        var q = db.Memberships.AsNoTracking().AsQueryable();
+        if (bookId.HasValue) q = q.Where(m => m.BookId == bookId.Value);
+        return await q
+            .OrderBy(m => m.BookId).ThenBy(m => m.UserId)
+            .Select(m => new MembershipView(
+                m.Id, m.UserId, m.User.Email, m.User.DisplayName,
+                m.BookId, m.Book.Slug, m.Book.Name, m.Role.Code, m.Active))
+            .ToListAsync(ct);
+    }
+
+    public async Task RevokeMembershipAsync(CallerContext actor, int membershipId, CancellationToken ct = default)
+    {
+        if (!actor.IsOrgAdmin)
+            throw new PermissionDeniedDomainException("Only organization administrators can revoke memberships.");
+        await using var db = factory.CreateManagementDb();
+        var mem = await db.Memberships.FirstOrDefaultAsync(m => m.Id == membershipId, ct)
+            ?? throw new NotFoundDomainException($"Membership #{membershipId} not found.");
+        db.Memberships.Remove(mem);
+        db.AuthAudits.Add(new AuthAuditEntry
+        {
+            UserId = actor.UserId,
+            ActorEmail = actor.Email,
+            Action = "revoke_membership",
+            Detail = $"Revoked membership #{membershipId} (user #{mem.UserId}, book #{mem.BookId})"
         });
         await db.SaveChangesAsync(ct);
     }
@@ -326,24 +488,37 @@ public sealed class IamService(
         });
         await db.SaveChangesAsync(ct);
 
-        await factory.EnsureBookSchemaAsync(schemaName, ct);
-        var seedCtx = new BookSeedContext(
-            slug,
-            schemaName,
-            book.Name,
-            lcy,
-            req.AmountRoundingPrecision,
-            book.CountryCode,
-            req.LocalName.Trim(),
-            req.LocalAddress.Trim(),
-            req.VatTin.Trim(),
-            actorEmail);
-        await factory.WriteBookAsync(schemaName, lockBook: true, async bdb =>
+        try
         {
-            foreach (var seeder in bookSeeders.OrderBy(s => s.Order))
-                await seeder.SeedAsync(bdb, seedCtx, ct);
-            return true;
-        }, ct);
+            await factory.EnsureBookSchemaAsync(schemaName, ct);
+            var seedCtx = new BookSeedContext(
+                slug,
+                schemaName,
+                book.Name,
+                lcy,
+                req.AmountRoundingPrecision,
+                book.CountryCode,
+                req.LocalName.Trim(),
+                req.LocalAddress.Trim(),
+                req.VatTin.Trim(),
+                actorEmail);
+            await factory.WriteBookAsync(schemaName, lockBook: true, async bdb =>
+            {
+                foreach (var seeder in bookSeeders.OrderBy(s => s.Order))
+                    await seeder.SeedAsync(bdb, seedCtx, ct);
+                return true;
+            }, ct);
+        }
+        catch
+        {
+            await using var cleanupDb = factory.CreateManagementDb();
+            var orphanMems = await cleanupDb.Memberships.Where(m => m.BookId == book.Id).ToListAsync(CancellationToken.None);
+            if (orphanMems.Count > 0) cleanupDb.Memberships.RemoveRange(orphanMems);
+            var orphanBook = await cleanupDb.Books.FirstOrDefaultAsync(b => b.Id == book.Id, CancellationToken.None);
+            if (orphanBook != null) cleanupDb.Books.Remove(orphanBook);
+            await cleanupDb.SaveChangesAsync(CancellationToken.None);
+            throw;
+        }
 
         return book;
     }
@@ -353,7 +528,7 @@ public sealed class IamService(
         await using var db = factory.CreateManagementDb();
         var user = await db.Users.AsNoTracking().FirstAsync(x => x.Id == userId, ct);
         var books = await ListUserBooksInternalAsync(db, user, ct);
-        return new SignedInUser(user.Id, user.Email, user.DisplayName, user.IsOrgAdmin, user.PreferredLanguage, user.LastBookId, books);
+        return new SignedInUser(user.Id, user.Email, user.DisplayName, user.IsOrgAdmin, user.PreferredLanguage, user.LastBookId, books, user.UserNo, user.SystemId);
     }
 
     private static async Task<List<UserBookSummary>> ListUserBooksInternalAsync(ManagementDbContext db, IamUser user, CancellationToken ct)
@@ -363,7 +538,7 @@ public sealed class IamService(
             return await db.Books.AsNoTracking()
                 .Where(b => b.Active)
                 .OrderBy(b => b.Id)
-                .Select(b => new UserBookSummary(b.Id, b.Slug, b.SchemaName, b.Name, b.BaseCurrency, b.CountryCode, "ADMIN", false))
+                .Select(b => new UserBookSummary(b.Id, b.Slug, b.SchemaName, b.Name, b.BaseCurrency, b.CountryCode, "ADMIN", false, b.SystemId))
                 .ToListAsync(ct);
         }
 
@@ -378,8 +553,40 @@ public sealed class IamService(
                 m.Book.BaseCurrency,
                 m.Book.CountryCode,
                 m.Role.Code,
-                m.Role.Code == "VIEWER"))
+                m.Role.Code == "VIEWER",
+                m.Book.SystemId))
             .ToListAsync(ct);
+    }
+
+    private static async Task<string> AllocateNextUserNoAsync(ManagementDbContext db, string? requestedUserNo, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(requestedUserNo))
+        {
+            var custom = CodeNormalizer.NormalizeCode(requestedUserNo, "user_no");
+            if (await db.Users.AnyAsync(u => u.UserNo == custom, ct))
+                throw new ConflictDomainException($"User number '{custom}' already exists.");
+            return custom;
+        }
+
+        var existingNos = await db.Users.AsNoTracking().Select(u => u.UserNo).ToListAsync(ct);
+        var maxSeq = 0;
+        foreach (var no in existingNos)
+        {
+            if (no.StartsWith("USR-", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(no.AsSpan(4), out var n)
+                && n > maxSeq)
+            {
+                maxSeq = n;
+            }
+        }
+        var next = maxSeq + 1;
+        while (true)
+        {
+            var candidate = $"USR-{next:D4}";
+            if (!existingNos.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+                return candidate;
+            next++;
+        }
     }
 
     private static string NormalizeEmail(string raw)

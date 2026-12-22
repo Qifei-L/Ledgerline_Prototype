@@ -1,0 +1,116 @@
+@* Shared Searchable Entity Dropdown (SearchSelect<TItem>):
+   Unified BC-style autocomplete picker for both Form Headers (Inline=false) and Dense DocLines cells (Inline=true).
+   Supports multi-token search across Code + Name + Secondary metadata, monospace code badges, wide non-clipping popovers,
+   and instant Tab/Enter selection. *@
+@typeparam TItem
+
+<MudAutocomplete T="TItem"
+                 Value="Value"
+                 ValueChanged="OnValueChanged"
+                 SearchFunc="SearchAsync"
+                 ToStringFunc="FormatDisplay"
+                 Label="@Label"
+                 Placeholder="@Placeholder"
+                 Variant="@(Inline ? Variant.Text : Variant.Outlined)"
+                 Margin="Margin.Dense"
+                 Dense="true"
+                 Clearable="@(!Inline && Clearable)"
+                 Disabled="@Disabled"
+                 ResetValueOnEmptyText="true"
+                 CoerceText="false"
+                 Strict="false"
+                 SelectValueOnTab="true"
+                 DebounceInterval="0"
+                 MaxItems="@MaxItems"
+                 Class="@CssClass"
+                 PopoverClass="@PopoverCss">
+    <ItemTemplate Context="item">
+        @{
+            var codeTxt = CodeFunc?.Invoke(item);
+            var nameTxt = NameFunc?.Invoke(item);
+            var secTxt = SecondaryFunc?.Invoke(item);
+        }
+        <div class="ll-ss-opt">
+            @if (!string.IsNullOrWhiteSpace(codeTxt))
+            {
+                <span class="ll-ss-code">@codeTxt</span>
+            }
+            @if (!string.IsNullOrWhiteSpace(nameTxt))
+            {
+                <span class="ll-ss-name">@nameTxt</span>
+            }
+            @if (!string.IsNullOrWhiteSpace(secTxt))
+            {
+                <span class="ll-ss-sec">@secTxt</span>
+            }
+        </div>
+    </ItemTemplate>
+    <NoItemsTemplate>
+        <div class="ll-ss-empty">@L.T("No matching results")</div>
+    </NoItemsTemplate>
+</MudAutocomplete>
+
+@code {
+    [Parameter] public IEnumerable<TItem>? Items { get; set; }
+    [Parameter] public TItem? Value { get; set; }
+    [Parameter] public EventCallback<TItem?> ValueChanged { get; set; }
+
+    [Parameter] public Func<TItem, string?>? CodeFunc { get; set; }
+    [Parameter] public Func<TItem, string?>? NameFunc { get; set; }
+    [Parameter] public Func<TItem, string?>? SecondaryFunc { get; set; }
+
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public bool Inline { get; set; }
+    [Parameter] public bool Clearable { get; set; } = true;
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public int MaxItems { get; set; } = 50;
+    [Parameter] public string? Class { get; set; }
+
+    string CssClass => $"ll-ss {(Inline ? "ll-ss-inline" : "ll-ss-field")} {Class}".Trim();
+    string PopoverCss => Inline ? "ll-ss-pop ll-ss-pop-wide" : "ll-ss-pop";
+
+    Task OnValueChanged(TItem? val) => ValueChanged.InvokeAsync(val);
+
+    string FormatDisplay(TItem? item)
+    {
+        if (item == null) return "";
+        var codeTxt = CodeFunc?.Invoke(item);
+        var nameTxt = NameFunc?.Invoke(item);
+        if (!string.IsNullOrWhiteSpace(codeTxt) && !string.IsNullOrWhiteSpace(nameTxt))
+            return $"{codeTxt} · {nameTxt}";
+        return codeTxt ?? nameTxt ?? item.ToString() ?? "";
+    }
+
+    Task<IEnumerable<TItem>> SearchAsync(string? query, CancellationToken _)
+    {
+        var source = Items ?? Array.Empty<TItem>();
+        if (string.IsNullOrWhiteSpace(query))
+            return Task.FromResult(source);
+
+        var trimmed = query.Trim();
+        if (Value != null && string.Equals(trimmed, FormatDisplay(Value), StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult(source);
+
+        var tokens = trimmed
+            .Split(new[] { ' ', '·', '—', '|' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Length == 0)
+            return Task.FromResult(source);
+        var filtered = source.Where(item =>
+        {
+            var codeTxt = CodeFunc?.Invoke(item) ?? "";
+            var nameTxt = NameFunc?.Invoke(item) ?? "";
+            var secTxt = SecondaryFunc?.Invoke(item) ?? "";
+            foreach (var t in tokens)
+            {
+                if (!codeTxt.Contains(t, StringComparison.OrdinalIgnoreCase)
+                    && !nameTxt.Contains(t, StringComparison.OrdinalIgnoreCase)
+                    && !secTxt.Contains(t, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+            return true;
+        });
+
+        return Task.FromResult(filtered);
+    }
+}

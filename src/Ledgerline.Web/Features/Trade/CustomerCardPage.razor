@@ -1,0 +1,473 @@
+@page "/trade/sales/customers/new"
+@page "/trade/sales/customers/{Id:int}"
+@inject SessionState Session
+@inject SalesService SalesSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-card-loading">@L.T("Loading customer card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/trade/sales"
+                     StatusLabel="@StatusLabel"
+                     StatusClass="@StatusClass"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="CUSTOMER"
+                     RecordSystemId="@(_customer?.SystemId ?? Guid.Empty)"
+                     CreatedBy="@_customer?.CreatedBy"
+                     CreatedAt="@_customer?.CreatedAt"
+                     UpdatedAt="@_customer?.UpdatedAt"
+                     Version="@(_customer?.Version ?? 0)"
+                     OnStartEdit="StartEdit"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ExtraActions>
+            @if (!IsNew && _customer != null)
+            {
+                <a href="@($"/trade/sales/documents/new?type=Invoice&customerId={_customer.Id}")" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("New Invoice")</span>
+                </a>
+                <a href="/trade/sales/ledger" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.AccountBalanceWallet" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Ledger Entries")</span>
+                </a>
+                <a href="/sales/invoices" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.Description" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Invoices")</span>
+                </a>
+                <span class="ll-cmd-sep" aria-hidden="true"></span>
+                <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+                    <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Refresh")</span>
+                </button>
+            }
+        </ExtraActions>
+
+        <ChildContent>
+            @* FastTab 1: General *@
+            <FastTab Title="@L.T("General")" Expanded="true" Summary="@GeneralSummary">
+                @RenderField(L.T("Customer No."), _fNo, v => _fNo = v, mono: true, readOnlyOnEdit: !IsNew, placeholder: L.T("Auto-assigned if blank"))
+                @RenderField(L.T("Name"), _fName, v => _fName = v, required: true)
+                @RenderField(L.T("Local Name"), _fLocalName, v => _fLocalName = v)
+                @RenderField(L.T("Name 2"), _fName2, v => _fName2 = v)
+                @RenderSelectField(L.T("Customer Kind"), _fKind, v => _fKind = v, KindOptions)
+                @RenderField(L.T("Salesperson Code"), _fSalesperson, v => _fSalesperson = v, mono: true)
+                @RenderBoolField(L.T("Blocked"), _fBlocked, v => _fBlocked = v, trueText: L.T("Blocked (posting disabled)"), falseText: L.T("Not blocked"))
+            </FastTab>
+
+            @* FastTab 2: Address & Contact *@
+            <FastTab Title="@L.T("Address & Contact")" Expanded="true" Summary="@ContactSummary">
+                @RenderField(L.T("Contact Person"), _fContact, v => _fContact = v)
+                @RenderField(L.T("Email"), _fEmail, v => _fEmail = v, mono: true)
+                @RenderField(L.T("Phone No."), _fPhone, v => _fPhone = v, mono: true)
+                @RenderField(L.T("Mobile Phone No."), _fMobile, v => _fMobile = v, mono: true)
+                @RenderField(L.T("Address"), _fAddress, v => _fAddress = v)
+                @RenderField(L.T("Address Line 2"), _fAddress2, v => _fAddress2 = v)
+                @RenderField(L.T("Local Address"), _fLocalAddress, v => _fLocalAddress = v)
+                @RenderField(L.T("City"), _fCity, v => _fCity = v)
+                @RenderField(L.T("Country / Region"), _fCountry, v => _fCountry = v, mono: true)
+                @RenderField(L.T("Postal Code"), _fPostal, v => _fPostal = v, mono: true)
+                @RenderField(L.T("Home Page"), _fHomePage, v => _fHomePage = v, mono: true)
+            </FastTab>
+
+            @* FastTab 3: Invoicing & Tax *@
+            <FastTab Title="@L.T("Invoicing & Tax")" Expanded="true" Summary="@InvoicingSummary">
+                @RenderSelectField(L.T("Customer Posting Group"), _fPostingGroup, v => _fPostingGroup = v, PostingGroupOptions, mono: true)
+                @RenderField(L.T("VAT Bus. Posting Group"), _fVatBusGroup, v => _fVatBusGroup = v, mono: true)
+                @RenderField(L.T("Tax Registration No. (TIN)"), _fTaxId, v => _fTaxId = v, mono: true)
+                @RenderField(L.T("Tax Branch Code"), _fTaxBranch, v => _fTaxBranch = v, mono: true)
+                @RenderField(L.T("Currency Code"), _fCurrency, v => _fCurrency = v, mono: true, placeholder: "USD")
+                @RenderBoolField(L.T("Prices Including VAT"), _fPricesInclVat, v => _fPricesInclVat = v, trueText: L.T("Yes"), falseText: L.T("No"))
+                @RenderField(L.T("Customer Price Group"), _fPriceGroup, v => _fPriceGroup = v, mono: true)
+                @RenderField(L.T("Customer Discount Group"), _fDiscGroup, v => _fDiscGroup = v, mono: true)
+            </FastTab>
+
+            @* FastTab 4: Payments & Credit *@
+            <FastTab Title="@L.T("Payments & Credit")" Expanded="false" Summary="@PaymentsSummary">
+                @RenderIntField(L.T("Payment Terms (Days)"), _fTermsDays, v => _fTermsDays = v)
+                @RenderDecimalField(L.T("Credit Limit"), _fCreditLimit, v => _fCreditLimit = v)
+                @RenderField(L.T("Default Payment Method"), _fPayMethod, v => _fPayMethod = v, mono: true)
+                @RenderSelectField(L.T("Application Method"), _fAppMethod, v => _fAppMethod = v, AppMethodOptions)
+                @RenderField(L.T("Reminder Terms Code"), _fReminderTerms, v => _fReminderTerms = v, mono: true)
+                @RenderField(L.T("Finance Charge Terms"), _fFinChargeTerms, v => _fFinChargeTerms = v, mono: true)
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            @* KPI Statistics Tile *@
+            <section class="ll-fb ll-fb-card">
+                <div class="ll-fb-sec-title">
+                    @L.T("Customer Statistics")
+                </div>
+
+                <div class="ll-fb-bal-wrap">
+                    <div class="ll-fb-bal-lbl">@L.T("Balance (LCY)")</div>
+                    <a href="/trade/sales/ledger" class="ll-fb-bal-val">
+                        @_balance.ToString("N2")
+                    </a>
+                </div>
+
+                <div class="ll-fb-kv-grid">
+                    <span class="ll-fb-lbl">@L.T("Overdue Amount")</span>
+                    <span class="@(_overdue > 0m ? "ll-fb-mono-danger" : "ll-fb-mono")">@_overdue.ToString("N2")</span>
+
+                    <span class="ll-fb-lbl">@L.T("Credit Limit")</span>
+                    <span class="ll-fb-mono">@(_fCreditLimit > 0m ? _fCreditLimit.ToString("N2") : L.T("Unlimited"))</span>
+
+                    <span class="ll-fb-lbl">@L.T("Total Sales (Invoiced)")</span>
+                    <span class="ll-fb-mono">@_totalSales.ToString("N2")</span>
+
+                    <span class="ll-fb-lbl">@L.T("Open Ledger Entries")</span>
+                    <a href="/trade/sales/ledger" class="ll-fb-mono-link">@_openEntryCount</a>
+
+                    <span class="ll-fb-lbl">@L.T("Posted Invoices")</span>
+                    <a href="/sales/invoices" class="ll-fb-mono-link">@_postedInvCount</a>
+
+                    <span class="ll-fb-lbl">@L.T("Draft Documents")</span>
+                    <a href="/sales/invoices" class="ll-fb-mono-darklink">@_draftDocCount</a>
+                </div>
+            </section>
+
+            @* Recent Ledger Entries Mini-Tile *@
+            @if (_recentEntries.Count > 0)
+            {
+                <section class="ll-fb ll-fb-card">
+                    <div class="ll-fb-sec-hdr">
+                        <span class="ll-fb-sec-hdr-title">
+                            @L.T("Recent Entries")
+                        </span>
+                        <a href="/trade/sales/ledger" class="ll-fb-viewall">@L.T("View all →")</a>
+                    </div>
+                    <div class="ll-fb-recent-list">
+                        @foreach (var e in _recentEntries)
+                        {
+                            <div class="ll-fb-recent-row">
+                                <div>
+                                    <div class="ll-fb-mono">@e.DocumentNo</div>
+                                    <div class="ll-fb-lbl">@e.PostingDate.ToString("yyyy-MM-dd") · @e.DocumentType</div>
+                                </div>
+                                <div class="ll-fb-recent-right">
+                                    <div class="ll-fb-mono">@e.Amount.ToString("N2")</div>
+                                    <div class="@(e.Open ? "ll-fb-st-open" : "ll-fb-st-closed")">@(e.Open ? L.T("Open") : L.T("Closed"))</div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </section>
+            }
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    bool IsNew => !Id.HasValue;
+    bool CanEdit => !(Session.Caller?.ReadOnly ?? true);
+
+    bool _loading = true;
+    bool _editing;
+    bool _saving;
+
+    Customer? _customer;
+    List<CustomerPostingGroup> _postingGroups = [];
+    List<CustLedgerEntry> _recentEntries = [];
+
+    decimal _balance, _overdue, _totalSales;
+    int _openEntryCount, _postedInvCount, _draftDocCount;
+
+    // Editable fields
+    string _fNo = "", _fName = "", _fName2 = "", _fLocalName = "", _fKind = "Company";
+    string _fSalesperson = "", _fContact = "", _fEmail = "", _fPhone = "", _fMobile = "";
+    string _fAddress = "", _fAddress2 = "", _fLocalAddress = "", _fCity = "", _fCountry = "", _fPostal = "", _fHomePage = "";
+    string _fPostingGroup = "DOMESTIC", _fVatBusGroup = "DOMESTIC", _fTaxId = "", _fTaxBranch = "", _fCurrency = "USD";
+    string _fPriceGroup = "", _fDiscGroup = "", _fPayMethod = "", _fAppMethod = "Manual", _fReminderTerms = "", _fFinChargeTerms = "";
+    int _fTermsDays = 30;
+    decimal _fCreditLimit;
+    bool _fBlocked, _fPricesInclVat;
+
+    static readonly string[] KindOptions = ["Company", "Person", "Government"];
+    static readonly string[] AppMethodOptions = ["Manual", "Apply to Oldest"];
+    IEnumerable<string> PostingGroupOptions => _postingGroups.Count > 0
+        ? _postingGroups.Select(g => g.Code)
+        : ["DOMESTIC", "EXPORT"];
+
+    string PageTitleText => IsNew
+        ? L.T("New Customer")
+        : $"{_customer?.CustomerNo} · {_customer?.Name}";
+
+    string StatusLabel => IsNew
+        ? L.T("New")
+        : (_fBlocked ? L.T("Blocked") : L.T("Active"));
+
+    string StatusClass => IsNew
+        ? "st-info"
+        : (_fBlocked ? "st-reversed" : "st-posted");
+
+    string GeneralSummary => $"{_fNo} · {_fKind} · {StatusLabel}";
+    string ContactSummary => string.Join(" · ", new[] { _fContact, _fEmail, _fPhone }.Where(x => !string.IsNullOrWhiteSpace(x)));
+    string InvoicingSummary => $"{_fPostingGroup} · {_fVatBusGroup} · {(_fCurrency == "" ? "LCY" : _fCurrency)}";
+    string PaymentsSummary => $"{_fTermsDays}d · {(_fCreditLimit > 0 ? $"Limit {_fCreditLimit:N0}" : L.T("No Limit"))}";
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller is null) return;
+        _loading = true;
+        try
+        {
+            _postingGroups = await SalesSvc.ListPostingGroupsAsync(Session.Caller);
+            if (IsNew)
+            {
+                _customer = null;
+                _editing = true;
+                _fPostingGroup = _postingGroups.FirstOrDefault()?.Code ?? "DOMESTIC";
+                return;
+            }
+
+            _customer = await SalesSvc.GetCustomerAsync(Session.Caller, Id!.Value);
+            PopulateFieldsFromCustomer(_customer);
+            _editing = false;
+
+            var entries = await SalesSvc.ListCustomerEntriesAsync(Session.Caller, _customer.Id);
+            var docs = await SalesSvc.ListDocumentsAsync(Session.Caller, _customer.Id);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+            _balance = entries.Where(e => !e.Reversed).Sum(e => e.RemainingAmount);
+            _overdue = entries.Where(e => !e.Reversed && e.Open && e.DueDate.HasValue && e.DueDate.Value < today).Sum(e => e.RemainingAmount);
+            _totalSales = entries.Where(e => !e.Reversed && e.DocumentType == CustLedgerDocType.Invoice).Sum(e => e.Amount);
+            _openEntryCount = entries.Count(e => !e.Reversed && e.Open);
+            _postedInvCount = docs.Count(d => d.DocumentType == SalesDocType.Invoice && d.Status == SalesDocStatus.Posted);
+            _draftDocCount = docs.Count(d => d.Status == SalesDocStatus.Draft);
+            _recentEntries = entries.OrderByDescending(e => e.EntryNo).Take(5).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    void PopulateFieldsFromCustomer(Customer c)
+    {
+        _fNo = c.CustomerNo;
+        _fName = c.Name;
+        _fName2 = c.Name2;
+        _fLocalName = c.LocalName;
+        _fKind = string.IsNullOrWhiteSpace(c.Kind) ? "Company" : c.Kind;
+        _fSalesperson = c.SalespersonCode;
+        _fBlocked = c.Blocked;
+
+        _fContact = c.Contact;
+        _fEmail = c.Email;
+        _fPhone = c.Phone;
+        _fMobile = c.MobilePhoneNo;
+        _fAddress = c.Address;
+        _fAddress2 = c.AddressLine2;
+        _fLocalAddress = c.LocalAddress;
+        _fCity = c.City;
+        _fCountry = c.CountryCode;
+        _fPostal = c.PostalCode;
+        _fHomePage = c.HomePage;
+
+        _fPostingGroup = c.PostingGroupCode;
+        _fVatBusGroup = c.VatBusGroupCode;
+        _fTaxId = c.TaxId;
+        _fTaxBranch = c.TaxBranchCode;
+        _fCurrency = c.CurrencyCode;
+        _fPricesInclVat = c.PricesIncludingVat;
+        _fPriceGroup = c.CustomerPriceGroupCode;
+        _fDiscGroup = c.CustomerDiscountGroupCode;
+
+        _fTermsDays = c.PaymentTermsDays;
+        _fCreditLimit = c.CreditLimit;
+        _fPayMethod = c.DefaultPaymentMethodCode;
+        _fAppMethod = string.IsNullOrWhiteSpace(c.ApplicationMethod) ? "Manual" : c.ApplicationMethod;
+        _fReminderTerms = c.ReminderTermsCode;
+        _fFinChargeTerms = c.FinanceChargeTermsCode;
+    }
+
+    void StartEdit() => _editing = true;
+
+    void CancelEdit()
+    {
+        if (_customer != null) PopulateFieldsFromCustomer(_customer);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller is null) return;
+        if (string.IsNullOrWhiteSpace(_fName))
+        {
+            Snackbar.Add(L.T("Customer Name is required."), Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var saved = await SalesSvc.UpsertCustomerAsync(Session.Caller, new UpsertCustomerRequest(
+                Name: _fName.Trim(),
+                PostingGroupCode: _fPostingGroup.Trim(),
+                CustomerNo: string.IsNullOrWhiteSpace(_fNo) ? null : _fNo.Trim(),
+                VatBusGroupCode: _fVatBusGroup.Trim(),
+                CurrencyCode: _fCurrency.Trim(),
+                TaxId: _fTaxId.Trim(),
+                Email: _fEmail.Trim(),
+                Phone: _fPhone.Trim(),
+                Address: _fAddress.Trim(),
+                PaymentTermsDays: _fTermsDays,
+                CreditLimit: _fCreditLimit,
+                Blocked: _fBlocked,
+                Name2: _fName2.Trim(),
+                LocalName: _fLocalName.Trim(),
+                LocalAddress: _fLocalAddress.Trim(),
+                Kind: _fKind,
+                Contact: _fContact.Trim(),
+                MobilePhoneNo: _fMobile.Trim(),
+                HomePage: _fHomePage.Trim(),
+                TaxBranchCode: _fTaxBranch.Trim(),
+                AddressLine2: _fAddress2.Trim(),
+                City: _fCity.Trim(),
+                CountryCode: _fCountry.Trim(),
+                PostalCode: _fPostal.Trim(),
+                DefaultPaymentMethodCode: _fPayMethod.Trim(),
+                SalespersonCode: _fSalesperson.Trim(),
+                PricesIncludingVat: _fPricesInclVat,
+                ApplicationMethod: _fAppMethod,
+                ReminderTermsCode: _fReminderTerms.Trim(),
+                FinanceChargeTermsCode: _fFinChargeTerms.Trim(),
+                CustomerPriceGroupCode: _fPriceGroup.Trim(),
+                CustomerDiscountGroupCode: _fDiscGroup.Trim()));
+
+            Snackbar.Add(L.T("Customer {0} saved.", saved.CustomerNo), Severity.Success);
+            if (IsNew)
+            {
+                Nav.NavigateTo($"/trade/sales/customers/{saved.Id}", replace: true);
+            }
+            else
+            {
+                _customer = saved;
+                PopulateFieldsFromCustomer(saved);
+                _editing = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    // ---- Uniform Read-Only / Edit Field Renderers (Zero layout jump) ----
+
+    RenderFragment RenderField(string label, string value, Action<string> setter, bool mono = false, bool required = false, bool readOnlyOnEdit = false, string? placeholder = null) => __builder =>
+    {
+        <div class="ll-cf-row">
+            <span class="ll-cf-lbl">@label@(required ? " *" : "")</span>
+            @if (_editing && !readOnlyOnEdit)
+            {
+                <input type="text" value="@value" @oninput="@(e => setter(e.Value?.ToString() ?? ""))"
+                       placeholder="@placeholder"
+                       class="ll-cf-input @(mono ? "mono" : "")" />
+            }
+            else
+            {
+                <span class="ll-cf-val @(string.IsNullOrWhiteSpace(value) ? "muted" : "") @(mono && !string.IsNullOrWhiteSpace(value) ? "mono" : "")">
+                    @(string.IsNullOrWhiteSpace(value) ? "—" : value)
+                </span>
+            }
+        </div>
+    };
+
+    RenderFragment RenderSelectField(string label, string value, Action<string> setter, IEnumerable<string> options, bool mono = false) => __builder =>
+    {
+        <div class="ll-cf-row">
+            <span class="ll-cf-lbl">@label</span>
+            @if (_editing)
+            {
+                <select value="@value" @onchange="@(e => setter(e.Value?.ToString() ?? ""))"
+                        class="ll-cf-select @(mono ? "mono" : "")">
+                    @foreach (var opt in options)
+                    {
+                        <option value="@opt">@opt</option>
+                    }
+                </select>
+            }
+            else
+            {
+                <span class="ll-cf-val @(mono ? "mono" : "")">
+                    @(string.IsNullOrWhiteSpace(value) ? "—" : value)
+                </span>
+            }
+        </div>
+    };
+
+    RenderFragment RenderIntField(string label, int value, Action<int> setter) => __builder =>
+    {
+        <div class="ll-cf-row">
+            <span class="ll-cf-lbl">@label</span>
+            @if (_editing)
+            {
+                <input type="number" value="@value" @oninput="@(e => { if (int.TryParse(e.Value?.ToString(), out var n)) setter(n); })"
+                       class="ll-cf-input mono" />
+            }
+            else
+            {
+                <span class="ll-cf-val mono">@value</span>
+            }
+        </div>
+    };
+
+    RenderFragment RenderDecimalField(string label, decimal value, Action<decimal> setter) => __builder =>
+    {
+        <div class="ll-cf-row">
+            <span class="ll-cf-lbl">@label</span>
+            @if (_editing)
+            {
+                <input type="number" step="0.01" value="@value" @oninput="@(e => { if (decimal.TryParse(e.Value?.ToString(), out var d)) setter(d); })"
+                       class="ll-cf-input mono" />
+            }
+            else
+            {
+                <span class="ll-cf-val mono">@value.ToString("N2")</span>
+            }
+        </div>
+    };
+
+    RenderFragment RenderBoolField(string label, bool value, Action<bool> setter, string trueText, string falseText) => __builder =>
+    {
+        <div class="ll-cf-row">
+            <span class="ll-cf-lbl">@label</span>
+            @if (_editing)
+            {
+                <label class="ll-cf-chk-lbl">
+                    <input type="checkbox" checked="@value" @onchange="@(e => setter(e.Value is bool b && b))" class="ll-cf-chk" />
+                    <span>@(value ? trueText : falseText)</span>
+                </label>
+            }
+            else
+            {
+                <span class="ll-count-tag ll-fit-tag @(value ? "st-reversed" : "st-posted")">@(value ? trueText : falseText)</span>
+            }
+        </div>
+    };
+}

@@ -11,7 +11,9 @@ public sealed record CallerContext(
     string BaseCurrency,
     bool IsOrgAdmin,
     string RoleCode,
-    bool ReadOnly);
+    bool ReadOnly,
+    string UserNo = "",
+    Guid UserSystemId = default);
 
 public sealed record UserBookSummary(
     int BookId,
@@ -21,7 +23,8 @@ public sealed record UserBookSummary(
     string BaseCurrency,
     string CountryCode,
     string RoleCode,
-    bool ReadOnly);
+    bool ReadOnly,
+    Guid BookSystemId = default);
 
 public sealed record SignedInUser(
     int UserId,
@@ -30,4 +33,6 @@ public sealed record SignedInUser(
     bool IsOrgAdmin,
     string PreferredLanguage,
     int? LastBookId,
-    IReadOnlyList<UserBookSummary> Books);
+    IReadOnlyList<UserBookSummary> Books,
+    string UserNo = "",
+    Guid UserSystemId = default);

@@ -1,0 +1,83 @@
+@page "/supply/mfg/production-orders/{Id:int}"
+@inject SessionState Session
+@inject MfgService MfgSvc
+@inject ISnackbar Snackbar
+
+<PageTitle>@(_doc?.OrderNo ?? L.T("Production Order"))</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading production order…")</div>
+}
+else if (_doc == null)
+{
+    <div class="ll-mc-loading">@L.T("Production order not found.")</div>
+}
+else
+{
+    <PostedDocShell HeaderTitle="@($"{L.T("Production Order")} · {_doc.OrderNo}")"
+                    BackHref="/supply/mfg"
+                    StatusText="@_doc.Status.ToString()"
+                    LineCount="4"
+                    TotalDisplay="@TotalActualCost.ToString("N2")"
+                    LedgerHref="/supply/inventory/ledger"
+                    LedgerLabel="@L.T("Item Ledger →")"
+                    EntityType="PRODUCTION_ORDER"
+                    RecordSystemId="@_doc.SystemId">
+        <PaperContent>
+            <div class="ll-paper-hdr">
+                <div>
+                    <div class="ll-paper-title">@L.T("PRODUCTION ORDER COST SHEET")</div>
+                    <span class="ll-count-tag st-posted">@L.T("Posted")</span>
+                    <div class="ll-paper-sub mono">@_doc.OrderNo</div>
+                </div>
+                <div class="ll-paper-meta">
+                    <div><span>@L.T("Transaction #"):</span> <a href="/gl/entries?txNo=@_doc.Id" class="mono">#@_doc.Id</a></div>
+                    <div><span>@L.T("Due Date"):</span> <strong class="mono">@_doc.DueDate.ToString("yyyy-MM-dd")</strong></div>
+                    <div><span>@L.T("Qty Ordered / Completed"):</span> <strong class="mono">@_doc.Quantity.ToString("N2") / @_doc.QtyCompleted.ToString("N2")</strong></div>
+                    <div><span>@L.T("Location"):</span> <strong class="mono">@_doc.LocationCode</strong></div>
+                </div>
+            </div>
+            <table class="ll-tbl">
+                <thead>
+                    <tr>
+                        <th>@L.T("Cost Component")</th>
+                        <th class="num">@L.T("Amount")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td>@L.T("Actual Material Cost")</td><td class="num mono">@_doc.ActualMaterialCost.ToString("N2")</td></tr>
+                    <tr><td>@L.T("Actual Capacity / Overhead Cost")</td><td class="num mono">@_doc.ActualCapacityCost.ToString("N2")</td></tr>
+                    <tr><td>@L.T("Subcontracting Cost")</td><td class="num mono">@_doc.SubcontractCost.ToString("N2")</td></tr>
+                    <tr><td>@L.T("Total Variance")</td><td class="num mono">@_doc.TotalVariance.ToString("N2")</td></tr>
+                </tbody>
+                <tfoot>
+                    <tr style="border-top:2px solid #212121;border-bottom:3px double #212121;font-weight:700">
+                        <td>@L.T("Total Production Cost")</td>
+                        <td class="num" style="font-variant-numeric:tabular-nums;font-family:var(--ll-font-mono)">@TotalActualCost.ToString("N2")</td>
+                    </tr>
+                </tfoot>
+            </table>
+            <div class="ll-paper-foot">
+                <span>@L.T("Created by"): @_doc.CreatedBy</span>
+                <span>@L.T("Posted by"): @_doc.CreatedBy</span>
+            </div>
+        </PaperContent>
+    </PostedDocShell>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    bool _loading = true;
+    ProductionOrder? _doc;
+    decimal TotalActualCost => _doc == null ? 0m : _doc.ActualMaterialCost + _doc.ActualCapacityCost + _doc.SubcontractCost;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try { _doc = await MfgSvc.GetProductionOrderAsync(Session.Caller, Id); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+}

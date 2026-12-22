@@ -1,8 +1,11 @@
 @page "/gl/setup"
 @inject SessionState Session
 @inject FoundationService Foundation
+@inject TradeSetupService TradeSvc
 @inject GlSetupService GlSetupSvc
 @inject GlAccountService AccountSvc
+@inject RustSetupParityService RustSetup
+@inject PostingGroupBootstrapService PgBootstrap
 @inject ISnackbar Snackbar
 
 <PageTitle>@L.T("General Ledger & Company Setup")</PageTitle>
@@ -21,6 +24,39 @@
     </a>
 </ActionBar>
 
+@if (_pgReadiness != null)
+{
+    @if (_pgReadiness.MissingItems.Count > 0)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined" Class="mb-3" Style="background:#FFFBEB">
+            <div class="ll-flex-between-wrap">
+                <span><strong>@L.T("Posting Groups Incomplete:")</strong> @string.Join(" · ", _pgReadiness.MissingItems)</span>
+                <div class="ll-flex-row-wrap">
+                    @if (!_pgReadiness.HasCoa)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SeedStandardCoaAndRefreshAsync">
+                            @L.T("1. Seed Standard COA")
+                        </MudButton>
+                    }
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" Disabled="@(!_pgReadiness.HasCoa)" OnClick="BootstrapPostingGroupsAsync">
+                        @(_pgReadiness.HasCoa ? L.T("Initialize Default Posting Groups") : L.T("2. Initialize Default Posting Groups"))
+                    </MudButton>
+                </div>
+            </div>
+        </MudAlert>
+    }
+    else
+    {
+        <div class="mb-3 px-3 py-2 ll-ready-banner">
+            <span>
+                <strong class="ll-ready-strong">@L.T("Posting Groups Ready:")</strong>
+                Bank (@_pgReadiness.BankPostingGroupCount) · Customer (@_pgReadiness.CustomerPostingGroupCount) · Vendor (@_pgReadiness.VendorPostingGroupCount) · Inventory (@_pgReadiness.InventoryPostingGroupCount, Matrix @_pgReadiness.InventoryPostingSetupCount@(_pgReadiness.HasWildcardInventorySetup ? ", Wildcard *" : ""))
+            </span>
+            <MudButton Variant="Variant.Text" Color="Color.Success" Size="Size.Small" OnClick="BootstrapPostingGroupsAsync">@L.T("Ensure Defaults")</MudButton>
+        </div>
+    }
+}
+
 <MudTabs Elevation="0" Rounded="true" TabPanelsClass="pa-4" Style="background:#FFFFFF;border:1px solid #E7E5E4;border-radius:10px">
     <MudTabPanel Text="@L.T("Company Information")">
         <MudGrid Spacing="2">
@@ -33,6 +69,12 @@
             <MudItem xs="12" md="4"><MudTextField @bind-Value="_coTin" Label="@L.T("VAT TIN")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
             <MudItem xs="12" md="4"><MudTextField @bind-Value="_coPhone" Label="@L.T("Phone")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
             <MudItem xs="12" md="4"><MudTextField @bind-Value="_coEmail" Label="@L.T("Email")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_coRegNo" Label="@L.T("Registration No.")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_coWebsite" Label="@L.T("Website / Home Page")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4"><MudNumericField T="int" @bind-Value="_coFyMonth" Min="1" Max="12" Label="@L.T("Fiscal Year Start Month")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_coBankName" Label="@L.T("Bank Name")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_coBankAcct" Label="@L.T("Bank Account No.")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_coSwift" Label="@L.T("SWIFT / BIC")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
             <MudItem xs="12" md="4" Style="display:flex;align-items:center">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveCompany">@L.T("Save Company Info")</MudButton>
             </MudItem>
@@ -40,30 +82,74 @@
     </MudTabPanel>
 
     <MudTabPanel Text="@L.T("G/L Setup")">
-        <MudGrid Spacing="2">
-            <MudItem xs="12" md="3"><MudTextField @bind-Value="_lcy" Label="@L.T("Base Currency (LCY)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
-            <MudItem xs="12" md="3"><MudNumericField T="decimal" @bind-Value="_lcyStep" Label="@L.T("Rounding Step")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
-            <MudItem xs="12" md="3"><MudTextField @bind-Value="_acy" Label="@L.T("Parallel Currency (Optional)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
-            <MudItem xs="12" md="3"><MudTextField @bind-Value="_defaultSeries" Label="@L.T("Default Voucher No. Series")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
-            <MudItem xs="12" md="3"><DateField Value="_allowFrom" ValueChanged="@(d => _allowFrom = d)" Label="@L.T("Allow Posting From")" Width="100%" /></MudItem>
-            <MudItem xs="12" md="3"><DateField Value="_allowTo" ValueChanged="@(d => _allowTo = d)" Label="@L.T("Allow Posting To")" Width="100%" /></MudItem>
-            <MudItem xs="12" md="3"><DateField Value="_lockDate" ValueChanged="@(d => _lockDate = d)" Label="@L.T("Lock Date (<= Blocked)")" Width="100%" /></MudItem>
-            <MudItem xs="12" md="3">
-                <MudSelect T="int?" @bind-Value="_retainedId" Label="@L.T("Retained Earnings Account")" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
-                    @foreach (var a in _bsAccounts)
-                    {
-                        <MudSelectItem T="int?" Value="@a.Id">@a.Code · @a.Name</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveGlSetup">@L.T("Save G/L Setup")</MudButton>
-            </MudItem>
-        </MudGrid>
+        <MasterCardShell Title="@L.T("General Ledger Setup")"
+                         BackHref="/gl/accounts"
+                         StatusLabel="@_lcy"
+                         StatusClass="st-info"
+                         IsNew="false"
+                         IsEditing="true"
+                         AllowEdit="true"
+                         EntityType="GL_SETUP"
+                         OnSave="SaveGlSetup"
+                         OnCancelEdit="LoadAsync">
+            <ChildContent>
+                <FastTab Title="@L.T("Currency & Numbering")" Expanded="true" Summary="@($"{_lcy} · {_defaultSeries}")">
+                    <div class="ll-mc-field">
+                        <label class="ll-mc-label">@L.T("Base Currency (LCY)")</label>
+                        <input class="ll-input ll-mc-mono" @bind="_lcy" />
+                    </div>
+                    <div class="ll-mc-field">
+                        <label class="ll-mc-label">@L.T("Rounding Step")</label>
+                        <input type="number" step="0.0001" class="ll-input ll-mc-mono" @bind="_lcyStep" />
+                    </div>
+                    <div class="ll-mc-field">
+                        <label class="ll-mc-label">@L.T("Parallel Currency (Optional)")</label>
+                        <input class="ll-input ll-mc-mono" @bind="_acy" />
+                    </div>
+                    <div class="ll-mc-field">
+                        <label class="ll-mc-label">@L.T("Default Voucher No. Series")</label>
+                        <input class="ll-input ll-mc-mono" @bind="_defaultSeries" />
+                    </div>
+                </FastTab>
+                <FastTab Title="@L.T("Posting Dates & Closing")" Expanded="true">
+                    <div class="ll-mc-field">
+                        <label class="ll-mc-label">@L.T("Allow Posting From")</label>
+                        <DateField Value="_allowFrom" ValueChanged="@(d => _allowFrom = d)" Width="100%" />
+                    </div>
+                    <div class="ll-mc-field">
+                        <label class="ll-mc-label">@L.T("Allow Posting To")</label>
+                        <DateField Value="_allowTo" ValueChanged="@(d => _allowTo = d)" Width="100%" />
+                    </div>
+                    <div class="ll-mc-field">
+                        <label class="ll-mc-label">@L.T("Lock Date (<= Blocked)")</label>
+                        <DateField Value="_lockDate" ValueChanged="@(d => _lockDate = d)" Width="100%" />
+                    </div>
+                    <div class="ll-mc-field">
+                        <label class="ll-mc-label">@L.T("Retained Earnings Account")</label>
+                        <select class="ll-input ll-mc-mono" @bind="_retainedId">
+                            <option value="">—</option>
+                            @foreach (var a in _bsAccounts)
+                            {
+                                <option value="@a.Id">@a.Code · @a.Name</option>
+                            }
+                        </select>
+                    </div>
+                </FastTab>
+            </ChildContent>
+            <FactBoxContent>
+                <section class="ll-mc-fb-card">
+                    <div class="ll-mc-fb-title">@L.T("Book Controls")</div>
+                    <div class="ll-mc-fb-grid">
+                        <span>@L.T("LCY")</span><span class="ll-mc-mono">@_lcy</span>
+                        <span>@L.T("Lock Date")</span><span class="ll-mc-mono">@(_lockDate?.ToString("yyyy-MM-dd") ?? "—")</span>
+                    </div>
+                </section>
+            </FactBoxContent>
+        </MasterCardShell>
     </MudTabPanel>
 
     <MudTabPanel Text="@L.T("Accounting Periods")">
-        <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
+        <div class="ll-flex-row-mb12">
             <MudNumericField T="int" @bind-Value="_newYear" Label="@L.T("Fiscal Year")" Style="max-width:140px" Variant="Variant.Outlined" Margin="Margin.Dense" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="CreateFiscalYear">@L.T("Create 12 Periods")</MudButton>
         </div>
@@ -87,7 +173,7 @@
         <MudGrid Spacing="3">
             <MudItem xs="12" md="6">
                 <MudText Typo="Typo.subtitle2" Class="mb-2">@L.T("Source Codes")</MudText>
-                <div style="display:flex;gap:8px;margin-bottom:10px">
+                <div class="ll-flex-row-mb10">
                     <MudTextField @bind-Value="_scCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:130px" />
                     <MudTextField @bind-Value="_scDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" />
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveSourceCode">@L.T("Save")</MudButton>
@@ -96,7 +182,7 @@
             </MudItem>
             <MudItem xs="12" md="6">
                 <MudText Typo="Typo.subtitle2" Class="mb-2">@L.T("Reason Codes")</MudText>
-                <div style="display:flex;gap:8px;margin-bottom:10px">
+                <div class="ll-flex-row-mb10">
                     <MudTextField @bind-Value="_rcCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:130px" />
                     <MudTextField @bind-Value="_rcDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" />
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveReasonCode">@L.T("Save")</MudButton>
@@ -105,11 +191,158 @@
             </MudItem>
         </MudGrid>
     </MudTabPanel>
+    <MudTabPanel Text="@L.T("Payment Terms")">
+        <div class="ll-w1-filterbar ll-mb10">
+            <MudTextField @bind-Value="_ptCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_ptDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:200px;background:#FFFFFF" />
+            <MudNumericField T="int" @bind-Value="_ptDays" Min="0" Label="@L.T("Due Days")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:110px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SavePaymentTermsAsync">@L.T("Save Term")</MudButton>
+        </div>
+        <DataTable T="PaymentTerms" Items="_paymentTerms" Columns="PtCols" PageKey="setup-payterms" Empty="@L.T("No payment terms")" />
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("Shipping & Methods")">
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="6">
+                <div class="ll-w1-filterbar ll-mb10">
+                    <MudTextField @bind-Value="_saCode" Label="@L.T("Agent Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+                    <MudTextField @bind-Value="_saName" Label="@L.T("Agent Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:170px;background:#FFFFFF" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveShippingAgentAsync">@L.T("Save Agent")</MudButton>
+                </div>
+                <DataTable T="ShippingAgent" Items="_shipAgents" Columns="AgentCols" PageKey="setup-ship-agents" Empty="@L.T("No shipping agents")" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <div class="ll-w1-filterbar ll-mb10">
+                    <MudTextField @bind-Value="_smCode" Label="@L.T("Method Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+                    <MudTextField @bind-Value="_smDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:160px;background:#FFFFFF" />
+                    <MudTextField @bind-Value="_smInco" Label="@L.T("Incoterm")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:95px;background:#FFFFFF" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveShipMethodAsync">@L.T("Save Method")</MudButton>
+                </div>
+                <DataTable T="ShipmentMethod" Items="_shipMethods" Columns="ShipMethodCols" PageKey="setup-ship-methods" Empty="@L.T("No shipment methods")" />
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("Return Reasons")">
+        <div class="ll-w1-filterbar ll-mb10">
+            <MudTextField @bind-Value="_rrCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:120px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_rrDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:240px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveReturnReasonAsync">@L.T("Save Reason")</MudButton>
+        </div>
+        <DataTable T="ReturnReason" Items="_returnReasons" Columns="RetReasonCols" PageKey="setup-ret-reasons" Empty="@L.T("No return reasons")" />
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("Salespeople")">
+        <div class="ll-w1-filterbar ll-mb10">
+            <MudTextField @bind-Value="_spCode" Label="@L.T("Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:110px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_spName" Label="@L.T("Name")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:180px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_spEmail" Label="@L.T("Email")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:180px;background:#FFFFFF" />
+            <MudNumericField T="decimal" @bind-Value="_spComm" Label="@L.T("Comm. %")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:105px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveSalespersonAsync">@L.T("Save")</MudButton>
+        </div>
+        <DataTable T="SalespersonPurchaser" Items="_salespeople" Columns="SalespersonCols" PageKey="setup-salespeople" Empty="@L.T("No salespeople")" />
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("Module Switches")">
+        <MudText Typo="Typo.body2" Class="mb-3" Style="color:#78716C">@L.T("Enable or disable optional functional modules. Dependency constraints (e.g. Trade → ArAp & Tax, Mfg → Inventory, Service → Trade & Inventory) are enforced automatically.")</MudText>
+        <MudGrid Spacing="2">
+            @foreach (var sw in _moduleSwitches)
+            {
+                <MudItem xs="12" sm="6" md="4">
+                    <div class="ll-mod-switch-card">
+                        <div>
+                            <div class="ll-mod-switch-title">@sw.ModuleKey</div>
+                            <div class="ll-mod-switch-sub">@(sw.Dependencies.Count > 0 ? $"Requires: {string.Join(", ", sw.Dependencies)}" : "Core / Independent")</div>
+                        </div>
+                        <MudSwitch T="bool" Value="sw.Enabled" Color="Color.Primary" ValueChanged="@(v => ToggleModuleSwitchAsync(sw.ModuleKey, v))" />
+                    </div>
+                </MudItem>
+            }
+        </MudGrid>
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("Module Policies")">
+        <MudTabs Elevation="0" Rounded="true" TabPanelsClass="pt-3">
+            <MudTabPanel Text="@L.T("Sales Setup")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_salesAllowInvDisc" Label="@L.T("Allow Invoice Discount")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_salesStockoutWarn" Label="@L.T("Stockout Warning")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_salesShipOnInv" Label="@L.T("Shipment on Invoice")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_salesExtDocMand" Label="@L.T("Ext. Doc. No. Mandatory")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_salesExactCostRev" Label="@L.T("Exact Cost Reversing Mandatory")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_salesInvRounding" Label="@L.T("Invoice Rounding")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_salesCreditWarn" Label="@L.T("Credit Warnings")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_salesCreditAction" Label="@L.T("Credit Limit Action")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_salesDiscPost" Label="@L.T("Discount Posting")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12"><MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveSalesSetupAsync">@L.T("Save Sales Setup")</MudButton></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+            <MudTabPanel Text="@L.T("Purchases Setup")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_purchAllowInvDisc" Label="@L.T("Allow Invoice Discount")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_purchReceiptOnInv" Label="@L.T("Receipt on Invoice")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_purchExtDocMand" Label="@L.T("Ext. Doc. No. Mandatory")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_purchExactCostRev" Label="@L.T("Exact Cost Reversing Mandatory")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_purchAllowVatDiff" Label="@L.T("Allow VAT Difference")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_purchInvRounding" Label="@L.T("Invoice Rounding")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_purchDatePolicy" Label="@L.T("Default Posting Date Policy")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_purchDiscPost" Label="@L.T("Discount Posting")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12"><MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SavePurchasesSetupAsync">@L.T("Save Purchases Setup")</MudButton></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+            <MudTabPanel Text="@L.T("Inventory Setup")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_invAutoCostPost" Label="@L.T("Automatic Cost Posting")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_invExpectedCost" Label="@L.T("Expected Cost Posting")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_invPreventNeg" Label="@L.T("Prevent Negative Inventory")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_invLocMandatory" Label="@L.T("Location Mandatory")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_invDirectTransfer" Label="@L.T("Direct Transfer Posting")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_invDefCostMethod" Label="@L.T("Default Costing Method")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_invAvgCalcType" Label="@L.T("Average Cost Calc. Type")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_invAvgPeriod" Label="@L.T("Average Cost Period")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_invDefLoc" Label="@L.T("Default Location Code")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12"><MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveInventorySetupAsync">@L.T("Save Inventory Setup")</MudButton></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+            <MudTabPanel Text="@L.T("VAT Setup")">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="4"><MudNumericField T="decimal" @bind-Value="_vatMaxDiff" Label="@L.T("Max VAT Difference")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_vatRoundMode" Label="@L.T("VAT Rounding Mode")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_vatRepPeriod" Label="@L.T("Reporting Period")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_vatUnrealized" Label="@L.T("Unrealized VAT")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudTextField @bind-Value="_vatDefaultDate" Label="@L.T("Default VAT Date")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_vatRepEnabled" Label="@L.T("Reporting Enabled")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_vatAdjustPmtDisc" Label="@L.T("Adjust for Payment Discount")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12"><MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveVatSetupAsync">@L.T("Save VAT Setup")</MudButton></MudItem>
+                </MudGrid>
+            </MudTabPanel>
+            <MudTabPanel Text="@L.T("Fixed Assets Setup")">
+                <MudGrid Spacing="2" Class="mb-3">
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_faAllowMain" Label="@L.T("Allow Posting to Main Assets")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudSwitch T="bool" @bind-Value="_faAutoIns" Label="@L.T("Automatic Insurance Posting")" Color="Color.Primary" /></MudItem>
+                    <MudItem xs="12" sm="4"><MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveFaSetupAsync">@L.T("Save FA Setup")</MudButton></MudItem>
+                </MudGrid>
+                <DataTable T="FaPostingTypeSetupRow" Items="_faPostingTypes" Columns="FaPtCols" PageKey="setup-fa-pt" Empty="@L.T("No FA posting types")" />
+            </MudTabPanel>
+        </MudTabs>
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("No. Series Usages")">
+        <div class="ll-w1-filterbar ll-mb10-wrap">
+            <MudTextField @bind-Value="_nsuUsage" Label="@L.T("Usage Key")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:160px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_nsuArea" Label="@L.T("Area")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:110px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_nsuLabel" Label="@L.T("Label")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:180px;background:#FFFFFF" />
+            <MudTextField @bind-Value="_nsuSeries" Label="@L.T("Series Code")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveNoSeriesUsageAsync">@L.T("Save Usage")</MudButton>
+        </div>
+        <DataTable T="NoSeriesUsageLink" Items="_noSeriesUsages" Columns="NsuCols" PageKey="setup-ns-usages" Empty="@L.T("No number series usages configured")" />
+    </MudTabPanel>
 </MudTabs>
 
 @code {
     int _coVersion, _glVersion;
-    string _coName = "", _coLocalName = "", _coAddress = "", _coLocalAddress = "", _coCity = "", _coCountry = "KH", _coTin = "", _coPhone = "", _coEmail = "", _coLang = "en";
+    string _coName = "", _coLocalName = "", _coAddress = "", _coLocalAddress = "", _coCity = "", _coCountry = "KH", _coTin = "", _coPhone = "", _coEmail = "", _coLang = "en", _coRegNo = "", _coWebsite = "", _coBankName = "", _coBankAcct = "", _coSwift = "";
+    int _coFyMonth = 1;
     string _lcy = "USD"; decimal _lcyStep = 0.01m; string? _acy, _defaultSeries; int? _retainedId;
     DateTime? _allowFrom, _allowTo, _lockDate;
 
@@ -118,10 +351,56 @@
     List<NoSeries> _series = [];
     List<SourceCode> _sourceCodes = [];
     List<ReasonCode> _reasonCodes = [];
+    List<PaymentTerms> _paymentTerms = [];
+    List<ShippingAgent> _shipAgents = [];
+    List<ShipmentMethod> _shipMethods = [];
+    List<ReturnReason> _returnReasons = [];
+    List<SalespersonPurchaser> _salespeople = [];
+    string _ptCode = "", _ptDesc = ""; int _ptDays = 30;
+    string _saCode = "", _saName = "", _smCode = "", _smDesc = "", _smInco = "";
+    string _rrCode = "", _rrDesc = "", _spCode = "", _spName = "", _spEmail = ""; decimal _spComm = 0m;
 
     int _newYear = DateTime.UtcNow.Year + 1;
     string _nsCode = "", _nsDesc = "", _nsPrefix = ""; int _nsPad = 5;
     string _scCode = "", _scDesc = "", _rcCode = "", _rcDesc = "";
+    List<ModuleSwitchDto> _moduleSwitches = [];
+    List<FaPostingTypeSetupRow> _faPostingTypes = [];
+    List<NoSeriesUsageLink> _noSeriesUsages = [];
+    string _nsuUsage = "", _nsuArea = "Sales", _nsuLabel = "", _nsuSeries = "";
+
+    bool _salesAllowInvDisc = true, _salesStockoutWarn = true, _salesShipOnInv = true, _salesExtDocMand, _salesExactCostRev, _salesInvRounding;
+    string _salesCreditWarn = "BothWarnings", _salesCreditAction = "Warn", _salesDiscPost = "NoDiscounts";
+
+    bool _purchAllowInvDisc = true, _purchReceiptOnInv = true, _purchExtDocMand, _purchExactCostRev, _purchAllowVatDiff, _purchInvRounding;
+    string _purchDatePolicy = "WorkDate", _purchDiscPost = "NoDiscounts";
+
+    bool _invAutoCostPost = true, _invExpectedCost, _invPreventNeg = true, _invLocMandatory, _invDirectTransfer;
+    string _invDefCostMethod = "FIFO", _invAvgCalcType = "Item", _invAvgPeriod = "Day", _invDefLoc = "";
+
+    decimal _vatMaxDiff = 0.05m;
+    string _vatRoundMode = "Nearest", _vatRepPeriod = "Monthly", _vatUnrealized = "None", _vatDefaultDate = "PostingDate";
+    bool _vatRepEnabled = true, _vatAdjustPmtDisc;
+
+    bool _faAllowMain, _faAutoIns;
+
+    static readonly List<DataCol<FaPostingTypeSetupRow>> FaPtCols =
+    [
+        DataCol<FaPostingTypeSetupRow>.Text("pt", L.T("Posting Type"), r => r.PostingType, MinWidth: 120),
+        DataCol<FaPostingTypeSetupRow>.Text("bv", L.T("Book Value"), r => r.PartOfBookValue ? "Yes" : "No", MinWidth: 90),
+        DataCol<FaPostingTypeSetupRow>.Text("db", L.T("Depr. Basis"), r => r.PartOfDepreciableBasis ? "Yes" : "No", MinWidth: 95),
+        DataCol<FaPostingTypeSetupRow>.Text("inc", L.T("Incl. in Depr."), r => r.IncludeInDeprCalculation ? "Yes" : "No", MinWidth: 100),
+        DataCol<FaPostingTypeSetupRow>.Text("gl", L.T("Gain/Loss"), r => r.IncludeInGainLossCalc ? "Yes" : "No", MinWidth: 90),
+        DataCol<FaPostingTypeSetupRow>.Text("rev", L.T("Rev. Disposal"), r => r.ReverseBeforeDisposal ? "Yes" : "No", MinWidth: 105),
+        DataCol<FaPostingTypeSetupRow>.Text("dt", L.T("Depr. Type"), r => r.DepreciationType, MinWidth: 95),
+    ];
+
+    static readonly List<DataCol<NoSeriesUsageLink>> NsuCols =
+    [
+        DataCol<NoSeriesUsageLink>.Text("area", L.T("Area"), r => r.Area, MinWidth: 100),
+        DataCol<NoSeriesUsageLink>.Text("usage", L.T("Usage"), r => r.Usage, MinWidth: 160),
+        DataCol<NoSeriesUsageLink>.Text("label", L.T("Label"), r => r.Label, MinWidth: 180),
+        DataCol<NoSeriesUsageLink>.Text("series", L.T("Series Code"), r => r.SeriesCode, MinWidth: 120),
+    ];
 
     List<DataCol<AccountingPeriod>> PeriodCols => _periodCols ??=
     [
@@ -159,6 +438,45 @@
     ];
     List<DataCol<ReasonCode>>? _reasonCols;
 
+    static readonly List<DataCol<PaymentTerms>> PtCols =
+    [
+        DataCol<PaymentTerms>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<PaymentTerms>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 200),
+        DataCol<PaymentTerms>.Int("days", L.T("Due Days"), r => r.DueDays, MinWidth: 90),
+        DataCol<PaymentTerms>.Money("disc", L.T("Disc. %"), r => r.DiscountPct, MinWidth: 85),
+        DataCol<PaymentTerms>.Text("act", L.T("Status"), r => r.Active ? "Active" : "Inactive", MinWidth: 80),
+    ];
+
+    static readonly List<DataCol<ShippingAgent>> AgentCols =
+    [
+        DataCol<ShippingAgent>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<ShippingAgent>.Text("name", L.T("Name"), r => r.Name, MinWidth: 180),
+        DataCol<ShippingAgent>.Text("act", L.T("Status"), r => r.Active ? "Active" : "Inactive", MinWidth: 80),
+    ];
+
+    static readonly List<DataCol<ShipmentMethod>> ShipMethodCols =
+    [
+        DataCol<ShipmentMethod>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<ShipmentMethod>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 180),
+        DataCol<ShipmentMethod>.Text("inco", L.T("Incoterm"), r => r.IncotermCode, MinWidth: 90),
+    ];
+
+    static readonly List<DataCol<ReturnReason>> RetReasonCols =
+    [
+        DataCol<ReturnReason>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<ReturnReason>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 220),
+        DataCol<ReturnReason>.Text("loc", L.T("Default Loc."), r => r.DefaultLocationCode, MinWidth: 110),
+    ];
+
+    static readonly List<DataCol<SalespersonPurchaser>> SalespersonCols =
+    [
+        DataCol<SalespersonPurchaser>.Text("code", L.T("Code"), r => r.Code, MinWidth: 100),
+        DataCol<SalespersonPurchaser>.Text("name", L.T("Name"), r => r.Name, MinWidth: 170),
+        DataCol<SalespersonPurchaser>.Text("email", L.T("Email"), r => r.Email, MinWidth: 180),
+        DataCol<SalespersonPurchaser>.Money("comm", L.T("Comm. %"), r => r.CommissionPct, MinWidth: 90),
+        DataCol<SalespersonPurchaser>.Text("act", L.T("Status"), r => r.Active ? "Active" : "Inactive", MinWidth: 80),
+    ];
+
     RenderFragment PeriodStatusCell(AccountingPeriod p) => __builder =>
     {
         <span class="ll-count-tag @(p.Closed ? "open" : "")">@(p.Closed ? L.T("Closed") : L.T("Open"))</span>
@@ -194,6 +512,7 @@
         _coVersion = co.Version; _coName = co.Name; _coLocalName = co.LocalName; _coAddress = co.Address;
         _coLocalAddress = co.LocalAddress; _coCity = co.City; _coCountry = co.CountryCode;
         _coTin = co.VatTin; _coPhone = co.Phone; _coEmail = co.Email; _coLang = co.Language;
+        _coRegNo = co.RegistrationNo; _coWebsite = co.HomePage; _coBankName = co.BankName; _coBankAcct = co.BankAccountNo; _coSwift = co.SwiftCode; _coFyMonth = co.FiscalYearStartMonth;
 
         var gl = await GlSetupSvc.GetSetupAsync(c);
         _glVersion = gl.Version; _lcy = gl.LcyCode; _lcyStep = gl.AmountRoundingPrecision;
@@ -207,6 +526,36 @@
         _series = await Foundation.ListNoSeriesAsync(c);
         _sourceCodes = await Foundation.ListSourceCodesAsync(c);
         _reasonCodes = await Foundation.ListReasonCodesAsync(c);
+        _paymentTerms = await Foundation.ListPaymentTermsAsync(c);
+        _shipAgents = await TradeSvc.ListShippingAgentsAsync(c);
+        _shipMethods = await TradeSvc.ListShipmentMethodsAsync(c);
+        _returnReasons = await TradeSvc.ListReturnReasonsAsync(c);
+        _salespeople = await TradeSvc.ListSalespeopleAsync(c);
+        _moduleSwitches = await RustSetup.ListModuleSwitchesAsync(c);
+        _noSeriesUsages = await RustSetup.ListNoSeriesUsagesAsync(c);
+        var ss = await RustSetup.GetSalesSetupAsync(c);
+        _salesAllowInvDisc = ss.AllowInvoiceDisc; _salesStockoutWarn = ss.StockoutWarning; _salesShipOnInv = ss.ShipmentOnInvoice;
+        _salesExtDocMand = ss.ExtDocNoMandatory; _salesExactCostRev = ss.ExactCostReversingMandatory; _salesInvRounding = ss.InvoiceRounding;
+        _salesCreditWarn = ss.CreditWarnings; _salesCreditAction = ss.CreditLimitAction; _salesDiscPost = ss.DiscountPosting;
+
+        var ps = await RustSetup.GetPurchasesSetupAsync(c);
+        _purchAllowInvDisc = ps.AllowInvoiceDisc; _purchReceiptOnInv = ps.ReceiptOnInvoice; _purchExtDocMand = ps.ExtDocNoMandatory;
+        _purchExactCostRev = ps.ExactCostReversingMandatory; _purchAllowVatDiff = ps.AllowVatDifference; _purchInvRounding = ps.InvoiceRounding;
+        _purchDatePolicy = ps.DefaultPostingDatePolicy; _purchDiscPost = ps.DiscountPosting;
+
+        var invs = await RustSetup.GetInventorySetupAsync(c);
+        _invAutoCostPost = invs.AutomaticCostPosting; _invExpectedCost = invs.ExpectedCostPosting; _invPreventNeg = invs.PreventNegativeInventory;
+        _invLocMandatory = invs.LocationMandatory; _invDirectTransfer = invs.DirectTransferPosting;
+        _invDefCostMethod = invs.DefaultCostingMethod; _invAvgCalcType = invs.AverageCostCalcType; _invAvgPeriod = invs.AverageCostPeriod; _invDefLoc = invs.DefaultLocationCode;
+
+        var vs = await RustSetup.GetVatSetupAsync(c);
+        _vatMaxDiff = vs.MaxVatDifference; _vatRoundMode = vs.VatRoundingMode; _vatRepPeriod = vs.ReportingPeriod;
+        _vatUnrealized = vs.UnrealizedVat; _vatDefaultDate = vs.DefaultVatDate; _vatRepEnabled = vs.ReportingEnabled; _vatAdjustPmtDisc = vs.AdjustForPaymentDiscount;
+
+        var fas = await RustSetup.GetFaSetupAsync(c);
+        _faAllowMain = fas.AllowPostingToMainAssets; _faAutoIns = fas.AutomaticInsurancePosting;
+        _faPostingTypes = await RustSetup.ListFaPostingTypeSetupsAsync(c);
+        _pgReadiness = await PgBootstrap.GetReadinessAsync(c);
     }
 
     async Task SaveCompany()
@@ -214,7 +563,7 @@
         if (Session.Caller == null) return;
         try
         {
-            await Foundation.UpdateCompanyInfoAsync(Session.Caller, new UpdateCompanyInfoRequest(_coName, _coLocalName, _coAddress, "", _coCity, _coCountry, _coLocalAddress, _coTin, _coPhone, _coEmail, _coLang, _coVersion));
+            await Foundation.UpdateCompanyInfoAsync(Session.Caller, new UpdateCompanyInfoRequest(_coName, _coLocalName, _coAddress, "", _coCity, _coCountry, _coLocalAddress, _coTin, _coPhone, _coEmail, _coLang, _coVersion, RegistrationNo: _coRegNo, HomePage: _coWebsite, BankName: _coBankName, BankAccountNo: _coBankAcct, SwiftCode: _coSwift, FiscalYearStartMonth: _coFyMonth));
             await LoadAsync();
             Snackbar.Add("Company information saved.", Severity.Success);
         }
@@ -299,6 +648,157 @@
     {
         if (Session.Caller == null) return;
         try { await Foundation.DeleteReasonCodeAsync(Session.Caller, code); await LoadAsync(); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SavePaymentTermsAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_ptCode)) return;
+        try { await Foundation.UpsertPaymentTermsAsync(Session.Caller, new(_ptCode, _ptDesc, _ptDays)); _ptCode = ""; _ptDesc = ""; await LoadAsync(); Snackbar.Add("Payment term saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveShippingAgentAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_saCode)) return;
+        try { await TradeSvc.UpsertShippingAgentAsync(Session.Caller, new(_saCode, _saName)); _saCode = ""; _saName = ""; await LoadAsync(); Snackbar.Add("Shipping agent saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveShipMethodAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_smCode)) return;
+        try { await TradeSvc.UpsertShipmentMethodAsync(Session.Caller, new(_smCode, _smDesc, _smInco)); _smCode = ""; _smDesc = ""; _smInco = ""; await LoadAsync(); Snackbar.Add("Shipment method saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveReturnReasonAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_rrCode)) return;
+        try { await TradeSvc.UpsertReturnReasonAsync(Session.Caller, new(_rrCode, _rrDesc)); _rrCode = ""; _rrDesc = ""; await LoadAsync(); Snackbar.Add("Return reason saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveSalespersonAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_spCode)) return;
+        try { await TradeSvc.UpsertSalespersonAsync(Session.Caller, new(_spCode, _spName, _spEmail, "", _spComm)); _spCode = ""; _spName = ""; _spEmail = ""; await LoadAsync(); Snackbar.Add("Salesperson saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task ToggleModuleSwitchAsync(string key, bool enabled)
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await RustSetup.SetModuleSwitchAsync(Session.Caller, new ToggleModuleSwitchRequest(key, enabled));
+            _moduleSwitches = await RustSetup.ListModuleSwitchesAsync(Session.Caller);
+            Snackbar.Add($"Module {key} {(enabled ? "enabled" : "disabled")}.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveSalesSetupAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await RustSetup.UpdateSalesSetupAsync(Session.Caller, new UpsertSalesModuleSetupRequest(
+                _salesAllowInvDisc, false, _salesExactCostRev, _salesCreditWarn, _salesCreditAction,
+                _salesStockoutWarn, false, "WorkDate", _salesShipOnInv, true, _salesExtDocMand,
+                false, false, _salesDiscPost, _salesInvRounding, "{}", ""));
+            Snackbar.Add("Sales setup saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SavePurchasesSetupAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await RustSetup.UpdatePurchasesSetupAsync(Session.Caller, new UpsertPurchasesModuleSetupRequest(
+                _purchAllowInvDisc, false, _purchExactCostRev, false, _purchDatePolicy,
+                _purchReceiptOnInv, true, _purchExtDocMand, _purchAllowVatDiff, false,
+                _purchDiscPost, _purchInvRounding, "{}", ""));
+            Snackbar.Add("Purchases setup saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveInventorySetupAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await RustSetup.UpdateInventorySetupAsync(Session.Caller, new UpsertInventoryModuleSetupRequest(
+                _invAutoCostPost, _invExpectedCost, "Always", _invAvgCalcType, _invAvgPeriod,
+                _invDefCostMethod, _invPreventNeg, false, _invDirectTransfer, _invLocMandatory, _invDefLoc));
+            Snackbar.Add("Inventory setup saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveVatSetupAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await RustSetup.UpdateVatSetupAsync(Session.Caller, new UpsertVatModuleSetupRequest(
+                _vatMaxDiff, _vatRoundMode, _vatRepPeriod, _vatRepEnabled, false,
+                _vatAdjustPmtDisc, false, _vatUnrealized, _vatDefaultDate, null, null));
+            Snackbar.Add("VAT setup saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveFaSetupAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await RustSetup.UpdateFaSetupAsync(Session.Caller, new UpsertFaModuleSetupRequest(_faAllowMain, _faAutoIns, null));
+            Snackbar.Add("FA setup saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveNoSeriesUsageAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_nsuUsage)) return;
+        try
+        {
+            await RustSetup.UpsertNoSeriesUsageAsync(Session.Caller, new UpsertNoSeriesUsageRequest(_nsuUsage, _nsuArea, _nsuArea, _nsuLabel, _nsuSeries));
+            _nsuUsage = ""; _nsuLabel = ""; _nsuSeries = "";
+            _noSeriesUsages = await RustSetup.ListNoSeriesUsagesAsync(Session.Caller);
+            Snackbar.Add("No. series usage saved.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    PostingGroupReadinessResult? _pgReadiness;
+
+    async Task SeedStandardCoaAndRefreshAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            await AccountSvc.SeedStandardCoaAsync(Session.Caller);
+            await LoadAsync();
+            Snackbar.Add("Standard Chart of Accounts initialized. Now you can initialize Default Posting Groups.", Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task BootstrapPostingGroupsAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            var r = await PgBootstrap.BootstrapDefaultsAsync(Session.Caller);
+            _pgReadiness = await PgBootstrap.GetReadinessAsync(Session.Caller);
+            Snackbar.Add($"Default posting groups ready: Bank={r.DefaultBankPostingGroup}, Customer={r.DefaultCustomerPostingGroup}, Vendor={r.DefaultVendorPostingGroup}, Inventory={r.DefaultInventoryPostingGroup} (Wildcard '*').", Severity.Success);
+        }
         catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
     }
 }

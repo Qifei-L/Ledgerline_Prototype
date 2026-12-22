@@ -1,0 +1,228 @@
+@page "/setup/gateway"
+@page "/setup/gateway/{Tab}"
+@using Ledgerline.Modules.Gateway
+@inject SessionState Session
+@inject IamApiKeyService ApiKeySvc
+@inject IEventBus EventBus
+@inject GatewayService GatewaySvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("API Keys, Events & AI Gateway")</PageTitle>
+<ActionBar Title="@L.T("API Keys, Events & AI Gateway")">
+    <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="LoadAsync" disabled="@_busy">
+        <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+        <span>@L.T("Refresh")</span>
+    </button>
+</ActionBar>
+
+<div class="ll-sys-status-bar">
+    <div class="ll-sys-tile">
+        <div class="ll-sys-tile-label">@L.T("AI Gateway")</div>
+        <div class="ll-sys-tile-val">
+            <span class="ll-ai-stat-dot @(_aiHasKey && _aiEnabled ? "is-ok" : "is-direct")"></span>
+            <span>@(_aiHasKey && _aiEnabled ? _aiModel : L.T("Direct 5-Tool Gateway"))</span>
+        </div>
+        <div class="ll-sys-tile-sub">@(_aiHasKey ? _aiProvider : L.T("No external LLM key configured"))</div>
+    </div>
+    <div class="ll-sys-tile">
+        <div class="ll-sys-tile-label">@L.T("API Keys")</div>
+        <div class="ll-sys-tile-val">@_keys.Count(k => !k.Revoked) @L.T("Active")</div>
+        <div class="ll-sys-tile-sub">@_keys.Count(k => k.Revoked) @L.T("revoked") · @_keys.Count @L.T("total")</div>
+    </div>
+    <div class="ll-sys-tile">
+        <div class="ll-sys-tile-label">@L.T("MCP & Gateway Tools")</div>
+        <div class="ll-sys-tile-val">@_tools.Count @L.T("Registered")</div>
+        <div class="ll-sys-tile-sub">@L.T("JSON-RPC 2.0 + 2-Step PG Guard")</div>
+    </div>
+    <div class="ll-sys-tile">
+        <div class="ll-sys-tile-label">@L.T("Active Book")</div>
+        <div class="ll-sys-tile-val">@(Session.Caller?.BookName ?? "—")</div>
+        <div class="ll-sys-tile-sub">@(Session.Caller?.ReadOnly == true ? L.T("Read-Only Audit Session") : L.T("Read/Write · Confirmed Writes"))</div>
+    </div>
+</div>
+
+<MudTabs Elevation="0" Rounded="true" TabPanelsClass="pa-4" ActivePanelIndex="_tabIdx" ActivePanelIndexChanged="@(i => _tabIdx = i)"
+         Style="background:#FFFFFF;border:1px solid #E7E5E4;border-radius:10px">
+    <MudTabPanel Text="@L.T("API Keys")">
+        <MudGrid Spacing="2" Class="mb-3">
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_newKeyName" Label="@L.T("Key Name")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="2" Style="display:flex;align-items:center">
+                <MudCheckBox @bind-Value="_newKeyReadOnly" Label="@L.T("Read-Only")" Dense="true" />
+            </MudItem>
+            <MudItem xs="12" md="2"><MudNumericField T="int?" @bind-Value="_newKeyDays" Label="@L.T("Expires (Days)")" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+            <MudItem xs="12" md="4" Style="display:flex;align-items:center">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="CreateApiKey" Disabled="_busy">@L.T("Generate API Key")</MudButton>
+            </MudItem>
+        </MudGrid>
+        @if (!string.IsNullOrEmpty(_justCreatedKey))
+        {
+            <MudAlert Severity="Severity.Success" Dense="true" Class="mb-3">
+                <b>@L.T("Copy now (shown once): ")</b><code>@_justCreatedKey</code>
+            </MudAlert>
+        }
+        <DataTable T="ApiKeySummary" Items="_keys" Columns="KeyCols" PageKey="setup-api-keys"
+                   Totals="false" Empty="@L.T("No API keys created yet.")" />
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("AI Model Settings")">
+        <MudGrid Spacing="2" Class="mb-3">
+            <MudItem xs="12" md="4">
+                <MudTextField @bind-Value="_aiProvider" Label="@L.T("Provider Label")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" md="5">
+                <MudTextField @bind-Value="_aiBaseUrl" Label="@L.T("OpenAI-Compatible Base URL")" Placeholder="https://generativelanguage.googleapis.com/v1beta/openai" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" md="3">
+                <MudTextField @bind-Value="_aiModel" Label="@L.T("Model Name")" Placeholder="gemini-2.5-flash" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_aiApiKey" InputType="InputType.Password"
+                              Label="@(_aiHasKey ? $"API Key (saved: {_aiMaskedKey} — leave blank to keep)" : "API Key")"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" md="3" Style="display:flex;align-items:center">
+                <MudCheckBox @bind-Value="_aiEnabled" Label="@L.T("Enable LLM Chat")" Dense="true" Color="Color.Primary" />
+            </MudItem>
+            <MudItem xs="12" md="3" Style="display:flex;align-items:center;justify-content:flex-end">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveAiConfigAsync" Disabled="_busy">
+                    @L.T("Save AI Config")
+                </MudButton>
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_aiSystemPrompt" Label="@L.T("Additional Accounting Instructions (Optional)")" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+        </MudGrid>
+        <StatusPanel Variant="info"
+                     Compact="true"
+                     Code="MCP JSON-RPC 2.0"
+                     Title="@L.T("External AI Client Endpoint (Claude / Cursor / Gemini CLI)")"
+                     Description="@L.T("Supports initialize, ping, tools/list, tools/call (content + structuredContent), prompts/list, and PostgreSQL 2-phase write confirmation.")">
+            <MetaContent>
+                <span class="ll-ai-stat-pill is-info"><b>URL:</b> <code>@($"{Nav.BaseUri.TrimEnd('/')}/api/v1/gateway/mcp")</code></span>
+                <span class="ll-ai-stat-pill is-direct"><b>Header:</b> <code>X-Api-Key: &lt;your-key&gt;</code></span>
+            </MetaContent>
+        </StatusPanel>
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("Live Event Stream")">
+        <DataTable T="EventEnvelope" Items="_events" Columns="EventCols" PageKey="setup-events"
+                   Totals="false" Empty="@L.T("No domain events recorded in this session yet.")" />
+    </MudTabPanel>
+
+    <MudTabPanel Text="@L.T("AI Gateway & MCP Tools")">
+        <DataTable T="GatewayToolDefinition" Items="_tools" Columns="ToolCols" PageKey="setup-gateway-tools"
+                   Totals="false" Paging="false" Empty="@L.T("No gateway tools registered.")" />
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+
+    int _tabIdx;
+    bool _busy;
+    List<ApiKeySummary> _keys = [];
+    List<EventEnvelope> _events = [];
+    List<GatewayToolDefinition> _tools = [];
+
+    string _newKeyName = "MCP / AI Integration Key";
+    bool _newKeyReadOnly;
+    int? _newKeyDays = 90;
+    string _justCreatedKey = "";
+
+    string _aiProvider = "Gemini / OpenAI-Compatible";
+    string _aiBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai";
+    string _aiModel = "gemini-2.5-flash";
+    string _aiApiKey = "";
+    string _aiMaskedKey = "";
+    bool _aiHasKey;
+    string _aiSystemPrompt = "";
+    bool _aiEnabled = true;
+
+    List<DataCol<ApiKeySummary>> KeyCols => _keyCols ??=
+    [
+        DataCol<ApiKeySummary>.Int("id", L.T("ID"), x => x.Id, MinWidth: 64),
+        DataCol<ApiKeySummary>.Text("name", L.T("Name"), x => x.Name, MinWidth: 180),
+        DataCol<ApiKeySummary>.Text("prefix", L.T("Prefix"), x => x.KeyPrefix, MinWidth: 120),
+        DataCol<ApiKeySummary>.Text("ro", L.T("Scope"), x => x.ReadOnly ? "Read-Only" : "Read/Write", MinWidth: 100),
+        DataCol<ApiKeySummary>.Text("status", L.T("Status"), x => x.Revoked ? "Revoked" : "Active", MinWidth: 90, Cell: x => UiBadges.Status(x.Revoked ? "Revoked" : "Active")),
+        DataCol<ApiKeySummary>.Date("created", L.T("Created"), x => x.CreatedAt, MinWidth: 120),
+    ];
+    List<DataCol<ApiKeySummary>>? _keyCols;
+
+    List<DataCol<EventEnvelope>> EventCols => _evtCols ??=
+    [
+        DataCol<EventEnvelope>.Text("id", L.T("Event ID"), x => x.EventId, MinWidth: 120),
+        DataCol<EventEnvelope>.Text("type", L.T("Event Type"), x => x.EventType, MinWidth: 180),
+        DataCol<EventEnvelope>.Text("domain", L.T("Domain"), x => x.Domain, MinWidth: 110),
+        DataCol<EventEnvelope>.Date("at", L.T("Occurred At"), x => x.OccurredAtUtc, MinWidth: 140),
+    ];
+    List<DataCol<EventEnvelope>>? _evtCols;
+
+    List<DataCol<GatewayToolDefinition>> ToolCols => _toolCols ??=
+    [
+        DataCol<GatewayToolDefinition>.Text("name", L.T("Meta-Tool"), x => x.Name, MinWidth: 160),
+        DataCol<GatewayToolDefinition>.Text("desc", L.T("Description"), x => x.Description, MinWidth: 360),
+    ];
+    List<DataCol<GatewayToolDefinition>>? _toolCols;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tabIdx = (Tab ?? "").ToLowerInvariant() switch
+        {
+            "ai" => 1,
+            "events" => 2,
+            "tools" => 3,
+            _ => 0
+        };
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _keys = (await ApiKeySvc.ListAsync(Session.Caller.UserId)).ToList();
+        _events = EventBus.GetRecentEvents(limit: 100).ToList();
+        _tools = GatewaySvc.GetVisibleTools(Session.Caller.ReadOnly).ToList();
+        var cfg = await GatewaySvc.GetAiConfigAsync();
+        _aiProvider = cfg.ProviderName;
+        _aiBaseUrl = cfg.BaseUrl;
+        _aiModel = cfg.Model;
+        _aiHasKey = cfg.HasApiKey;
+        _aiMaskedKey = cfg.MaskedApiKey;
+        _aiSystemPrompt = cfg.SystemPrompt;
+        _aiEnabled = cfg.Enabled;
+    }
+
+    async Task CreateApiKey()
+    {
+        if (Session.Caller == null) return;
+        _busy = true;
+        try
+        {
+            var res = await ApiKeySvc.CreateAsync(Session.Caller.UserId, new CreateApiKeyRequest(_newKeyName, _newKeyReadOnly, _newKeyDays));
+            _justCreatedKey = res.PlaintextKey;
+            Snackbar.Add(L.T("API key '{0}' created.", res.Name), Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    async Task SaveAiConfigAsync()
+    {
+        if (Session.Caller == null) return;
+        _busy = true;
+        try
+        {
+            var saved = await GatewaySvc.SaveAiConfigAsync(Session.Caller.Email,
+                new SaveAiConfigRequest(_aiProvider, _aiBaseUrl, _aiModel, _aiApiKey, _aiSystemPrompt, _aiEnabled));
+            _aiApiKey = "";
+            _aiHasKey = saved.HasApiKey;
+            _aiMaskedKey = saved.MaskedApiKey;
+            Snackbar.Add(L.T("AI model configuration saved to PostgreSQL."), Severity.Success);
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+}

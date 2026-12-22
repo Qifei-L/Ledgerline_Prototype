@@ -1,0 +1,100 @@
+@* Unified Enterprise Status Panel (Empty / NotFound / Error / Warning / Info / Success)
+   Supports both full-card centered state pages and compact inline status banners. Zero inline styles. *@
+
+<div class="ll-status-panel @VariantClass @(Compact ? "compact" : "")">
+    <div class="ll-sp-icon-wrap">
+        <MudIcon Icon="@ResolvedIcon" Size="@(Compact ? Size.Small : Size.Medium)" />
+    </div>
+
+    <div class="ll-sp-body">
+        @if (!string.IsNullOrWhiteSpace(Code))
+        {
+            <span class="ll-sp-code">@Code</span>
+        }
+        @if (!string.IsNullOrWhiteSpace(Title))
+        {
+            <div class="ll-sp-title">@Title</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(Description))
+        {
+            <div class="ll-sp-desc">@Description</div>
+        }
+        @if (MetaContent != null)
+        {
+            <div class="ll-sp-meta">@MetaContent</div>
+        }
+        @if (ChildContent != null)
+        {
+            <div class="ll-sp-extra">@ChildContent</div>
+        }
+
+        @if (HasActions)
+        {
+            <div class="ll-sp-actions">
+                @if (!string.IsNullOrWhiteSpace(PrimaryText))
+                {
+                    if (!string.IsNullOrWhiteSpace(PrimaryHref))
+                    {
+                        <a href="@PrimaryHref" class="ll-cmd-btn ll-cmd-primary">@PrimaryText</a>
+                    }
+                    else if (OnPrimaryClick.HasDelegate)
+                    {
+                        <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="OnPrimaryClick">@PrimaryText</button>
+                    }
+                }
+                @if (!string.IsNullOrWhiteSpace(SecondaryText))
+                {
+                    if (!string.IsNullOrWhiteSpace(SecondaryHref))
+                    {
+                        <a href="@SecondaryHref" class="ll-cmd-btn">@SecondaryText</a>
+                    }
+                    else if (OnSecondaryClick.HasDelegate)
+                    {
+                        <button type="button" class="ll-cmd-btn" @onclick="OnSecondaryClick">@SecondaryText</button>
+                    }
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Variant { get; set; } = "info";
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public string? Code { get; set; }
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public string? Icon { get; set; }
+    [Parameter] public RenderFragment? MetaContent { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter] public string? PrimaryText { get; set; }
+    [Parameter] public string? PrimaryHref { get; set; }
+    [Parameter] public EventCallback OnPrimaryClick { get; set; }
+
+    [Parameter] public string? SecondaryText { get; set; }
+    [Parameter] public string? SecondaryHref { get; set; }
+    [Parameter] public EventCallback OnSecondaryClick { get; set; }
+
+    bool HasActions => !string.IsNullOrWhiteSpace(PrimaryText) || !string.IsNullOrWhiteSpace(SecondaryText);
+
+    string VariantClass => (Variant ?? "info").Trim().ToLowerInvariant() switch
+    {
+        "success" => "is-success",
+        "warning" => "is-warning",
+        "error" => "is-error",
+        "notfound" => "is-notfound",
+        "empty" => "is-empty",
+        _ => "is-info"
+    };
+
+    string ResolvedIcon => !string.IsNullOrWhiteSpace(Icon) ? Icon : (Variant ?? "info").Trim().ToLowerInvariant() switch
+    {
+        "success" => Icons.Material.Outlined.CheckCircleOutline,
+        "warning" => Icons.Material.Outlined.WarningAmber,
+        "error" => Icons.Material.Outlined.ErrorOutline,
+        "notfound" => Icons.Material.Outlined.SearchOff,
+        "empty" => Icons.Material.Outlined.Inbox,
+        _ => Icons.Material.Outlined.Info
+    };
+}

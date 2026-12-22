@@ -1,0 +1,157 @@
+@page "/reporting/datasets"
+@page "/reporting/datasets/{Code}"
+@inject SessionState Session
+@inject ReportingService ReportSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("SQL Dataset Explorer")</PageTitle>
+<ActionBar Title="@(_activeSchema?.Name ?? L.T("SQL Dataset Explorer"))">
+    @foreach (var ds in _datasets)
+    {
+        var active = string.Equals(ds.Code, _selectedCode, StringComparison.OrdinalIgnoreCase);
+        <a href="@($"/reporting/datasets/{ds.Code}")" class="ll-cmd-btn @(active ? "ll-cmd-active" : "")">
+            <span>@ds.Name</span>
+        </a>
+    }
+</ActionBar>
+
+@if (_activeSchema != null)
+{
+    <DataTable @ref="_table"
+               @key="@($"{_selectedCode}:{_groupBy}")"
+               T="DatasetRow"
+               ServerData="LoadPageAsync"
+               Columns="_columns"
+               ServerTotals="_summary"
+               Groupable="true"
+               GroupBy="_groupBy"
+               GroupByChanged="OnGroupByChanged"
+               PageKey="@($"sql-ds-{_selectedCode}")"
+               Empty="@L.T("No rows match the SQL query")"
+               Toolbar="DatasetToolbar" />
+}
+
+@code {
+    [Parameter] public string? Code { get; set; }
+
+    List<DatasetSchemaInfo> _datasets = [];
+    DatasetSchemaInfo? _activeSchema;
+    string _selectedCode = "gl_entries";
+    DateTime? _from;
+    DateTime? _to;
+    string? _groupBy;
+
+    List<DataCol<DatasetRow>> _columns = [];
+    Dictionary<string, decimal> _summary = new(StringComparer.Ordinal);
+    DataTable<DatasetRow>? _table;
+
+    protected override void OnInitialized()
+    {
+        _datasets = ReportSvc.ListDatasets();
+    }
+
+    protected override void OnParametersSet()
+    {
+        var target = string.IsNullOrWhiteSpace(Code) ? "gl_entries" : Code.Trim().ToLowerInvariant();
+        var match = _datasets.FirstOrDefault(d => d.Code.Equals(target, StringComparison.OrdinalIgnoreCase)) ?? _datasets.FirstOrDefault();
+        if (match != null && (_activeSchema == null || !string.Equals(_activeSchema.Code, match.Code, StringComparison.OrdinalIgnoreCase)))
+        {
+            _activeSchema = match;
+            _selectedCode = match.Code;
+            _groupBy = null;
+            _summary = new(StringComparer.Ordinal);
+            RebuildColumns(match.Columns);
+        }
+    }
+
+    void RebuildColumns(IReadOnlyList<DatasetColumn> cols)
+    {
+        _columns = MudGridDatasetAdapter.BuildColumns(cols);
+    }
+
+    async Task OnGroupByChanged(string? groupField)
+    {
+        _groupBy = string.IsNullOrWhiteSpace(groupField) ? null : groupField;
+        if (_activeSchema != null)
+        {
+            var activeCols = string.IsNullOrEmpty(_groupBy)
+                ? _activeSchema.Columns
+                : _activeSchema.Columns.Where(c => c.Field == _groupBy || c.Summable).ToList();
+            RebuildColumns(activeCols);
+        }
+        if (_table != null) await _table.ReloadAsync();
+    }
+
+    async Task ReloadGridAsync()
+    {
+        if (_table != null) await _table.ReloadAsync();
+    }
+
+    List<(string, Action)> ActiveFilters()
+    {
+        var l = new List<(string, Action)>();
+        if (_from.HasValue || _to.HasValue)
+            l.Add(($"{_from?.ToString("yyyy-MM-dd") ?? ".."} – {_to?.ToString("yyyy-MM-dd") ?? ".."}", () => { _from = null; _to = null; }));
+        if (!string.IsNullOrEmpty(_groupBy))
+        {
+            var label = _activeSchema?.Columns.FirstOrDefault(c => c.Field == _groupBy)?.Label ?? _groupBy;
+            l.Add(($"{L.T("Group")}: {label}", () => { _groupBy = null; if (_activeSchema != null) RebuildColumns(_activeSchema.Columns); }));
+        }
+        return l;
+    }
+
+    RenderFragment DatasetToolbar => __builder =>
+    {
+        <FilterButton Active="ActiveFilters()" OnChange="ReloadGridAsync">
+            <DateField Value="_from" ValueChanged="@(async d => { _from = d; await ReloadGridAsync(); })" Label="@L.T("From")" Width="100%" />
+            <DateField Value="_to" ValueChanged="@(async d => { _to = d; await ReloadGridAsync(); })" Label="@L.T("To")" Width="100%" />
+            @if (_activeSchema != null)
+            {
+                <MudSelect T="string" Value="_groupBy" ValueChanged="OnGroupByChanged" Label="@L.T("SQL Group By")" Clearable="true" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var col in _activeSchema.Columns.Where(c => c.Groupable))
+                    {
+                        <MudSelectItem T="string" Value="@col.Field">@col.Label</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+        </FilterButton>
+        @foreach (var kv in _summary.Take(3))
+        {
+            var colLabel = _activeSchema?.Columns.FirstOrDefault(c => c.Field == kv.Key)?.Label ?? kv.Key;
+            <span>@colLabel <b class="ll-num">@kv.Value.ToString("N2")</b></span>
+        }
+    };
+
+    async Task<GridData<DatasetRow>> LoadPageAsync(GridState<DatasetRow> state, string? search)
+    {
+        if (Session.Caller == null || _activeSchema == null)
+            return new GridData<DatasetRow> { Items = [], TotalItems = 0 };
+
+        try
+        {
+            var query = MudGridDatasetAdapter.ToDatasetQuery(
+                state,
+                search,
+                _activeSchema.Columns,
+                fromDate: _from.HasValue ? DateOnly.FromDateTime(_from.Value) : null,
+                toDate: _to.HasValue ? DateOnly.FromDateTime(_to.Value) : null,
+                groupBy: _groupBy);
+
+            var res = await ReportSvc.QueryDatasetAsync(Session.Caller, _activeSchema.Code, query);
+            _summary = res.Summary;
+            StateHasChanged();
+
+            return new GridData<DatasetRow>
+            {
+                Items = res.Items.Select(r => new DatasetRow(r)).ToList(),
+                TotalItems = (int)Math.Min(res.Total, int.MaxValue)
+            };
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+            return new GridData<DatasetRow> { Items = [], TotalItems = 0 };
+        }
+    }
+}

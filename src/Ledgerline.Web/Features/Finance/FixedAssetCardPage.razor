@@ -1,0 +1,293 @@
+@page "/finance/assets/cards/new"
+@page "/finance/assets/cards/{Id:int}"
+@using Ledgerline.Modules.Assets
+@inject SessionState Session
+@inject AssetsService AssetsSvc
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTitleText</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-mc-loading">@L.T("Loading fixed asset card…")</div>
+}
+else
+{
+    <MasterCardShell Title="@PageTitleText"
+                     BackHref="/finance/assets"
+                     StatusLabel="@StatusLabel"
+                     StatusClass="@StatusClass"
+                     IsNew="@IsNew"
+                     IsEditing="@_editing"
+                     AllowEdit="@CanEdit"
+                     Saving="@_saving"
+                     EntityType="FIXED_ASSET"
+                     RecordSystemId="@(_asset?.SystemId ?? Guid.Empty)"
+                     CreatedBy="@_asset?.CreatedBy"
+                     CreatedAt="@_asset?.CreatedAt"
+                     Version="@(_asset?.Version ?? 0)"
+                     OnStartEdit="StartEdit"
+                     OnSave="SaveAsync"
+                     OnCancelEdit="CancelEdit">
+        <ExtraActions>
+            @if (!IsNew && _asset != null)
+            {
+                <a href="/finance/assets/ledger" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.ReceiptLong" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("FA Ledger Entries")</span>
+                </a>
+                <a href="/reporting/subledger/assets" class="ll-cmd-btn">
+                    <MudIcon Icon="@Icons.Material.Outlined.Assessment" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Asset Register")</span>
+                </a>
+                <button type="button" class="ll-cmd-btn" @onclick="LoadAsync">
+                    <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" Class="ll-cmd-ico" />
+                    <span>@L.T("Refresh")</span>
+                </button>
+            }
+        </ExtraActions>
+
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Expanded="true" Summary="@($"{_fAssetNo} · {_fClassCode}/{_fSubclassCode}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Asset No.")</label>
+                    @if (_editing && IsNew) { <input class="ll-input ll-mc-mono" @bind="_fAssetNo" placeholder="@L.T("Auto-assigned if blank")" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fAssetNo</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Description") *</label>
+                    @if (_editing) { <input class="ll-input" @bind="_fDescription" /> }
+                    else { <span class="ll-mc-val">@_fDescription</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("FA Class") *</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fClassCode">
+                            @foreach (var c in _classes) { <option value="@c.Code">@c.Code · @c.Description</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fClassCode</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("FA Subclass") *</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fSubclassCode">
+                            @foreach (var s in _subclasses) { <option value="@s.Code">@s.Code · @s.Description</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fSubclassCode</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Serial No.")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" @bind="_fSerialNo" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@(string.IsNullOrEmpty(_fSerialNo) ? "—" : _fSerialNo)</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Location / Custodian")</label>
+                    @if (_editing)
+                    {
+                        <div class="ll-mc-inline-pair">
+                            <input class="ll-input" @bind="_fLocation" placeholder="@L.T("Location")" />
+                            <input class="ll-input" @bind="_fResponsible" placeholder="@L.T("Responsible Person")" />
+                        </div>
+                    }
+                    else { <span class="ll-mc-val">@($"{_fLocation} / {_fResponsible}".Trim(' ', '/') is { Length: > 0 } s ? s : "—")</span> }
+                </div>
+            </FastTab>
+
+            <FastTab Title="@L.T("Depreciation Books")" Expanded="true" Summary="@($"{_fBookCode} · {_fMethod}")">
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Depreciation Book")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input ll-mc-mono" @bind="_fBookCode">
+                            @foreach (var b in _books) { <option value="@b.Code">@b.Code · @b.Description</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fBookCode</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Method")</label>
+                    @if (_editing)
+                    {
+                        <select class="ll-input" @bind="_fMethod">
+                            @foreach (var m in Enum.GetValues<DepreciationMethod>()) { <option value="@m">@m</option> }
+                        </select>
+                    }
+                    else { <span class="ll-mc-val">@_fMethod</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Useful Life (Months)")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" type="number" min="1" @bind="_fUsefulLife" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fUsefulLife</span> }
+                </div>
+                <div class="ll-mc-field">
+                    <label class="ll-mc-label">@L.T("Salvage Value")</label>
+                    @if (_editing) { <input class="ll-input ll-mc-mono" type="number" step="0.01" @bind="_fSalvage" /> }
+                    else { <span class="ll-mc-val ll-mc-mono">@_fSalvage.ToString("N2")</span> }
+                </div>
+            </FastTab>
+        </ChildContent>
+
+        <FactBoxContent>
+            <section class="ll-mc-fb-card">
+                <div class="ll-mc-fb-title">@L.T("Asset Book Summary")</div>
+                <div class="ll-mc-fb-kpi">
+                    <div class="ll-mc-fb-kpi-lbl">@L.T("Net Book Value")</div>
+                    <div class="ll-mc-fb-kpi-val">@_nbv.ToString("N2")</div>
+                </div>
+                <div class="ll-mc-fb-grid">
+                    <span>@L.T("Acquisition Cost")</span><span class="ll-mc-mono">@_acqCost.ToString("N2")</span>
+                    <span>@L.T("Accum. Depr.")</span><span class="ll-mc-mono">@_accumDepr.ToString("N2")</span>
+                    <span>@L.T("Ledger Entries")</span><span class="ll-mc-mono">@_entryCount</span>
+                </div>
+            </section>
+        </FactBoxContent>
+    </MasterCardShell>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    bool IsNew => !Id.HasValue;
+    bool CanEdit => Session.Caller is { ReadOnly: false };
+    string PageTitleText => IsNew ? L.T("New Fixed Asset") : _asset != null ? $"{_asset.AssetNo} · {_asset.Description}" : L.T("Fixed Asset Card");
+    string StatusLabel => IsNew ? L.T("New") : (_asset?.Status.ToString() ?? L.T("New"));
+    string StatusClass => _asset?.Status switch
+    {
+        FaStatus.Active => "st-posted",
+        FaStatus.Disposed => "st-reversed",
+        _ => "st-draft"
+    };
+
+    bool _loading = true, _editing, _saving;
+    FixedAsset? _asset;
+    List<FaClass> _classes = [];
+    List<FaSubclass> _subclasses = [];
+    List<DepreciationBook> _books = [];
+    decimal _acqCost, _accumDepr, _nbv;
+    int _entryCount;
+
+    string _fAssetNo = "", _fDescription = "", _fClassCode = "", _fSubclassCode = "", _fSerialNo = "", _fLocation = "", _fResponsible = "", _fBookCode = "COMPANY";
+    DepreciationMethod _fMethod = DepreciationMethod.StraightLine;
+    int _fUsefulLife = 60;
+    decimal _fSalvage;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        if (Session.Caller == null) return;
+        _loading = true;
+        try
+        {
+            _classes = await AssetsSvc.ListClassesAsync(Session.Caller);
+            _subclasses = await AssetsSvc.ListSubclassesAsync(Session.Caller);
+            _books = await AssetsSvc.ListBooksAsync(Session.Caller);
+            if (IsNew)
+            {
+                _asset = null;
+                _editing = true;
+                _fClassCode = _classes.FirstOrDefault()?.Code ?? "TANGIBLE";
+                _fSubclassCode = _subclasses.FirstOrDefault()?.Code ?? "EQUIP";
+                _fBookCode = _books.FirstOrDefault()?.Code ?? "COMPANY";
+            }
+            else
+            {
+                _asset = await AssetsSvc.GetAssetAsync(Session.Caller, Id!.Value);
+                BindFrom(_asset);
+                _editing = false;
+                var entries = await AssetsSvc.ListEntriesAsync(Session.Caller, fixedAssetId: _asset.Id);
+                _entryCount = entries.Count;
+                _acqCost = entries.Where(e => e.PostingType == FaPostingType.AcquisitionCost).Sum(e => e.Amount);
+                _accumDepr = entries.Where(e => e.PostingType == FaPostingType.Depreciation).Sum(e => e.Amount);
+                _nbv = _acqCost + _accumDepr;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    void BindFrom(FixedAsset a)
+    {
+        _fAssetNo = a.AssetNo; _fDescription = a.Description;
+        _fClassCode = a.FaClassCode; _fSubclassCode = a.FaSubclassCode;
+        _fSerialNo = a.SerialNo; _fLocation = a.LocationNote; _fResponsible = a.ResponsiblePerson;
+        var primaryBook = a.Books.FirstOrDefault();
+        if (primaryBook != null)
+        {
+            _fBookCode = primaryBook.BookCode;
+            _fMethod = primaryBook.Method;
+            _fUsefulLife = primaryBook.UsefulLifeMonths;
+            _fSalvage = primaryBook.SalvageValue;
+        }
+    }
+
+    void StartEdit() => _editing = CanEdit;
+    void CancelEdit()
+    {
+        if (IsNew) { Nav.NavigateTo("/finance/assets"); return; }
+        if (_asset != null) BindFrom(_asset);
+        _editing = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.Caller == null) return;
+        _saving = true;
+        try
+        {
+            if (IsNew)
+            {
+                var created = await AssetsSvc.CreateAssetAsync(Session.Caller, new CreateFixedAssetRequest(
+                    Description: _fDescription,
+                    FaClassCode: _fClassCode,
+                    FaSubclassCode: _fSubclassCode,
+                    AssetNo: string.IsNullOrWhiteSpace(_fAssetNo) ? null : _fAssetNo,
+                    SerialNo: _fSerialNo,
+                    LocationNote: _fLocation,
+                    ResponsiblePerson: _fResponsible,
+                    BookCode: _fBookCode,
+                    Method: _fMethod,
+                    UsefulLifeMonths: _fUsefulLife,
+                    SalvageValue: _fSalvage));
+                Snackbar.Add(L.T("Fixed asset created."), Severity.Success);
+                Nav.NavigateTo($"/finance/assets/cards/{created.Id}", replace: true);
+            }
+            else if (_asset != null)
+            {
+                _asset = await AssetsSvc.UpdateAssetAsync(Session.Caller, _asset.Id, new UpdateFixedAssetRequest(
+                    Description: _fDescription,
+                    FaClassCode: _fClassCode,
+                    FaSubclassCode: _fSubclassCode,
+                    SerialNo: _fSerialNo,
+                    LocationNote: _fLocation,
+                    ResponsiblePerson: _fResponsible,
+                    BookCode: _fBookCode,
+                    Method: _fMethod,
+                    UsefulLifeMonths: _fUsefulLife,
+                    SalvageValue: _fSalvage));
+                BindFrom(_asset);
+                _editing = false;
+                Snackbar.Add(L.T("Fixed asset updated."), Severity.Success);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

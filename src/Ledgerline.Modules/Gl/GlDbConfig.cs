@@ -17,11 +17,13 @@ internal static class GlDbExtensions
         internal DbSet<DimensionSet> DimensionSets => db.Set<DimensionSet>();
         internal DbSet<DimensionSetEntry> DimensionSetEntries => db.Set<DimensionSetEntry>();
         internal DbSet<AccountDefaultDimension> AccountDefaultDimensions => db.Set<AccountDefaultDimension>();
-        internal DbSet<JournalVoucher> JournalVouchers => db.Set<JournalVoucher>();
-        internal DbSet<JournalVoucherLine> JournalVoucherLines => db.Set<JournalVoucherLine>();
         internal DbSet<GlSequence> GlSequences => db.Set<GlSequence>();
         internal DbSet<GlEntry> GlEntries => db.Set<GlEntry>();
         internal DbSet<GlRegister> GlRegisters => db.Set<GlRegister>();
+        internal DbSet<RecurringTemplate> RecurringTemplates => db.Set<RecurringTemplate>();
+        internal DbSet<RecurringTemplateLine> RecurringTemplateLines => db.Set<RecurringTemplateLine>();
+        internal DbSet<GlBudget> GlBudgets => db.Set<GlBudget>();
+        internal DbSet<GlBudgetEntry> GlBudgetEntries => db.Set<GlBudgetEntry>();
     }
 }
 
@@ -139,35 +141,6 @@ public sealed class GlDbConfig : IBookModelConfigurer
             b.HasIndex(x => new { x.AccountId, x.DimensionCode }).IsUnique();
         });
 
-        modelBuilder.Entity<JournalVoucher>(b =>
-        {
-            b.ToTable("journal_voucher");
-            b.HasKey(x => x.Id);
-            b.Property(x => x.VoucherNo).HasMaxLength(32).IsRequired();
-            b.Property(x => x.Description).HasMaxLength(300).IsRequired();
-            b.Property(x => x.ExternalDocumentNo).HasMaxLength(64);
-            b.Property(x => x.SourceCode).HasMaxLength(20).IsRequired();
-            b.Property(x => x.ReasonCode).HasMaxLength(20);
-            b.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
-            b.Property(x => x.CreatedBy).HasMaxLength(160).IsRequired();
-            b.Property(x => x.PostedBy).HasMaxLength(160);
-            b.Property(x => x.Version).IsConcurrencyToken();
-            b.HasIndex(x => x.VoucherNo).IsUnique();
-        });
-
-        modelBuilder.Entity<JournalVoucherLine>(b =>
-        {
-            b.ToTable("journal_voucher_line");
-            b.HasKey(x => x.Id);
-            b.Property(x => x.Description).HasMaxLength(300).IsRequired();
-            b.Property(x => x.Amount).HasPrecision(20, 6);
-            b.Property(x => x.SourceCurrencyCode).HasMaxLength(10);
-            b.Property(x => x.SourceAmount).HasPrecision(20, 6);
-            b.Property(x => x.AcyAmount).HasPrecision(20, 6);
-            b.HasIndex(x => new { x.VoucherId, x.LineNo }).IsUnique();
-            b.HasOne(x => x.Voucher).WithMany(v => v.Lines).HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Cascade);
-        });
-
         modelBuilder.Entity<GlSequence>(b =>
         {
             b.ToTable("gl_sequence");
@@ -214,6 +187,53 @@ public sealed class GlDbConfig : IBookModelConfigurer
             b.Property(x => x.UserId).HasMaxLength(160).IsRequired();
             b.HasIndex(x => x.TransactionNo).IsUnique();
         });
+
+        modelBuilder.Entity<RecurringTemplate>(b =>
+        {
+            b.ToTable("recurring_template");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Code).HasMaxLength(20).IsRequired();
+            b.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            b.Property(x => x.Method).HasConversion<string>().HasMaxLength(24);
+            b.Property(x => x.Frequency).HasConversion<string>().HasMaxLength(24);
+            b.Property(x => x.SourceCode).HasMaxLength(20).IsRequired();
+            b.Property(x => x.Version).IsConcurrencyToken();
+            b.HasIndex(x => x.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<RecurringTemplateLine>(b =>
+        {
+            b.ToTable("recurring_template_line");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Description).HasMaxLength(250).IsRequired();
+            b.Property(x => x.Amount).HasPrecision(20, 6);
+            b.HasOne(x => x.Template).WithMany(t => t.Lines).HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<GlAccount>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TemplateId, x.LineNo }).IsUnique();
+        });
+
+        modelBuilder.Entity<GlBudget>(b =>
+        {
+            b.ToTable("gl_budget");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Code).HasMaxLength(20).IsRequired();
+            b.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            b.Property(x => x.Description).HasMaxLength(400).IsRequired();
+            b.Property(x => x.Version).IsConcurrencyToken();
+            b.HasIndex(x => x.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<GlBudgetEntry>(b =>
+        {
+            b.ToTable("gl_budget_entry");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Amount).HasPrecision(20, 6);
+            b.Property(x => x.Description).HasMaxLength(250).IsRequired();
+            b.HasOne(x => x.Budget).WithMany(bg => bg.Entries).HasForeignKey(x => x.BudgetId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<GlAccount>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.BudgetId, x.AccountId, x.Date });
+        });
+        new GlAnalysisDbConfig().Configure(modelBuilder);
     }
 }
 

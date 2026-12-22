@@ -1,0 +1,231 @@
+@page "/finance/tax"
+@page "/finance/tax/{Tab}"
+@inject SessionState Session
+@using Ledgerline.Modules.Reporting
+@inject TaxService TaxSvc
+@inject ReportingService DatasetSvc
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Tax Engine (VAT & WHT)")</PageTitle>
+<ActionBar Title="@L.T("Tax Engine — VAT, WHT & Posting Groups")">
+    <a href="/finance/tax/types" class="ll-cmd-btn @(_tab == "types" ? "ll-cmd-active" : "")"><span>@L.T("Tax Types")</span></a>
+    <a href="/finance/tax/groups" class="ll-cmd-btn @(_tab == "groups" ? "ll-cmd-active" : "")"><span>@L.T("Bus. & Prod. Groups")</span></a>
+    <a href="/finance/tax/setups" class="ll-cmd-btn @(_tab == "setups" ? "ll-cmd-active" : "")"><span>@L.T("Posting Matrix")</span></a>
+    <a href="/finance/tax/vat" class="ll-cmd-btn @(_tab == "vat" ? "ll-cmd-active" : "")"><span>@L.T("VAT Entries")</span></a>
+    <a href="/finance/tax/wht" class="ll-cmd-btn @(_tab == "wht" ? "ll-cmd-active" : "")"><span>@L.T("WHT Entries")</span></a>
+    <button class="ll-cmd-btn" @onclick="LoadAsync"><span>@L.T("Refresh")</span></button>
+</ActionBar>
+
+@switch (_tab)
+{
+    case "groups":
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="6">
+                <div class="ll-w1-filterbar" style="margin-bottom:10px">
+                    <MudTextField @bind-Value="_busCode" Label="@L.T("VAT Bus. Group")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+                    <MudTextField @bind-Value="_busDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:190px;background:#FFFFFF" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveBusGroupAsync">@L.T("Save Bus. Group")</MudButton>
+                </div>
+                <DataTable T="VatBusGroup" Items="_busGroups" Columns="BusCols" PageKey="fin-tax-bus" Empty="@L.T("No VAT business posting groups")" />
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <div class="ll-w1-filterbar" style="margin-bottom:10px">
+                    <MudTextField @bind-Value="_prodCode" Label="@L.T("VAT Prod. Group")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:130px;background:#FFFFFF" />
+                    <MudTextField @bind-Value="_prodDesc" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" Style="width:190px;background:#FFFFFF" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Size="Size.Small" OnClick="SaveProdGroupAsync">@L.T("Save Prod. Group")</MudButton>
+                </div>
+                <DataTable T="VatProdGroup" Items="_prodGroups" Columns="ProdCols" PageKey="fin-tax-prod" Empty="@L.T("No VAT product posting groups")" />
+            </MudItem>
+        </MudGrid>
+        break;
+    case "setups":
+        <DataTable T="VatPostingSetup" Items="_setups" Columns="SetupCols" PageKey="fin-tax-setups" Empty="@L.T("No tax posting setups")" />
+        break;
+    case "vat":
+        <DataTable T="VatRow" Items="_vatRows" Columns="VatCols" PageKey="fin-tax-vat" Totals="true" Toolbar="VatToolbar" Empty="@L.T("No VAT ledger entries match the current SQL filter")" />
+        break;
+    case "wht":
+        <DataTable T="WhtRow" Items="_whtRows" Columns="WhtCols" PageKey="fin-tax-wht" Totals="true" Toolbar="WhtToolbar" Empty="@L.T("No WHT ledger entries match the current SQL filter")" />
+        break;
+    default:
+        <DataTable T="TaxType" Items="_types" Columns="TypeCols" PageKey="fin-tax-types" Empty="@L.T("No tax types configured")" />
+        break;
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    string _tab = "types";
+    List<TaxType> _types = [];
+    List<VatBusGroup> _busGroups = [];
+    List<VatProdGroup> _prodGroups = [];
+    List<VatPostingSetup> _setups = [];
+    sealed record VatRow(int EntryNo, DateOnly PostingDate, string DocumentNo, string Type, string TaxTypeCode, string BusCode, string ProdCode, decimal BaseAmount, decimal VatAmount, bool Reversed);
+    sealed record WhtRow(int EntryNo, int TransactionNo, DateOnly PostingDate, string DocumentNo, string Type, string TaxTypeCode, decimal BaseAmount, decimal WhtAmount, bool Reversed);
+    DatasetSchemaInfo? _vatSchema, _whtSchema;
+    List<VatRow> _vatRows = [];
+    List<WhtRow> _whtRows = [];
+    DateOnly? _vatFrom, _vatTo, _whtFrom, _whtTo;
+    List<SqlFilterPopover.SqlFilterRule> _vatRules = [], _whtRules = [];
+    string? _vatGroupBy, _whtGroupBy;
+    string _busCode = "", _busDesc = "", _prodCode = "", _prodDesc = "";
+
+    static readonly List<DataCol<TaxType>> TypeCols =
+    [
+        DataCol<TaxType>.Text("code", L.T("Code"), r => r.Code, MinWidth: 90),
+        DataCol<TaxType>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 180),
+        DataCol<TaxType>.Text("kind", L.T("Kind"), r => r.Kind.ToString(), MinWidth: 100),
+        DataCol<TaxType>.Money("rate", L.T("Rate %"), r => r.RatePct),
+        DataCol<TaxType>.Text("calc", L.T("Calc Type"), r => r.CalcType.ToString(), MinWidth: 110),
+    ];
+
+    static readonly List<DataCol<VatBusGroup>> BusCols =
+    [
+        DataCol<VatBusGroup>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<VatBusGroup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 200),
+        DataCol<VatBusGroup>.Text("blk", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 80),
+    ];
+
+    static readonly List<DataCol<VatProdGroup>> ProdCols =
+    [
+        DataCol<VatProdGroup>.Text("code", L.T("Code"), r => r.Code, MinWidth: 110),
+        DataCol<VatProdGroup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 200),
+        DataCol<VatProdGroup>.Text("blk", L.T("Status"), r => r.Blocked ? "Blocked" : "Active", MinWidth: 80),
+    ];
+
+    static readonly List<DataCol<VatPostingSetup>> SetupCols =
+    [
+        DataCol<VatPostingSetup>.Text("bus", L.T("Bus. Group"), r => r.BusCode, MinWidth: 100),
+        DataCol<VatPostingSetup>.Text("prod", L.T("Prod. Group"), r => r.ProdCode, MinWidth: 100),
+        DataCol<VatPostingSetup>.Text("desc", L.T("Description"), r => r.Description, MinWidth: 180),
+        DataCol<VatPostingSetup>.Text("taxes", L.T("Tax Stack"), r => string.Join(", ", r.Taxes.OrderBy(t => t.Seq).Select(t => t.TaxTypeCode)), MinWidth: 140),
+    ];
+
+    List<DataCol<VatRow>> VatCols => _vatCols ??=
+    [
+        DataCol<VatRow>.Int("no", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 80),
+        DataCol<VatRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 105),
+        DataCol<VatRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 120, Cell: VatDocCell),
+        DataCol<VatRow>.Text("type", L.T("Tax Type"), r => r.TaxTypeCode, MinWidth: 90),
+        DataCol<VatRow>.Text("dir", L.T("Type"), r => r.Type, MinWidth: 90),
+        DataCol<VatRow>.Money("base", L.T("Base"), r => r.BaseAmount, Sum: true),
+        DataCol<VatRow>.Money("tax", L.T("VAT Amount"), r => r.VatAmount, Sum: true),
+    ];
+    List<DataCol<VatRow>>? _vatCols;
+
+    List<DataCol<WhtRow>> WhtCols => _whtCols ??=
+    [
+        DataCol<WhtRow>.Int("no", L.T("Entry #"), r => r.EntryNo, Id: true, MinWidth: 80),
+        DataCol<WhtRow>.Date("date", L.T("Posting Date"), r => r.PostingDate.ToDateTime(TimeOnly.MinValue), MinWidth: 105),
+        DataCol<WhtRow>.Text("doc", L.T("Document No."), r => r.DocumentNo, MinWidth: 120, Cell: WhtDocCell),
+        DataCol<WhtRow>.Text("type", L.T("Tax Type"), r => r.TaxTypeCode, MinWidth: 90),
+        DataCol<WhtRow>.Money("base", L.T("Base"), r => r.BaseAmount, Sum: true),
+        DataCol<WhtRow>.Money("wht", L.T("WHT Amount"), r => r.WhtAmount, Sum: true),
+    ];
+    List<DataCol<WhtRow>>? _whtCols;
+
+    RenderFragment VatDocCell(VatRow r) => __builder =>
+    {
+        <a href="javascript:void(0)" class="ll-link-mono" @onclick="@(() => OpenFindEntriesAsync(null, r.DocumentNo))" @onclick:preventDefault="true">@r.DocumentNo</a>
+    };
+
+    RenderFragment WhtDocCell(WhtRow r) => __builder =>
+    {
+        <a href="javascript:void(0)" class="ll-link-mono" @onclick="@(() => OpenFindEntriesAsync(r.TransactionNo, r.DocumentNo))" @onclick:preventDefault="true">@r.DocumentNo</a>
+    };
+
+    RenderFragment VatToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_vatSchema" FromDate="_vatFrom" ToDate="_vatTo" AppliedRules="_vatRules" GroupByField="@_vatGroupBy" OnApply="OnVatFilterAsync" />
+    };
+
+    RenderFragment WhtToolbar => __builder =>
+    {
+        <SqlFilterPopover Schema="_whtSchema" FromDate="_whtFrom" ToDate="_whtTo" AppliedRules="_whtRules" GroupByField="@_whtGroupBy" OnApply="OnWhtFilterAsync" />
+    };
+
+    async Task OnVatFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _vatFrom = args.From; _vatTo = args.To; _vatRules = args.Rules; _vatGroupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    async Task OnWhtFilterAsync((DateOnly? From, DateOnly? To, List<SqlFilterPopover.SqlFilterRule> Rules, string? GroupBy) args)
+    {
+        _whtFrom = args.From; _whtTo = args.To; _whtRules = args.Rules; _whtGroupBy = args.GroupBy;
+        await LoadAsync();
+    }
+
+    Task OpenFindEntriesAsync(int? txNo, string? docNo)
+    {
+        var p = new DialogParameters<FindEntriesDialog>();
+        if (txNo.HasValue && txNo.Value > 0) p.Add(x => x.TransactionNo, txNo);
+        if (!string.IsNullOrWhiteSpace(docNo)) p.Add(x => x.DocumentNo, docNo);
+        return Dialogs.ShowAsync<FindEntriesDialog>(L.T("Find Entries"), p,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseOnEscapeKey = true, BackdropClick = true });
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _tab = string.IsNullOrWhiteSpace(Tab) ? "types" : Tab.ToLowerInvariant();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var caller = Session.Caller;
+        if (caller == null) return;
+        try
+        {
+            _types = await TaxSvc.ListTaxTypesAsync(caller);
+            _busGroups = await TaxSvc.ListBusGroupsAsync(caller);
+            _prodGroups = await TaxSvc.ListProdGroupsAsync(caller);
+            _setups = await TaxSvc.ListPostingSetupsAsync(caller);
+            var schemas = DatasetSvc.ListDatasets();
+            _vatSchema ??= schemas.FirstOrDefault(d => d.Code == "vat_entries");
+            _whtSchema ??= schemas.FirstOrDefault(d => d.Code == "wht_entries");
+            var vatFilters = SqlFilterPopover.ToDatasetFilters(_vatRules, _vatSchema);
+            var vatPage = await DatasetSvc.QueryDatasetAsync(caller, "vat_entries", new DatasetQuery(
+                FromDate: _vatFrom, ToDate: _vatTo, Filters: vatFilters.Count > 0 ? vatFilters : null, Page: 1, PageSize: 200));
+            _vatRows = vatPage.Items.Select(r => new VatRow(
+                r.TryGetValue("entry_no", out var en) && en != null ? Convert.ToInt32(en) : 0,
+                r.TryGetValue("posting_date", out var pd) && pd is DateOnly d ? d : (pd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("document_no", out var dn) && dn != null ? Convert.ToString(dn) ?? "" : "",
+                r.TryGetValue("type", out var tp) && tp != null ? Convert.ToString(tp) ?? "" : "",
+                r.TryGetValue("tax_type_code", out var tc) && tc != null ? Convert.ToString(tc) ?? "" : "",
+                r.TryGetValue("bus_code", out var bc) && bc != null ? Convert.ToString(bc) ?? "" : "",
+                r.TryGetValue("prod_code", out var pc) && pc != null ? Convert.ToString(pc) ?? "" : "",
+                r.TryGetValue("base_amount", out var ba) && ba != null ? Convert.ToDecimal(ba) : 0m,
+                r.TryGetValue("vat_amount", out var va) && va != null ? Convert.ToDecimal(va) : 0m,
+                r.TryGetValue("reversed", out var rv) && rv != null && Convert.ToBoolean(rv))).ToList();
+            var whtFilters = SqlFilterPopover.ToDatasetFilters(_whtRules, _whtSchema);
+            var whtPage = await DatasetSvc.QueryDatasetAsync(caller, "wht_entries", new DatasetQuery(
+                FromDate: _whtFrom, ToDate: _whtTo, Filters: whtFilters.Count > 0 ? whtFilters : null, Page: 1, PageSize: 200));
+            _whtRows = whtPage.Items.Select(r => new WhtRow(
+                r.TryGetValue("entry_no", out var en) && en != null ? Convert.ToInt32(en) : 0,
+                r.TryGetValue("transaction_no", out var tx) && tx != null ? Convert.ToInt32(tx) : 0,
+                r.TryGetValue("posting_date", out var pd) && pd is DateOnly d ? d : (pd is DateTime dt ? DateOnly.FromDateTime(dt) : DateOnly.MinValue),
+                r.TryGetValue("document_no", out var dn) && dn != null ? Convert.ToString(dn) ?? "" : "",
+                r.TryGetValue("type", out var tp) && tp != null ? Convert.ToString(tp) ?? "" : "",
+                r.TryGetValue("tax_type_code", out var tc) && tc != null ? Convert.ToString(tc) ?? "" : "",
+                r.TryGetValue("base_amount", out var ba) && ba != null ? Convert.ToDecimal(ba) : 0m,
+                r.TryGetValue("wht_amount", out var wa) && wa != null ? Convert.ToDecimal(wa) : 0m,
+                r.TryGetValue("reversed", out var rv) && rv != null && Convert.ToBoolean(rv))).ToList();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveBusGroupAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_busCode)) return;
+        try { await TaxSvc.UpsertBusGroupAsync(Session.Caller, new(_busCode, _busDesc)); _busCode = ""; _busDesc = ""; await LoadAsync(); Snackbar.Add("VAT business posting group saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+
+    async Task SaveProdGroupAsync()
+    {
+        if (Session.Caller == null || string.IsNullOrWhiteSpace(_prodCode)) return;
+        try { await TaxSvc.UpsertProdGroupAsync(Session.Caller, new(_prodCode, _prodDesc)); _prodCode = ""; _prodDesc = ""; await LoadAsync(); Snackbar.Add("VAT product posting group saved.", Severity.Success); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+    }
+}
