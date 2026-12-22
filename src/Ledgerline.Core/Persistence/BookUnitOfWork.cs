@@ -1,8 +1,11 @@
 using System.Data;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Ledgerline.Core.Primitives;
 using Ledgerline.Core.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
@@ -159,6 +162,12 @@ public sealed class PostgresBookContextFactory : IBookContextFactory, IAsyncDisp
         }
     }
 
+    private static readonly Regex CreateTableRegex = new(@"(?m)^CREATE TABLE (?!IF NOT EXISTS )", RegexOptions.Compiled);
+    private static readonly Regex CreateUniqueIndexRegex = new(@"(?m)^CREATE UNIQUE INDEX (?!IF NOT EXISTS )", RegexOptions.Compiled);
+    private static readonly Regex CreateIndexRegex = new(@"(?m)^CREATE INDEX (?!IF NOT EXISTS )", RegexOptions.Compiled);
+    private static readonly Regex CreateSequenceRegex = new(@"(?m)^CREATE SEQUENCE (?!IF NOT EXISTS )", RegexOptions.Compiled);
+    private static readonly Regex StatementSplitRegex = new(@";\s*(?:\r?\n)+", RegexOptions.Compiled);
+
     private static async Task ExecuteSchemaAndDdlAsync(DbContext db, string schema, CancellationToken ct)
     {
         var conn = db.Database.GetDbConnection();
@@ -171,6 +180,7 @@ public sealed class PostgresBookContextFactory : IBookContextFactory, IAsyncDisp
             await createSchema.ExecuteNonQueryAsync(ct);
         }
 
+        long existing;
         using (var check = conn.CreateCommand())
         {
             check.CommandText = "SELECT count(*) FROM information_schema.tables WHERE table_schema = @s";
@@ -178,15 +188,134 @@ public sealed class PostgresBookContextFactory : IBookContextFactory, IAsyncDisp
             p.ParameterName = "@s";
             p.Value = schema;
             check.Parameters.Add(p);
-            var existing = Convert.ToInt64(await check.ExecuteScalarAsync(ct));
-            if (existing > 0) return;
+            existing = Convert.ToInt64(await check.ExecuteScalarAsync(ct));
         }
 
         var creator = db.GetService<IRelationalDatabaseCreator>();
         var script = creator.GenerateCreateScript();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = script;
-        await cmd.ExecuteNonQueryAsync(ct);
+
+        if (existing == 0)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = script;
+            await cmd.ExecuteNonQueryAsync(ct);
+            return;
+        }
+
+        // Existing schema upgrade path: idempotently create any newly added tables, columns, and indexes.
+        var idempotentScript = CreateTableRegex.Replace(script, "CREATE TABLE IF NOT EXISTS ");
+        idempotentScript = CreateUniqueIndexRegex.Replace(idempotentScript, "CREATE UNIQUE INDEX IF NOT EXISTS ");
+        idempotentScript = CreateIndexRegex.Replace(idempotentScript, "CREATE INDEX IF NOT EXISTS ");
+        idempotentScript = CreateSequenceRegex.Replace(idempotentScript, "CREATE SEQUENCE IF NOT EXISTS ");
+
+        var statements = StatementSplitRegex
+            .Split(idempotentScript)
+            .Select(s => s.Trim())
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .ToList();
+
+        var deferredIndexStatements = new List<string>();
+        foreach (var stmt in statements)
+        {
+            if (stmt.StartsWith("CREATE INDEX ", StringComparison.OrdinalIgnoreCase)
+                || stmt.StartsWith("CREATE UNIQUE INDEX ", StringComparison.OrdinalIgnoreCase))
+            {
+                deferredIndexStatements.Add(stmt);
+                continue;
+            }
+            await ExecuteIdempotentStatementAsync(conn, stmt, ct);
+        }
+
+        await EnsureMissingColumnsAsync(db, conn, schema, ct);
+
+        foreach (var idxStmt in deferredIndexStatements)
+        {
+            await ExecuteIdempotentStatementAsync(conn, idxStmt, ct);
+        }
+    }
+
+    private static async Task ExecuteIdempotentStatementAsync(System.Data.Common.DbConnection conn, string statement, CancellationToken ct)
+    {
+        try
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = statement + ";";
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        catch (PostgresException ex) when (ex.SqlState is
+            PostgresErrorCodes.DuplicateTable or
+            PostgresErrorCodes.DuplicateObject or
+            PostgresErrorCodes.DuplicateColumn or
+            PostgresErrorCodes.DuplicateSchema)
+        {
+            // Already exists in upgraded schema; safe to skip.
+        }
+    }
+
+    private static async Task EnsureMissingColumnsAsync(DbContext db, System.Data.Common.DbConnection conn, string schema, CancellationToken ct)
+    {
+        var existingCols = new HashSet<(string Table, string Column)>(EqualityComparer<(string, string)>.Default);
+        using (var colCmd = conn.CreateCommand())
+        {
+            colCmd.CommandText = "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = @s";
+            var p = colCmd.CreateParameter();
+            p.ParameterName = "@s";
+            p.Value = schema;
+            colCmd.Parameters.Add(p);
+            await using var reader = await colCmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                existingCols.Add((reader.GetString(0), reader.GetString(1)));
+            }
+        }
+
+        foreach (var entityType in db.Model.GetEntityTypes())
+        {
+            var tableName = entityType.GetTableName();
+            if (string.IsNullOrWhiteSpace(tableName)) continue;
+            var tableSchema = entityType.GetSchema() ?? schema;
+            if (!string.Equals(tableSchema, schema, StringComparison.Ordinal)) continue;
+
+            var storeId = StoreObjectIdentifier.Table(tableName, tableSchema);
+            foreach (var prop in entityType.GetProperties())
+            {
+                var colName = prop.GetColumnName(storeId);
+                if (string.IsNullOrWhiteSpace(colName)) continue;
+                if (existingCols.Contains((tableName, colName))) continue;
+
+                var storeType = prop.GetColumnType(storeId);
+                var alterSql = prop.IsNullable
+                    ? $"ALTER TABLE \"{tableSchema}\".\"{tableName}\" ADD COLUMN IF NOT EXISTS \"{colName}\" {storeType}"
+                    : $"ALTER TABLE \"{tableSchema}\".\"{tableName}\" ADD COLUMN IF NOT EXISTS \"{colName}\" {storeType} NOT NULL DEFAULT {GetSafeDefaultSql(prop, storeType)}";
+
+                await ExecuteIdempotentStatementAsync(conn, alterSql, ct);
+                existingCols.Add((tableName, colName));
+            }
+        }
+    }
+
+    private static string GetSafeDefaultSql(IProperty prop, string storeType)
+    {
+        var defaultSql = prop.GetDefaultValueSql();
+        if (!string.IsNullOrWhiteSpace(defaultSql))
+            return defaultSql;
+
+        var defaultVal = prop.GetDefaultValue();
+        if (defaultVal is bool b) return b ? "TRUE" : "FALSE";
+        if (defaultVal is string s) return $"'{s.Replace("'", "''")}'";
+        if (defaultVal is int or long or short or byte or decimal or double or float)
+            return Convert.ToString(defaultVal, CultureInfo.InvariantCulture) ?? "0";
+
+        var t = storeType.ToLowerInvariant();
+        if (t.Contains("bool")) return "FALSE";
+        if (t.Contains("int") || t.Contains("numeric") || t.Contains("decimal") || t.Contains("real") || t.Contains("double")) return "0";
+        if (t.Contains("timestamp with time zone") || t.Contains("timestamptz")) return "TIMESTAMPTZ '1970-01-01 00:00:00+00'";
+        if (t.Contains("timestamp")) return "TIMESTAMP '1970-01-01 00:00:00'";
+        if (t == "date") return "DATE '1970-01-01'";
+        if (t.Contains("json")) return "'{}'::jsonb";
+        if (t.Contains("bytea")) return "'\\x'::bytea";
+        if (t.Contains("uuid")) return "'00000000-0000-0000-0000-000000000000'::uuid";
+        return "''";
     }
 
     public static string ValidateSchemaName(string schema)

@@ -43,6 +43,11 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
                 options.KnownIPNetworks.Add(net);
         }
     }
+    if (proxies is not { Length: > 0 } && networks is not { Length: > 0 })
+    {
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    }
 });
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();

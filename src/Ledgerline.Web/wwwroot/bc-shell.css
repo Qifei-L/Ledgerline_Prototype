@@ -1213,6 +1213,7 @@
     align-items: center;
     padding: 0 16px;
     gap: 4px;
+    overflow: visible;
 }
 
 .bc-company-btn {
@@ -1261,11 +1262,9 @@
     align-items: center;
     gap: 2px;
     flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    overflow: visible;
     min-width: 0;
 }
-.bc-mod-strip::-webkit-scrollbar { display: none; }
 
 @media (max-width: 1180px) {
     .bc-nav-menu { padding: 0 10px; gap: 2px; }
@@ -1279,6 +1278,8 @@
 }
 
 .bc-mod-btn {
+    position: relative;
+    z-index: 1345;
     display: inline-flex;
     align-items: center;
     gap: 3px;

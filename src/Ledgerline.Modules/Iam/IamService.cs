@@ -59,6 +59,15 @@ public sealed class IamService(
                 new IamRole { Code = "VIEWER", Name = "Viewer (Read-Only)", IsOrgAdmin = false, PermissionsCsv = "gl.read,reports.read" });
             await db.SaveChangesAsync(ct);
         }
+
+        var existingSchemas = await db.Books
+            .AsNoTracking()
+            .Select(b => b.SchemaName)
+            .ToListAsync(ct);
+        foreach (var schema in existingSchemas)
+        {
+            await factory.EnsureBookSchemaAsync(schema, ct);
+        }
     }
 
     public async Task<bool> IsBootstrappedAsync(CancellationToken ct = default)
