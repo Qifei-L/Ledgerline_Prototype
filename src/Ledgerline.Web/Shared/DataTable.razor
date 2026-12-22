@@ -8,7 +8,7 @@
 @inject ILogger<DataTable<T>> Logger
 
 <MudDataGrid @ref="_grid" T="T" Items="@(ServerData == null ? _items : null)" ServerData="@(ServerData == null ? null : LoadServer)"
-             Dense="true" Hover="true" FixedHeader="@(MaxHeight != "none")" FixedFooter="@(MaxHeight != "none")" HorizontalScrollbar="true" Elevation="0"
+             Dense="true" Hover="true" FixedHeader="@(MaxHeight != "none")" FixedFooter="false" HorizontalScrollbar="true" Elevation="0"
              ColumnResizeMode="ResizeMode.Column"
              Filterable="@Filterable" FilterMode="DataGridFilterMode.ColumnFilterMenu" FilterCaseSensitivity="DataGridFilterCaseSensitivity.CaseInsensitive" SortMode="@(Sortable ? SortMode.Single : SortMode.None)"
              Groupable="@Groupable" GroupExpanded="true" QuickFilter="@(ServerData == null && Search ? QuickFilter : null)"
@@ -84,7 +84,7 @@
             var hidden = !Visible.Contains(col.Key);
             var cellStyle = $"min-width:{col.MinWidth}px";
             var headClass = col.AlignRight ? "ll-dt-num" : "";
-            var agg = col.Sum && Totals && (ServerData == null || (ServerTotals != null && ServerTotals.ContainsKey(col.Key)));
+            // List footer totals bar intentionally disabled for a clean white table surface.
             switch (col.Kind)
             {
                 case ColKind.Text:
@@ -106,16 +106,14 @@
                 case ColKind.Int:
                     <PropertyColumn @key="col.Key" T="T" TProperty="int" Property="col.IntExpr!" Title="@col.Title" Hidden="hidden" HiddenChanged="@(h => SetHidden(col.Key, h))"
                                     Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="false"
-                                    HeaderClass="@headClass" HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))"
-                                    FooterClass="ll-dt-num" FooterTemplate="@(agg ? FooterOf(col) : null)">
+                                    HeaderClass="@headClass" HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))">
                         <CellTemplate>@Clip(col, context.Item)</CellTemplate>
                     </PropertyColumn>
                     break;
                 default:
                     <PropertyColumn @key="col.Key" T="T" TProperty="decimal" Property="col.NumExpr!" Title="@col.Title" Hidden="hidden" HiddenChanged="@(h => SetHidden(col.Key, h))"
                                     Sortable="@(Sortable && col.Sortable)" Filterable="@(Filterable && col.Filterable)" Groupable="false"
-                                    HeaderClass="@headClass" HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))"
-                                    FooterClass="ll-dt-num" FooterTemplate="@(agg ? FooterOf(col) : null)">
+                                    HeaderClass="@headClass" HeaderStyle="@($"min-width:{col.MinWidth}px")" CellStyle="@cellStyle" CellClassFunc="@(r => CellCss(col, r))">
                         <CellTemplate>@Clip(col, context.Item)</CellTemplate>
                     </PropertyColumn>
                     break;
@@ -185,7 +183,7 @@
     /// Fires when the user changes grouping in the toolbar (used for SQL server-side GROUP BY).
     [Parameter] public EventCallback<string?> GroupByChanged { get; set; }
     /// Footer row with the totals of Sum columns (client data, or server data when ServerTotals is supplied).
-    [Parameter] public bool Totals { get; set; } = true;
+    [Parameter] public bool Totals { get; set; } = false;
     /// Grand totals keyed by column Key when using ServerData (e.g., DatasetPageResult.Summary).
     [Parameter] public Dictionary<string, decimal>? ServerTotals { get; set; }
     [Parameter] public bool Paging { get; set; } = true;
