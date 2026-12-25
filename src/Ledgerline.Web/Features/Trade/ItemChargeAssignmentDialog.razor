@@ -28,10 +28,13 @@
                             <option value="@LandedCostAllocationMethod.Equal">@L.T("Equally")</option>
                         </select>
                     </div>
-                    <label style="display:flex;align-items:center;gap:6px;font-size:var(--ll-fs-xs);color:var(--ll-text);cursor:pointer">
-                        <input type="checkbox" @bind="_runAdjustCost" />
-                        <span>@L.T("Auto-adjust COGS for sold items")</span>
-                    </label>
+                    @if (ShowAdjustCostOption)
+                    {
+                        <label style="display:flex;align-items:center;gap:6px;font-size:var(--ll-fs-xs);color:var(--ll-text);cursor:pointer">
+                            <input type="checkbox" @bind="_runAdjustCost" />
+                            <span>@L.T("Auto-adjust COGS for sold items")</span>
+                        </label>
+                    }
                 </div>
                 <div style="display:flex;align-items:center;gap:8px">
                     <input type="text" @bind="_search" @bind:event="oninput" placeholder="@L.T("Filter by doc #, item, location...")" class="ll-ed-inp" style="width:220px" />
@@ -188,6 +191,8 @@
     [Parameter] public string CurrencyCode { get; set; } = "USD";
     [Parameter] public LandedCostAllocationMethod AllocationMethod { get; set; } = LandedCostAllocationMethod.Amount;
     [Parameter] public bool RunAdjustCost { get; set; } = true;
+    /// False where the posting always adjusts the cost of sold items, so there is nothing to choose.
+    [Parameter] public bool ShowAdjustCostOption { get; set; } = true;
     [Parameter] public List<int> SelectedEntryIds { get; set; } = [];
     [Parameter] public List<int> SelectedDocLineNos { get; set; } = [];
     [Parameter] public List<CurrentDocItemLine> CurrentDocLines { get; set; } = [];
@@ -268,16 +273,23 @@
 
     Dictionary<string, decimal> ComputePreview()
     {
-        var result = new Dictionary<string, decimal>();
         var items = new List<(string Key, decimal Qty, decimal Cost)>();
         foreach (var dl in CurrentDocLines.Where(l => _selectedDocLines.Contains(l.LineNo)).OrderBy(l => l.LineNo))
             items.Add(($"L:{dl.LineNo}", dl.Quantity, dl.Quantity * dl.UnitCost));
         foreach (var e in InboundEntries.Where(e => _selected.Contains(e.Id)).OrderBy(e => e.EntryNo))
             items.Add(($"E:{e.Id}", e.Quantity, e.Quantity * e.UnitCost));
 
-        if (items.Count == 0 || ChargeAmount == 0m) return result;
+        return ComputeAllocation(_method, ChargeAmount, items);
+    }
 
-        var weights = items.Select(t => _method switch
+    /// Splits an amount over the targets the way the posting does: rounded per target, the last one takes the remainder.
+    public static Dictionary<string, decimal> ComputeAllocation(
+        LandedCostAllocationMethod method, decimal amount, IReadOnlyList<(string Key, decimal Qty, decimal Cost)> items)
+    {
+        var result = new Dictionary<string, decimal>();
+        if (items.Count == 0 || amount == 0m) return result;
+
+        var weights = items.Select(t => method switch
         {
             LandedCostAllocationMethod.Quantity => t.Qty,
             LandedCostAllocationMethod.Amount => Math.Max(0m, t.Cost),
@@ -292,8 +304,8 @@
         for (int i = 0; i < items.Count; i++)
         {
             var alloc = i == items.Count - 1
-                ? Math.Round(ChargeAmount - running, 2, MidpointRounding.ToEven)
-                : Math.Round(ChargeAmount * (weights[i] / sum), 2, MidpointRounding.ToEven);
+                ? Math.Round(amount - running, 2, MidpointRounding.ToEven)
+                : Math.Round(amount * (weights[i] / sum), 2, MidpointRounding.ToEven);
             if (i < items.Count - 1) running += alloc;
             result[items[i].Key] = alloc;
         }

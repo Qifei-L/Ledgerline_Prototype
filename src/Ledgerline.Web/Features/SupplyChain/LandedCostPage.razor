@@ -1,0 +1,220 @@
+@page "/supply/inventory/landed-cost"
+@using Ledgerline.Web.Features.Trade
+@inject SessionState Session
+@inject InventoryService InvSvc
+@inject GlAccountService AccountSvc
+@inject NavigationManager Nav
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>@L.T("Landed Cost Allocation")</PageTitle>
+
+@if (_loading)
+{
+    <div class="ll-doc-loading"><MudProgressCircular Indeterminate="true" Size="Size.Small" /></div>
+}
+else
+{
+    var ccy = Session.Caller?.BaseCurrency ?? "USD";
+    var targets = Targets;
+    var alloc = Allocation(targets);
+
+    <CardPage Title="@L.T("Landed Cost Allocation")" BackHref="/supply/inventory/values">
+        <Actions>
+            <button type="button" class="ll-cmd-btn ll-cmd-primary" @onclick="PreviewAndPostAsync" disabled="@(_busy || !Ready)">
+                <MudIcon Icon="@Icons.Material.Outlined.PlayArrow" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Preview & Post")</span>
+            </button>
+            <button type="button" class="ll-cmd-btn" @onclick="SelectReceiptsAsync" disabled="@(_busy || _amount <= 0m)">
+                <MudIcon Icon="@Icons.Material.Outlined.CallSplit" Size="Size.Small" Class="ll-cmd-ico" />
+                <span>@L.T("Select Receipts")</span>
+            </button>
+        </Actions>
+        <ChildContent>
+            <FastTab Title="@L.T("General")" Wide="true">
+                <div class="ll-form-grid ll-rows">
+                    <DateField Value="@(_postingDate.ToDateTime(TimeOnly.MinValue))" ValueChanged="@(d => _postingDate = d.HasValue ? DateOnly.FromDateTime(d.Value) : DateOnly.FromDateTime(DateTime.Today))" Label="@L.T("Posting Date")" Required="true" Width="100%" />
+                    <MudNumericField T="decimal" @bind-Value="_amount" Label="@L.T("Charge Amount ({0})", ccy)" Min="0m" Format="N2" HideSpinButtons="true" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <SearchSelect TItem="GlAccount"
+                                  Items="_accounts"
+                                  Value="@(_accounts.FirstOrDefault(a => a.Id == _offsetAccountId))"
+                                  ValueChanged="@(a => _offsetAccountId = a?.Id ?? 0)"
+                                  CodeFunc="@(a => a.Code)"
+                                  NameFunc="@(a => a.Name)"
+                                  Label="@L.T("Transfer From Account")"
+                                  Placeholder="@L.T("Search account code or name...")" />
+                    <MudSelect T="LandedCostAllocationMethod" @bind-Value="_method" Label="@L.T("Allocation method")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem Value="LandedCostAllocationMethod.Amount">@L.T("By Amount")</MudSelectItem>
+                        <MudSelectItem Value="LandedCostAllocationMethod.Quantity">@L.T("By Quantity")</MudSelectItem>
+                        <MudSelectItem Value="LandedCostAllocationMethod.Equal">@L.T("Equally")</MudSelectItem>
+                    </MudSelect>
+                    <MudTextField @bind-Value="_documentNo" Label="@L.T("Document No.")" Placeholder="@L.T("Assigned on posting when empty")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField @bind-Value="_description" Label="@L.T("Description")" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </div>
+            </FastTab>
+        </ChildContent>
+        <FactBoxes>
+            <CardFactBox Title="@L.T("Allocation")" Icon="@Icons.Material.Outlined.FactCheck" BadgeText="@L.T("Draft")" BadgeClass="st-draft">
+                <FactRow Label="@L.T("Currency")" Value="@ccy" />
+                <FactRow Label="@L.T("Receipts")" Value="@targets.Count.ToString()" />
+                <FactRow Label="@L.T("Current Cost")" Value="@targets.Sum(CostOf).ToString("N2")" />
+                <FactRow Label="@L.T("Allocated")" Value="@alloc.Values.Sum().ToString("N2")" Strong="true" />
+            </CardFactBox>
+        </FactBoxes>
+    </CardPage>
+
+    <div class="ll-count-head">
+        <div class="ll-form-sec ll-m0">@L.T("Receipts ({0})", targets.Count)</div>
+    </div>
+    <div class="ll-doc-xscroll">
+        <table class="ll-doc-tbl">
+            <thead>
+                <tr class="ll-doc-thead-tr">
+                    <th class="ll-doc-th">@L.T("Entry #")</th>
+                    <th class="ll-doc-th">@L.T("Posting Date")</th>
+                    <th class="ll-doc-th">@L.T("Document No.")</th>
+                    <th class="ll-doc-th">@L.T("Item")</th>
+                    <th class="ll-doc-th">@L.T("Location")</th>
+                    <th class="ll-doc-th-r">@L.T("Quantity")</th>
+                    <th class="ll-doc-th-r">@L.T("Current Cost")</th>
+                    <th class="ll-doc-th-r">@L.T("Allocated")</th>
+                    <th class="ll-doc-th-r">@L.T("New Unit Cost")</th>
+                    <th class="ll-doc-th"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (targets.Count == 0)
+                {
+                    <tr class="ll-doc-tr"><td colspan="10" class="ll-doc-td-muted">@L.T("Enter the charge amount, then select the receipts that share it.")</td></tr>
+                }
+                @foreach (var e in targets)
+                {
+                    var item = _items.FirstOrDefault(i => i.Id == e.ItemId);
+                    var part = alloc.GetValueOrDefault(Key(e));
+                    <tr class="ll-doc-tr" @key="e.Id">
+                        <td class="ll-doc-td-muted">#@e.EntryNo</td>
+                        <td class="ll-doc-td-nowrap">@e.PostingDate.ToString("yyyy-MM-dd")</td>
+                        <td class="ll-doc-td-nowrap">@e.DocumentNo</td>
+                        <td class="ll-doc-td-nowrap">@item?.ItemNo <span class="ll-doc-acct-lbl">@item?.Description</span></td>
+                        <td class="ll-doc-td-nowrap">@e.LocationCode</td>
+                        <td class="ll-doc-td-num">@e.Quantity.ToString("N2")</td>
+                        <td class="ll-doc-td-num">@CostOf(e).ToString("N2")</td>
+                        <td class="ll-doc-td-num">@part.ToString("N2")</td>
+                        <td class="ll-doc-td-num">@(((CostOf(e) + part) / e.Quantity).ToString("N2"))</td>
+                        <td class="ll-doc-td-nowrap">
+                            <button type="button" class="ll-cmd-btn ll-cmd-icon-btn" tabindex="-1" title="@L.T("Remove")" aria-label="@L.T("Remove")" disabled="@_busy" @onclick="@(() => _selected.Remove(e.Id))">
+                                <MudIcon Icon="@Icons.Material.Outlined.Close" Size="Size.Small" />
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    bool _loading = true, _busy;
+    DateOnly _postingDate = DateOnly.FromDateTime(DateTime.Today);
+    decimal _amount;
+    int _offsetAccountId;
+    LandedCostAllocationMethod _method = LandedCostAllocationMethod.Amount;
+    string _documentNo = "", _description = "";
+    HashSet<int> _selected = [];
+    List<GlAccount> _accounts = [];
+    List<Item> _items = [];
+    List<ItemLedgerEntry> _inboundEntries = [];
+
+    List<ItemLedgerEntry> Targets => _inboundEntries.Where(e => _selected.Contains(e.Id)).OrderBy(e => e.EntryNo).ToList();
+    bool Ready => _amount > 0m && _offsetAccountId != 0 && _selected.Count > 0;
+
+    static string Key(ItemLedgerEntry e) => $"E:{e.Id}";
+    static decimal CostOf(ItemLedgerEntry e) => Math.Round(e.Quantity * e.UnitCost, 2, MidpointRounding.ToEven);
+
+    Dictionary<string, decimal> Allocation(List<ItemLedgerEntry> targets) =>
+        ItemChargeAssignmentDialog.ComputeAllocation(_method, _amount, targets.Select(e => (Key(e), e.Quantity, e.Quantity * e.UnitCost)).ToList());
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Caller == null) return;
+        try
+        {
+            // Control accounts (payables, receivables, inventory) do not allow direct posting: this page writes no subledger for them.
+            _accounts = (await AccountSvc.ListAccountsAsync(Session.Caller))
+                .Where(a => a.AccountType == AccountType.Posting && a.DirectPosting && !a.Blocked).ToList();
+            // Standard-cost items take charges as a variance, which only the purchase document charge line posts.
+            _items = (await InvSvc.ListItemsAsync(Session.Caller))
+                .Where(i => i.Type == ItemType.Inventory && i.CostingMethod != CostingMethod.Standard).ToList();
+            var itemIds = _items.Select(i => i.Id).ToHashSet();
+            _inboundEntries = (await InvSvc.ListEntriesAsync(Session.Caller))
+                .Where(e => e.Quantity > 0m && !e.Reversed && itemIds.Contains(e.ItemId))
+                .OrderByDescending(e => e.PostingDate)
+                .ThenByDescending(e => e.EntryNo)
+                .ToList();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    static DialogOptions WideDialog => new() { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true, CloseOnEscapeKey = true, BackdropClick = true };
+
+    async Task SelectReceiptsAsync()
+    {
+        var parameters = new DialogParameters<ItemChargeAssignmentDialog>
+        {
+            { x => x.ChargeCode, L.T("Landed Cost") },
+            { x => x.ChargeAmount, _amount },
+            { x => x.CurrencyCode, Session.Caller?.BaseCurrency ?? "USD" },
+            { x => x.AllocationMethod, _method },
+            { x => x.ShowAdjustCostOption, false },
+            { x => x.SelectedEntryIds, _selected.ToList() },
+            { x => x.InboundEntries, _inboundEntries },
+            { x => x.Items, _items }
+        };
+        var dlg = await Dialogs.ShowAsync<ItemChargeAssignmentDialog>(L.T("Item Charge Assignment"), parameters, WideDialog);
+        if (await dlg.Result is { Canceled: false, Data: ItemChargeAssignmentDialog.Result assigned })
+        {
+            _method = assigned.Method;
+            _selected = assigned.EntryIds.ToHashSet();
+        }
+    }
+
+    async Task PreviewAndPostAsync()
+    {
+        if (Session.Caller == null || !Ready || _busy) return;
+        var late = Targets.FirstOrDefault(e => e.PostingDate > _postingDate);
+        if (late != null)
+        {
+            Snackbar.Add(L.T("The posting date cannot be before receipt #{0} ({1}).", late.EntryNo, late.PostingDate.ToString("yyyy-MM-dd")), Severity.Warning);
+            return;
+        }
+
+        var req = new AllocateLandedCostRequest(_postingDate, _amount, _offsetAccountId, _method,
+            Targets.Select(e => e.Id).ToList(), _documentNo, _description);
+        _busy = true;
+        try
+        {
+            var preview = await InvSvc.PreviewAllocateLandedCostAsync(Session.Caller, req);
+            var audit = FindEntriesPreviewMapper.FromBatch(
+                preview, (await AccountSvc.ListAccountsAsync(Session.Caller)).ToDictionary(a => a.Id),
+                Session.Caller.BaseCurrency, "Preview", _documentNo, _postingDate, "INV");
+            var parameters = new DialogParameters<FindEntriesDialog>
+            {
+                { x => x.PreviewResult, audit },
+                { x => x.DialogTitle, L.T("Posting Preview") },
+                { x => x.ModeBadgeText, L.T("Preview") },
+                { x => x.ModeBadgeClass, "st-info" },
+                { x => x.ConfirmButtonText, L.T("Confirm & Post") },
+                { x => x.ConfirmDanger, false }
+            };
+            var dlg = await Dialogs.ShowAsync<FindEntriesDialog>(L.T("Posting Preview"), parameters, WideDialog);
+            if (await dlg.Result is not { Canceled: false }) return;
+
+            var posted = await InvSvc.AllocateLandedCostAsync(Session.Caller, req);
+            Snackbar.Add(L.T("Posted {0}.", posted.DocumentNo), Severity.Success);
+            Nav.NavigateTo("/supply/inventory/values");
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+}

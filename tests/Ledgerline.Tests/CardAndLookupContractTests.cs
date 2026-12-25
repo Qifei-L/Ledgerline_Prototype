@@ -236,6 +236,7 @@ public sealed class CardAndLookupContractTests
             // --- Template #2 & #3: Posted Voucher Read-Only & Draft Document Pages (4) ---
             ["Features/Finance/BankDocumentPage.razor"]         = "Template2_3_DocumentDetail",
             ["Features/Gl/GlVouchersPage.razor"]                = "Template2_3_DocumentDetail",
+            ["Features/SupplyChain/LandedCostPage.razor"]       = "Template2_3_DocumentDetail",
             ["Features/Trade/PurchaseDocumentPage.razor"]       = "Template2_3_DocumentDetail",
             ["Features/Trade/SalesDocumentPage.razor"]          = "Template2_3_DocumentDetail",
             ["Features/Finance/BankReconDocPage.razor"]         = "Template2_3_DocumentDetail",

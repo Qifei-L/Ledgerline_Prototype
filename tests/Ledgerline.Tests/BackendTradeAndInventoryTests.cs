@@ -852,4 +852,56 @@ public sealed class BackendTradeAndInventoryTests
             await DropSchemaAsync(connStr, schema);
         }
     }
+
+    [Fact]
+    [Trait("Severity", "Fail")]
+    [Trait("Area", "BackendInventory")]
+    public async Task LandedCost_Preview_ShowsEntriesWithoutPosting_AndPostMatchesPreview()
+    {
+        var (factory, schema, caller, connStr) = await CreateIsolatedBookAsync();
+        try
+        {
+            await using var _ = factory;
+            var acctSvc = new GlAccountService(factory);
+            var invSvc = new InventoryService(factory);
+            var reportSvc = new GlReportService(factory);
+
+            async Task<int> AcctAsync(string code, AccountCategory cat) => (await acctSvc.CreateAccountAsync(caller, new CreateGlAccountRequest(
+                Code: code, Name: code, Category: cat, IncomeBalance: cat == AccountCategory.Expense ? IncomeBalance.IncomeStatement : IncomeBalance.BalanceSheet,
+                AccountType: AccountType.Posting, DirectPosting: true))).Id;
+            var inv = await AcctAsync("91210", AccountCategory.Assets);
+            var cogs = await AcctAsync("95010", AccountCategory.Expense);
+            var adj = await AcctAsync("95090", AccountCategory.Expense);
+            var clearing = await AcctAsync("92190", AccountCategory.Liabilities);
+
+            await invSvc.UpsertLocationAsync(caller, new UpsertLocationRequest("MAIN", "Main"));
+            await invSvc.UpsertPostingGroupAsync(caller, new UpsertInvPostingGroupRequest("G", "Goods"));
+            await invSvc.UpsertPostingSetupAsync(caller, new UpsertInvPostingSetupRequest(
+                LocationCode: "MAIN", InventoryPostingGroupCode: "G", InventoryAccountId: inv, CogsAccountId: cogs, AdjustmentAccountId: adj));
+            var item = await invSvc.UpsertItemAsync(caller, new UpsertItemRequest(
+                ItemNo: "LC-1", Description: "Item", Type: ItemType.Inventory, CostingMethod: CostingMethod.Fifo, TrackingPolicy: TrackingPolicy.None,
+                BaseUnitOfMeasure: "PCS", InventoryPostingGroupCode: "G", StandardCost: 0m, UnitPrice: 0m));
+            var day = new DateOnly(2026, 6, 10);
+            var receipt = await invSvc.PostReceiptAsync(caller, new PostInventoryReceiptRequest(item.Id, "MAIN", day, 2m, 100m, adj, DocumentNo: "R1"));
+
+            async Task<decimal> GlAsync(int id) => (await reportSvc.ListEntriesAsync(caller, new GlEntryFilter(AccountId: id))).Sum(e => e.Amount);
+            var req = new AllocateLandedCostRequest(day, 20m, clearing, LandedCostAllocationMethod.Amount, [receipt.Id]);
+
+            var preview = await invSvc.PreviewAllocateLandedCostAsync(caller, req);
+            Assert.Equal(20m, preview.Entries.Single(e => e.AccountId == inv).Amount);
+            Assert.Equal(-20m, preview.Entries.Single(e => e.AccountId == clearing).Amount);
+            Assert.Equal(200m, await GlAsync(inv));
+            Assert.Equal(100m, (await invSvc.ListEntriesAsync(caller, item.Id)).Single().UnitCost);
+
+            var posted = await invSvc.AllocateLandedCostAsync(caller, req);
+            Assert.Equal(preview.Entries[0].DocumentNo, posted.DocumentNo);
+            Assert.Equal(220m, await GlAsync(inv));
+            Assert.Equal(-20m, await GlAsync(clearing));
+            Assert.Equal(110m, (await invSvc.ListEntriesAsync(caller, item.Id)).Single().UnitCost);
+        }
+        finally
+        {
+            await DropSchemaAsync(connStr, schema);
+        }
+    }
 }

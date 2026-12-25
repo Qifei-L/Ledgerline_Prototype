@@ -1282,125 +1282,135 @@ public sealed class InventoryService(IBookContextFactory factory)
         return outboundAdjusted;
     }
 
-    public Task<AllocateLandedCostResult> AllocateLandedCostAsync(CallerContext caller, AllocateLandedCostRequest req, CancellationToken ct = default)
+    public Task<AllocateLandedCostResult> AllocateLandedCostAsync(CallerContext caller, AllocateLandedCostRequest req, CancellationToken ct = default) =>
+        factory.WriteBookAsync(caller, lockBook: true,
+            async db => (await AllocateLandedCostCoreAsync(db, caller, req, ct)).Result, ct);
+
+    /// <summary>Runs the same posting as <see cref="AllocateLandedCostAsync"/> and rolls it back, returning the G/L entries it would create.</summary>
+    public Task<PostedBatchResult> PreviewAllocateLandedCostAsync(CallerContext caller, AllocateLandedCostRequest req, CancellationToken ct = default)
+    {
+        FoundationService.EnsureWritable(caller);
+        return factory.PreviewBookAsync(caller.BookSchema,
+            async db => (await AllocateLandedCostCoreAsync(db, caller, req, ct)).Posted, ct);
+    }
+
+    private static async Task<(AllocateLandedCostResult Result, PostedBatchResult Posted)> AllocateLandedCostCoreAsync(
+        BookDbContext db, CallerContext caller, AllocateLandedCostRequest req, CancellationToken ct)
     {
         if (req.TotalChargeAmount <= 0m)
             throw new ValidationDomainException("Total landed cost charge must be positive.");
         if (req.TargetItemLedgerEntryIds == null || req.TargetItemLedgerEntryIds.Count == 0)
             throw new ValidationDomainException("At least one target inbound item ledger entry ID is required.");
 
-        return factory.WriteBookAsync(caller, lockBook: true, async db =>
+        var targetIds = req.TargetItemLedgerEntryIds.Distinct().ToList();
+        var targets = await db.ItemLedgerEntries
+            .Where(x => targetIds.Contains(x.Id))
+            .OrderBy(x => x.EntryNo)
+            .ToListAsync(ct);
+
+        if (targets.Count != targetIds.Count)
+            throw new NotFoundDomainException("One or more target item ledger entries were not found.");
+        if (targets.Any(x => x.Reversed || x.Quantity <= 0m))
+            throw new ValidationDomainException("All landed cost targets must be non-reversed inbound item ledger entries.");
+
+        var existingTotals = await db.ItemValueEntries.AsNoTracking()
+            .Where(x => targetIds.Contains(x.ItemLedgerEntryId) && !x.Reversed)
+            .GroupBy(x => x.ItemLedgerEntryId)
+            .Select(g => new { g.Key, Total = g.Sum(x => x.CostAmountActual + x.CostAmountExpected) })
+            .ToDictionaryAsync(x => x.Key, x => x.Total, ct);
+
+        // Compute allocation weights.
+        var weights = new List<decimal>(targets.Count);
+        foreach (var t in targets)
         {
-            var targetIds = req.TargetItemLedgerEntryIds.Distinct().ToList();
-            var targets = await db.ItemLedgerEntries
-                .Where(x => targetIds.Contains(x.Id))
-                .OrderBy(x => x.EntryNo)
-                .ToListAsync(ct);
-
-            if (targets.Count != targetIds.Count)
-                throw new NotFoundDomainException("One or more target item ledger entries were not found.");
-            if (targets.Any(x => x.Reversed || x.Quantity <= 0m))
-                throw new ValidationDomainException("All landed cost targets must be non-reversed inbound item ledger entries.");
-
-            var existingTotals = await db.ItemValueEntries.AsNoTracking()
-                .Where(x => targetIds.Contains(x.ItemLedgerEntryId) && !x.Reversed)
-                .GroupBy(x => x.ItemLedgerEntryId)
-                .Select(g => new { g.Key, Total = g.Sum(x => x.CostAmountActual + x.CostAmountExpected) })
-                .ToDictionaryAsync(x => x.Key, x => x.Total, ct);
-
-            // Compute allocation weights.
-            var weights = new List<decimal>(targets.Count);
-            foreach (var t in targets)
+            weights.Add(req.AllocationMethod switch
             {
-                weights.Add(req.AllocationMethod switch
-                {
-                    LandedCostAllocationMethod.Quantity => t.Quantity,
-                    LandedCostAllocationMethod.Amount => Math.Max(0m, existingTotals.GetValueOrDefault(t.Id, t.Quantity * t.UnitCost)),
-                    LandedCostAllocationMethod.Equal => 1m,
-                    _ => t.Quantity
-                });
-            }
-            var weightSum = weights.Sum();
-            if (weightSum <= 0m)
-                throw new ValidationDomainException("Allocation basis sum is zero; choose Equal or Quantity allocation.");
+                LandedCostAllocationMethod.Quantity => t.Quantity,
+                LandedCostAllocationMethod.Amount => Math.Max(0m, existingTotals.GetValueOrDefault(t.Id, t.Quantity * t.UnitCost)),
+                LandedCostAllocationMethod.Equal => 1m,
+                _ => t.Quantity
+            });
+        }
+        var weightSum = weights.Sum();
+        if (weightSum <= 0m)
+            throw new ValidationDomainException("Allocation basis sum is zero; choose Equal or Quantity allocation.");
 
-            var docNo = string.IsNullOrWhiteSpace(req.DocumentNo)
-                ? await FoundationService.AllocateNextNoAsync(db, "INV-LC", req.PostingDate, ct)
-                : req.DocumentNo.Trim();
-            var desc = string.IsNullOrWhiteSpace(req.Description) ? $"Landed cost ({req.AllocationMethod})" : req.Description.Trim();
+        var docNo = string.IsNullOrWhiteSpace(req.DocumentNo)
+            ? await FoundationService.AllocateNextNoAsync(db, "INV-LC", req.PostingDate, ct)
+            : req.DocumentNo.Trim();
+        var desc = string.IsNullOrWhiteSpace(req.Description) ? $"Landed cost ({req.AllocationMethod})" : req.Description.Trim();
 
-            var items = await db.Items.AsNoTracking()
-                .Where(x => targets.Select(t => t.ItemId).Distinct().Contains(x.Id))
-                .ToDictionaryAsync(x => x.Id, ct);
-            var setups = await db.InventoryPostingSetups.AsNoTracking().ToListAsync(ct);
-            var setupMap = setups.ToDictionary(x => (x.LocationCode, x.InventoryPostingGroupCode));
+        var items = await db.Items.AsNoTracking()
+            .Where(x => targets.Select(t => t.ItemId).Distinct().Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, ct);
+        var setups = await db.InventoryPostingSetups.AsNoTracking().ToListAsync(ct);
+        var setupMap = setups.ToDictionary(x => (x.LocationCode, x.InventoryPostingGroupCode));
 
-            var allocations = new decimal[targets.Count];
-            decimal running = 0m;
-            for (int i = 0; i < targets.Count; i++)
+        var allocations = new decimal[targets.Count];
+        decimal running = 0m;
+        for (int i = 0; i < targets.Count; i++)
+        {
+            if (i == targets.Count - 1)
+                allocations[i] = Math.Round(req.TotalChargeAmount - running, 2, MidpointRounding.ToEven);
+            else
             {
-                if (i == targets.Count - 1)
-                    allocations[i] = Math.Round(req.TotalChargeAmount - running, 2, MidpointRounding.ToEven);
-                else
-                {
-                    allocations[i] = Math.Round(req.TotalChargeAmount * (weights[i] / weightSum), 2, MidpointRounding.ToEven);
-                    running += allocations[i];
-                }
+                allocations[i] = Math.Round(req.TotalChargeAmount * (weights[i] / weightSum), 2, MidpointRounding.ToEven);
+                running += allocations[i];
             }
+        }
 
-            var glLines = new List<PostingLineInput>();
-            int ln = 10;
-            for (int i = 0; i < targets.Count; i++)
+        var glLines = new List<PostingLineInput>();
+        int ln = 10;
+        for (int i = 0; i < targets.Count; i++)
+        {
+            if (allocations[i] == 0m) continue;
+            var t = targets[i];
+            var item = items[t.ItemId];
+            if (!setupMap.TryGetValue((t.LocationCode, item.InventoryPostingGroupCode), out var setup))
+                throw new NotFoundDomainException($"Inventory posting setup ({t.LocationCode}, {item.InventoryPostingGroupCode}) not found.");
+            glLines.Add(new(ln, setup.InventoryAccountId, req.PostingDate, req.PostingDate, docNo, allocations[i], $"{desc} - {item.ItemNo}", SourceCode: "INV", SystemCreated: true));
+            ln += 10;
+        }
+        glLines.Add(new(ln, req.OffsetAccountId, req.PostingDate, req.PostingDate, docNo, -req.TotalChargeAmount, desc, SourceCode: "INV", SystemCreated: true));
+
+        var posted = await GlPostingEngine.PostEntriesAsync(db, caller, glLines, ct);
+        var veSeq = await GlPostingEngine.NextSequenceAsync(db, "value_entry_no", targets.Count, ct);
+
+        for (int i = 0; i < targets.Count; i++)
+        {
+            var t = targets[i];
+            var alloc = allocations[i];
+            db.ItemValueEntries.Add(new ItemValueEntry
             {
-                if (allocations[i] == 0m) continue;
-                var t = targets[i];
-                var item = items[t.ItemId];
-                if (!setupMap.TryGetValue((t.LocationCode, item.InventoryPostingGroupCode), out var setup))
-                    throw new NotFoundDomainException($"Inventory posting setup ({t.LocationCode}, {item.InventoryPostingGroupCode}) not found.");
-                glLines.Add(new(ln, setup.InventoryAccountId, req.PostingDate, req.PostingDate, docNo, allocations[i], $"{desc} - {item.ItemNo}", SourceCode: "INV", SystemCreated: true));
-                ln += 10;
-            }
-            glLines.Add(new(ln, req.OffsetAccountId, req.PostingDate, req.PostingDate, docNo, -req.TotalChargeAmount, desc, SourceCode: "INV", SystemCreated: true));
+                EntryNo = veSeq + i,
+                ItemLedgerEntryId = t.Id,
+                TransactionNo = posted.TransactionNo,
+                ItemId = t.ItemId,
+                LocationCode = t.LocationCode,
+                PostingDate = req.PostingDate,
+                ValueEntryType = ValueEntryType.DirectCost,
+                DocumentNo = docNo,
+                Description = desc,
+                ValuedQuantity = 0m,
+                CostAmountActual = alloc,
+                CostAmountExpected = 0m,
+                CreatedBy = caller.Email
+            });
 
-            var posted = await GlPostingEngine.PostEntriesAsync(db, caller, glLines, ct);
-            var veSeq = await GlPostingEngine.NextSequenceAsync(db, "value_entry_no", targets.Count, ct);
+            var newTotal = existingTotals.GetValueOrDefault(t.Id, 0m) + alloc;
+            t.UnitCost = Math.Round(newTotal / t.Quantity, 6, MidpointRounding.ToEven);
+        }
 
-            for (int i = 0; i < targets.Count; i++)
-            {
-                var t = targets[i];
-                var alloc = allocations[i];
-                db.ItemValueEntries.Add(new ItemValueEntry
-                {
-                    EntryNo = veSeq + i,
-                    ItemLedgerEntryId = t.Id,
-                    TransactionNo = posted.TransactionNo,
-                    ItemId = t.ItemId,
-                    LocationCode = t.LocationCode,
-                    PostingDate = req.PostingDate,
-                    ValueEntryType = ValueEntryType.DirectCost,
-                    DocumentNo = docNo,
-                    Description = desc,
-                    ValuedQuantity = 0m,
-                    CostAmountActual = alloc,
-                    CostAmountExpected = 0m,
-                    CreatedBy = caller.Email
-                });
+        await db.SaveChangesAsync(ct);
 
-                var newTotal = existingTotals.GetValueOrDefault(t.Id, 0m) + alloc;
-                t.UnitCost = Math.Round(newTotal / t.Quantity, 6, MidpointRounding.ToEven);
-            }
+        int outboundAdjusted = 0;
+        foreach (var itemId in targets.Select(t => t.ItemId).Distinct())
+        {
+            var adj = await AdjustCostCoreAsync(db, caller, itemId, req.PostingDate, ct);
+            outboundAdjusted += adj.AdjustedEntriesCount;
+        }
 
-            await db.SaveChangesAsync(ct);
-
-            int outboundAdjusted = 0;
-            foreach (var itemId in targets.Select(t => t.ItemId).Distinct())
-            {
-                var adj = await AdjustCostCoreAsync(db, caller, itemId, req.PostingDate, ct);
-                outboundAdjusted += adj.AdjustedEntriesCount;
-            }
-
-            return new AllocateLandedCostResult(docNo, req.TotalChargeAmount, targets.Count, outboundAdjusted);
-        }, ct);
+        return (new AllocateLandedCostResult(docNo, req.TotalChargeAmount, targets.Count, outboundAdjusted), posted);
     }
 
     // =========================================================================
